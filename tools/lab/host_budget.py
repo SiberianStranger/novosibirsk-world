@@ -34,6 +34,9 @@ class Budget(NamedTuple):
 HEAVY = Budget(START, RUN, 2048)
 PROFILES = {
     'small': Budget((512, 1280), (320, 1024), 128),
+    'metadata-write': Budget((256, 768), (160, 576), 48),
+    'raster-stream': Budget((384, 1024), (256, 768), 72),
+    'texture-stream': Budget((544, 1500), (320, 1024), 176),
     'pastvu-resume': Budget((512, 1280), (320, 1024), 128),
     'compile-test-fixtures': Budget((768, 2048), (384, 1280), 384),
     'asset-convert': Budget((896, 2560), (512, 1536), 384),

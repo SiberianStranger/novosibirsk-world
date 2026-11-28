@@ -60,6 +60,7 @@ let lastSpeed = 0,
 let noticeTimer = 0,
   lastSoundGround: 'grass' | 'paving' | 'asphalt' = 'paving',
   groundAt = -1;
+let streetTrafficProximity = 0;
 let atlasZoom = 1,
   minimapZoom = 1;
 const tickLength = 1 / 60;
@@ -688,9 +689,15 @@ function frame(time: number) {
     }
     if (groundAt < 0 || time - groundAt > 220) {
       lastSoundGround = city.surfaceAt(actor).ground(actor.x, actor.z);
+      const nearest = view.trafficObstacles().reduce((best, car) =>
+        Math.min(best, (actor.x-car.x)**2+(actor.z-car.z)**2), 45*45);
+      streetTrafficProximity = 1 - Math.sqrt(nearest)/45;
       groundAt = time;
     }
-    audio.update(dt, actor.jumpElapsed > 0 || city.driving().occupied ? 0 : speed, lastSoundGround);
+    const passengerZone=city.passenger().zone;
+    const inVehicle=city.driving().occupied || passengerZone==='onboard' || passengerZone==='arrived';
+    audio.update(dt, actor.jumpElapsed>0 || inVehicle ? 0 : speed, lastSoundGround,
+      inVehicle || passengerZone!=='street', streetTrafficProximity);
     if (time - lastMap > 125) {
       lastMap = time;
       refreshMap();

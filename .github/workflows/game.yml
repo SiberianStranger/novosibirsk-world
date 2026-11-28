@@ -19,7 +19,7 @@ jobs:
   web:
     name: Web build, unit tests and Chromium
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v6
         with:
@@ -30,6 +30,10 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm test
+      - name: Drive both complete GIS circuits in the fixed-step simulation
+        run: |
+          node --input-type=module -e "import {build} from 'esbuild'; await build({entryPoints:['tools/lab/driving-circuits.ts'],bundle:true,platform:'node',format:'esm',outfile:'local/qa/driving-circuits.mjs'})"
+          node local/qa/driving-circuits.mjs
       - run: npm run build
       - name: Verify built files and create commit manifest
         run: |
@@ -41,6 +45,8 @@ jobs:
         run: node tools/lab/ci-browser.cjs docs/play p2
       - name: Ride one P3 bus segment and restore a passenger save
         run: node tools/lab/ci-browser.cjs docs/play p3
+      - name: Ride the P3 metro to Krasny Prospekt exit 6
+        run: node tools/lab/ci-browser.cjs docs/play metro
       - name: Stage the tested web artifact
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         run: cp -R docs/play "$RUNNER_TEMP/tested-web/play"

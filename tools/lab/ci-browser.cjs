@@ -9,7 +9,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const basename = '/novosibirsk-world/play/';
 const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
-assert.ok(['walking', 'p2', 'p3'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['walking', 'p2', 'p3', 'metro'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -254,11 +254,12 @@ async function main() {
     if (scenario !== 'walking') {
       const probe = () => evaluate('window.nskProbe()');
       const session = {
-        probe, begin, key, holdKey, pause, save, writeSave, importFile,
+        probe, begin, key, holdKey, pause, save, writeSave, importFile, evaluate,
         reset: () => cleanStart(target),
       };
       if (scenario === 'p2') await checkDriving(session);
-      else await checkPassenger(session);
+      else if (scenario === 'p3') await checkPassenger(session);
+      else await checkMetro(session);
       for (const required of scenario === 'p2'
         ? ['world/p2/manifest.json', 'world/p2/driving.json', 'world/p2/cells/c0_-1.json', 'world/p2/cells/c0_-2.json']
         : ['world/p3/manifest.json', 'world/p3/transit.json']) {
@@ -481,6 +482,89 @@ async function checkPassenger({ probe, begin, key, pause, save, writeSave, impor
     return state.passenger.zone === 'street' && separation(state, { x: endX, z: endZ }) < 0.5;
   });
   console.log(`Passed P3 bus ${bus.route}, stop request, portable passenger resume and arrival exit`);
+}
+
+async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate }) {
+  const { metro } = await readAsset('world/p3/transit.json');
+  const [x, z] = metro.stops[0].position;
+  const [exitX, exitZ] = metro.stops[1].streetSpawn;
+  assert.equal(metro.stops[1].exitNumber, '6');
+  const ride = async () => (await probe()).passenger;
+  const interact = () => key('KeyE', 'e', 69);
+  const walk = (code, character, virtualKey, label, condition) =>
+    holdKey(code, character, virtualKey, () => waitFor(label, condition, 65000));
+
+  await begin();
+  await pause();
+  const opening = (await save()).snapshot;
+  // This clock leaves time to walk from the entrance to the scheduled train's door.
+  await importFile(await writeSave('lenin-square-metro-entrance', {
+    ...opening, x, z, yaw: 0, cameraYaw: 0,
+    passenger: { ...opening.passenger, clock: metro.headway - 18 },
+  }));
+  await interact();
+  await waitFor('metro passage after E', async () => {
+    const p = await ride();
+    return p.zone === 'passage' && p.mode === 'metro' && p.station === 0;
+  });
+  await walk('KeyW', 'w', 87, 'metro platform by public movement', async () => {
+    const p = await ride();
+    return p.zone === 'platform' && p.z >= 25.6;
+  });
+  // In the station, the door is on the positive-x side (A on the default camera).
+  await walk('KeyA', 'a', 65, 'metro boarding door', async () => (await ride()).x >= 3.05);
+  await waitFor('metro public boarding prompt', () => evaluate(`(() => {
+    const hint = document.querySelector('#interact-hint');
+    return hint?.checkVisibility() && hint.textContent.startsWith('E  ');
+  })()`), 180000);
+  await interact();
+  await waitFor('metro boarding after E', async () => {
+    const p = await ride();
+    return p.zone === 'onboard' && p.mode === 'metro' && p.routeId === metro.id;
+  });
+  await waitFor('metro travelling between stations', async () => (await ride()).elapsed > 3, 90000);
+  await pause();
+  const travelling = await save();
+  assert.equal(travelling.snapshot.passenger.routeId, metro.id);
+  assert.equal(travelling.snapshot.passenger.zone, 'onboard');
+  assert.ok(travelling.snapshot.passenger.elapsed > 0 &&
+    travelling.snapshot.passenger.elapsed < metro.travelSeconds);
+
+  await reset();
+  await importFile(travelling.filename);
+  const resumed = await ride();
+  assert.equal(resumed.zone, 'onboard');
+  assert.equal(resumed.routeId, metro.id);
+  assert.ok(Math.abs(resumed.elapsed - travelling.snapshot.passenger.elapsed) < 1);
+  await waitFor('metro arrives at Krasny Prospekt', async () => {
+    const p = await ride();
+    return p.zone === 'arrived' && p.station === 1;
+  }, 400000);
+  await interact();
+  await waitFor('alighted onto destination platform', async () => {
+    const p = await ride();
+    return p.zone === 'platform' && p.station === 1;
+  });
+  await walk('KeyD', 'd', 68, 'aligned with destination passage', async () => Math.abs((await ride()).x) < 0.45);
+  await walk('KeyS', 's', 83, 'destination street exit', async () => {
+    const p = await ride();
+    return p.zone === 'passage' && p.z < 1.25;
+  });
+  await interact();
+  const arrived = await waitFor('outside Krasny Prospekt exit 6', async () => {
+    const p = await probe();
+    return p.passenger.zone === 'street' && separation(p, { x: exitX, z: exitZ }) < 0.4 && p;
+  });
+  await walk('KeyW', 'w', 87, 'walk on the exit 6 exterior sidewalk', async () =>
+    separation(await probe(), arrived) > 1.1);
+  await walk('KeyS', 's', 83, 'return to the exit 6 entrance', async () =>
+    separation(await probe(), arrived) < 0.4);
+  await interact();
+  await waitFor('re-entered Krasny Prospekt after E', async () => {
+    const p = await ride();
+    return p.zone === 'passage' && p.mode === 'metro' && p.station === 1;
+  });
+  console.log('Passed P3 metro walk to platform, ride, portable resume, exit 6 and street re-entry');
 }
 
 main().catch((error) => {

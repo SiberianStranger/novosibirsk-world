@@ -40,7 +40,7 @@ export class StreetAudio {
   private paused = false;
   private disposed = false;
   private elapsed = 0;
-  private birdIn = 4.4;
+  private birdIn = 14;
   private stepDistance = 0;
   private walking = false;
   private foot = 1;
@@ -79,20 +79,20 @@ export class StreetAudio {
     this.applyPlaybackState();
   }
 
-  update(dt: number, speed: number, ground: Ground): void {
+  update(dt: number, speed: number, ground: Ground, interior = false, nearbyCars = 0): void {
     const context = this.context;
     if (!context || context.state !== 'running' || this.paused || !this.enabled) return;
     if (!Number.isFinite(dt) || dt <= 0) return;
     const delta = Math.min(dt, 0.1);
     this.elapsed += delta;
-    this.birdIn -= delta;
-    if (this.birdIn <= 0) {
+    if (!interior) this.birdIn -= delta;
+    if (!interior && this.birdIn <= 0) {
       this.playBird(context);
-      this.birdIn = 5 + Math.random() * 8;
+      this.birdIn = 14 + Math.random() * 23;
     }
     if (this.traffic && Math.floor(this.elapsed * 8) !== Math.floor((this.elapsed - delta) * 8)) {
-      const swell = (1 + Math.sin(this.elapsed * 0.64)) / 2;
-      this.traffic.gain.setTargetAtTime(0.23 + 0.13 * swell, context.currentTime, 0.22);
+      const volume = interior ? 0.006 : 0.018 + 0.048 * Math.min(1, nearbyCars);
+      this.traffic.gain.setTargetAtTime(volume, context.currentTime, 0.6);
     }
 
     if (!Number.isFinite(speed) || speed < 0.18) {
@@ -146,7 +146,7 @@ export class StreetAudio {
     rustle.frequency.value = 960;
     rustle.Q.value = 0.62;
     const rustleLevel = context.createGain();
-    rustleLevel.gain.value = 0.045;
+    rustleLevel.gain.value = 0.009;
     bed.connect(rustle).connect(rustleLevel).connect(master);
 
     const roadway = context.createBiquadFilter();
@@ -154,7 +154,7 @@ export class StreetAudio {
     roadway.frequency.value = 235;
     roadway.Q.value = 0.48;
     this.traffic = context.createGain();
-    this.traffic.gain.value = 0.25;
+    this.traffic.gain.value = 0.018;
     bed.connect(roadway).connect(this.traffic).connect(master);
     bed.start();
     this.applyPlaybackState();

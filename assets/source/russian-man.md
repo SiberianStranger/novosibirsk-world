@@ -1,6 +1,29 @@
 # Mature summer pedestrian
 
-The playable candidate is staged in `local/research/model-downloads/russian-man/candidate/` for visual review. The source character is [Realistic Old Russian Guy (animated)](https://sketchfab.com/3d-models/realistic-old-russian-guy-animated-6b8009a6e4f747f59ccadb121adc3679) by [Jungle Jim](https://sketchfab.com/jungle_jim), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The asset's embedded metadata and the Sketchfab API response agree on its UID and attribution. The downloaded GLB is 76,224,528 bytes, SHA-256 `4432b8e785347fcb1b6040ebcdb01c342a8d7ea02a60e63e74448c580e0029b9`. It contains 53,891 triangles, 102 joints, 16 mesh primitives, 17 embedded images and one animation.
+The current release uses the five files frozen on 29 November 2026 in `apps/web/public/people/mature/`. Later wardrobe experiments are staged in `local/research/model-downloads/russian-man/candidate/`. The source character is [Realistic Old Russian Guy (animated)](https://sketchfab.com/3d-models/realistic-old-russian-guy-animated-6b8009a6e4f747f59ccadb121adc3679) by [Jungle Jim](https://sketchfab.com/jungle_jim), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The asset's embedded metadata and the Sketchfab API response agree on its UID and attribution. The downloaded GLB is 76,224,528 bytes, SHA-256 `4432b8e785347fcb1b6040ebcdb01c342a8d7ea02a60e63e74448c580e0029b9`. It contains 53,891 triangles, 102 joints, 16 mesh primitives, 17 embedded images and one animation.
+
+## Frozen release
+
+| File | Triangles | Bytes | SHA-256 |
+| --- | ---: | ---: | --- |
+| street-lod0.glb | 18,938 | 695,480 | `8fb02e1ea16c6d7d2f2d31153281f368414d18271dc682f4d94fd9010952d1d7` |
+| street-lod1.glb | 10,390 | 413,112 | `4df4ceb05ad72db32f899228f6a6d0febd8b95b12371fc2612d729c39ab63256` |
+| street-lod2.glb | 5,802 | 254,828 | `5ea4861feefcc8fa0696cc66f018651b957aa80fc10f9cc80540c99bb9802183` |
+| street-atlas.jpg | | 229,079 | `f003e095f79805cfb2734187b4abd34316213576a68352d3ed93d198036c806b` |
+| CREDITS.txt | | 1,563 | `cb54b7f24679921f2e0c624fd850f764d24a92b2c15679e9eb71e1918e118944` |
+
+The frozen set is **1,594,062 bytes**. Its local inspection files are `release-frozen-around.png`, `release-frozen-details.png` and `release-frozen-walk-lods.png` under `local/screenshots/russian-man/`. A front/profile hair attachment test placed the root samples 0.077 cm inside their own LOD scalp. The reduced hair mesh uses 1,450, 760 and 330 opaque triangles respectively, on the existing material. The shoulder check reported zero lost reference pixels and zero exposed covered-skin pixels across all 264 pose/view/LOD combinations at its 3.8 mm sampling pitch. The shoe may dip approximately 9 mm through the flat ground in one phase of the frozen walk. The collar edges and leather appearing through parts of the hem remain visible limitations of this release.
+
+| Fixed front-depth check | Rejected indigo outfit | Frozen release |
+| --- | ---: | ---: |
+| Chest at 109.7 cm, clearance from the source body | 1.84 cm | 1.33 cm |
+| Chest at 114.8 cm | 1.39 cm | 1.38 cm |
+| Chest at 119.9 cm | 2.10 cm | 1.49 cm |
+| Abdomen at 92.3 cm | 2.32 cm | 1.16 cm |
+| Abdomen at 98.4 cm | 2.26 cm | 1.19 cm |
+| Abdomen at 104.6 cm | 1.96 cm | 1.11 cm |
+
+These are the 80th-percentile clearance values in six preselected bands. Both versions passed the chest/abdomen bands; the frozen version came closer to the 1.3 cm design clearance. A separate full-width outline check missed its lower bound by 0.1 cm on front-right and back-left at 119.7 cm. Fabrics, normals, collar layering and belt visibility still require visual inspection.
 
 ## Garments and hair
 
@@ -25,7 +48,7 @@ The stature target is approximately 1.72 m before the volume of the haircut. The
 | Game fitting foot, heel to toe | 27.20 cm | 27.20 cm |
 | Game fitting foot, maximum transverse width | 10.79 cm | 10.79 cm |
 
-The source body remains on disk at the original scale. The fitting last reduces its forefoot length about the heel. The project measures the rendered outsole and separately constructs a digital insole envelope from the convex sole footprint with a specified wall inset. Its margins describe this modeled cavity. Actual manufacturing allowances for a physical Oxford are outside the measurement.
+The source body remains on disk at the original scale. The fitting last reduces its forefoot length about the heel. The rendered outsole is 30.12 cm long at every LOD. Its transverse width is 12.38 cm on the right and 12.36 cm on the left. The digital insole envelope is inset 0.30 cm at the side, increasing to 0.42 cm at the heel. It provides 1.63 cm of longitudinal toe room and 0.56 cm behind the heel, measured from the fitting foot. Minimum clearance around the entire foot outline is 0.23 cm on the right and 0.21 cm on the left. These margins describe the modeled cavity.
 
 ## Inspection
 
