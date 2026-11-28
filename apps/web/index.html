@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <link rel="icon" href="data:," />
+    <meta name="theme-color" content="#171b19" />
+    <title>Novosibirsk 1:1 — Siberian Kino</title>
+  </head>
+  <body>
+    <canvas id="world" aria-label="Трёхмерная игровая сцена" tabindex="0"></canvas>
+    <div class="vignette" aria-hidden="true"></div>
+    <header id="topbar">
+      <div class="wordmark"><i aria-hidden="true"></i> NSK <span>1:1</span></div>
+      <div class="tools">
+        <button id="lang" title="Русский / English">English</button><button id="sound"></button
+        ><button id="pause" hidden></button>
+      </div>
+    </header>
+    <main id="sheet">
+      <div id="panel">
+        <div class="overline" id="scene-label"></div>
+        <h1 id="brand">
+          <small>NOVOSIBIRSK <b>1:1</b></small
+          ><strong>SIBERIAN KINO</strong>
+        </h1>
+        <h2 id="pause-title" hidden></h2>
+        <p id="intro"></p>
+        <div class="actions">
+          <button id="start" class="primary" disabled></button><button id="save" hidden></button>
+          <button id="load"></button><button id="back" hidden></button>
+        </div>
+        <p id="status" role="status" aria-live="polite"></p>
+        <div id="import-card" hidden>
+          <p id="preview"></p>
+          <div class="actions">
+            <button id="apply" class="primary"></button><button id="cancel"></button>
+          </div>
+        </div>
+        <div id="guide"></div>
+      </div>
+    </main>
+    <section id="hud" hidden aria-label="HUD">
+      <div class="location">
+        <span class="line"></span>
+        <div>
+          <small id="district"></small>
+          <h2 id="location-name"></h2>
+          <small id="sprint-status" hidden></small>
+          <p id="mobility-status" hidden></p>
+        </div>
+      </div>
+      <button id="map-button" aria-haspopup="dialog">
+        <canvas id="minimap" width="244" height="164"></canvas><span id="map-caption"></span>
+      </button>
+      <div class="target" id="target" hidden>
+        <span class="diamond"></span><span id="target-name"></span><b id="distance"></b>
+      </div>
+      <div id="interaction">
+        <span id="interact-hint" hidden></span>
+        <button id="interact" hidden></button>
+      </div>
+      <div id="touch">
+        <div id="stick"><i></i></div>
+        <div class="touch-actions" id="walk-controls">
+          <button id="jump"></button>
+          <button id="jog"></button>
+          <button id="sprint"></button>
+        </div>
+        <div class="touch-actions" id="drive-controls" hidden>
+          <button id="accelerate"></button>
+          <button id="reverse"></button>
+          <button id="brake"></button>
+        </div>
+      </div>
+    </section>
+    <section id="atlas" role="dialog" aria-modal="true" hidden>
+      <div class="map-heading">
+        <div>
+          <small id="atlas-eyebrow"></small>
+          <h2 id="atlas-title"></h2>
+        </div>
+        <div class="map-actions">
+          <button id="map-zoom-out" aria-label="Отдалить карту">−</button>
+          <button id="map-zoom-in" aria-label="Приблизить карту">+</button>
+          <button id="map-close">×</button>
+        </div>
+      </div>
+      <canvas id="bigmap" width="700" height="480"></canvas>
+      <div id="stops"></div>
+    </section>
+    <div id="notice" role="status" hidden></div>
+    <footer id="legal"><button id="credits-button"></button></footer>
+    <section id="credits" role="dialog" aria-modal="true" hidden>
+      <div class="map-heading">
+        <h2 id="credits-heading"></h2>
+        <button id="credits-close">×</button>
+      </div>
+      <iframe id="credits-list" title="Титры" loading="lazy"></iframe>
+    </section>
+    <input type="file" id="file" accept=".json,application/json" hidden />
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

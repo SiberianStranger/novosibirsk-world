@@ -1,0 +1,96 @@
+import * as THREE from 'three';
+import type { DrivingSnapshot } from '../simulation/driving';
+
+type CarFrame = Pick<DrivingSnapshot, 'x' | 'z' | 'yaw' | 'speed'> & { steer?: number; brake?: number };
+
+export function createDrivableCar({ color = 0x576d7a }: { color?: number } = {}) {
+  const root = new THREE.Group();
+  root.name = 'Civilian passenger car';
+  const paint = new THREE.MeshStandardMaterial({ color, roughness: 0.39, metalness: 0.28 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x283b47, roughness: 0.21, metalness: 0.24 });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x202124, roughness: 0.92 });
+  const grille = new THREE.MeshStandardMaterial({ color: 0x22272d, roughness: 0.56 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0xa5a9ac, roughness: 0.5, metalness: 0.43 });
+  const frontLight = new THREE.MeshStandardMaterial({ color: 0xd6e6e8, roughness: 0.28 });
+  const rearLight = new THREE.MeshStandardMaterial({ color: 0x9d1927, roughness: 0.29, emissive: 0xc51f29, emissiveIntensity: 0.05 });
+
+  function mesh(geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0) {
+    const component = new THREE.Mesh(geometry, material);
+    component.position.set(x, y, z);
+    component.castShadow = true;
+    component.receiveShadow = true;
+    root.add(component);
+    return component;
+  }
+  function box(width: number, height: number, depth: number, material: THREE.Material, x: number, y: number, z: number) {
+    return mesh(new THREE.BoxGeometry(width, height, depth), material, x, y, z);
+  }
+  function bodyProfile(points: [number, number][], width: number, bevelSize: number, material: THREE.Material) {
+    const profile = new THREE.Shape();
+    profile.moveTo(...points[0]);
+    for (const point of points.slice(1)) profile.lineTo(...point);
+    profile.closePath();
+    const geometry = new THREE.ExtrudeGeometry(profile, {
+      depth: width, bevelEnabled: true, bevelSize, bevelThickness: bevelSize, bevelSegments: 2, steps: 1,
+    });
+    geometry.translate(0, 0, -width / 2).rotateY(-Math.PI / 2);
+    return mesh(geometry, material);
+  }
+  bodyProfile([
+    [-2.15, 0.42], [-2.14, 0.72], [-1.96, 0.87], [-1.47, 0.9], [-1.16, 0.95],
+    [0.92, 0.95], [1.81, 0.86], [2.12, 0.76], [2.17, 0.48], [1.72, 0.4], [-1.76, 0.4],
+  ], 1.71, 0.065, paint);
+  bodyProfile([
+    [-1.54, 0.95], [-1.08, 1.27], [-0.68, 1.44], [0.39, 1.44], [0.67, 1.33], [1.19, 0.94],
+  ], 1.49, 0.035, glass);
+  bodyProfile([
+    [-0.91, 1.4], [-0.65, 1.48], [0.4, 1.48], [0.58, 1.41],
+  ], 1.43, 0.035, paint);
+  box(1.46, 0.14, 0.07, grille, 0, 0.54, 2.21);
+  box(1.54, 0.11, 0.08, grille, 0, 0.48, -2.2);
+  box(0.63, 0.09, 0.045, grille, 0, 0.74, 2.215);
+  box(0.34, 0.095, 0.027, frontLight, 0, 0.50, 2.265);
+  box(0.34, 0.095, 0.027, frontLight, 0, 0.68, -2.245);
+  for (const side of [-1, 1]) {
+    box(0.37, 0.11, 0.075, frontLight, side * 0.65, 0.765, 2.175);
+    box(0.37, 0.12, 0.08, rearLight, side * 0.67, 0.78, -2.164);
+    box(0.065, 0.36, 0.075, paint, side * 0.758, 1.19, -0.22);
+    box(0.19, 0.095, 0.2, paint, side * 0.925, 1.07, 0.67);
+    for (const z of [-0.94, 0.06]) box(0.031, 0.031, 0.17, metal, side * 0.925, 0.9, z);
+  }
+
+  const tire = new THREE.CylinderGeometry(0.325, 0.325, 0.23, 18).rotateZ(Math.PI / 2);
+  const rim = new THREE.CylinderGeometry(0.211, 0.211, 0.244, 16).rotateZ(Math.PI / 2);
+  const spoke = new THREE.BoxGeometry(0.016, 0.34, 0.038);
+  const wheels = [-1, 1].flatMap((side) => [-1.29, 1.29].map((z) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.84, 0.325, z);
+    root.add(pivot);
+    const axle = new THREE.Group();
+    pivot.add(axle);
+    const tread = new THREE.Mesh(tire, rubber);
+    tread.castShadow = true;
+    axle.add(tread, new THREE.Mesh(rim, grille));
+    for (let i = 0; i < 5; i++) {
+      const detail = new THREE.Mesh(spoke, metal);
+      detail.position.x = 0.132 * side;
+      detail.rotation.x = Math.PI * i / 5;
+      axle.add(detail);
+    }
+    return { pivot, axle, front: z > 0 };
+  }));
+
+  function update(state: CarFrame, dt = 0) {
+    root.position.set(state.x, root.position.y, state.z);
+    root.rotation.y = state.yaw;
+    const step = Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0;
+    const steering = Math.max(-1, Math.min(1, state.steer ?? 0));
+    rearLight.emissiveIntensity = (state.brake ?? 0) > 0.05 ? 0.85 : 0.05;
+    for (const wheel of wheels) {
+      if (wheel.front) wheel.pivot.rotation.y = -steering * 0.48;
+      wheel.axle.rotation.x = (wheel.axle.rotation.x + state.speed / 0.325 * step) % (Math.PI * 2);
+    }
+  }
+
+  return { root, update };
+}

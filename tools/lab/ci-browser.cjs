@@ -1,0 +1,489 @@
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs/promises');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+
+const basename = '/novosibirsk-world/play/';
+const root = path.resolve(process.argv[2]);
+const scenario = process.argv[3] ?? 'walking';
+assert.ok(['walking', 'p2', 'p3'].includes(scenario), `Unknown scenario ${scenario}`);
+const mime = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.glb': 'model/gltf-binary',
+  '.jpg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+};
+
+async function waitFor(label, predicate, timeout = 15000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const value = await predicate();
+    if (value) return value;
+    await delay(75);
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+
+function serve(port) {
+  return http.createServer(async (request, response) => {
+    const name = new URL(request.url, 'http://127.0.0.1').pathname;
+    const relative = name.slice(basename.length) || 'index.html';
+    const filename = path.resolve(root, relative);
+    if (!name.startsWith(basename) || !filename.startsWith(root + path.sep)) {
+      response.writeHead(404).end();
+      return;
+    }
+    try {
+      const contents = await fs.readFile(filename);
+      response.writeHead(200, { 'Content-Type': mime[path.extname(filename)] ?? 'text/plain' });
+      response.end(contents);
+    } catch {
+      response.writeHead(404).end();
+    }
+  }).listen(port, '127.0.0.1');
+}
+
+function connect(socket, events) {
+  let id = 0;
+  const pending = new Map();
+  socket.addEventListener('message', ({ data }) => {
+    const message = JSON.parse(data);
+    const callback = pending.get(message.id);
+    if (!callback) {
+      if (message.method) events(message.method, message.params);
+      return;
+    }
+    pending.delete(message.id);
+    callback(message);
+  });
+  return (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+    const key = ++id;
+    const timer = setTimeout(() => {
+      pending.delete(key);
+      reject(new Error(`Chromium did not answer ${method}`));
+    }, 20000);
+    pending.set(key, ({ result, error }) => {
+      clearTimeout(timer);
+      if (error) reject(new Error(`${method}: ${error.message}`));
+      else resolve(result);
+    });
+    socket.send(JSON.stringify({ id: key, method, params, sessionId }));
+  });
+}
+
+async function main() {
+  const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'siberian-kino-ci-'));
+  const downloads = path.join(temporary, 'downloads');
+  await fs.mkdir(downloads);
+  const profile = path.join(temporary, 'profile');
+  const server = serve(0);
+  await new Promise((resolve, reject) => server.once('listening', resolve).once('error', reject));
+  const url = `http://127.0.0.1:${server.address().port}${basename}`;
+  const browser = spawn(process.env.CHROME_BIN || 'google-chrome', [
+    '--headless', '--no-first-run', '--disable-dev-shm-usage', '--no-default-browser-check',
+    '--disable-background-networking', '--no-proxy-server',
+    '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--window-size=1024,700',
+    '--enable-gpu', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+    'about:blank',
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let browserError;
+  let diagnostics = '';
+  browser.once('error', (error) => { browserError = error; });
+  browser.stderr.on('data', (data) => { diagnostics = (diagnostics + data).slice(-6000); });
+  let socket;
+  const issues = [];
+
+  try {
+    const address = await waitFor('Chromium debugging port', async () => {
+      if (browserError) throw browserError;
+      if (browser.exitCode !== null) throw new Error(`Chromium exited (${browser.exitCode})`);
+      return fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
+    });
+    const [port, endpoint] = address.trim().split('\n');
+    socket = new WebSocket(`ws://127.0.0.1:${port}${endpoint}`);
+    await new Promise((resolve, reject) => {
+      socket.addEventListener('open', resolve, { once: true });
+      socket.addEventListener('error', reject, { once: true });
+    });
+    const loaded = new Set();
+    const requestUrls = new Map();
+    const receive = (method, data) => {
+      if (method === 'Runtime.exceptionThrown') issues.push(data.exceptionDetails.description ?? data.exceptionDetails.exception?.description ?? data.exceptionDetails.text);
+      if (method === 'Runtime.consoleAPICalled' && data.type === 'error') {
+        issues.push(data.args.map((argument) => argument.description ?? argument.value).join(' '));
+      }
+      if (method === 'Network.requestWillBeSent') requestUrls.set(data.requestId, data.request.url);
+      if (method === 'Network.responseReceived') {
+        const { url: resource, status } = data.response;
+        if (status >= 400) issues.push(`HTTP ${status} ${resource}`);
+        else if (resource.startsWith(url)) loaded.add(new URL(resource).pathname.slice(basename.length));
+      }
+      if (method === 'Network.loadingFailed' && !data.canceled) {
+        issues.push(`${data.errorText} ${requestUrls.get(data.requestId) ?? ''}`);
+      }
+    };
+    const call = connect(socket, receive);
+    const { targetInfos } = await call('Target.getTargets');
+    const { targetId } = targetInfos.find((target) => target.type === 'page');
+    const { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true });
+    const send = (method, params) => call(method, params, sessionId);
+    await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+    for (const domain of ['Page', 'Runtime', 'Network', 'DOM']) await send(domain + '.enable');
+    await send('Page.bringToFront');
+
+    async function evaluate(expression) {
+      const { result, exceptionDetails } = await send('Runtime.evaluate', {
+        expression, returnByValue: true, awaitPromise: true,
+      });
+      if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+      return result.value;
+    }
+
+    const visible = (id) => evaluate(`Boolean(document.getElementById(${JSON.stringify(id)})?.checkVisibility())`);
+    async function mouse(target, options = {}) {
+      const { x, y } = await evaluate(`(() => {
+        const area = document.getElementById(${JSON.stringify(target)}).getBoundingClientRect();
+        return { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+      })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      if (options.wheel) {
+        await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: options.wheel });
+      } else {
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+      }
+    }
+
+    async function key(code, key, windowsVirtualKeyCode, hold = 0) {
+      const event = { code, key, windowsVirtualKeyCode };
+      await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...event });
+      if (hold) await delay(hold);
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
+    }
+    async function holdKey(code, key, windowsVirtualKeyCode, action) {
+      const event = { code, key, windowsVirtualKeyCode };
+      await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...event });
+      try {
+        return await action();
+      } finally {
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
+      }
+    }
+
+    async function ready() {
+      await waitFor('game title', () => evaluate(`document.querySelector('#start')?.disabled === false &&
+        document.querySelector('#load')?.checkVisibility() && !document.body.classList.contains('paused') &&
+        !document.querySelector('#status')?.textContent`), 60000);
+    }
+    async function begin() {
+      await mouse('start');
+      await waitFor('walking HUD', () => visible('hud'));
+    }
+    async function menu() {
+      // Opening the map releases pointer lock before Esc is handled by Chromium.
+      await key('KeyM', 'm', 77);
+      await waitFor('map', () => visible('atlas'));
+      await waitFor('pointer unlock', () => evaluate('!document.pointerLockElement'));
+      await key('KeyM', 'm', 77);
+      await waitFor('walking HUD', () => visible('hud'));
+      await key('Escape', 'Escape', 27);
+      await waitFor('pause menu', () => visible('save'));
+    }
+    const downloaded = new Set();
+    async function save() {
+      await mouse('save');
+      const name = await waitFor('save file downloaded', async () => (await fs.readdir(downloads))
+        .find((name) => name.endsWith('.nsk-save.json') && !downloaded.has(name)));
+      downloaded.add(name);
+      const filename = path.join(downloads, name);
+      return { filename, snapshot: JSON.parse(await fs.readFile(filename, 'utf8')) };
+    }
+    async function selectFile(filename) {
+      const { root } = await send('DOM.getDocument');
+      const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#file' });
+      await send('DOM.setFileInputFiles', { nodeId, files: [filename] });
+    }
+    async function importFile(filename) {
+      await selectFile(filename);
+      await waitFor('save import confirmation', () => visible('apply'));
+      await mouse('apply');
+      await waitFor('imported game', () => evaluate(`window.nskProbe?.().phase === 'walk'`));
+    }
+    async function writeSave(name, snapshot) {
+      const filename = path.join(temporary, name + '.nsk-save.json');
+      await fs.writeFile(filename, JSON.stringify(snapshot));
+      return filename;
+    }
+    async function pause() {
+      // Releasing the browser's pointer capture also invokes the game's pause handler.
+      if (await evaluate('Boolean(document.pointerLockElement)')) {
+        await evaluate('document.exitPointerLock()');
+        await waitFor('pointer unlock', () => evaluate('!document.pointerLockElement'));
+      }
+      if (!await visible('save')) await key('Escape', 'Escape', 27);
+      await waitFor('pause menu', () => visible('save'));
+    }
+    async function cleanStart(target) {
+      // Discard the former page and its pagehide autosave before resetting storage.
+      await send('Page.navigate', { url: 'about:blank' });
+      await waitFor('old game unloaded', () => evaluate(`location.href === 'about:blank'`));
+      await send('Storage.clearDataForOrigin', { origin: new URL(url).origin, storageTypes: 'indexeddb,local_storage' });
+      await send('Page.navigate', { url: target });
+      await ready();
+    }
+    const position = ({ x, z, yaw, locale }) => ({ x, z, yaw, locale });
+
+    const target = scenario === 'walking' ? url : url + '?lab=1';
+    await send('Page.navigate', { url: target });
+    await ready();
+    assert.equal(await evaluate('document.documentElement.lang'), 'ru');
+    const renderer = await evaluate(`(() => {
+      const gl = document.querySelector('#world').getContext('webgl2');
+      const debug = gl?.getExtension('WEBGL_debug_renderer_info');
+      return debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL);
+    })()`);
+    assert.match(renderer ?? '', /SwiftShader/i);
+    console.log(`WebGL2 renderer ${renderer}`);
+    if (scenario !== 'walking') {
+      const probe = () => evaluate('window.nskProbe()');
+      const session = {
+        probe, begin, key, holdKey, pause, save, writeSave, importFile,
+        reset: () => cleanStart(target),
+      };
+      if (scenario === 'p2') await checkDriving(session);
+      else await checkPassenger(session);
+      for (const required of scenario === 'p2'
+        ? ['world/p2/manifest.json', 'world/p2/driving.json', 'world/p2/cells/c0_-1.json', 'world/p2/cells/c0_-2.json']
+        : ['world/p3/manifest.json', 'world/p3/transit.json']) {
+        assert.ok(loaded.has(required), `Browser did not load ${required}`);
+      }
+      assert.deepEqual(issues, []);
+      return;
+    }
+    assert.equal(await evaluate('typeof window.nskProbe'), 'undefined');
+    await mouse('credits-button');
+    await waitFor('credits request', () => loaded.has('licenses/credits.html'));
+    await mouse('credits-close');
+    await begin();
+    await menu();
+    const initial = (await save()).snapshot;
+    await begin();
+    await key('KeyW', 'w', 87, 1300);
+    await menu();
+    await mouse('lang');
+    const { filename, snapshot: moved } = await save();
+    assert.ok(Math.hypot(moved.x - initial.x, moved.z - initial.z) > 0.3, 'W must move the player');
+    assert.equal(moved.locale, 'en');
+    await send('Page.reload');
+    await ready();
+    await begin();
+    await menu();
+    assert.deepEqual(position((await save()).snapshot), position(moved));
+
+    const broken = path.join(temporary, 'broken.json');
+    await fs.writeFile(broken, '{');
+    await selectFile(broken);
+    await waitFor('invalid save feedback', () => evaluate(`/damaged/i.test(document.querySelector('#status').textContent)`));
+    assert.deepEqual(position((await save()).snapshot), position(moved));
+
+    await cleanStart(url);
+    assert.equal(await evaluate('document.documentElement.lang'), 'ru');
+    await selectFile(filename);
+    await waitFor('save import confirmation', () => visible('apply'));
+    await mouse('apply');
+    await waitFor('imported game HUD', () => visible('hud'));
+    await menu();
+    assert.deepEqual(position((await save()).snapshot), position(moved));
+
+    await send('Page.navigate', { url: url + '?lab=1' });
+    await ready();
+    await begin();
+    await checkControls({ evaluate, key, mouse });
+    for (const required of [
+      'world/p2/manifest.json', 'people/civilian.glb', 'scenery/asphalt.jpg',
+      'scenery/grass.jpg', 'scenery/nsk-brick.webp', 'scenery/sky.jpg',
+      'scenery/square-stone.jpg', 'scenery/tree-1.png', 'scenery/tree-2.png',
+    ]) {
+      assert.ok(loaded.has(required), `Browser did not load ${required}`);
+    }
+    assert.deepEqual(issues, []);
+    console.log('Passed normal launch, walking, map, pause, file export, autosave, rejected input, and clean import');
+  } catch (error) {
+    if (issues.length) console.error('Game errors:', issues);
+    if (diagnostics) console.error(diagnostics);
+    throw error;
+  } finally {
+    socket?.close();
+    browser.kill();
+    server.close();
+  }
+}
+
+async function checkControls({ evaluate, key, mouse }) {
+  const probe = () => evaluate('window.nskProbe()');
+  await waitFor('rendered game frame', async () => {
+    const { calls, triangles } = await probe();
+    return calls > 0 && triangles > 0;
+  });
+  const atlas = async (show) => {
+    await key('KeyM', 'm', 77);
+    await waitFor(show ? 'atlas opens' : 'atlas closes', async () => {
+      const state = await probe();
+      return show ? state.overlay === 'atlas' : state.overlay === null;
+    });
+  };
+  await atlas(true);
+  await waitFor('pointer unlock', () => evaluate('!document.pointerLockElement'));
+  const initial = await probe();
+  await mouse('bigmap', { wheel: -280 });
+  await waitFor('atlas wheel zoom', async () => (await probe()).atlasZoom > initial.atlasZoom);
+  await atlas(false);
+  await mouse('minimap', { wheel: -280 });
+  await waitFor('minimap wheel zoom', async () => (await probe()).minimapZoom > initial.minimapZoom);
+  await mouse('world', { wheel: 280 });
+  await waitFor('camera wheel zoom', async () => (await probe()).cameraDistance < initial.cameraDistance);
+
+  // Observe the canvas transform after orbiting the camera without walking.
+  await key('ArrowRight', 'ArrowRight', 39, 550);
+  const orbit = await probe();
+  assert.equal(orbit.yaw, initial.yaw);
+  assert.ok(Math.abs(orbit.cameraYaw - initial.cameraYaw) > 0.1, 'camera should orbit independently');
+  await evaluate(`(() => {
+    const context = document.querySelector('#bigmap').getContext('2d');
+    const rotate = context.rotate.bind(context);
+    context.rotate = (angle) => { window.ciAtlasRotation = angle; rotate(angle); };
+  })()`);
+  await atlas(true);
+  assert.equal(await evaluate('window.ciAtlasRotation'), Math.PI - orbit.yaw);
+  await atlas(false);
+
+  await key('Space', ' ', 32);
+  await waitFor('jump leaves ground', async () => (await probe()).jumpHeight > 0);
+  await waitFor('jump lands', async () => (await probe()).jumpHeight === 0);
+  // The unit tests cover the full sprint and recovery intervals.
+  await key('KeyR', 'r', 82);
+  const sprint = await waitFor('sprint starts', async () => {
+    const current = await probe();
+    return current.sprintRemaining > 0 && current;
+  });
+  assert.ok(sprint.sprintRemaining > 10 && sprint.sprintRemaining <= 15);
+  await waitFor('sprint countdown', async () => (await probe()).sprintRemaining < sprint.sprintRemaining);
+  console.log('Passed camera and map wheel zoom, map direction, jump, and sprint activation');
+}
+
+const readAsset = async (name) => JSON.parse(await fs.readFile(path.join(root, name), 'utf8'));
+const separation = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset }) {
+  const manifest = await readAsset('world/p2/manifest.json');
+  const { starterCar, cellSize } = manifest;
+  const spawn = await waitFor('GIS starter car', async () => (await probe()).driving);
+  assert.equal(spawn.occupied, false);
+  assert.ok(separation(spawn, { x: starterCar.position[0], z: starterCar.position[1] }) < 0.05);
+  await begin();
+  await pause();
+  const opening = (await save()).snapshot;
+
+  // A normal portable save places the walker next to the real GIS starter car.
+  const door = { x: spawn.x + Math.cos(spawn.yaw) * 1.7, z: spawn.z - Math.sin(spawn.yaw) * 1.7 };
+  await importFile(await writeSave('starter-car-door', { ...opening, ...door }));
+  await key('KeyE', 'e', 69);
+  await waitFor('starter car occupied after E', async () => (await probe()).driving.occupied);
+  const moving = await holdKey('KeyW', 'w', 87, () => waitFor('starter car moves under W', async () => {
+    const car = (await probe()).driving;
+    return car.speed > 1.5 && separation(car, spawn) > 0.9 && car;
+  }));
+  await holdKey('KeyS', 's', 83, () => waitFor('S brakes the forward car', async () =>
+    Math.abs((await probe()).driving.speed) < moving.speed * 0.5));
+  await holdKey('Space', ' ', 32, () => waitFor('Space stops the car', async () =>
+    (await probe()).driving.speed === 0));
+  await pause();
+  const occupied = await save();
+  assert.equal(occupied.snapshot.driving.occupied, true);
+  assert.equal(occupied.snapshot.driving.vehicleId, spawn.vehicleId);
+
+  // Import the actual exported car checkpoint into a profile with no local slot.
+  await reset();
+  await importFile(occupied.filename);
+  assert.deepEqual((await probe()).driving, occupied.snapshot.driving);
+  await key('KeyE', 'e', 69);
+  await waitFor('starter car vacated after E', async () => !(await probe()).driving.occupied);
+  assert.ok(separation(await probe(), (await probe()).driving) > 1.0);
+  await pause();
+
+  // The right lane of Krasny Prospekt has a straight run over the z = -256 seam.
+  const road = await readAsset('world/p2/driving.json');
+  const segment = road.edges.find(({ id }) => id === '173152688/1/1').rightLanePoints;
+  const [[ax, az], [bx, bz]] = segment;
+  const z = -cellSize + 7;
+  const x = ax + (bx - ax) * (z - az) / (bz - az);
+  const yaw = Math.atan2(bx - ax, bz - az);
+  const cellAt = (car) => `c${Math.floor(car.x / cellSize)}_${Math.floor(car.z / cellSize)}`;
+  const approach = { ...occupied.snapshot.driving, x, z, yaw, speed: 0 };
+  await importFile(await writeSave('krasny-prospekt-seam', {
+    ...occupied.snapshot, x, z, yaw, cameraYaw: yaw, driving: approach,
+  }));
+  const firstCell = cellAt(approach);
+  await waitFor('approach cell active', async () => (await probe()).grid.center === firstCell);
+  const crossed = await holdKey('KeyW', 'w', 87, () => waitFor('P2 seam crossed under W', async () => {
+    const { driving, grid } = await probe();
+    return driving.occupied && driving.z < -cellSize - 1 && grid.center === cellAt(driving) &&
+      grid.center !== firstCell && grid;
+  }, 45000));
+  console.log(`Passed P2 starter car, controls, portable car save and seam ${firstCell} → ${crossed.center}`);
+}
+
+async function checkPassenger({ probe, begin, key, pause, save, writeSave, importFile, reset }) {
+  const { bus } = await readAsset('world/p3/transit.json');
+  const [[startX, startZ], [endX, endZ]] = bus.stops.map(({ boarding }) => boarding);
+  await begin();
+  await pause();
+  const opening = (await save()).snapshot;
+  // Start close to the marked curb with the route clock at the beginning of its public dwell.
+  await importFile(await writeSave('bus-8-curb', {
+    ...opening, x: startX, z: startZ, passenger: { ...opening.passenger, clock: 0 },
+  }));
+  await key('KeyE', 'e', 69);
+  await waitFor('bus boarding after E', async () => {
+    const { passenger } = await probe();
+    return passenger.zone === 'onboard' && passenger.mode === 'bus' && passenger.routeId === bus.id;
+  });
+  await waitFor('ride underway', async () => (await probe()).passenger.elapsed > 1.5, 90000);
+  await key('KeyE', 'e', 69);
+  await waitFor('stop requested after E', async () => (await probe()).passenger.stopRequested);
+  await pause();
+  const riding = await save();
+  assert.ok(riding.snapshot.passenger.elapsed > 0 && riding.snapshot.passenger.elapsed < bus.travelSeconds);
+  assert.equal(riding.snapshot.passenger.routeId, bus.id);
+
+  await reset();
+  await importFile(riding.filename);
+  const resumed = (await probe()).passenger;
+  assert.equal(resumed.zone, 'onboard');
+  assert.equal(resumed.mode, 'bus');
+  assert.equal(resumed.routeId, bus.id);
+  assert.equal(resumed.stopRequested, true);
+  assert.ok(Math.abs(resumed.elapsed - riding.snapshot.passenger.elapsed) < 1);
+  await waitFor('bus arrives at destination', async () => {
+    const { passenger } = await probe();
+    return passenger.zone === 'arrived' && passenger.station === 1;
+  }, 240000);
+  await key('KeyE', 'e', 69);
+  await waitFor('bus exit after E', async () => {
+    const state = await probe();
+    return state.passenger.zone === 'street' && separation(state, { x: endX, z: endZ }) < 0.5;
+  });
+  console.log(`Passed P3 bus ${bus.route}, stop request, portable passenger resume and arrival exit`);
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

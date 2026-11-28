@@ -1,0 +1,56 @@
+require('./local-admission.cjs')('browser-smoke');
+const fs=require('node:fs');
+const path=require('node:path');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const assert=require('node:assert/strict');
+const target=new URL(process.argv[2] || 'http://localhost:5173/');
+target.searchParams.set('lab','1');
+const url=target.href;
+fs.mkdirSync('local/qa',{recursive:true});
+const dir=path.resolve('local/screenshots/game');fs.mkdirSync(dir,{recursive:true});
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROME_BIN || undefined,headless:true,args:['--no-first-run','--disable-extensions','--enable-gpu','--use-angle=d3d11','--disable-dev-shm-usage']});
+ try{
+  const ctx=await browser.newContext({viewport:{width:1280,height:720},acceptDownloads:true,locale:'en-US'});
+  const page=await ctx.newPage(),errors=[],files=[];
+  page.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.message)});
+  page.on('console',e=>{if(e.type()==='error')console.log('console',e.text())});
+  page.on('requestfailed',r=>console.log('request failed',r.url()));
+  page.on('response',r=>{if(r.status()>=400)console.log('http',r.status(),r.url());files.push(r.status())});
+  const before=Date.now();await page.goto(url,{waitUntil:'domcontentloaded',timeout:45000});
+  await page.waitForFunction(()=>typeof window.nskProbe==='function'||!document.querySelector('#start').disabled,null,{timeout:45000});
+  console.log('load',Date.now()-before,await page.locator('#status').innerText());
+  assert.equal(await page.evaluate(()=>typeof window.nskProbe),'function');
+  await page.waitForTimeout(250);
+  await page.screenshot({path:path.join(dir,'01-title.png'),timeout:30000});
+  const probe=()=>page.evaluate(()=>window.nskProbe());
+  const initial=await probe();assert.equal(initial.locale,'ru');await page.locator('#start').click();await page.waitForTimeout(350);
+  console.log('start',await probe());
+  await page.screenshot({path:path.join(dir,'02-lenin-square.png'),timeout:30000});
+  const gl=await page.evaluate(()=>{const el=document.querySelector('#world'),g=el.getContext('webgl2');if(!g)return '?';const info=g.getExtension('WEBGL_debug_renderer_info');return info?g.getParameter(info.UNMASKED_RENDERER_WEBGL):g.getParameter(g.RENDERER)});
+  console.log('gpu',gl);
+  await page.keyboard.down('w');await page.keyboard.down('Shift');await page.waitForTimeout(1700);await page.keyboard.up('Shift');await page.keyboard.up('w');
+  const walk=await probe();assert.ok(Math.hypot(walk.x-initial.x,walk.z-initial.z)>.4);
+  await page.keyboard.press('m');await page.waitForTimeout(100);assert.equal((await probe()).overlay,'atlas');
+  await page.screenshot({path:path.join(dir,'03-square-map.png'),timeout:30000});
+  await page.locator('#stops button').nth(2).click();await page.keyboard.press('Escape');await page.waitForTimeout(170);
+  assert.equal((await probe()).phase,'pause');
+  await page.locator('#lang').click();
+  const captured=await probe();const waiting=page.waitForEvent('download');await page.locator('#save').click();
+  const dl=await waiting;const dest=path.resolve('local/qa/real-walk.nsk-save.json');await dl.saveAs(dest);
+  const save=JSON.parse(fs.readFileSync(dest));assert.equal(save.x,captured.x);assert.equal(save.locale,'en');
+  console.log('file',dl.suggestedFilename(),save);
+  await page.reload();await page.waitForFunction(()=>typeof window.nskProbe==='function');await page.locator('#start').click();await page.waitForTimeout(100);assert.equal((await probe()).x,save.x);
+  await page.keyboard.press('Escape');
+  await page.locator('#file').setInputFiles({name:'broken.json',mimeType:'application/json',buffer:Buffer.from('{')});await page.waitForTimeout(100);
+  assert.match(await page.locator('#status').innerText(),/damaged/);assert.equal((await probe()).x,save.x);
+  // Clear this test profile: prove file loading without an existing game slot.
+  await page.evaluate(()=>new Promise((res,rej)=>{const r=indexedDB.deleteDatabase('novosibirsk-world-saves');r.onsuccess=res;r.onerror=rej}));
+  await page.reload();await page.waitForFunction(()=>typeof window.nskProbe==='function');
+  assert.equal((await probe()).x,initial.x);
+  await page.locator('#file').setInputFiles(dest);await page.locator('#apply').click();await page.waitForFunction(()=>window.nskProbe().phase==='walk');
+  const restored=await probe();assert.equal(restored.x,save.x);assert.equal(restored.z,save.z);assert.equal(restored.locale,'en');
+  console.log('results',JSON.stringify({initial,walk,restored,gpu:gl,errors,httpErrors:files.filter(c=>c>=400)}));
+  assert.deepEqual(errors,[]);assert.ok(files.every(c=>c<400));
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

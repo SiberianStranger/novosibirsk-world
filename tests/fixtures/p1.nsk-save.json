@@ -1,0 +1,14 @@
+{
+  "format": "novosibirsk-world.save",
+  "schemaVersion": 1,
+  "rulesVersion": 1,
+  "worldRelease": "p1-test-world",
+  "savedAt": "2026-11-28T00:00:00.000Z",
+  "tick": 125,
+  "x": -4.125,
+  "z": 8.625,
+  "yaw": -2.75,
+  "cameraYaw": 2.875,
+  "cameraPitch": 0.375,
+  "locale": "ru"
+}

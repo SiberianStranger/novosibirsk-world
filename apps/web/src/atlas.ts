@@ -1,0 +1,132 @@
+import { goal, type PlaceId, type Square, type Point } from '../../../packages/world/area';
+import type { PassengerPresentation } from '../../../packages/simulation/passenger';
+export const places: PlaceId[] = ['monument', 'novat', 'metro'];
+export type MapMarker = { id: string; point: Point; label: string };
+type MarkerPose = { x: number; z: number; yaw: number };
+export const names = {
+  ru: { monument: 'Памятник Ленину', novat: 'Оперный театр', metro: 'Вход № 2 в метро' },
+  en: { monument: 'Lenin Monument', novat: 'Opera House', metro: 'Metro entrance 2' },
+};
+export function paintMap(
+  canvas: HTMLCanvasElement,
+  world: Square,
+  p: MarkerPose,
+  wide: boolean,
+  selected: string | null,
+  zoom = 1,
+  markers: readonly MapMarker[] = places.map((id) => ({ id, point: goal(world, id), label: names.ru[id] })),
+) {
+  const c = canvas.getContext('2d');
+  if (!c) return;
+  const W = canvas.width,
+    H = canvas.height;
+  const b = world.bounds,
+    baseScale = wide ? Math.min((W - 34) / (b.maxX - b.minX), (H - 28) / (b.maxZ - b.minZ)) : 1.28;
+  const cx = wide ? (b.minX + b.maxX) / 2 : p.x,
+    cz = wide ? (b.minZ + b.maxZ) / 2 : p.z;
+  const scale = baseScale * zoom;
+  const playerX = (p.x - cx) * baseScale + W / 2,
+    playerY = (p.z - cz) * baseScale + H / 2;
+  const xy = ([x, z]: Point): Point => [(x - p.x) * scale + playerX, (z - p.z) * scale + playerY];
+  const line = (points: Point[], close = false) => {
+    points.forEach((v, i) => {
+      const [x, y] = xy(v);
+      if (i) c.lineTo(x, y);
+      else c.moveTo(x, y);
+    });
+    if (close) c.closePath();
+  };
+  c.fillStyle = '#29332e';
+  c.fillRect(0, 0, W, H);
+  for (const s of world.surfaces) {
+    c.fillStyle = ['wood', 'grass', 'park'].includes(s.kind) ? '#405545' : '#38403a';
+    c.beginPath();
+    for (const r of s.rings) line(r, true);
+    c.fill('evenodd');
+  }
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  for (const ways of [world.paths, world.roads])
+    for (const way of ways) {
+      c.strokeStyle = ways === world.roads ? '#7a8173' : '#667260';
+      c.lineWidth = Math.max(1, way.width * scale * 0.88);
+      c.beginPath();
+      line(way.points);
+      c.stroke();
+    }
+  for (const building of world.buildings) {
+    c.fillStyle = '#545f56';
+    c.strokeStyle = '#657064';
+    c.lineWidth = 0.7;
+    c.beginPath();
+    for (const r of building.rings) line(r, true);
+    c.fill('evenodd');
+    c.stroke();
+  }
+  for (const [i, { id, point }] of markers.entries()) {
+    const [x, y] = xy(point);
+    c.fillStyle = id === selected ? '#eade8a' : '#cad3bb';
+    c.beginPath();
+    c.arc(x, y, wide ? 8 : 4, 0, Math.PI * 2);
+    c.fill();
+    if (wide) {
+      c.fillStyle = '#27322f';
+      c.font = 'bold 10px sans-serif';
+      c.textAlign = 'center';
+      c.fillText(String(i + 1), x, y + 3.5);
+    }
+  }
+  const [x, y] = xy([p.x, p.z]);
+  paintPlayer(c, x, y, p.yaw);
+  c.fillStyle = '#efefe0';
+  c.font = 'bold 12px sans-serif';
+  c.textAlign = 'right';
+  c.fillText('N ↑', W - 9, 18);
+}
+
+export function paintInteriorMap(canvas: HTMLCanvasElement, passenger: PassengerPresentation, zoom: number) {
+  const c = canvas.getContext('2d');
+  if (!c) return;
+  const { width, height } = canvas;
+  const p = passenger.state, station = passenger.scene === 'station', bus = passenger.scene === 'bus';
+  const scale = Math.min(width / (station ? 12 : 5), height / (station ? 38 : bus ? 9 : 16));
+  const centerZ = station ? 17.5 : 0;
+  const x = (value: number) => width / 2 - (p.x + (value - p.x) * zoom) * scale;
+  const y = (value: number) => height / 2 + (centerZ - p.z - (value - p.z) * zoom) * scale;
+  const floor = (left: number, right: number, from: number, to: number) =>
+    c.fillRect(x(right), y(to), x(left) - x(right), y(from) - y(to));
+  c.fillStyle = '#29332e';
+  c.fillRect(0, 0, width, height);
+  c.fillStyle = '#667260';
+  if (station) {
+    floor(-1.27, 1.27, 0.2, 15);
+    floor(-4.25, 4.25, 15, 34.8);
+    c.fillStyle = '#eade8a';
+    if (p.station === 0) floor(2.7, 3.5, 25.35, 26.25);
+    floor(-0.6, 0.6, 0.2, 0.65);
+  } else {
+    floor(-1.1, 1.1, bus ? -3.45 : -6.7, bus ? 3.4 : 6.7);
+    c.fillStyle = passenger.doorsOpen ? '#eade8a' : '#8a8b77';
+    floor(0.85, 1.1, -1.42, 1.42);
+  }
+  paintPlayer(c, x(p.x), y(p.z), Math.PI + p.yaw);
+}
+
+function paintPlayer(c: CanvasRenderingContext2D, x: number, y: number, yaw: number) {
+  c.save();
+  c.translate(x, y);
+  // The marker follows the body even while the camera orbits independently.
+  c.rotate(Math.PI - yaw);
+  c.fillStyle = '#fff3b6';
+  c.strokeStyle = '#172b23';
+  c.lineWidth = 2;
+  c.beginPath();
+  c.moveTo(0, -10);
+  c.lineTo(6, 7);
+  c.lineTo(0, 4);
+  c.lineTo(-6, 7);
+  c.closePath();
+  c.fill();
+  c.stroke();
+  c.restore();
+}

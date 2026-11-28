@@ -2,3 +2,4 @@
 *.png binary
 *.glb binary
 *.ktx2 binary
+*.tsv whitespace=-blank-at-eol

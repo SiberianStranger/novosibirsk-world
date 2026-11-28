@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "central-transit-p3",
+  "crs": "EPSG:32644",
+  "origin": {"easting": 622720, "northing": 6099712},
+  "transit": "transit.json",
+  "streetPockets": [
+    {
+      "id": "metro-krasnyi-6",
+      "url": "metro-krasnyi-6.json",
+      "bounds": {"minX": -256, "minZ": -1408, "maxX": 0, "maxZ": -1152},
+      "streetExit": [-148.43, -1258.94],
+      "streetSpawn": [-148.09, -1256.19],
+      "exitOsmId": "node/775791497",
+      "sha256": "df14d28d8d667411d4d48a12796c850b72f3646274ef3be704a4b9439c0d086c"
+    }
+  ],
+  "attribution": "attribution.md"
+}

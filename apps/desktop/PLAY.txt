@@ -1,0 +1,16 @@
+NOVOSIBIRSK 1:1 / SIBERIAN KINO
+
+Windows 10/11, x64
+
+Unpack the entire ZIP into a local folder. Open SiberianKino.exe from the
+extracted folder. The game loads its world from this folder and can run
+without an internet connection. WebView2 and .NET are included.
+
+Press Esc to save your progress to a file or load an existing save. The
+same save file can be opened in the web game on a compatible world release.
+The game also stores a local browser profile in %LOCALAPPDATA%\SiberianKino.
+
+This package includes Microsoft Edge WebView2 and Microsoft Defender
+SmartScreen. Microsoft describes their data practices at
+https://learn.microsoft.com/microsoft-edge/webview2/concepts/data-privacy
+and https://aka.ms/privacy.

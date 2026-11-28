@@ -1,0 +1,655 @@
+import * as T from 'three';
+import { loadStreamedSquare, type DistrictZone } from '../world/streamed-square';
+import { makeDistrictDetail, setDistrictDetailVisibility } from './district-detail';
+import { makePlazaLandscape } from './plaza-landscape';
+import { preloadFir, makeFir } from './conifers';
+import { createMaturePedestrian } from './mature-pedestrian';
+import { createDrivableCar } from './drivable-car';
+import { createPassengerScene } from './passenger-scene';
+import type { DrivingSnapshot, DrivingObstacle } from '../simulation/driving';
+import type { PassengerPresentation, PassengerNetwork } from '../simulation/passenger';
+
+type District = Awaited<ReturnType<typeof loadStreamedSquare>>;
+interface CityOptions { district: District; pocket: StreetMap; network: PassengerNetwork }
+interface Activity {
+  driving: DrivingSnapshot; steer: number; brake: number;
+  passenger: PassengerPresentation; pocket: boolean; grid: DistrictZone;
+}
+
+import type { SurveyView } from '../world/survey';
+import { jumpHeight, type Walker } from '../simulation/walk';
+import { makeOpera, makeMonument } from './landmarks';
+import { makeStreetProps } from './street-props';
+import { createPedestrian } from './pedestrian';
+import {
+  OPERA_ID,
+  insideSurface,
+  polyBounds,
+  StreetMap,
+  type Point,
+  type Surface,
+  type Square,
+  type Way,
+} from '../world/area';
+
+const UP = new T.Vector3(0, 1, 0);
+function rng(seed: number) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+function photo(loader: T.TextureLoader, name: string, repeat = false) {
+  const tex = loader.load(import.meta.env.BASE_URL + 'scenery/' + name);
+  tex.colorSpace = T.SRGBColorSpace;
+  if (repeat) {
+    tex.wrapS = tex.wrapT = T.RepeatWrapping;
+    tex.anisotropy = 4;
+  }
+  return tex;
+}
+class Batch {
+  positions: number[] = [];
+  uv: number[] = [];
+  constructor(public material: T.Material) {}
+  tri(a: number[], b: number[], c: number[], u: number[], v: number[], w: number[]) {
+    this.positions.push(...a, ...b, ...c);
+    this.uv.push(...u, ...v, ...w);
+  }
+  quad(a: number[], b: number[], c: number[], d: number[], width: number, height: number) {
+    this.tri(a, b, c, [0, 0], [width, 0], [width, height]);
+    this.tri(a, c, d, [0, 0], [width, height], [0, height]);
+  }
+  finish(group: T.Group, shadow = false) {
+    if (!this.positions.length) return;
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(this.positions, 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(this.uv, 2));
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    const mesh = new T.Mesh(g, this.material);
+    mesh.receiveShadow = true;
+    mesh.castShadow = shadow;
+    group.add(mesh);
+    this.positions = [];
+    this.uv = [];
+  }
+}
+function flat(batch: Batch, rings: Point[][], y: number, scale: number) {
+  const loops = rings.map((r) =>
+    r
+      .filter((p, i) => i === 0 || p[0] !== r[i - 1][0] || p[1] !== r[i - 1][1])
+      .map((p) => new T.Vector2(...p)),
+  );
+  for (const r of loops) if (r.length > 2 && r[0].equals(r[r.length - 1])) r.pop();
+  const triangles = T.ShapeUtils.triangulateShape(loops[0], loops.slice(1));
+  const pts = loops.flat();
+  for (const indices of triangles) {
+    const [a, b, c] = indices.map((i) => pts[i]);
+    const [p, q] = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0 ? [c, b] : [b, c];
+    batch.tri(
+      [a.x, y, a.y],
+      [p.x, y, p.y],
+      [q.x, y, q.y],
+      [a.x / scale, a.y / scale],
+      [p.x / scale, p.y / scale],
+      [q.x / scale, q.y / scale],
+    );
+  }
+}
+function stripe(batch: Batch, a: Point, b: Point, width: number, y: number) {
+  const dx = b[0] - a[0],
+    dz = b[1] - a[1],
+    length = Math.hypot(dx, dz);
+  if (length < 0.01) return;
+  const x = ((-dz / length) * width) / 2,
+    z = ((dx / length) * width) / 2;
+  flat(
+    batch,
+    [
+      [
+        [a[0] + x, a[1] + z],
+        [b[0] + x, b[1] + z],
+        [b[0] - x, b[1] - z],
+        [a[0] - x, a[1] - z],
+      ],
+    ],
+    y,
+    3,
+  );
+}
+function drawWay(batch: Batch, way: Way, y: number, extra = 0) {
+  for (let i = 1; i < way.points.length; i++)
+    stripe(batch, way.points[i - 1], way.points[i], way.width + extra, y);
+  // Square joints fill the small wedges between adjoining strips.
+  for (const [x, z] of way.points.slice(1, -1)) {
+    const r = (way.width + extra) * 0.5;
+    const joint: Point[] = Array.from({ length: 10 }, (_, i) => [
+      x + r * Math.cos((i * Math.PI) / 5),
+      z + r * Math.sin((i * Math.PI) / 5),
+    ]);
+    flat(batch, [joint], y, 3);
+  }
+}
+function facade(seed: number, base: string): T.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const random = rng(seed);
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 16000; i++) {
+    ctx.fillStyle = random() > 0.48 ? 'rgba(252,246,218,.09)' : 'rgba(61,48,36,.09)';
+    ctx.fillRect(random() * 512, random() * 256, 1 + random() * 3, 1);
+  }
+  for (let floor = 0; floor < 2; floor++) {
+    const y = floor * 128;
+    ctx.fillStyle = '#d3cbbb';
+    ctx.fillRect(0, y + 119, 512, 3);
+    ctx.fillStyle = 'rgba(57,54,52,.45)';
+    ctx.fillRect(0, y + 122, 512, 3);
+    for (let bay = 0; bay < 4; bay++) {
+      const x = bay * 128 + 28;
+      ctx.fillStyle = 'rgba(55,45,35,.30)';
+      ctx.fillRect(x - 4, y + 20, 70, 88);
+      ctx.fillStyle = '#d9d3c5';
+      ctx.fillRect(x - 6, y + 15, 70, 88);
+      const g = ctx.createLinearGradient(x, y + 22, x + 13, y + 99);
+      g.addColorStop(0, '#374d59');
+      g.addColorStop(0.48, '#74909b');
+      g.addColorStop(0.56, '#5c7177');
+      g.addColorStop(1, random() > 0.5 ? '#34474b' : '#7d8079');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y + 22, 58, 73);
+      ctx.fillStyle = random() > 0.5 ? '#bbb8ad' : '#e0d6bc';
+      ctx.fillRect(x + 27, y + 22, 3, 73);
+      ctx.fillRect(x, y + 44, 58, 3);
+      ctx.fillStyle = '#5e625c';
+      ctx.fillRect(x - 6, y + 100, 70, 3);
+    }
+  }
+  const t = new T.CanvasTexture(c);
+  t.wrapS = t.wrapT = T.RepeatWrapping;
+  t.colorSpace = T.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+function addBuildings(group: T.Group, world: Square, loader: T.TextureLoader, replacements: ReadonlySet<string> = new Set()) {
+  const brick = new Batch(
+    new T.MeshLambertMaterial({ map: photo(loader, 'nsk-brick.webp', true), side: T.DoubleSide }),
+  );
+  const walls = ['#c6ad87', '#c1bbaa', '#ae8672', '#bcc0bc', '#cbae92'].map(
+    (col, i) => new Batch(new T.MeshLambertMaterial({ map: facade(i + 729, col), side: T.DoubleSide })),
+  );
+  const roofs = new Batch(new T.MeshLambertMaterial({ color: 0x858982, side: T.DoubleSide }));
+  const trim = new Batch(new T.MeshLambertMaterial({ color: 0xbfb8a8, side: T.DoubleSide }));
+  const theatre = world.buildings.find((building) => building.id === OPERA_ID);
+  for (const [index, b] of world.buildings.entries()) {
+    // The OSM footprint also contains distinct building:part records for the
+    // drum and fly tower. The bespoke theatre supplies their façades and roofs.
+    if (
+      replacements.has(b.id) || b.id === OPERA_ID ||
+      (theatre &&
+        b.rings[0].filter((point) => insideSurface(...point, theatre)).length > b.rings[0].length * 0.5)
+    )
+      continue;
+    const h = b.height,
+      low = b.baseHeight;
+    const target = walls[index % walls.length];
+    for (const ring of b.rings)
+      for (let i = 1; i < ring.length; i++) {
+        const [ax, az] = ring[i - 1],
+          [bx, bz] = ring[i];
+        const len = Math.hypot(bx - ax, bz - az);
+        const plinth = (b.kind === 'garage' || index % 5 === 2) && low === 0 ? Math.min(0.82, h) : low;
+        if (plinth > low)
+          brick.quad(
+            [ax, low, az],
+            [bx, low, bz],
+            [bx, plinth, bz],
+            [ax, plinth, az],
+            len / 2.6,
+            (plinth - low) / 2.6,
+          );
+        target.quad(
+          [ax, plinth, az],
+          [bx, plinth, bz],
+          [bx, h, bz],
+          [ax, h, az],
+          Math.max(0.25, Math.round(len / 3.15) / 4),
+          Math.max(0.5, (h - low) / 6.4),
+        );
+        trim.quad([ax, h - 0.35, az], [bx, h - 0.35, bz], [bx, h + 0.16, bz], [ax, h + 0.16, az], 1, 1);
+      }
+    flat(roofs, b.rings, h + 0.17, 4);
+  }
+  for (const b of [...walls, roofs, trim, brick]) b.finish(group, true);
+}
+function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
+  const mat = (color: number, map?: T.Texture) =>
+    new T.MeshLambertMaterial({ color, map: map ?? null, side: T.DoubleSide });
+  const grass = photo(loader, 'grass.jpg', true),
+    asphalt = photo(loader, 'asphalt.jpg', true);
+  const squareStone = photo(loader, 'square-stone.jpg', true);
+  const core = new Batch(mat(0xe0dbd0, squareStone)),
+    garden = new Batch(mat(0xb2c68a, grass)),
+    woodland = new Batch(mat(0x94ac76, grass));
+  const yard = new Batch(mat(0xf0ede4, squareStone)),
+    parked = new Batch(mat(0xa6a6a1, asphalt)),
+    street = new Batch(mat(0xbbbcb9, asphalt)),
+    curb = new Batch(mat(0xcfc6ad)),
+    walk = new Batch(mat(0xf0ede4, squareStone)),
+    paint = new Batch(mat(0xd8d4c0));
+  const b = world.bounds;
+  flat(
+    core,
+    [
+      [
+        [b.minX - 1800, b.minZ - 1800],
+        [b.minX - 1800, b.maxZ + 1800],
+        [b.maxX + 1800, b.maxZ + 1800],
+        [b.maxX + 1800, b.minZ - 1800],
+      ],
+    ],
+    -0.05,
+    3.1,
+  );
+  const sorted = [...world.surfaces].sort(
+    (a, b) =>
+      ['park', 'wood', 'grass', 'parking', 'paving', 'memorial'].indexOf(a.kind) -
+      ['park', 'wood', 'grass', 'parking', 'paving', 'memorial'].indexOf(b.kind),
+  );
+  for (const s of sorted) {
+    const batches: Record<string, [Batch, number, number]> = {
+      park: [garden, 0.002, 2.2],
+      wood: [woodland, 0.012, 2],
+      grass: [garden, 0.023, 2.2],
+      parking: [parked, 0.029, 3],
+      paving: [yard, 0.035, 3.1],
+    };
+    const cfg = batches[s.kind];
+    if (cfg) flat(cfg[0], s.rings, cfg[1], cfg[2]);
+  }
+  for (const way of world.roads) {
+    if ((way.layer ?? 0) < 0) continue;
+    drawWay(curb, way, 0.043, 0.44);
+    drawWay(street, way, 0.052);
+    if (!['primary', 'secondary', 'tertiary'].includes(way.kind)) continue;
+    for (let i = 1; i < way.points.length; i++) {
+      const a = way.points[i - 1],
+        b = way.points[i],
+        dx = b[0] - a[0],
+        dz = b[1] - a[1],
+        len = Math.hypot(dx, dz);
+      for (let t = 2; t < len - 4; t += 10)
+        stripe(
+          paint,
+          [a[0] + (dx * t) / len, a[1] + (dz * t) / len],
+          [a[0] + (dx * (t + 3)) / len, a[1] + (dz * (t + 3)) / len],
+          0.13,
+          0.067,
+        );
+    }
+  }
+  for (const p of world.paths) if ((p.layer ?? 0) >= 0) drawWay(walk, p, 0.074);
+  for (const bucket of [core, garden, woodland, yard, parked, street, curb, walk, paint])
+    bucket.finish(group);
+}
+function shadeTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d')!,
+    g = ctx.createRadialGradient(64, 64, 5, 64, 64, 64);
+  g.addColorStop(0, 'rgba(26,34,28,.50)');
+  g.addColorStop(0.56, 'rgba(29,38,33,.32)');
+  g.addColorStop(1, 'rgba(41,44,35,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  return new T.CanvasTexture(c);
+}
+function trees(group: T.Group, world: Square, map: StreetMap, loader: T.TextureLoader) {
+  const random = rng(44132),
+    chosen: { x: number; z: number; h: number; variant: number }[] = [];
+  const wood = world.surfaces.filter(
+    (s) => s.kind === 'wood' || s.kind === 'grass' || s.kind === 'park',
+  );
+  const hardscape = world.surfaces.filter((s) => ['paving', 'parking', 'memorial'].includes(s.kind));
+  const noTrees = (x: number, z: number) =>
+    hardscape.some((s) => insideSurface(x, z, s)) ||
+    world.paths.some((p) =>
+      p.points.some((v, i) => i > 0 && distanceTo(x, z, p.points[i - 1], v) < p.width * 0.5 + 1.3),
+    ) ||
+    world.roads.some((p) =>
+      p.points.some((v, i) => i > 0 && distanceTo(x, z, p.points[i - 1], v) < p.width * 0.5 + 2),
+    );
+  for (const s of wood) {
+    const b = polyBounds(s.rings[0]),
+      spacing = s.kind === 'wood' ? 8 : s.kind === 'grass' ? 14 : 20;
+    for (let x = b.minX + 2; x < b.maxX; x += spacing)
+      for (let z = b.minZ + 2; z < b.maxZ; z += spacing) {
+        const px = x + random() * spacing * 0.9,
+          pz = z + random() * spacing * 0.9;
+        if (
+          s.kind === 'park' &&
+          world.surfaces.some((other) => other.kind === 'wood' && insideSurface(px, pz, other))
+        )
+          continue;
+        if (!insideSurface(px, pz, s) || !map.open(px, pz, 1.2) || noTrees(px, pz)) continue;
+        if (chosen.some((q) => (px - q.x) ** 2 + (pz - q.z) ** 2 < 21)) continue;
+        chosen.push({ x: px, z: pz, h: 7 + random() * 7, variant: random() > 0.53 ? 1 : 0 });
+      }
+  }
+  const dummy = new T.Object3D(),
+    plane = new T.PlaneGeometry(1, 1);
+  plane.translate(0, 0.5, 0);
+  const shadeMat = new T.MeshBasicMaterial({
+    color: 0x182119,
+    map: shadeTexture(),
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+  const shadows = new T.InstancedMesh(new T.PlaneGeometry(1, 1), shadeMat, chosen.length);
+  chosen.forEach((p, i) => {
+    dummy.position.set(p.x + p.h * 0.2, 0.09, p.z - p.h * 0.15);
+    dummy.rotation.set(-Math.PI / 2, 0, 0.4);
+    dummy.scale.set(p.h * 0.98, p.h * 0.63, 1);
+    dummy.updateMatrix();
+    shadows.setMatrixAt(i, dummy.matrix);
+  });
+  group.add(shadows);
+  return [0, 1].map((v) => {
+    const pts = chosen.filter((p) => p.variant === v);
+    const mat = new T.MeshBasicMaterial({
+      map: photo(loader, 'tree-' + (v + 1) + '.png'),
+      alphaTest: 0.38,
+      side: T.DoubleSide,
+      color: 0xe5e4cb,
+    });
+    const mesh = new T.InstancedMesh(plane, mat, pts.length);
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    pts.forEach((p, i) => mesh.setColorAt(i, new T.Color().setScalar(0.82 + random() * 0.18)));
+    let prev = Infinity;
+    return (yaw: number) => {
+      if (Math.abs(prev - yaw) < 0.018) return;
+      prev = yaw;
+      pts.forEach((p, i) => {
+        dummy.position.set(p.x, 0.08, p.z);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(p.h * 0.91, p.h, 1);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    };
+  });
+}
+function distanceTo(x: number, z: number, a: Point, b: Point) {
+  const dx = b[0] - a[0],
+    dz = b[1] - a[1];
+  const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz);
+}
+export async function createSquare(
+  canvas: HTMLCanvasElement,
+  map: StreetMap,
+  survey: SurveyView | null,
+  options: CityOptions,
+) {
+  const world = map.data,
+    scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(56, 1, 0.15, 1400);
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+  renderer.setClearColor(0xbacbd3);
+  const manager = new T.LoadingManager(),
+    loader = new T.TextureLoader(manager);
+  let ready: () => void = () => {},
+    fail: (e: Error) => void = () => {};
+  const texturesReady = new Promise<void>((ok, no) => {
+    ready = ok;
+    fail = no;
+  });
+  manager.onLoad = ready;
+  manager.onError = (url) => fail(new Error('Texture: ' + url));
+  const sky = photo(loader, 'sky.jpg');
+  sky.mapping = T.EquirectangularReflectionMapping;
+  scene.background = sky;
+  scene.backgroundIntensity = 1.04;
+  scene.fog = new T.FogExp2(0xc8d5d4, 0.0019);
+  scene.add(new T.HemisphereLight(0xe5f2ff, 0xb8a992, 1.65));
+  const sun = new T.DirectionalLight(0xffe1b2, 2.05);
+  sun.position.set(-45, 115, -52);
+  sun.target.position.set(150, 0, -130);
+  scene.add(sun, sun.target);
+  sun.castShadow = true;
+  Object.assign(sun.shadow.camera, {
+    left: -198,
+    right: 198,
+    top: 174,
+    bottom: -174,
+    near: 1,
+    far: 530,
+  });
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.bias = -0.00055;
+  sun.shadow.normalBias = 0.08;
+  const root = new T.Group();
+  scene.add(root);
+  addGround(root, world, loader);
+  const detail = makeDistrictDetail(world);
+  root.add(detail.root, makePlazaLandscape(world));
+  addBuildings(root, world, loader, detail.replacedIds);
+  const pocketRoot = new T.Group();
+  addGround(pocketRoot, options.pocket.data, loader);
+  addBuildings(pocketRoot, options.pocket.data, loader);
+  pocketRoot.visible = false;
+  scene.add(pocketRoot);
+  const transport = createPassengerScene(options.network);
+  const car = createDrivableCar();
+  scene.add(transport.root);
+  root.add(car.root);
+  const parked = (options.district.manifest as typeof options.district.manifest & {
+    starterCar: {position: Point; headingDeg: number}
+  }).starterCar;
+  car.update({x:parked.position[0],z:parked.position[1],yaw:Math.PI - parked.headingDeg*Math.PI/180,speed:0});
+  const opera = makeOpera();
+  opera.position.set(288.6633, 0.08, -155.0322);
+  opera.rotation.y = 0.154;
+  root.add(opera);
+  const monument = makeMonument();
+  monument.position.set(78.2491, 0.08, -115.3351);
+  monument.rotation.y = 0.176;
+  root.add(monument);
+  for (const g of [opera, monument])
+    g.traverse((o) => {
+      if (o instanceof T.Mesh) {
+        o.receiveShadow = true;
+        o.castShadow = true;
+      }
+    });
+  const foliage = trees(root, world, map, loader);
+  const props = makeStreetProps(world);
+  root.add(props.root);
+  const [actor, firPack] = await Promise.all([createPedestrian(0), preloadFir(), texturesReady]);
+  // Small conifer groups on the two street-side lawns, verified against the overhead view.
+  // Placement of individual stems is approximate; the open central walk stays clear.
+  const firSites: [number,number,number][] = [
+    [48,-171,6.1], [53,-180,5.2], [52,-188,6.5], [55,-194,5.1],
+    [71,-76,6.4], [76,-67,5.8], [72,-61,6.0], [80,-52,5.4]
+  ];
+  for (const [x,z,height] of firSites) {
+    if (map.ground(x,z)!=='grass' || !map.open(x,z,1.6)) continue;
+    const tree = makeFir(firPack, height);
+    tree.position.set(x,.08,z); tree.rotation.y=(x+z)*.71;root.add(tree);
+  }
+  scene.add(actor.root);
+  const shadowMat = new T.MeshBasicMaterial({
+    color: 0x182119,
+    map: shadeTexture(),
+    transparent: true,
+    depthWrite: false,
+  });
+  const blob = new T.Mesh(new T.PlaneGeometry(1.35, 0.92), shadowMat);
+  blob.rotation.x = -Math.PI / 2;
+  scene.add(blob);
+  const routes = world.paths.filter(
+    (p) =>
+      p.points.length >= 2 &&
+      (p.layer ?? 0) >= 0 &&
+      p.kind !== 'steps' &&
+      p.points.some((v) => Math.hypot(v[0] - 108, v[1] + 135) < 125),
+  );
+  const walkers: {
+    actor: Awaited<ReturnType<typeof createPedestrian>>;
+    a: Point;
+    b: Point;
+    t: number;
+    dir: number;
+    speed: number;
+  }[] = [];
+  for (const [i, way] of routes
+    .filter((_, i) => i % 5 === 0)
+    .slice(0, 9)
+    .entries()) {
+    const a = way.points[0],
+      b = way.points[1];
+    if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 5) continue;
+    const npc = await createPedestrian(i + 1);
+    root.add(npc.root);
+    walkers.push({ actor: npc, a, b, t: (i * 0.31) % 1, dir: 1, speed: 0.83 + i * 0.06 });
+  }
+  const mature=await createMaturePedestrian();
+  root.add(mature.root);
+  // A real public footway from the standing plaza to the metro entrance.
+  walkers.push({actor:mature, a:[51.65,-146.35], b:[41.05,-209.86], t:.17, dir:-1, speed:1.12});
+  const look = new T.Vector3(),
+    eye = new T.Vector3(),
+    target = new T.Vector3();
+  const outdoorFog = scene.fog;
+  const underground = new T.Color(0x202728);
+  const facing = new T.Vector3();
+  let lastW = 0,
+    lastH = 0;
+  function draw(
+    p: Walker,
+    speed: number,
+    dt: number,
+    title: boolean,
+    activity?: Activity,
+  ) {
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight;
+    if (w !== lastW || h !== lastH) {
+      lastW = w;
+      lastH = h;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25, 1440 / Math.max(1, w)));
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      if (survey)
+        camera.fov = T.MathUtils.radToDeg(
+          2 * Math.atan(Math.tan(T.MathUtils.degToRad(survey.hfov) / 2) / camera.aspect),
+        );
+      camera.updateProjectionMatrix();
+    }
+    const ride = activity?.passenger;
+    const interior = !!ride && ride.scene !== 'street';
+    const pocket = !!activity?.pocket;
+    const isDriving = !!activity?.driving.occupied;
+    const activeMap = pocket ? options.pocket : map;
+    root.visible = !interior && !pocket;
+    pocketRoot.visible = !interior && pocket;
+    if(activity){
+      car.update({...activity.driving, steer:activity.steer, brake:activity.brake},dt);
+      transport.update(activity.passenger);
+      setDistrictDetailVisibility(detail,activity.grid,options.district.featureCells);
+    } else {
+      transport.root.visible=false;
+    }
+    if(ride)transport.root.visible=true;
+    scene.background = interior ? underground : sky;
+    scene.fog = interior ? null : outdoorFog;
+    actor.root.visible = !title && !isDriving;
+    blob.visible = !title && !isDriving && !interior;
+    const elevation = activeMap.elevation(p.x, p.z);
+    const airborne = jumpHeight(p);
+    actor.root.position.set(p.x, 0.09 + elevation + airborne, p.z);
+    actor.root.rotation.set(airborne * 0.23, p.yaw, 0, 'YXZ');
+    actor.update(dt, p.jumpElapsed > 0 ? 0 : speed);
+    blob.position.set(p.x, 0.105 + elevation, p.z);
+    mature.setDistance(Math.hypot(mature.root.position.x-p.x,mature.root.position.z-p.z));
+    for (const npc of walkers) {
+      const dx = npc.b[0] - npc.a[0],
+        dz = npc.b[1] - npc.a[1];
+      npc.t += (npc.dir * npc.speed * dt) / Math.hypot(dx, dz);
+      if (npc.t >= 1 || npc.t <= 0) {
+        npc.dir *= -1;
+        npc.t = Math.max(0, Math.min(1, npc.t));
+      }
+      npc.actor.root.position.set(npc.a[0] + dx * npc.t, 0.09, npc.a[1] + dz * npc.t);
+      npc.actor.root.rotation.y = Math.atan2(dx * npc.dir, dz * npc.dir);
+      npc.actor.update(dt, npc.speed);
+    }
+    const passengerView=interior && ride ? transport.getView(ride) : null;
+    if (survey) {
+      const heading = T.MathUtils.degToRad(survey.heading),
+        pitch = T.MathUtils.degToRad(survey.pitch);
+      camera.position.set(survey.x, survey.height, survey.z);
+      target
+        .set(Math.sin(heading) * Math.cos(pitch), Math.sin(pitch), -Math.cos(heading) * Math.cos(pitch))
+        .add(camera.position);
+      camera.lookAt(target);
+    } else if (passengerView) {
+      actor.root.position.copy(passengerView.actor);actor.root.rotation.set(0,passengerView.yaw,0);
+      camera.position.copy(passengerView.position);camera.lookAt(passengerView.target);
+    } else if (title) {
+      camera.position.set(12, 5.6, -146);
+      camera.lookAt(173, 9.7, -169);
+    } else {
+      look.set(p.x, 1.49 + elevation + airborne * 0.7, p.z);
+      const cp = Math.cos(p.cameraPitch),
+        sp = Math.sin(p.cameraPitch);
+      const sx = Math.sin(p.cameraYaw),
+        cz = Math.cos(p.cameraYaw);
+      const requestedArm=p.cameraDistance+(isDriving?3:0);
+      const segments = Math.ceil(requestedArm / 0.26);
+      let arm = requestedArm;
+      for (let segment = 1; segment <= segments; segment++) {
+        const t = (segment * requestedArm) / segments;
+        if (!activeMap.open(p.x - sx * t * cp, p.z - cz * t * cp, 0.24)) {
+          arm = (requestedArm * (segment - 1)) / segments;
+          break;
+        }
+      }
+      eye.set(
+        p.x - sx * arm * cp,
+        elevation + airborne * 0.7 + Math.max(0.42, 1.6 + sp * arm + (isDriving?1.65:.65)),
+        p.z - cz * arm * cp,
+      );
+      target.copy(look).addScaledVector(facing.set(sx, 0, cz), isDriving ? 3.2 : 1.35);
+      target.y -= sp * 0.8;
+      camera.position.copy(eye);
+      camera.lookAt(target);
+    }
+    const yaw = Math.atan2(
+      camera.position.x - (title ? 173 : p.x),
+      camera.position.z - (title ? -169 : p.z),
+    );
+    foliage.forEach((fn) => fn(survey ? -T.MathUtils.degToRad(survey.heading) : yaw));
+    renderer.render(scene, camera);
+  }
+  return {
+    draw,
+    trafficStep:(dt:number, obstacles:readonly DrivingObstacle[])=>props.step(dt,obstacles),
+    trafficObstacles:()=>props.getObstacles(),
+    reseatTraffic:(obstacles:readonly DrivingObstacle[])=>props.reseat(obstacles),
+    stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
+    camera,
+  };
+}

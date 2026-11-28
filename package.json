@@ -1,0 +1,21 @@
+{
+  "name": "siberian-kino",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --config vite.config.ts",
+    "build": "node tools/lab/build.cjs",
+    "preview": "vite preview --config vite.config.ts",
+    "test": "node tools/lab/test.mjs"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.180.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.1",
+    "esbuild": "0.27.7"
+  }
+}

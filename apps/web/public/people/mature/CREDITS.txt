@@ -1,0 +1,29 @@
+Realistic Old Russian Guy (animated), Jungle Jim
+https://sketchfab.com/3d-models/realistic-old-russian-guy-animated-6b8009a6e4f747f59ccadb121adc3679
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Male polo shirt, Namuhekam, MakeHuman Community, CC0 1.0
+https://static.makehumancommunity.org/assets/assetpacks/shirts01.html
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Straight jeans from MakeHuman male_casualsuit04. The fitted jeans mesh and
+textures are from CharacterCreator by kblood. The sources and export are CC0 1.0.
+https://github.com/kblood/CharacterCreator/blob/master/LICENSE-NOTES.md
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Short hair mesh and strand mask from MakeHuman short04 via CharacterCreator
+by kblood, CC0 1.0. The cut was fitted, swept, tapered, recolored, trimmed
+to opaque geometry and simplified for the game.
+https://github.com/kblood/CharacterCreator/blob/master/LICENSE-NOTES.md
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Shoes Oxford Male, Mindfront (Sweden), MakeHuman Community
+Creative Commons Attribution 4.0 International
+https://static.makehumancommunity.org/assets/assetpacks/shoes02.html
+https://creativecommons.org/licenses/by/4.0/
+
+Siberian Kino adaptation, 2026. The original head, eyes, arms and hands were
+simplified and the face subtly adjusted. The polo, jeans and shoes were fitted
+to that character, recolored, textured on a shared atlas, skinned and reduced
+to three levels of detail. The idle and walking animations were made for the game.

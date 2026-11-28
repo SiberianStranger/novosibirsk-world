@@ -1,0 +1,7 @@
+Summer fir geometry and bark pattern were made for Siberian Kino.
+
+Foliage source: Yughues (Nobiax in the archive readme), Branches textures pack 02, #28/diffuse.tga.
+Source page: https://opengameart.org/content/branches-textures-pack-02
+License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+Changes: cropped, rotated, brightened, resampled and packed into a new atlas.
+Source image SHA-256: 188a145afdc66369d6ef95ca1850f6b36d4510c56a79988af4663b20f1a67bcb

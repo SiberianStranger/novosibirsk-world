@@ -1,3 +1,8 @@
 id	category	title	creator	source	license	use	modifications
 DOC-001	documentation	Техническая спецификация и редакционный реестр Новосибирск 1:1	SiberianStranger	https://github.com/SiberianStranger/novosibirsk-world	CC-BY-4.0	Публикация собственной документации и её подбора	Первая редакция
 TOOL-001	software	Сборщик веб-документации	SiberianStranger	https://github.com/SiberianStranger/novosibirsk-world/tree/main/tools/docs	Apache-2.0	Сборка документации	Первая редакция
+MAP-001	data	Lenin Square geographic extract	OpenStreetMap contributors	https://www.openstreetmap.org/copyright	ODbL-1.0	Runtime base map	Clipped, projected and simplified
+CHAR-001	model	Low-poly animated Man	Kobi; supplemental animation Razvan Savescu	https://github.com/averkij/n4spb/blob/66f38389e69aa0a18a4429f6e58678ceb872500a/assets/characters/CREDITS.md	CC-BY-4.0	Player and pedestrians	Runtime materials, normals, scale and blended animations
+SURF-001	texture	Surfaces, trees and sky	Poly Haven creators and paramecij	assets/source/scenery.md	CC0-1.0	Scenery	Resampling, compositing and tone mapping per source record
+SURF-002	texture	Brick house, Novosibirsk	К.Артём.1	https://commons.wikimedia.org/wiki/File:Brick_house,_Novosibirsk.jpg	CC-BY-SA-4.0	Brick masonry	Crop, ImageGen adaptation, mirror repeat, WebP
+CODE-001	software	Three.js	Three.js authors	https://github.com/mrdoob/three.js/tree/r180	MIT	Rendering	Bundled with game

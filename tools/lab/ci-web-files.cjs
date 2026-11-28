@@ -1,0 +1,103 @@
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+
+// Vite copies its entire public directory. Review additions before they reach an artifact.
+const publicFiles = [
+  'licenses/Apache-2.0.txt',
+  'licenses/credits.html',
+  'licenses/three-MIT.txt',
+  'people/NOTICE.txt',
+  'people/civilian.glb',
+  'people/mature/CREDITS.txt',
+  'people/mature/street-atlas.jpg',
+  'people/mature/street-lod0.glb',
+  'people/mature/street-lod1.glb',
+  'people/mature/street-lod2.glb',
+  'scenery/NOTICE.txt',
+  'scenery/asphalt.jpg',
+  'scenery/grass.jpg',
+  'scenery/nsk-brick.webp',
+  'scenery/paving.jpg',
+  'scenery/sky.jpg',
+  'scenery/square-stone.jpg',
+  'scenery/tree-1.png',
+  'scenery/tree-2.png',
+  'vegetation/NOTICE.txt',
+  'vegetation/fir-atlas.png',
+  'vegetation/fir.glb',
+  'world/attribution.md',
+  'world/lenin-square.json',
+  'world/p2/attribution.md',
+  'world/p2/driving.json',
+  'world/p2/manifest.json',
+  'world/p3/attribution.md',
+  'world/p3/manifest.json',
+  'world/p3/metro-krasnyi-6.json',
+  'world/p3/transit.json',
+];
+for (const x of [-2, -1, 0, 1]) {
+  for (const z of [-2, -1, 0, 1]) publicFiles.push(`world/p2/cells/c${x}_${z}.json`);
+}
+
+const [mode, root, manifestPath] = process.argv.slice(2);
+const commit = process.env.GITHUB_SHA;
+assert.ok(mode === 'capture' || mode === 'verify', 'Expected capture or verify');
+assert.match(commit ?? '', /^[a-f0-9]{40}$/);
+const files = {};
+
+function inventory(directory, prefix = '') {
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const filename = path.join(directory, entry.name);
+    const name = prefix + entry.name;
+    if (entry.isDirectory()) {
+      inventory(filename, name + '/');
+    } else {
+      assert.ok(entry.isFile(), `Unexpected filesystem entry ${name}`);
+      assert.ok(
+        name === 'index.html' || publicFiles.includes(name) ||
+        /^assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.(?:js|css)$/.test(name),
+        `Web file is outside the release allowlist: ${name}`,
+      );
+      const contents = fs.readFileSync(filename);
+      assert.ok(contents.length, `Empty web file: ${name}`);
+      files[name] = createHash('sha256').update(contents).digest('hex');
+    }
+  }
+}
+
+inventory(root);
+for (const name of ['index.html', ...publicFiles]) {
+  assert.ok(files[name], `Missing web file: ${name}`);
+}
+const readJson = (name) => JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'));
+const district = readJson('world/p2/manifest.json');
+const expectedCells = publicFiles.filter((name) => name.startsWith('world/p2/cells/'));
+assert.deepEqual(district.cells.map(({ url }) => `world/p2/${url}`).sort(), expectedCells.sort());
+for (const cell of district.cells) {
+  assert.equal(readJson(`world/p2/${cell.url}`).id, cell.id);
+}
+assert.equal(district.driving, 'driving.json');
+assert.ok(readJson('world/p2/driving.json').edges.length > 0, 'P2 road graph is empty');
+const transit = readJson('world/p3/manifest.json');
+assert.equal(transit.transit, 'transit.json');
+assert.deepEqual(transit.streetPockets.map(({ url }) => url), ['metro-krasnyi-6.json']);
+for (const pocket of transit.streetPockets) {
+  assert.equal(files[`world/p3/${pocket.url}`], pocket.sha256, 'P3 street pocket changed');
+}
+const routes = readJson('world/p3/transit.json');
+for (const mode of ['bus', 'metro']) {
+  assert.equal(routes[mode].stops.length, 2);
+  assert.ok(routes[mode].path.length > 1, `P3 ${mode} path is empty`);
+}
+const code = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+for (const extension of ['js', 'css']) {
+  const pattern = new RegExp(`(?:src|href)="\\./(assets/[^"]+\\.${extension})"`);
+  const entry = code.match(pattern)?.[1];
+  assert.ok(files[entry], `Missing relative Vite ${extension} entry in index.html`);
+}
+const report = { commit, files: Object.fromEntries(Object.entries(files).sort()) };
+if (mode === 'capture') fs.writeFileSync(manifestPath, JSON.stringify(report, null, 2) + '\n');
+else assert.deepEqual(report, JSON.parse(fs.readFileSync(manifestPath, 'utf8')));
+console.log(`Verified ${Object.keys(files).length} web files for ${commit}`);

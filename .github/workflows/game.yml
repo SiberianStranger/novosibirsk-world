@@ -1,0 +1,146 @@
+name: Game build and checks
+
+on:
+  push:
+    branches: [main, ci/game-update]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing tag and draft release at this commit
+        required: true
+        default: v0.2.0
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Web build, unit tests and Chromium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Verify built files and create commit manifest
+        run: |
+          mkdir "$RUNNER_TEMP/tested-web"
+          node tools/lab/ci-web-files.cjs capture docs/play "$RUNNER_TEMP/tested-web/web-manifest.json"
+      - name: Play the built game over HTTP
+        run: node tools/lab/ci-browser.cjs docs/play
+      - name: Drive across a streamed P2 cell
+        run: node tools/lab/ci-browser.cjs docs/play p2
+      - name: Ride one P3 bus segment and restore a passenger save
+        run: node tools/lab/ci-browser.cjs docs/play p3
+      - name: Stage the tested web artifact
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        run: cp -R docs/play "$RUNNER_TEMP/tested-web/play"
+      - name: Transfer the tested web artifact
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        uses: actions/upload-artifact@v6
+        with:
+          name: web-${{ github.sha }}
+          path: ${{ runner.temp }}/tested-web
+          if-no-files-found: error
+          retention-days: 1
+
+  windows:
+    name: Windows portable
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'SiberianStranger/novosibirsk-world'
+    needs: web
+    runs-on: windows-2025
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    concurrency:
+      group: windows-draft-${{ inputs.release_tag }}
+      cancel-in-progress: false
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Require a draft release and a tag at the checked commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:RELEASE_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-p[0-9]+)?$') {
+            throw 'Use a version tag such as v0.2.0.'
+          }
+          $ref = "refs/tags/$env:RELEASE_TAG"
+          $rows = @(git ls-remote --exit-code origin $ref "$ref^{}")
+          if ($LASTEXITCODE -ne 0) { throw 'Release tag was not found.' }
+          $commit = ($rows[-1] -split "\s+")[0]
+          if ($commit -cne $env:GITHUB_SHA) { throw 'Release tag points at a different commit.' }
+          $draft = gh release view $env:RELEASE_TAG --json isDraft --jq '.isDraft'
+          if ($LASTEXITCODE -ne 0 -or $draft -cne 'true') { throw 'Create a draft release for this tag.' }
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v7
+        with:
+          name: web-${{ github.sha }}
+          path: ${{ runner.temp }}/portable-input
+      - name: Package and verify the tested web files
+        run: |
+          $inputPath = Join-Path $env:RUNNER_TEMP 'portable-input'
+          $manifest = Join-Path $inputPath 'web-manifest.json'
+          $web = Join-Path $inputPath 'play'
+          node tools/lab/ci-web-files.cjs verify $web $manifest
+          if ($LASTEXITCODE -ne 0) { throw 'Web manifest verification failed.' }
+          ./apps/desktop/Build-Portable.ps1 -WebDist $web -Version $env:RELEASE_TAG
+          $archive = "local/desktop/Siberian-Kino-$env:RELEASE_TAG-windows-x64.zip"
+          $shaFile = "$archive.sha256"
+          $sha = (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
+          if ((Get-Content -LiteralPath $shaFile -Raw).Trim() -cne "$sha  $(Split-Path -Leaf $archive)") {
+            throw 'Portable ZIP checksum does not match.'
+          }
+          $entries = @(tar.exe -tf $archive)
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read portable ZIP.' }
+          foreach ($required in @('SiberianKino.exe', 'WebView2Runtime/msedgewebview2.exe', 'web-entry.txt')) {
+            if ($entries -cnotcontains "Siberian Kino/$required") { throw "Archive is missing $required." }
+          }
+          $verified = Join-Path $env:RUNNER_TEMP 'portable-verified'
+          New-Item -ItemType Directory -Path $verified | Out-Null
+          tar.exe -xf $archive -C $verified 'Siberian Kino/content' 'Siberian Kino/web-entry.txt'
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot extract web payload from portable ZIP.' }
+          $content = Join-Path $verified 'Siberian Kino/content'
+          $webEntry = (Get-Content -LiteralPath (Join-Path $verified 'Siberian Kino/web-entry.txt') -Raw).Trim()
+          if ($webEntry -cne '/index.html') { throw 'Unexpected portable web entry.' }
+          node tools/lab/ci-web-files.cjs verify $content $manifest
+          if ($LASTEXITCODE -ne 0) { throw 'Portable ZIP differs from the tested web artifact.' }
+      - name: Attach verified ZIP and SHA-256 to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ref = "refs/tags/$env:RELEASE_TAG"
+          $rows = @(git ls-remote --exit-code origin $ref "$ref^{}")
+          if ($LASTEXITCODE -ne 0 -or ($rows[-1] -split "\s+")[0] -cne $env:GITHUB_SHA) {
+            throw 'Release tag changed during the build.'
+          }
+          $release = gh release view $env:RELEASE_TAG --json isDraft,assets | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or -not $release.isDraft) { throw 'Release is no longer a draft.' }
+          $filename = "Siberian-Kino-$env:RELEASE_TAG-windows-x64.zip"
+          $archive = "local/desktop/$filename"
+          if ($release.assets.name -contains $filename -or $release.assets.name -contains "$filename.sha256") {
+            throw 'A draft asset already exists. Review the draft before rerunning.'
+          }
+          gh release upload $env:RELEASE_TAG $archive "$archive.sha256"
+          if ($LASTEXITCODE -ne 0) { throw 'Draft assets upload failed. Check for partial uploads.' }

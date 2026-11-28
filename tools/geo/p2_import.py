@@ -1,0 +1,668 @@
+"""Generate the sixteen P2 cells and a directed QA road graph from a pinned OSM XML."""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter, defaultdict
+import hashlib
+from heapq import heappop, heappush
+from itertools import count, pairwise
+import json
+import math
+from pathlib import Path
+import re
+import xml.etree.ElementTree as ET
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = ROOT / "local/research/p2/center-2026-11-28.osm"
+P1 = ROOT / "apps/web/public/world/lenin-square.json"
+OUTPUT = ROOT / "apps/web/public/world/p2"
+SOURCE_URL = "https://api.openstreetmap.org/api/0.6/map?bbox=82.910,55.023,82.932,55.036"
+SOURCE_SHA = "0c4354b293fc23e4affee609f58998f4310d03d5d1e09ea66357ef42510a5509"
+ORIGIN = {"easting": 622720, "northing": 6099712}
+SIZE = 256
+LIMIT = 512
+ROAD_WIDTH = {
+    "primary": 9.6, "secondary": 7, "tertiary": 6, "unclassified": 5.5,
+    "residential": 5, "living_street": 4, "service": 3.6,
+    "primary_link": 4.5, "secondary_link": 4, "tertiary_link": 4,
+}
+PATH_WIDTH = {"pedestrian": 4, "footway": 2.2, "path": 1.6, "steps": 2, "cycleway": 2.4}
+CORNER_IDS = ("279698317", "277645451", "277750596", "277932732")
+PARKING_WAY = "25657567"
+
+
+def write_json(path, data):
+    path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
+
+
+def tags(element):
+    return {tag.get("k"): tag.get("v") for tag in element.findall("tag")}
+
+
+def project(lon, lat):
+    # EPSG:32644, WGS 84, sixth-order Transverse Mercator around 81 E.
+    a = 6378137.0
+    e2 = 0.0066943799901413165
+    ep2 = e2 / (1 - e2)
+    phi = math.radians(lat)
+    s, c = math.sin(phi), math.cos(phi)
+    nu = a / math.sqrt(1 - e2 * s * s)
+    t, cc, aa = math.tan(phi) ** 2, ep2 * c * c, c * math.radians(lon - 81)
+    m = a * (
+        (1 - e2 / 4 - 3 * e2**2 / 64 - 5 * e2**3 / 256) * phi
+        - (3 * e2 / 8 + 3 * e2**2 / 32 + 45 * e2**3 / 1024) * math.sin(2 * phi)
+        + (15 * e2**2 / 256 + 45 * e2**3 / 1024) * math.sin(4 * phi)
+        - 35 * e2**3 / 3072 * math.sin(6 * phi)
+    )
+    e = 500000 + 0.9996 * nu * (
+        aa + (1 - t + cc) * aa**3 / 6 + (5 - 18 * t + t*t + 72 * cc - 58 * ep2) * aa**5 / 120
+    )
+    n = 0.9996 * (
+        m + nu * math.tan(phi) * (
+            aa*aa / 2 + (5 - t + 9 * cc + 4 * cc*cc) * aa**4 / 24
+            + (61 - 58*t + t*t + 600*cc - 330*ep2) * aa**6 / 720
+        )
+    )
+    return round(e - ORIGIN["easting"], 2), round(ORIGIN["northing"] - n, 2)
+
+
+def read_osm(source):
+    nodes, tagged_nodes, ways, relations = {}, {}, {}, {}
+    rows = Counter()
+    latest = ""
+    iterator = ET.iterparse(source, events=("start", "end"))
+    _, root = next(iterator)
+    if root.tag != "osm" or "openstreetmap.org/copyright" not in root.get("attribution", ""):
+        raise ValueError("Expected an attributed OpenStreetMap API snapshot")
+    for action, el in iterator:
+        if action != "end" or el.tag not in {"bounds", "node", "way", "relation"}:
+            continue
+        rows[el.tag] += 1
+        latest = max(latest, el.get("timestamp", ""))
+        identifier = el.get("id")
+        if el.tag == "node":
+            point = project(float(el.get("lon")), float(el.get("lat")))
+            nodes[identifier] = point
+            if len(el):
+                tagged_nodes[identifier] = tags(el)
+        elif el.tag == "way":
+            ways[identifier] = ([nd.get("ref") for nd in el.findall("nd")], tags(el))
+        elif el.tag == "relation":
+            relation_tags = tags(el)
+            if relation_tags.get("type") in {"multipolygon", "restriction"}:
+                relations[identifier] = (
+                    [(m.get("type"), m.get("ref"), m.get("role")) for m in el.findall("member")],
+                    relation_tags,
+                )
+        root.clear()
+    return nodes, tagged_nodes, ways, relations, dict(rows), latest
+
+
+def bbox(points):
+    return min(x[0] for x in points), min(x[1] for x in points), max(x[0] for x in points), max(x[1] for x in points)
+
+
+def box_record(bounds):
+    return dict(zip(("minX", "minZ", "maxX", "maxZ"), bounds))
+
+
+def overlap(a, b):
+    return a[0] <= b[2] and a[2] >= b[0] and a[1] <= b[3] and a[3] >= b[1]
+
+
+def bounded(p, margin=0):
+    return -LIMIT + margin <= p[0] <= LIMIT - margin and -LIMIT + margin <= p[1] <= LIMIT - margin
+
+
+def cell_at(p):
+    return math.floor(p[0] / SIZE), math.floor(p[1] / SIZE)
+
+
+def cell_id(pair):
+    return f"c{pair[0]}_{pair[1]}"
+
+
+def polygon_contains(p, ring):
+    x, z = p
+    inside = False
+    for a, b in pairwise(ring):
+        if (a[1] > z) != (b[1] > z) and x < (b[0]-a[0]) * (z-a[1]) / (b[1]-a[1]) + a[0]:
+            inside = not inside
+    return inside
+
+
+def ring_area(ring):
+    return sum(ax*bz-bx*az for (ax, az), (bx, bz) in pairwise(ring)) / 2
+
+
+def orient(ring, outside=True):
+    return ring if (ring_area(ring) > 0) == outside else list(reversed(ring))
+
+
+def assemble_rings(members, ways, nodes):
+    pending = [ways[identifier][0][:] for identifier in members if identifier in ways and len(ways[identifier][0]) >= 2]
+    if len(pending) != len(members):
+        return None
+    rings = []
+    while pending:
+        path = pending.pop(0)
+        while path[0] != path[-1]:
+            match = next((i for i, item in enumerate(pending) if path[-1] in (item[0], item[-1])), None)
+            if match is None:
+                break
+            item = pending.pop(match)
+            path.extend((item if path[-1] == item[0] else item[::-1])[1:])
+        if path[0] != path[-1] or len(path) < 4 or any(node not in nodes for node in path):
+            return None
+        ring = [nodes[i] for i in path]
+        if abs(ring_area(ring)) > 0.25:
+            rings.append(ring)
+    return rings
+
+
+def number(value):
+    if value and re.fullmatch(r"\s*\d+(?:\.\d+)?\s*m?\s*", value):
+        return float(value.strip().removesuffix("m").strip())
+    return None
+
+
+def ground(t):
+    return (
+        t.get("location") != "underground" and t.get("tunnel", "no") == "no"
+        and "indoor" not in t and not t.get("layer", "").startswith("-")
+    )
+
+
+def building_type(t):
+    return t.get("building:part") or (t.get("building") if t.get("building") != "no" else None)
+
+
+def surface_type(t):
+    if t.get("historic") == "memorial":
+        return "memorial"
+    if t.get("leisure") in {"park", "garden"}:
+        return "park"
+    if t.get("natural") in {"wood", "tree_row"} or t.get("landuse") == "forest":
+        return "wood"
+    if t.get("landuse") in {"grass", "meadow", "village_green"} or t.get("landcover") == "grass":
+        return "grass"
+    if t.get("natural") == "water" or "water" in t:
+        return "water"
+    if t.get("highway") in {"pedestrian", "footway"} or t.get("area:highway") in {"pedestrian", "footway"}:
+        return "paving" if t.get("area") == "yes" or "area:highway" in t or t.get("type") == "multipolygon" else None
+    if t.get("amenity") == "parking" and t.get("parking") != "underground":
+        return "parking"
+    if t.get("landuse") == "flowerbed":
+        return "flowerbed"
+    return None
+
+
+def record(identifier, kind, t):
+    result = {"id": identifier, "kind": kind}
+    result.update({key: t[key] for key in ("name", "surface", "access", "oneway", "service", "parking", "footway") if key in t})
+    if re.fullmatch(r"-?\d+", t.get("layer", "")):
+        result["layer"] = int(t["layer"])
+    return result
+
+
+def building_record(identifier, kind, t, rings):
+    result = record(identifier, kind, t)
+    height = number(t.get("height"))
+    levels = number(t.get("building:levels"))
+    source = "osm-height"
+    if not height:
+        source = "osm-levels-estimate" if levels else "default-estimate"
+        height = levels * 3.2 if levels else (3.4 if kind in {"garage", "garages", "service", "shed"} else 8)
+    base = number(t.get("min_height"))
+    if base is None:
+        base = (number(t.get("building:min_level")) or 0) * 3.2
+    result.update(rings=rings, height=round(height, 2), levels=levels, baseHeight=round(min(base, height-0.1), 2), heightSource=source)
+    return result
+
+
+def line_width(kind, t):
+    explicit = number(t.get("width"))
+    lanes = number(t.get("lanes"))
+    return (
+        explicit or (lanes*3.2 if lanes and kind in ROAD_WIDTH else ROAD_WIDTH.get(kind, PATH_WIDTH.get(kind))),
+        "osm-width" if explicit else "osm-lanes-estimate" if lanes and kind in ROAD_WIDTH else "class-estimate",
+    )
+
+
+def segment_inside_world(a, b):
+    dx, dz = b[0]-a[0], b[1]-a[1]
+    lo, hi = 0.0, 1.0
+    for p, q in ((-dx, a[0]+LIMIT), (dx, LIMIT-a[0]), (-dz, a[1]+LIMIT), (dz, LIMIT-a[1])):
+        if p == 0:
+            if q < 0:
+                return None
+        elif p < 0:
+            lo = max(lo, q/p)
+        else:
+            hi = min(hi, q/p)
+    if lo >= hi:
+        return None
+    return tuple((round(a[0]+dx*t, 2), round(a[1]+dz*t, 2)) for t in (lo, hi))
+
+
+def clip_line(points):
+    parts = []
+    for a, b in pairwise(points):
+        clipped = segment_inside_world(a, b)
+        if clipped is None or clipped[0] == clipped[1]:
+            continue
+        a, b = clipped
+        if parts and parts[-1][-1] == a:
+            parts[-1].append(b)
+        else:
+            parts.append([a, b])
+    return parts
+
+
+def osm_geometry(nodes, ways, relations):
+    result = {key: [] for key in ("buildings", "surfaces", "roads", "paths", "points")}
+    omitted = Counter()
+    claimed = set()
+    envelope = (-LIMIT, -LIMIT, LIMIT, LIMIT)
+
+    def append_polygon(identifier, t, outer, holes):
+        if len(outer) < 4 or abs(ring_area(outer)) < 0.25 or not overlap(bbox(outer), envelope):
+            return
+        kind = building_type(t)
+        rings = [orient(outer), *(orient(hole, False) for hole in holes)]
+        if kind:
+            result["buildings"].append(building_record(identifier, kind, t, rings))
+        elif surface_type(t):
+            result["surfaces"].append({**record(identifier, surface_type(t), t), "rings": rings})
+
+    for identifier, (members, t) in relations.items():
+        kind = building_type(t) or surface_type(t)
+        if t.get("type") != "multipolygon" or not kind or not ground(t):
+            continue
+        outer = [ref for typ, ref, role in members if typ == "way" and role in {"outer", ""}]
+        inner = [ref for typ, ref, role in members if typ == "way" and role == "inner"]
+        shells, holes = assemble_rings(outer, ways, nodes), assemble_rings(inner, ways, nodes)
+        if not shells or holes is None:
+            omitted["incomplete_multipolygons"] += 1
+            continue
+        for i, shell in enumerate(shells):
+            suffix = f":{i+1}" if len(shells) > 1 else ""
+            append_polygon(f"relation/{identifier}{suffix}", t, shell, [hole for hole in holes if polygon_contains(hole[0], shell)])
+        for member in outer:
+            mt = ways[member][1]
+            if (building_type(mt) if building_type(t) else surface_type(mt)) == kind:
+                claimed.add(member)
+
+    for identifier, (refs, t) in ways.items():
+        if not ground(t) or len(refs) < 2:
+            continue
+        if not (building_type(t) or surface_type(t) or t.get("highway") in ROAD_WIDTH or t.get("highway") in PATH_WIDTH):
+            continue
+        if any(ref not in nodes for ref in refs):
+            omitted["incomplete_render_ways"] += 1
+            continue
+        points = [nodes[ref] for ref in refs]
+        feature_id = f"way/{identifier}"
+        if refs[0] == refs[-1] and identifier not in claimed and (building_type(t) or surface_type(t)):
+            append_polygon(feature_id, t, points, [])
+        kind = t.get("highway")
+        if t.get("area") == "yes" or (kind not in ROAD_WIDTH and kind not in PATH_WIDTH):
+            continue
+        parts = clip_line(points)
+        for i, part in enumerate(parts):
+            suffix = f":{i+1}" if len(parts)>1 else ""
+            width, width_source = line_width(kind, t)
+            row = record(feature_id+suffix, kind, t)
+            row.update(osmId=feature_id, points=part, width=round(width, 2), widthSource=width_source)
+            row.update({key: t[key] for key in ("lanes", "lanes:forward", "lanes:backward", "maxspeed", "junction") if key in t})
+            result["roads" if kind in ROAD_WIDTH else "paths"].append(row)
+    return result, dict(omitted)
+
+
+def memberships(feature, key, cells):
+    if key == "points":
+        index = cell_at(feature["position"])
+        return [index] if index in cells else []
+    if key in {"roads", "paths"}:
+        bounds = bbox(feature["points"])
+        width = feature["width"]/2
+        bounds = bounds[0]-width, bounds[1]-width, bounds[2]+width, bounds[3]+width
+    else:
+        bounds = bbox(feature["rings"][0])
+    return [index for index, cell in cells.items() if overlap(bounds, cell["bounds"])]
+
+
+def along(p, q, t):
+    return tuple(p[i] + (q[i]-p[i])*t for i in range(2))
+
+
+def traversed_cells(points):
+    previous = None
+    for a, b in pairwise(points):
+        cuts = {0.0, 1.0}
+        for axis in range(2):
+            if a[axis] != b[axis]:
+                for seam in (-SIZE, 0, SIZE):
+                    t = (seam-a[axis]) / (b[axis]-a[axis])
+                    if 0 < t < 1:
+                        cuts.add(t)
+        for start, end in pairwise(sorted(cuts)):
+            current = cell_at(along(a,b,(start+end)/2))
+            point = tuple(round(v, 2) for v in along(a,b,start))
+            if previous != current:
+                yield previous, current, point
+            previous = current
+
+
+def get_directions(t):
+    value = t.get("oneway", "yes" if t.get("junction") == "roundabout" else "no")
+    return {-1} if value == "-1" else {1} if value in {"yes", "1", "true"} else {-1, 1} if value in {"no", "0", "false"} else set()
+
+
+def add_portals(cells, features):
+    total = 0
+    for key in ("roads", "paths"):
+        for item in features[key]:
+            last = Counter()
+            allowed = get_directions(item) if key == "roads" else {-1, 1}
+            for old, new, point in traversed_cells(item["points"]):
+                if old not in cells or new not in cells:
+                    continue
+                transitions = [old, new]
+                if sum(abs(x-y) for x,y in zip(old,new)) > 1:
+                    transitions.insert(1, (old[0],new[1]))
+                for left,right in pairwise(transitions):
+                    common = "-".join(sorted((cell_id(left), cell_id(right))))
+                    last[common] += 1
+                    portal_id = f"{item['id']}@{common}:{last[common]}"
+                    common_data = {"id":portal_id, "kind":key[:-1], "position":point, "wayId":item["osmId"]}
+                    cells[left]["portals"].append({**common_data, "peer":cell_id(right), "allowsExit":1 in allowed})
+                    cells[right]["portals"].append({**common_data, "peer":cell_id(left), "allowsExit":-1 in allowed})
+                    total += 1
+    return total
+
+
+def vehicular(t):
+    access = next((t[key] for key in ("motorcar", "motor_vehicle", "vehicle", "access") if key in t), "yes")
+    return (
+        access in {"yes", "permissive", "designated"} and ground(t) and "highway" in t
+        and t["highway"] in ROAD_WIDTH and t.get("area") != "yes"
+        and t.get("service") not in {"parking_aisle","driveway","drive-through"}
+        and t.get("service") != "emergency_access"
+    )
+
+
+def road_graph(nodes, tagged_nodes, ways, relations):
+    connections = defaultdict(list)
+    edges = {}
+    restrictions = defaultdict(list)
+    complex_restrictions = []
+    closed_gates = {
+        node for node,t in tagged_nodes.items()
+        if t.get("barrier") in {"gate","lift_gate","swing_gate","bollard","bus_trap"}
+        and next((t[key] for key in ("motorcar","motor_vehicle","vehicle","access") if key in t), None)
+            not in {"yes","permissive","designated"}
+    }
+    for identifier, (members, t) in relations.items():
+        if t.get("type") != "restriction":
+            continue
+        value = t.get("restriction:motorcar", t.get("restriction:motor_vehicle", t.get("restriction")))
+        if not value or "motorcar" in t.get("except", "") or "motor_vehicle" in t.get("except", ""):
+            continue
+        via = [(kind, ref) for kind,ref,role in members if role=="via"]
+        from_ids = [ref for kind,ref,role in members if kind=="way" and role=="from"]
+        to_ids = [ref for kind,ref,role in members if kind=="way" and role=="to"]
+        if len(via)==1 and via[0][0]=="node":
+            for source in from_ids:
+                restrictions[(via[0][1],source)].append((value, set(to_ids)))
+        elif via and all(kind=="way" for kind,_ in via):
+            complex_restrictions.append((identifier,value,from_ids,[ref for _,ref in via],to_ids))
+    for identifier, (refs, t) in ways.items():
+        if not vehicular(t):
+            continue
+        width, source = line_width(t["highway"], t)
+        directions = sorted(get_directions(t))
+        for offset,(src,dst) in enumerate(pairwise(refs)):
+            if src not in nodes or dst not in nodes or not bounded(nodes[src],1) or not bounded(nodes[dst],1):
+                continue
+            if src in closed_gates or dst in closed_gates:
+                continue
+            length = math.dist(nodes[src],nodes[dst])
+            if length<0.05:
+                continue
+            for direction in directions:
+                a,b = (src,dst) if direction==1 else (dst,src)
+                identifier_edge = f"{identifier}/{offset}/{direction}"
+                full_width = len(directions) == 1
+                lateral_offset = max(0, width/2-1.6) if full_width else min(width/4,1.6)
+                p,q = nodes[a],nodes[b]
+                dx,dz = (q[0]-p[0])/length,(q[1]-p[1])/length
+                lane = [(round(x-dz*lateral_offset,2), round(z+dx*lateral_offset,2)) for x,z in (p,q)]
+                row={"id":identifier_edge, "from":a,"to":b,"wayId":f"way/{identifier}", "name":t.get("name"),
+                     "length":round(length,2),"width":round(width,2),"widthSource":source,
+                     "direction":direction,"oneway":full_width,"points":[p,q],"rightLanePoints":lane}
+                if (limit := number(t.get("maxspeed"))) is not None:
+                    row["postedSpeedKph"] = limit
+                connections[a].append((b, identifier, identifier_edge, length))
+                edges[identifier_edge]=row
+    signal_nodes={node:nodes[node] for node,t in tagged_nodes.items() if t.get("highway")=="traffic_signals" and bounded(nodes[node])}
+    return connections, edges, restrictions, complex_restrictions, signal_nodes
+
+
+def turn_allowed(restrictions, node, previous_way, next_way, reverse):
+    for kind, destinations in restrictions.get((node, previous_way), ()):
+        if kind.startswith("only_") and next_way not in destinations:
+            return False
+        if kind.startswith("no_") and next_way in destinations:
+            if kind != "no_u_turn" or reverse or next_way != previous_way:
+                return False
+    return True
+
+
+def drive_leg(graph, restrictions, source, target, incoming=None, finish_edge=None):
+    queue = []
+    id_sequence = count()
+    start = (source, incoming[0], incoming[1]) if incoming else (source,None,None)
+    heappush(queue,(0,next(id_sequence),start))
+    distances = {start:0}
+    came_from = {}
+    while queue:
+        distance, _, state=heappop(queue)
+        if distance != distances[state]:
+            continue
+        node, previous_way, previous_node=state
+        closes_loop = not finish_edge or (
+            previous_node != finish_edge["to"]
+            and turn_allowed(restrictions, node, previous_way, finish_edge["wayId"].split("/")[-1], False)
+        )
+        if node==target and closes_loop:
+            path=[]
+            while state!=start:
+                state, edge=came_from[state]
+                path.append(edge)
+            return path[::-1], (previous_way,previous_node)
+        for next_node,way,edge,length in graph.get(node,()):
+            if previous_node==next_node or not turn_allowed(restrictions,node,previous_way,way,previous_node==next_node):
+                continue
+            # Retain named public roads for predictable QA instead of tracing courtyards.
+            state_next=(next_node,way,node)
+            candidate=distance+length
+            if candidate<distances.get(state_next,math.inf):
+                distances[state_next]=candidate
+                came_from[state_next]=(state,edge)
+                heappush(queue,(candidate,next(id_sequence),state_next))
+    raise ValueError(f"No public-road path from {source} to {target} inside P2")
+
+
+def intersecting_way_restriction(route, restrictions):
+    names=[edge["wayId"].split("/")[-1] for edge in route]
+    condensed=[name for i,name in enumerate(names) if not i or names[i-1]!=name]
+    matched=[]
+    for identifier, kind, sources, via, destinations in restrictions:
+        for i in range(len(condensed)-len(via)-1):
+            if condensed[i] not in sources or condensed[i+1:i+1+len(via)]!=via:
+                continue
+            inside_destinations=condensed[i+1+len(via)] in destinations
+            if (kind.startswith("no_") and inside_destinations) or (kind.startswith("only_") and not inside_destinations):
+                matched.append(identifier)
+    return matched
+
+
+def driving_routes(graph, edges, restrictions, complex_restrictions):
+    routes={}
+    for name,anchors in (("around",CORNER_IDS),("return",(CORNER_IDS[0],*reversed(CORNER_IDS[1:])))):
+        all_edges=[]
+        incoming=None
+        for a,b in pairwise((*anchors,anchors[0])):
+            finish_edge=edges[all_edges[0]] if b==anchors[0] else None
+            leg,incoming=drive_leg(graph,restrictions,a,b,incoming,finish_edge)
+            all_edges.extend(leg)
+        road=[edges[e] for e in all_edges]
+        if road[-1]["to"]!=road[0]["from"] or not turn_allowed(
+            restrictions, road[-1]["to"], road[-1]["wayId"].split("/")[-1], road[0]["wayId"].split("/")[-1],
+            road[-1]["from"]==road[0]["to"],
+        ):
+            raise ValueError(f"Closing turn rejected for {name}")
+        if conflict:=intersecting_way_restriction([*road,*road],complex_restrictions):
+            raise ValueError(f"{name} violates complex restrictions {conflict}")
+        path=[road[0]["points"][0],*(edge["points"][1] for edge in road)]
+        cell_trace=[cell_id(cell) for _,cell,_ in traversed_cells(path)]
+        if len(set(cell_trace))<4:
+            raise ValueError(f"{name} only traverses {len(set(cell_trace))} P2 cells")
+        streets=[edge["name"] for edge in road if edge["name"]]
+        sequence=[street for i,street in enumerate(streets) if i==0 or street!=streets[i-1]]
+        routes[name]={"orderedEdgeIds":all_edges,"anchorNodeIds":anchors,"centerline":path,"streetSequence":sequence,
+                      "cells":cell_trace,"distanceM":round(sum(e["length"] for e in road),2)}
+    if routes["around"]["orderedEdgeIds"] == routes["return"]["orderedEdgeIds"]:
+        raise ValueError("The two road loops must follow different lane directions")
+    return routes
+
+
+def point_segment_distance(p, a, b):
+    dx,dz=b[0]-a[0],b[1]-a[1]
+    extent=dx*dx+dz*dz
+    gain=max(0,min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dz)/extent)) if extent else 0
+    return math.dist(p,(a[0]+dx*gain,a[1]+dz*gain))
+
+
+def parking_pose(features, spawn):
+    site=next(row for row in features["surfaces"] if row["id"]==f"way/{PARKING_WAY}")
+    if site.get("access")!="yes":
+        raise ValueError("Starter parking is no longer explicitly public in OSM")
+    ring = site["rings"][0]
+    west,south,east,north=bbox(ring)
+    through = [row for row in features["roads"] if row["kind"] not in {"service","living_street"} and overlap(
+        bbox(row["points"]), (west-20,south-20,east+20,north+20),
+    )]
+    walls = [row["rings"][0] for row in features["buildings"] if overlap(bbox(row["rings"][0]),(west-5,south-5,east+5,north+5))]
+    candidates=[]
+    for x in range(math.ceil(west),math.floor(east)+1):
+        for z in range(math.ceil(south),math.floor(north)+1):
+            p=(x,z)
+            if not polygon_contains(p,ring) or any(polygon_contains(p,wall) for wall in walls):
+                continue
+            setback=min(point_segment_distance(p,a,b) for a,b in pairwise(ring))
+            road_clearance=min(
+                (point_segment_distance(p,a,b)-road["width"]/2 for road in through for a,b in pairwise(road["points"])),
+                default=50,
+            )
+            wall_clearance=min((point_segment_distance(p,a,b) for wall in walls for a,b in pairwise(wall)),default=50)
+            if min(setback,road_clearance,wall_clearance)>=2.45:
+                candidates.append((math.dist(p,spawn),p,setback,road_clearance,wall_clearance))
+    if not candidates:
+        raise ValueError("No dwelling-safe model footprint fits inside the parking polygon")
+    distance,position,setback,road_clearance,wall_clearance=min(candidates)
+    a,b = max(pairwise(ring),key=lambda pair:math.dist(*pair))
+    bearing=math.degrees(math.atan2(b[0]-a[0],a[1]-b[1]))%360
+    return {"id":"starter-car","position":position,"headingDeg":round(bearing,1),"surfaceId":site["id"],
+            "walkFromSpawnM":round(distance,2),"parkingEdgeDistanceM":round(setback,2),
+            "roadEdgeDistanceM":round(road_clearance,2),"buildingEdgeDistanceAtLeastM":round(wall_clearance,2),
+            "drivewayVerified":False,"provenance":"mapped parking polygon with estimated stall pose"}
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source",type=Path,default=SOURCE)
+    parser.add_argument("--output",type=Path,default=OUTPUT)
+    args=parser.parse_args()
+    with args.source.open("rb") as f:
+        source_sha=hashlib.file_digest(f,"sha256").hexdigest()
+    if source_sha!=SOURCE_SHA:
+        raise ValueError(f"Expected snapshot {SOURCE_SHA}, got {source_sha}")
+    p1=json.loads(P1.read_bytes())
+    if p1["crs"]!="EPSG:32644" or p1["origin"]!=ORIGIN:
+        raise ValueError("P1 origin changed")
+    nodes,tagged_nodes,ways,relations,source_counts,latest=read_osm(args.source)
+    features,omitted=osm_geometry(nodes,ways,relations)
+    for identifier,t in tagged_nodes.items():
+        if bounded(nodes[identifier]) and t.get("natural")=="tree":
+            features["points"].append({"id":f"node/{identifier}","kind":"tree","position":nodes[identifier]})
+    graph,edges,restrictions,complex_restrictions,signals=road_graph(nodes,tagged_nodes,ways,relations)
+    routes=driving_routes(graph,edges,restrictions,complex_restrictions)
+    parking=parking_pose(features,p1["spawn"]["position"])
+    cells={}
+    for ix in range(-2,2):
+        for iz in range(-2,2):
+            cells[ix,iz]={"bounds":(ix*SIZE,iz*SIZE,(ix+1)*SIZE,(iz+1)*SIZE),"portals":[],
+                          **{name:[] for name in features}}
+    for key, rows in features.items():
+        for row in rows:
+            for index in memberships(row,key,cells):
+                cells[index][key].append(row)
+    pairs=add_portals(cells,features)
+    if not bounded(p1["landmarks"]["monument"]["position"],250):
+        raise ValueError("The 250 m memorial radius is not fully covered")
+
+    cell_manifest=[]
+    outputs={}
+    for (ix,iz),cell in cells.items():
+        identifier=cell_id((ix,iz))
+        neighbors=[cell_id(pt) for pt in ((ix-1,iz),(ix+1,iz),(ix,iz-1),(ix,iz+1)) if pt in cells]
+        url=f"cells/{identifier}.json"
+        counts={key:len(cell[key]) for key in features}
+        cell_manifest.append({"id":identifier,"ix":ix,"iz":iz,"bounds":box_record(cell["bounds"]),
+                              "url":url,"neighbors":neighbors,"featureCounts":counts,"portalCount":len(cell["portals"])})
+        outputs[url]={"schemaVersion":1,"id":identifier,**cell,"bounds":box_record(cell["bounds"])}
+
+    landmark_tree={
+        "core": [{"key":key, **value, "partial":False} for key,value in p1["landmarks"].items()],
+        "surroundings": [],
+    }
+    for key in ("buildings","surfaces"):
+        for row in features[key]:
+            if "name" not in row or row["id"] in {"way/25642973","way/1254292477"}:
+                continue
+            bor=bbox(row["rings"][0])
+            partial=any(not bounded(p) for p in row["rings"][0])
+            landmark_tree["surroundings"].append({"id":row["id"],"label":row["name"],"kind":row["kind"],
+                                                   "partial":partial,"bounds":box_record(bor)})
+    named_restrictions=[{"via":via,"from":f"way/{origin}","kind":kind,"to":[f"way/{id}" for id in sorted(destinations)]}
+                        for (via,origin),rules in restrictions.items() if via in nodes and bounded(nodes[via])
+                        for kind,destinations in rules]
+    outputs["driving.json"]={"schemaVersion":1,"trafficSide":"right","widthsAreEstimates":True,"edges":list(edges.values()),
+                             "nodes":{node:nodes[node] for node in sorted(set(e["from"] for e in edges.values()) | set(e["to"] for e in edges.values()))},
+                             "restrictions":named_restrictions,"signals":signals,"routes":routes,"starterCar":parking}
+    manifest={
+        "schemaVersion":1,"id":"lenin-square-p2","crs":"EPSG:32644","origin":ORIGIN,
+        "bounds":box_record((-LIMIT,-LIMIT,LIMIT,LIMIT)),"cellSize":SIZE,"spawn":p1["spawn"],"landmarks":p1["landmarks"],
+        "ground":{"height":0,"heightSource":"flat-p2-placeholder"},
+        "source":{"name":"OpenStreetMap contributors","url":SOURCE_URL,"sha256":source_sha,
+                  "latestElementTimestamp":latest,"license":"ODbL-1.0","copyright":"https://www.openstreetmap.org/copyright",
+                  "seasonVerification":"unverified","counts":source_counts},
+        "landmarkTree":landmark_tree,"cells":cell_manifest,"driving":"driving.json","starterCar":parking,
+        "qaRoutes":{name:{"distanceM":r["distanceM"],"cells":r["cells"],"anchorNodeIds":r["anchorNodeIds"],
+                          "streetSequence":r["streetSequence"]} for name,r in routes.items()},
+        "featureCounts":{k:len(v) for k,v in features.items()},"omitted":omitted,"portalPairs":pairs,
+    }
+    outputs["manifest.json"]=manifest
+    (args.output/"cells").mkdir(parents=True,exist_ok=True)
+    for path,data in outputs.items():
+        write_json(args.output/path,data)
+    print(json.dumps({"files":len(outputs),"features":manifest["featureCounts"],"portals":pairs,
+                      "routes":manifest["qaRoutes"],"starterCar":parking},ensure_ascii=False,indent=2))
+
+
+if __name__=="__main__":
+    main()

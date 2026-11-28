@@ -1,0 +1,391 @@
+import { CAMERA_DISTANCE, JUMP_DURATION, SPRINT_DURATION, SPRINT_RECOVERY } from "./walk";
+import type { DrivingSnapshot } from "./driving";
+import type { PassengerSnapshot } from "./passenger";
+
+export const SAVE_FORMAT = "novosibirsk-world.save";
+export const SAVE_SCHEMA_VERSION = 2;
+export const SAVE_RULES_VERSION = 2;
+export const MAX_SAVE_BYTES = 8 * 1024 * 1024;
+
+export type SaveLocale = "ru" | "en";
+
+export interface SaveState {
+  worldRelease: string;
+  x: number;
+  z: number;
+  yaw: number;
+  cameraYaw: number;
+  cameraPitch: number;
+  cameraDistance: number;
+  jumpElapsed: number;
+  sprintRemaining: number;
+  sprintRecovery: number;
+  tick: number;
+  locale: SaveLocale;
+  driving?: DrivingSnapshot | null;
+  passenger?: PassengerSnapshot | null;
+}
+
+export interface SaveSnapshot extends SaveState {
+  format: typeof SAVE_FORMAT;
+  schemaVersion: typeof SAVE_SCHEMA_VERSION;
+  rulesVersion: typeof SAVE_RULES_VERSION;
+  savedAt: string;
+  driving: DrivingSnapshot | null;
+  passenger: PassengerSnapshot | null;
+}
+
+export type SaveErrorCode =
+  | "size"
+  | "encoding"
+  | "json"
+  | "format"
+  | "schema"
+  | "world-release"
+  | "data"
+  | "read"
+  | "storage";
+
+export class SaveError extends Error {
+  readonly code: SaveErrorCode;
+
+  constructor(code: SaveErrorCode, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "SaveError";
+    this.code = code;
+  }
+}
+
+export interface SaveStore {
+  storeSlot(save: SaveSnapshot): Promise<void>;
+  loadSlot(expectedWorldRelease?: string): Promise<SaveSnapshot | null>;
+}
+
+const WORLD_COORDINATE_LIMIT = 1_000_000;
+const DB_NAME = "novosibirsk-world-saves";
+const STORE_NAME = "slots";
+const WORLD_RELEASE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/u;
+const ACTIVITY_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/u;
+const UTC_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
+
+function boundedNumber(value: unknown, limit: number, field: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > limit) {
+    throw new SaveError("data", `Invalid save field: ${field}`);
+  }
+  return value === 0 ? 0 : value;
+}
+
+function inRange(value: unknown, min: number, max: number, field: string): number {
+  const number = boundedNumber(value, max, field);
+  if (number < min) throw new SaveError("data", `Invalid save field: ${field}`);
+  return number;
+}
+
+function normalizeYaw(value: number): number {
+  // A continuous camera can accumulate whole turns during a session.
+  if (!Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER) return Number.NaN;
+  if (Math.abs(value) <= Math.PI) return value;
+  const turn = 2 * Math.PI;
+  return ((value % turn + 3 * Math.PI) % turn) - Math.PI;
+}
+
+function activityRecord(value: unknown): Record<string, unknown> | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) throw new SaveError("data", "Invalid activity.");
+  return value as Record<string, unknown>;
+}
+
+function activityId(value: unknown, field: string) {
+  if (typeof value !== "string" || !ACTIVITY_ID.test(value))
+    throw new SaveError("data", `Invalid save field: ${field}`);
+  return value;
+}
+
+function drivingSnapshot(value: unknown): DrivingSnapshot | null {
+  const record = activityRecord(value);
+  if (!record) return null;
+  if (typeof record.occupied !== "boolean") throw new SaveError("data", "Invalid vehicle occupancy.");
+  const speed = inRange(record.speed, -4.2, 15, "driving.speed");
+  if (!record.occupied && speed !== 0) throw new SaveError("data", "Invalid parked vehicle speed.");
+  return {
+    vehicleId: activityId(record.vehicleId, "driving.vehicleId"),
+    x: boundedNumber(record.x, WORLD_COORDINATE_LIMIT, "driving.x"),
+    z: boundedNumber(record.z, WORLD_COORDINATE_LIMIT, "driving.z"),
+    yaw: boundedNumber(record.yaw, Math.PI, "driving.yaw"),
+    speed,
+    occupied: record.occupied,
+  };
+}
+
+function passengerSnapshot(value: unknown): PassengerSnapshot | null {
+  const record = activityRecord(value);
+  if (!record) return null;
+  const { zone, mode, station, stopRequested } = record;
+  if (zone !== "street" && zone !== "passage" && zone !== "platform" && zone !== "onboard" && zone !== "arrived")
+    throw new SaveError("data", "Invalid passenger zone.");
+  if ((mode !== null && mode !== "bus" && mode !== "metro") || (station !== 0 && station !== 1) ||
+      typeof stopRequested !== "boolean")
+    throw new SaveError("data", "Invalid passenger mode, station or request.");
+  return {
+    zone, mode, station, stopRequested,
+    routeId: record.routeId === null ? null : activityId(record.routeId, "passenger.routeId"),
+    clock: inRange(record.clock, 0, Number.MAX_SAFE_INTEGER, "passenger.clock"),
+    elapsed: boundedNumber(record.elapsed, Number.MAX_SAFE_INTEGER, "passenger.elapsed"),
+    x: boundedNumber(record.x, WORLD_COORDINATE_LIMIT, "passenger.x"),
+    z: boundedNumber(record.z, WORLD_COORDINATE_LIMIT, "passenger.z"),
+    yaw: boundedNumber(record.yaw, Math.PI, "passenger.yaw"),
+  };
+}
+
+function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveSnapshot {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new SaveError("format", "Expected a save object.");
+  }
+
+  const record = value as Record<string, unknown>;
+  if (record.format !== SAVE_FORMAT) {
+    throw new SaveError("format", "Unrecognized save format.");
+  }
+  const legacy = record.schemaVersion === 1 && record.rulesVersion === 1;
+  if (!legacy && (record.schemaVersion !== SAVE_SCHEMA_VERSION || record.rulesVersion !== SAVE_RULES_VERSION)) {
+    throw new SaveError("schema", "Unsupported save schema or rules version.");
+  }
+
+  const { worldRelease, locale, tick, savedAt } = record;
+  if (typeof worldRelease !== "string" || !WORLD_RELEASE_PATTERN.test(worldRelease)) {
+    throw new SaveError("world-release", "Invalid world release identifier.");
+  }
+  if (expectedWorldRelease !== undefined && worldRelease !== expectedWorldRelease) {
+    throw new SaveError("world-release", "This save belongs to a different world release.");
+  }
+  if (locale !== "ru" && locale !== "en") {
+    throw new SaveError("data", "Unsupported save locale.");
+  }
+  if (typeof tick !== "number" || !Number.isSafeInteger(tick) || tick < 0) {
+    throw new SaveError("data", "Invalid simulation tick.");
+  }
+  if (
+    typeof savedAt !== "string" ||
+    !UTC_TIMESTAMP_PATTERN.test(savedAt) ||
+    !Number.isFinite(Date.parse(savedAt)) ||
+    new Date(savedAt).toISOString() !== savedAt
+  ) {
+    throw new SaveError("data", "Invalid UTC save timestamp.");
+  }
+
+  const cameraDistance = legacy
+    ? CAMERA_DISTANCE.initial
+    : inRange(record.cameraDistance, CAMERA_DISTANCE.min, CAMERA_DISTANCE.max, "cameraDistance");
+  const jumpElapsed = legacy ? 0 : inRange(record.jumpElapsed, 0, JUMP_DURATION, "jumpElapsed");
+  const sprintRemaining = legacy ? 0 : inRange(record.sprintRemaining, 0, SPRINT_DURATION, "sprintRemaining");
+  const sprintRecovery = legacy ? 0 : inRange(record.sprintRecovery, 0, SPRINT_RECOVERY, "sprintRecovery");
+  if (jumpElapsed === JUMP_DURATION || (sprintRemaining > 0 && sprintRecovery > 0))
+    throw new SaveError("data", "Invalid movement state.");
+  const driving = legacy ? null : drivingSnapshot(record.driving);
+  const passenger = legacy ? null : passengerSnapshot(record.passenger);
+  if (driving?.occupied && passenger && passenger.zone !== "street")
+    throw new SaveError("data", "Conflicting vehicle and passenger states.");
+
+  return {
+    format: SAVE_FORMAT,
+    schemaVersion: SAVE_SCHEMA_VERSION,
+    rulesVersion: SAVE_RULES_VERSION,
+    worldRelease,
+    savedAt,
+    tick: tick === 0 ? 0 : tick,
+    x: boundedNumber(record.x, WORLD_COORDINATE_LIMIT, "x"),
+    z: boundedNumber(record.z, WORLD_COORDINATE_LIMIT, "z"),
+    yaw: boundedNumber(record.yaw, Math.PI, "yaw"),
+    cameraYaw: boundedNumber(record.cameraYaw, Math.PI, "cameraYaw"),
+    cameraPitch: boundedNumber(record.cameraPitch, Math.PI / 2, "cameraPitch"),
+    cameraDistance,
+    jumpElapsed,
+    sprintRemaining,
+    sprintRecovery,
+    driving,
+    passenger,
+    locale,
+  };
+}
+
+export function createSnapshot(state: SaveState): SaveSnapshot {
+  return validatedSnapshot({
+    worldRelease: state.worldRelease,
+    x: state.x,
+    z: state.z,
+    yaw: normalizeYaw(state.yaw),
+    cameraYaw: normalizeYaw(state.cameraYaw),
+    cameraPitch: state.cameraPitch,
+    cameraDistance: state.cameraDistance,
+    jumpElapsed: state.jumpElapsed,
+    sprintRemaining: state.sprintRemaining,
+    sprintRecovery: state.sprintRecovery,
+    driving: state.driving,
+    passenger: state.passenger,
+    tick: state.tick,
+    locale: state.locale,
+    format: SAVE_FORMAT,
+    schemaVersion: SAVE_SCHEMA_VERSION,
+    rulesVersion: SAVE_RULES_VERSION,
+    savedAt: new Date().toISOString(),
+  });
+}
+
+export function parseSave(text: string, expectedWorldRelease?: string): SaveSnapshot {
+  if (text.length > MAX_SAVE_BYTES || new TextEncoder().encode(text).length > MAX_SAVE_BYTES) {
+    throw new SaveError("size", "The save exceeds 8 MiB.");
+  }
+
+  let data: unknown;
+  try {
+    data = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+  } catch (cause) {
+    throw new SaveError("json", "The save is not valid JSON.", { cause });
+  }
+  return validatedSnapshot(data, expectedWorldRelease);
+}
+
+export function exportSave(save: SaveSnapshot): string {
+  return `${JSON.stringify(validatedSnapshot(save), null, 2)}\n`;
+}
+
+export async function readSaveFile(file: Blob, expectedWorldRelease?: string): Promise<SaveSnapshot> {
+  if (file.size > MAX_SAVE_BYTES) throw new SaveError("size", "The save exceeds 8 MiB.");
+
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await file.arrayBuffer();
+  } catch (cause) {
+    throw new SaveError("read", "The save file couldn't be read.", { cause });
+  }
+  if (bytes.byteLength > MAX_SAVE_BYTES) throw new SaveError("size", "The save exceeds 8 MiB.");
+
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch (cause) {
+    throw new SaveError("encoding", "The save file is not UTF-8.", { cause });
+  }
+  return parseSave(text, expectedWorldRelease);
+}
+
+function openDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const fail = (cause?: unknown) =>
+      reject(new SaveError("storage", "The save database couldn't be opened.", { cause }));
+    let request: IDBOpenDBRequest;
+    try {
+      request = globalThis.indexedDB.open(DB_NAME, 1);
+    } catch (cause) {
+      fail(cause);
+      return;
+    }
+    let blocked = false;
+    request.onblocked = () => {
+      blocked = true;
+      fail();
+    };
+    request.onerror = () => fail(request.error);
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE_NAME);
+    request.onsuccess = () => {
+      const database = request.result;
+      database.onversionchange = () => database.close();
+      if (blocked) database.close();
+      else resolve(database);
+    };
+  });
+}
+
+async function withSlots<T>(
+  mode: IDBTransactionMode,
+  operation: (slots: IDBObjectStore, complete: (result: T) => void) => void,
+): Promise<T> {
+  const database = await openDatabase();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const transaction = database.transaction(STORE_NAME, mode);
+      let result: T;
+      transaction.oncomplete = () => resolve(result);
+      transaction.onabort = () => reject(transaction.error ?? new Error("Save transaction aborted."));
+      operation(transaction.objectStore(STORE_NAME), (value) => { result = value; });
+    });
+  } catch (cause) {
+    throw new SaveError("storage", "The save transaction couldn't be completed.", { cause });
+  } finally {
+    database.close();
+  }
+}
+
+function parseSlot(raw: unknown, expectedWorldRelease?: string): SaveSnapshot {
+  if (typeof raw !== "string") throw new SaveError("format", "Invalid save slot data.");
+  return parseSave(raw, expectedWorldRelease);
+}
+
+function selectSlot(
+  current: unknown,
+  previous: unknown,
+  expectedWorldRelease?: string,
+  accepts?: (save: SaveSnapshot) => boolean,
+): SaveSnapshot | null {
+  let firstError: SaveError | undefined;
+  for (const raw of [current, previous]) {
+    if (raw === undefined) continue;
+    try {
+      const save = parseSlot(raw, expectedWorldRelease);
+      if (accepts && !accepts(save)) throw new SaveError("data", "Invalid saved game state.");
+      return save;
+    } catch (error) {
+      if (!(error instanceof SaveError)) throw error;
+      firstError ??= error;
+    }
+  }
+  if (firstError) throw firstError;
+  return null;
+}
+
+export async function storeSlot(save: SaveSnapshot): Promise<void> {
+  const encoded = exportSave(save);
+  return withSlots("readwrite", (slots) => {
+    const current = slots.get("current");
+    current.onsuccess = () => {
+      if (typeof current.result === "string") {
+        let validCurrent = false;
+        try {
+          parseSlot(current.result);
+          validCurrent = true;
+        } catch {
+          // Preserve the previous slot when current is damaged.
+        }
+        if (validCurrent) slots.put(current.result, "previous");
+      }
+      slots.put(encoded, "current");
+    };
+  });
+}
+
+export async function loadSlot(
+  expectedWorldRelease?: string,
+  accepts?: (save: SaveSnapshot) => boolean,
+): Promise<SaveSnapshot | null> {
+  const slots = await withSlots<[unknown, unknown]>("readonly", (store, complete) => {
+    const current = store.get("current");
+    const previous = store.get("previous");
+    previous.onsuccess = () => complete([current.result, previous.result]);
+  });
+  return selectSlot(...slots, expectedWorldRelease, accepts);
+}
+
+export function createTemporarySaveStore(): SaveStore {
+  let current: string | undefined;
+  let previous: string | undefined;
+  return {
+    async storeSlot(save) {
+      const encoded = exportSave(save);
+      previous = current;
+      current = encoded;
+    },
+    async loadSlot(expectedWorldRelease) {
+      return selectSlot(current, previous, expectedWorldRelease);
+    },
+  };
+}
