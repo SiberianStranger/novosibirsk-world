@@ -1,0 +1,3 @@
+id	category	title	creator	source	license	use	modifications
+DOC-001	documentation	Техническая спецификация и редакционный реестр Новосибирск 1:1	SiberianStranger	https://github.com/SiberianStranger/novosibirsk-world	CC-BY-4.0	Публикация собственной документации и её подбора	Первая редакция
+TOOL-001	software	Сборщик веб-документации	SiberianStranger	https://github.com/SiberianStranger/novosibirsk-world/tree/main/tools/docs	Apache-2.0	Сборка документации	Первая редакция

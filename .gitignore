@@ -1,0 +1,15 @@
+/local/
+/node_modules/
+**/node_modules/
+**/dist/
+**/target/
+**/__pycache__/
+*.tmp
+.env
+.env.*
+!.env.example
+**/*.dgdat
+**/*.gpkg
+**/*.osm.pbf
+**/*.msi
+**/*.blend1
