@@ -18,6 +18,7 @@ export interface DrivingObstacle extends DrivePoint {
   trafficIndex?: number;
   body?: DrivingContactBody;
   pedestrian?: true;
+  crossing?: string;
   /** Extra following clearance for ambient drivers approaching this moving body. */
   yieldMargin?: number;
 }
@@ -348,6 +349,7 @@ export interface TrafficCrossing {
   junction?: number;
   stop?: number;
   clear?: number;
+  walkLinks?: string[];
 }
 export interface TrafficSeed {
   path: TrafficPath;
@@ -443,6 +445,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
   function step(dt: number, external: readonly DrivingObstacle[] = []) {
     if (!Number.isFinite(dt) || dt <= 0) return;
     let fixed = [...external, ...parkedFootprints.flat()];
+    const occupiedCrossings = new Set(external.flatMap(({ crossing }) => crossing ? [crossing] : []));
     remainder += Math.min(dt, 0.25);
     while (remainder + 1e-10 >= trafficQuantum) {
       remainder = Math.max(0, remainder - trafficQuantum);
@@ -543,7 +546,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
               other.distance < (conflict.clear ?? conflict.distance + 6)));
           const aspect = junctionSignal(elapsed, crossing.phase);
           const mustStop = aspect === 'red' || aspect === 'amber' && line - distance > forward ** 2 / (2 * 3.25);
-          let blocked = mustStop || occupied;
+          let blocked = mustStop || occupied || !!crossing.walkLinks?.some(id => occupiedCrossings.has(id));
           if (!blocked && crossing.clear !== undefined) {
             const clear = crossing.clear;
             // Reserve receiving space past the intersection. A leader in the

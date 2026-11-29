@@ -602,6 +602,9 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
     await waitFor('walking on the memorial apron', async () => {
       const state = await probe();
       return state.walkingGround === 0.28 && state.walkingFeet === 0.28 && depthAt(state) >= -6.3;
+    }, 30000).catch(async (error) => {
+      const { walkingGround, walkingFeet, x, z, tick } = await probe();
+      throw new Error(`${error.message}: ${JSON.stringify({ walkingGround, walkingFeet, x, z, tick })}`, { cause: error });
     });
     await key('Space', ' ', 32);
     await waitFor('jump takes off from granite', async () => {

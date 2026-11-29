@@ -426,6 +426,8 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
           if (!gate) continue;
           gate.stop = Math.min(gate.stop!, distance - 5.2);
           gate.clear = Math.max(gate.clear!, distance + 5.2);
+          const walks = gate.walkLinks ??= [];
+          if (!walks.includes(footway.id)) walks.push(footway.id);
         }
       }
     }

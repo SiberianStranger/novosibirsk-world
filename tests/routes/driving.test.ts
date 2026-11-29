@@ -6,7 +6,7 @@ import { makeCityTraffic } from '../../packages/simulation/city-traffic.ts';
 import { createDrivingGround } from '../../packages/simulation/city-session.ts';
 import { sampleCarGround, sedan } from '../../packages/simulation/car-ground.ts';
 import { createDriving, createJunctionTraffic, junctionGreen, junctionSignal, vehicleFootprint, type DrivingObstacle, type DrivingOptions, type DriveInput } from '../../packages/simulation/driving.ts';
-import { advanceWalkLink, confirmedCrossings, makeCrossingPaint, walkLine } from '../../packages/world/pedestrian-crossings.ts';
+import { advanceWalkLink, confirmedCrossings, crossingClear, makeCrossingPaint, walkLine } from '../../packages/world/pedestrian-crossings.ts';
 import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save.ts';
 import { createChaseCamera } from '../../packages/render/chase-camera.ts';
 import { createDrivableCar } from '../../packages/render/drivable-car.ts';
@@ -569,11 +569,12 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
   const hold = { ...north.at(chapelJunction.distance + 4), radius: 0.28 };
   const traffic = createJunctionTraffic(seeds);
   const pedestrians = confirmedCrossings(world).map(({ path, phase }) => ({
-    route: walkLine(path.points), distance: 0, direction: 1, phase, legs: 0,
+    route: walkLine(path.points), distance: 0, direction: 1, phase, crossing: path.id, legs: 0,
   }));
   const pedestrianAt = (walker: (typeof pedestrians)[number], distance = walker.distance) => {
     const [x, z] = walker.route.at(distance).point;
-    return { x, z, radius: 0.28 };
+    return { x, z, radius: 0.28, pedestrian: true as const,
+      crossing: distance > 0 && distance < walker.route.length ? walker.crossing : undefined };
   };
   const exited = seeds.map(() => false), entered = seeds.map(() => false);
   const pastChapel = new Set<number>();
@@ -632,7 +633,8 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
     });
     const obstacles = traffic.obstacles();
     for (const walker of pedestrians) {
-      const next = advanceWalkLink(walker.route, walker.distance, walker.direction * 1.55 * frame, traffic.isGreen(walker.phase));
+      const next = advanceWalkLink(walker.route, walker.distance, walker.direction * 1.55 * frame,
+        traffic.isGreen(walker.phase) && crossingClear(walker.route, walker.distance, obstacles));
       if (next === walker.distance || obstacles.some((body) => discsOverlap(body, { ...pedestrianAt(walker, next), radius: 0.4 }))) continue;
       walker.distance = next;
       if (next === 0 || next === walker.route.length) {

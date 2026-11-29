@@ -36,7 +36,7 @@ import { starterDeck, trafficDeck } from '../simulation/traffic-car-body';
 import { makeOpera, makeMonument } from './landmarks';
 import { makeStreetProps } from './street-props';
 import { centralAvenuePavement, hasCentralLaneMarkings, makeRoadscape } from './roadscape';
-import { advanceWalkLink, confirmedCrossings, walkLine, type WalkLine } from '../world/pedestrian-crossings';
+import { advanceWalkLink, confirmedCrossings, crossingClear, walkLine, type WalkLine } from '../world/pedestrian-crossings';
 import { createPedestrian } from './pedestrian';
 import {
   OPERA_ID,
@@ -535,6 +535,7 @@ export async function createSquare(
     dir: number;
     speed: number;
     phase?: 0 | 1;
+    crossing?: string;
   }[] = [];
   for (const [i, way] of routes
     .filter((_, i) => i % 5 === 0)
@@ -554,7 +555,7 @@ export async function createSquare(
   for (const { path, phase } of confirmedCrossings(world)) {
     const npc = await createPedestrian(walkers.length + 1);
     root.add(npc.root);
-    walkers.push({ actor: npc, route: walkLine(path.points), distance: 0, dir: 1, speed: 1.55, phase });
+    walkers.push({ actor: npc, route: walkLine(path.points), distance: 0, dir: 1, speed: 1.55, phase, crossing: path.id });
   }
   const footwayPedestrian = await createPedestrian(0);
   root.add(footwayPedestrian.root);
@@ -571,7 +572,13 @@ export async function createSquare(
     contact.reset(pose);
     return { ...npc, contact, yaw: pose.yaw };
   });
-  const walkerObstacles = pedestrians.map(({ contact }) => contact.obstacle);
+  const walkerObstacles = pedestrians.map(npc => Object.defineProperty(npc.contact.obstacle, 'crossing', {
+    get() {
+      if (!npc.crossing || npc.distance <= 0 || npc.distance >= npc.route.length) return undefined;
+      const { x, z } = walkerPosition(npc);
+      return Math.hypot(npc.contact.position.x - x, npc.contact.position.z - z) < 0.85 ? npc.crossing : undefined;
+    },
+  }));
   function trafficStep(dt: number, obstacles: readonly DrivingObstacle[]) {
     props.step(dt, [...obstacles, ...walkerObstacles]);
     const vehicles = [...obstacles, ...props.getObstacles()];
@@ -580,7 +587,7 @@ export async function createSquare(
       const anchor = walkerPosition(npc);
       const onRoute = Math.hypot(contact.position.x - anchor.x, contact.position.z - anchor.z) < 0.045;
       const next = onRoute && !contact.fall() ? advanceWalkLink(npc.route, npc.distance, npc.dir * npc.speed * dt,
-        npc.phase === undefined || props.isGreen(npc.phase)) : npc.distance;
+        npc.phase === undefined || (props.isGreen(npc.phase) && crossingClear(npc.route, npc.distance, vehicles))) : npc.distance;
       const target = walkerPosition(npc, next);
       contact.advance(dt, target, onRoute ? npc.speed : 1.8, vehicles,
         (x, z) => map.open(x, z, contact.obstacle.radius));

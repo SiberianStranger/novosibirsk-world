@@ -1,4 +1,4 @@
-import type { Point, Square, Way } from './area';
+import { segmentDistance, type Point, type Square, type Way } from './area';
 
 // Crossing ways confirmed against the late-summer overhead view of the square.
 // The phase identifies the parallel vehicle approach that shares its green.
@@ -16,7 +16,16 @@ export function confirmedCrossings(world: { paths: readonly Way[] }) {
 
 export interface WalkLine {
   length: number;
+  points: readonly Point[];
   at(distance: number): { point: Point; yaw: number };
+}
+
+export function crossingClear(line: WalkLine, distance: number,
+  vehicles: readonly { x: number; z: number; radius: number; pedestrian?: boolean }[]) {
+  if (distance > 0 && distance < line.length) return true;
+  const nextPoints = line.points.slice(1);
+  return !vehicles.some(car => !car.pedestrian && nextPoints.some((point, i) =>
+    segmentDistance(car.x, car.z, line.points[i], point) < car.radius + 0.40));
 }
 
 export function advanceWalkLink(line: WalkLine, distance: number, travel: number, permitted: boolean) {
@@ -35,7 +44,7 @@ export function walkLine(points: readonly Point[]): WalkLine {
     return [{ a, dx, dz, start, end: length, yaw: Math.atan2(dx, dz) }];
   });
   return {
-    length,
+    length, points,
     at(distance) {
       const segment = segments.find(({ end }) => distance < end) ?? segments.at(-1)!;
       const { a, dx, dz, start, end, yaw } = segment;
