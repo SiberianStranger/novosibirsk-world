@@ -12,6 +12,7 @@ $game = Join-Path $work 'Siberian Kino/SiberianKino.exe'
 $runtime = Join-Path $work 'Siberian Kino/WebView2Runtime/msedgewebview2.exe'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms
 
 function Wait-For([string]$Label, [scriptblock]$Probe) {
     $deadline = [datetime]::UtcNow.AddSeconds(35)
@@ -63,12 +64,20 @@ function Set-DialogFile([string]$FilePath) {
             Where-Object { $ownedIds -contains $_.Current.ProcessId -and $_.Current.IsEnabled } |
             Select-Object -First 1
     }
-    $edit = Wait-For 'file name field' {
-        Find-Child $dialog ([Windows.Automation.AutomationElement]::AutomationIdProperty) '1001'
+    # The English Windows runner's standard Open and Save As dialogs share Alt+N.
+    # Shell extensions may reuse automation ID 1001 for unrelated controls.
+    $dialog.SetFocus()
+    [Windows.Forms.SendKeys]::SendWait('%n')
+    $edit = Wait-For 'focused filename edit in the game dialog' {
+        $focus = [Windows.Automation.AutomationElement]::FocusedElement
+        if ($focus.Current.ProcessId -eq $dialog.Current.ProcessId -and
+            $focus.Current.ControlType -eq [Windows.Automation.ControlType]::Edit) { $focus }
     }
-    $edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($FilePath)
-    $confirm = Find-Child $dialog ([Windows.Automation.AutomationElement]::AutomationIdProperty) '1'
-    $confirm.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    [Windows.Forms.SendKeys]::SendWait('^a')
+    # RUNNER_TEMP paths can contain SendKeys bracket or modifier characters.
+    $typedPath = $FilePath -replace '([+^%~(){}\[\]])', '{$1}'
+    [Windows.Forms.SendKeys]::SendWait($typedPath)
+    [Windows.Forms.SendKeys]::SendWait('{ENTER}')
 }
 
 # Only this extracted runtime is disconnected, on an ephemeral hosted runner.
