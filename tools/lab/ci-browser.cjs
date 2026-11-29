@@ -64,12 +64,13 @@ function connect(socket, events) {
     pending.delete(message.id);
     callback(message);
   });
-  return (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+  return (method, params = {}, sessionId, timeout = 20000) => new Promise((resolve, reject) => {
     const key = ++id;
     const timer = setTimeout(() => {
       pending.delete(key);
-      reject(new Error(`Chromium did not answer ${method}`));
-    }, 20000);
+      const target = method === 'Runtime.evaluate' ? ` (${params.expression.trim().slice(0, 90)})` : '';
+      reject(new Error(`Chromium did not answer ${method}${target}`));
+    }, timeout);
     pending.set(key, ({ result, error }) => {
       clearTimeout(timer);
       if (error) reject(new Error(`${method}: ${error.message}`));
@@ -134,15 +135,15 @@ async function main() {
     const { targetInfos } = await call('Target.getTargets');
     const { targetId } = targetInfos.find((target) => target.type === 'page');
     const { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true });
-    const send = (method, params) => call(method, params, sessionId);
+    const send = (method, params, timeout) => call(method, params, sessionId, timeout);
     await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
     for (const domain of ['Page', 'Runtime', 'Network', 'DOM']) await send(domain + '.enable');
     await send('Page.bringToFront');
 
-    async function evaluate(expression) {
+    async function evaluate(expression, timeout) {
       const { result, exceptionDetails } = await send('Runtime.evaluate', {
         expression, returnByValue: true, awaitPromise: true,
-      });
+      }, timeout);
       if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
       return result.value;
     }
@@ -181,7 +182,7 @@ async function main() {
     async function ready() {
       await waitFor('game title', () => evaluate(`document.querySelector('#start')?.disabled === false &&
         document.querySelector('#load')?.checkVisibility() && !document.body.classList.contains('paused') &&
-        !document.querySelector('#status')?.textContent`), 60000);
+        !document.querySelector('#status')?.textContent`, 60000), 60000);
     }
     async function begin() {
       await mouse('start');
@@ -252,7 +253,7 @@ async function main() {
       const gl = document.querySelector('#world').getContext('webgl2');
       const debug = gl?.getExtension('WEBGL_debug_renderer_info');
       return debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL);
-    })()`);
+    })()`, 60000);
     assert.match(renderer ?? '', /SwiftShader/i);
     console.log(`WebGL2 renderer ${renderer}`);
     if (scenario !== 'walking') {
@@ -357,7 +358,7 @@ async function main() {
     assert.deepEqual(issues, []);
     console.log('Passed normal launch, walking, map, pause, file export, autosave, rejected input, and clean import');
     await send('Page.navigate',{url:url+'?survey=1&x=112&z=-192.33&height=220&heading=358&pitch=-90&hfov=60&span=158.7'});
-    await waitFor('survey surface',()=>evaluate("document.documentElement.dataset.survey==='ready'"));
+    await waitFor('survey surface',()=>evaluate("document.documentElement.dataset.survey==='ready'", 60000), 60000);
     const surveyFrames=new Set();
     for(const pose of [
       {x:112,z:-192.33,height:220,heading:358,pitch:-90,hfov:60,span:158.7},

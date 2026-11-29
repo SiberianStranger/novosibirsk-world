@@ -1,10 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDriving, createJunctionTraffic, starterCar, type DrivingOptions } from '../../packages/simulation/driving.ts';
+import { solveWheel } from '../../packages/simulation/jolt-vehicle.ts';
 
 const dt = 1 / 120;
 const coast = { throttle: 0, steer: 0, brake: 0 };
 const sedan = { vehicleId: 'dynamics-bench', x: 0, z: 0, yaw: 0 };
+
+test('an unloaded wheel brakes its own rotation without exerting a ground impulse', () => {
+  const wheel = solveWheel({ omega: 40, longitudinal: 13, lateral: 4, driveTorque: 0, brakeTorque: 600,
+    normalForce: 0, surfaceGrip: 1.06, longitudinalEffectiveMass: 500, lateralEffectiveMass: 500,
+    handbrake: 0, radius: 0.325, inertia: 1.26, dt });
+  assert.ok(wheel.omega > 0 && wheel.omega < 40);
+  assert.equal(wheel.forceLong, 0);
+  assert.equal(wheel.forceSide, 0);
+  assert.equal(wheel.longitudinalSlip, 0);
+  assert.equal(wheel.lateralSlip, 0);
+});
 
 function carAt(speed: number, options: Partial<DrivingOptions> = {}) {
   const vehicle = options.vehicle ?? sedan;

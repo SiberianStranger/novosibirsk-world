@@ -71,6 +71,10 @@ export function solveWheel({ omega, longitudinal, lateral, driveTorque, brakeTor
   longitudinalEffectiveMass, lateralEffectiveMass, handbrake, radius, inertia, dt }: WheelContact) {
   const predicted = omega * (1 - 0.23 * dt) + driveTorque * dt / inertia;
   const braked = Math.sign(predicted) * Math.max(0, Math.abs(predicted) - brakeTorque * dt / inertia);
+  const friction = surfaceGrip * normalForce;
+  if (friction <= 0) {
+    return { omega: braked, forceLong: 0, forceSide: 0, longitudinalSlip: 0, lateralSlip: 0 };
+  }
   // The service brakes release near the rolling-slip peak. The rear handbrake
   // is mechanical and can still hold that wheel at zero angular speed.
   const antiLockFloor = 0.91 * Math.abs(longitudinal) / radius;
@@ -81,7 +85,6 @@ export function solveWheel({ omega, longitudinal, lateral, driveTorque, brakeTor
   const longitudinalSlip = Math.abs(tireVelocity - longitudinal) / Math.max(0.001, Math.abs(longitudinal));
   const contactSpeed = Math.hypot(longitudinal, lateral);
   const lateralSlip = contactSpeed < 0.001 ? 0 : Math.acos(Math.min(1, Math.abs(longitudinal) / contactSpeed));
-  const friction = surfaceGrip * normalForce;
   const maxLongitudinal = friction * curveValue(longitudinalCurve, longitudinalSlip);
   const stopForce = Math.abs(longitudinal) * longitudinalEffectiveMass / dt;
   const desiredLongitudinal = antiLock ? -Math.sign(longitudinal) * Math.min(brakeTorque / radius, stopForce)
