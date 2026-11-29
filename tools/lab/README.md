@@ -17,11 +17,11 @@ On exit code 75, save the handoff and continue with lightweight work. To verify 
 
 ## GitHub release checks
 
-The Web job in [Game build and checks](../../.github/workflows/game.yml) builds the client, completes both road loops in simulation, and opens the game in Chromium. The browser checks walking, driving across a cell boundary, taking the bus, and emerging from the metro onto the street. After those checks, GitHub stores the web files and their SHA-256 checksums in an artifact.
+In [Game build and checks](../../.github/workflows/game.yml), separate jobs check the map and unit tests, drive both road loops in simulation, and build the client. The build job stores the web files and their SHA-256 checksums. Each Chromium job verifies that artifact before testing walking, the atlas and saves, road driving and audio, the bus, the metro, the survey camera or loading and retry.
 
-For Windows, create a version tag and a draft release. Run the same workflow with the tag in `release_tag`. To retry packaging, optionally pass the `web_run_id` of a successful Web job for the same game commit. The workflow checks the repository, revision, results, and checksums. It uses the test driver from the workflow revision and builds the Windows client from the release tag.
+For Windows, create a version tag and a draft release. Run the same workflow with the tag in `release_tag`. Set `web_run_id` to reuse a complete successful run at that tag's commit. The workflow checks the repository, revision, required job results and asset hashes before packaging. It uses the test driver from the workflow revision and builds the Windows client from the release tag.
 
-The [Windows check](ci-desktop.ps1) extracts the ZIP on a clean remote runner, launches `SiberianKino.exe`, and uses Windows UI Automation to operate buttons and native file dialogs. A firewall rule restricts outbound traffic from the bundled WebView2 during the check. On success, the ZIP and SHA-256 file are attached to the draft release. Record the size, checksum, and workflow run in the [release records](../../knowledge/releases.md).
+The [Windows check](ci-desktop.ps1) extracts the ZIP on a clean remote runner and uses Windows UI Automation to launch `SiberianKino.exe`, enter the walking scene and pause. A firewall rule restricts outbound traffic from the bundled WebView2. The [public download check](../../.github/workflows/test-windows-release.yml) independently downloads the published archive over anonymous HTTPS, verifies its size and SHA-256 and repeats the offline startup. Native file dialogs can be tested with the optional workflow input. Record the size, checksum and workflow run in the [release records](../../knowledge/releases.md).
 
 
 ## Arbitrary cameras and private image comparisons

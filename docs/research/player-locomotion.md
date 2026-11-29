@@ -23,11 +23,11 @@ The conversion uses the captured positions of shoulders, elbows, hands, knees an
 | Turns | `Male1_B10_WalkTurnLeft45`, 119–146 and `Male1_B13_WalkTurnRight45`, 107–134 | Normalize each sample to its travel heading and blend the captured left or right pose at a sharp change of direction |
 | Idle | Authored 6.4 s cycle for this character | Staggered feet, unequal elbow flexion, hip weight shift, subtle breathing and gaze motion |
 
-`Male1_A1_Stand`, frames 45–109, calibrates the capture skeleton's ankle-to-toe pitch. The packaged `people/mature/locomotion.json` is 98,217 bytes. Its SHA-256 is `cf85353ab814b8c1ecd3dcf92d1cd1dd995e8382a6200dadffcbf80dcbc1329f`. The original GLB idle can still play if a cached legacy sidecar has no authored idle. [In-game credits](../../apps/web/public/people/mature/CREDITS.txt)
+`Male1_A1_Stand`, frames 45–109, calibrates the capture skeleton's ankle-to-toe pitch. The original GLB idle can still play if a cached legacy sidecar has no authored idle. [In-game credits](../../apps/web/public/people/mature/CREDITS.txt)
 
 The converter targets 6 mm of sole clearance during support. Head pitch is relative to the actor's bind pose, shoe yaw uses the ankle-to-toe axis relative to forward, and arm swing uses the upper arm projected into the character's sagittal plane. The hands use a palm frame oriented inward. The existing finger and thumb groups flex independently, and the rig uses the same flexion for fingers that share a joint. Local pose sheets use the deformed LOD2 mesh and original atlas. The unit test checks the packaged tracks, the standing weight shift, finger curl, outward shoe yaw, sole height, paused airborne pose and landing. [Rig test](../../tests/routes/walking.test.ts)
 
-| Measurement from 40 samples per clip | 0.3.0 sidecar | Refined sidecar |
+| Measurement from 40 samples per clip | 0.3.0 sidecar | 0.4.0 posture pass |
 | --- | --- | --- |
 | Walking head pitch | 23.2°–31.8° down | 1.7°–1.9° down |
 | Walking left and right upper-arm swing | Left −14.4° to +18.6°, right −18.8° to −2.1° | Both −19.9° to +19.1° |
@@ -35,7 +35,23 @@ The converter targets 6 mm of sole clearance during support. Head pitch is relat
 | Running elbow flexion | Left 32.7°–82.7°, right 56.2°–88.8° | Both 63.4°–84.0° |
 | Idle hip movement across the stance | 0 mm | 74 mm side to side over 6.4 s |
 
-The maximum forefoot displacement after restoring travel was 3.7 mm across 29 low-speed walk frame pairs, 32.7 mm across five run pairs, and 30.3 mm across five sprint pairs. Faster contacts still need work. The decoded LOD2 sprint clipped the reference floor by up to 6 mm between keyed poses. Those measurements use the local flat floor. The phase blend, changing terrain and in-game camera require a separate play check.
+The maximum forefoot displacement after restoring travel was 3.7 mm across 29 low-speed walk frame pairs, 32.7 mm across five run pairs, and 30.3 mm across five sprint pairs. Faster contacts still need work. The 0.4.0 sidecar was 98,217 bytes with SHA-256 `cf85353ab814b8c1ecd3dcf92d1cd1dd995e8382a6200dadffcbf80dcbc1329f`.
+
+## Articulated legs and shoe contact
+
+A report from the 0.4.0 build showed a shoe folding backward when the running heel swung behind the player. The initial retarget aimed the toe in world space. At 0.035 s in the running and sprinting cycles, the corresponding shoe was turned up by approximately 91° and 90.5° relative to its shank. The measurement uses the actual LOD0 skeleton and the ankle-to-toe axis, with the neutral angle subtracted.
+
+The retargeter derives a frame from the bind-pose shin and shoe and carries it with the current calf. The shoe flexes in this frame and the hip, knee and ankle share a forward bend plane. The project applies separate angular limits to walking, running, sprinting, jumping, turns, stops, and idle. Running is limited to 119° of knee flexion and 26° of toe-up ankle flexion. Sprinting allows up to 123° at the knee and retains the same toe-up limit. These are bounds for the game rig. The decoder normalizes quantized rotations and keeps adjacent keys in the same quaternion hemisphere. [Retargeter](../../tools/assets/retarget-accad.mjs) · [Runtime](../../packages/render/mature-locomotion.ts)
+
+| Measured on the exact skinned avatar | 0.4.0 | Articulated legs |
+| --- | --- | --- |
+| Maximum toe-up angle, run | 91.0° | 26.0° |
+| Maximum toe-up angle, sprint | 90.5° | 26.0° |
+| Maximum knee flexion, isolated run | 124.0° | 119.0° |
+
+The regression samples 49 poses from each of the eight clips and 556 frames through the runtime blend sequence at each LOD, 2,844 poses in total. It checks the knee bend plane, ankle pitch and twist, adjacent rotations, and finite skinned sole positions. A subset of poses measures actual triangle-edge lengths in the shoes and trouser cuffs. The greatest cuff elongation was 1.46 times the bind length. Grounded blending can require up to 67 mm of height correction. The runtime now uses the existing sole fitting for flat walking support as well as the height samples for stairs and vehicle decks. The test also checks the fitted soles on a sloped surface. A negative-control run on the 0.4.0 sidecar failed at the first running frame with 76.3° of right ankle flexion. [Rig and mesh regression](../../tests/routes/mature-anatomy.test.ts) · [Renderer](../../packages/render/square.ts)
+
+The before-and-after frames show the same phase and textured LOD0 mesh in `local/screenshots/locomotion/ankle-anatomy-before-after.jpg`. The current sidecar is 97,862 bytes with SHA-256 `3f86856e75fefc951622a2b1638ec156f6eb7adc7f51950c5e06abd2f2952ec1`. The mesh checks use sampled poses and sole points. Appearance between samples and during live collisions requires a browser playthrough.
 
 With the seven named source BVHs extracted into `local/research/locomotion/`, run `python -I -S tools/lab/host_budget.py run asset-convert -- node tools/assets/retarget-accad.mjs --publish` to reproduce the sidecar. `--preview-mesh` also writes the local skinned geometry samples used for the pose sheets.
 

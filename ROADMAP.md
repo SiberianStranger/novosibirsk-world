@@ -1,6 +1,6 @@
 # Siberian Kino roadmap
 
-Version 0.4.0 covers 15.79 km² in 241 connected cells, including the central district, the main railway station and the corridors to the Ob embankment and Kalinina Square. The playable bus and metro routes operate in one direction. The full game is planned at 1:1 scale with a wider territory and a four-season cycle.
+Version 0.4.1 covers 16.97 km² in 259 connected cells. The central district reaches the main railway station, Kalinina Square and the Ob embankment. The right-bank routes reach the river port and Gorodskoye Nachalo Park. The playable bus and metro routes operate in one direction. The full game is planned at 1:1 scale with a wider territory and a four-season cycle.
 
 | Stage | Available today | Further work and verification |
 | --- | --- | --- |
@@ -30,4 +30,4 @@ The current map covers 241 cells and connects the metro exit to the continuous s
 
 After downtown, expansion follows metropolitan transit corridors into Novosibirsk Oblast. Neighboring regions and multiplayer sessions for several dozen players belong to later stages.
 
-[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Changelog](CHANGELOG.md) · [0.4.0 gameplay verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46294484951) · [Production stages](docs/spec/08-production.md) · [0.2.0 gameplay verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46198438788).
+[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Changelog](CHANGELOG.md) · [0.4.1 gameplay verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46313036546) · [0.4.0 gameplay verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46294484951) · [Production stages](docs/spec/08-production.md) · [0.2.0 gameplay verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46198438788).

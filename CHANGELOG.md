@@ -2,7 +2,7 @@
 
 ## 0.4.1 — Connected river streets and reciprocal vehicle impacts
 
-Release candidate.
+Released November 30, 2026. [Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows release](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.4.1) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46313036546) · [Public Windows verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46313927304).
 
 ### Added
 
