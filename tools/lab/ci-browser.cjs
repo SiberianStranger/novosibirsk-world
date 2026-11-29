@@ -107,7 +107,7 @@ async function main() {
       if (browserError) throw browserError;
       if (browser.exitCode !== null) throw new Error(`Chromium exited (${browser.exitCode})`);
       return fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
-    });
+    }, 60000);
     const [port, endpoint] = address.trim().split('\n');
     socket = new WebSocket(`ws://127.0.0.1:${port}${endpoint}`);
     await new Promise((resolve, reject) => {
