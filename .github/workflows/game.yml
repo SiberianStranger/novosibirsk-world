@@ -132,6 +132,11 @@ jobs:
           if ($webEntry -cne '/index.html') { throw 'Unexpected portable web entry.' }
           node tools/lab/ci-web-files.cjs verify $content $manifest
           if ($LASTEXITCODE -ne 0) { throw 'Portable ZIP differs from the tested web artifact.' }
+      - name: Run the portable Windows game offline
+        timeout-minutes: 5
+        run: |
+          $archive = "local/desktop/Siberian-Kino-$env:RELEASE_TAG-windows-x64.zip"
+          ./tools/lab/ci-desktop.ps1 -Archive $archive
       - name: Attach verified ZIP and SHA-256 to draft
         env:
           GH_TOKEN: ${{ github.token }}

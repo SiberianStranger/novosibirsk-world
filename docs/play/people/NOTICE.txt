@@ -1,0 +1,20 @@
+Pedestrian model and source animation credits
+
+“Low-poly animated Man” by Kobi (kobiS21), CC BY 4.0.
+https://sketchfab.com/3d-models/fec7bd66fe67411ca58645c9e983f14c
+
+Supplemental walking and running animation from “Low-poly Man” by
+Razvan Savescu (razvansavescu), CC BY 4.0.
+https://sketchfab.com/3d-models/7b93db2d46d847f191cf5e841b322856
+
+License: https://creativecommons.org/licenses/by/4.0/
+
+The GLB comes from n4spb contributors, revision
+66f38389e69aa0a18a4429f6e58678ceb872500a. Their adaptations include normalized
+scale and grounding, Blender GLB export, geometry and material deduplication,
+toon materials, baked bone tracks, pose transfer and animation retiming.
+https://github.com/averkij/n4spb/blob/66f38389e69aa0a18a4429f6e58678ceb872500a/assets/characters/CREDITS.md
+
+NovosibirskWorld ships the GLB byte for byte. The runtime uses smoothed normals,
+matte materials, shirt color variants, metric scaling and speed-based
+idle/walk/run blending.

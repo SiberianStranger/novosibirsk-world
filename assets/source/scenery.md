@@ -18,7 +18,7 @@ the branch PNGs as photographs made by the uploader.
 | `tree-2.png` | 512 × 512 | 306,387 | `1eda3ef91d662c4ba6748310a5036473135fed9d676bdeb6057480c119da21a3` |
 
 
-The P1 plaza adds square-stone.jpg, a light jointed slab texture generated from a small grain sample of the CC0 paving source. Its reproducible bake is tools/assets/plaza_stone.py. It approximates a summer surface rather than claiming an on-site stone survey.
+The plaza now uses an original 512-square patterned concrete atlas. Each full motif uses four tiles whose stamped quarter arcs meet at one corner. Some joints and slabs have small chips, grit and hairline cracks. tools/assets/plaza_stone.py reproduces the layout without copying panorama pixels. The original P1 square-stone material is preserved in the earlier Windows package.
 
 ## Individual inputs
 

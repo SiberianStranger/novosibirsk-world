@@ -17,6 +17,7 @@ GUARD = PROJECT / 'tools/lab/host_budget.py'
 WORKER = Path(__file__).with_name('pastvu_archive.py')
 LOG = PROJECT / 'local/research/pastvu-pump.jsonl'
 BATCH_REMAINING = 'batch limit reached; pending queue remains'
+BETWEEN_BATCHES_SECONDS = 25
 
 
 def event(action, **details):
@@ -57,7 +58,7 @@ def pump(args, owners):
             time.sleep(min(0.5, max(0, deadline - time.monotonic())))
 
     event('started', batch_count=args.batch_count, max_batches=args.max_batches, cap_mib=128,
-          worker_timeout_seconds=60)
+          worker_timeout_seconds=60, between_batches_seconds=BETWEEN_BATCHES_SECONDS)
     while keep_running():
         child = subprocess.Popen(argv, cwd=PROJECT, env=env)
         deadline = time.monotonic() + 60
@@ -97,7 +98,7 @@ def pump(args, owners):
             event('run_limit_reached', batches=completed)
             return 0
         backoff = 10
-        pause(10)
+        pause(BETWEEN_BATCHES_SECONDS)
     event('operator_stop' if owner_alive() else 'owner_exited')
     return 0
 

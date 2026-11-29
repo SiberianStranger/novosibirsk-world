@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "crs": "EPSG:32644",
+  "origin": {"easting": 622720, "northing": 6099712},
+  "source": {
+    "name": "OpenStreetMap contributors",
+    "license": "ODbL-1.0",
+    "copyright": "https://www.openstreetmap.org/copyright",
+    "centerOsmSha256": "0c4354b293fc23e4affee609f58998f4310d03d5d1e09ea66357ef42510a5509",
+    "schedule": "modelled"
+  },
+  "bus": {
+    "id": "bus-8-tsvetnoy",
+    "route": "8",
+    "direction": "Цветной проезд",
+    "routeOsmId": "relation/1694925",
+    "municipalRegister": "https://nskgortrans.ru/downloadDocuments/download?name=9d7167d6ff0992263108349a3b6e8f60&type=pdf",
+    "street": "Красный проспект",
+    "trafficDirection": "south",
+    "platformSide": "west",
+    "stops": [
+      {"label":"Дом Ленина","position":[46.59,101.46],"boarding":[50.54,103.89],"platformOsmId":"node/408781372","roadStop":[58.91,102.43],"roadStopOsmId":"node/9465131747"},
+      {"label":"Кинотеатр Маяковского","position":[106.02,410.41],"boarding":[106.81,410.89],"platformOsmId":"node/408781373","roadStop":[112.01,409.91],"roadStopOsmId":"node/9465131749"}
+    ],
+    "roadWays": ["way/173302579", "way/264491952"],
+    "roadCenterline": [[58.91,102.43],[73.4,185.35],[76.21,202.48],[80.5,229.18],[94.81,314.92],[99.41,343.3],[112.01,409.91]],
+    "lanePositionSource": "OSM centerline plus a prototype right-lane offset",
+    "path": [[52.36,103.57],[66.85,186.48],[71.18,203.3],[77.11,229.74],[91.42,315.48],[96.03,343.91],[108.63,410.55]],
+    "sourceCenterlineLengthM": 312.05,
+    "headway": 76,
+    "dwell": 10,
+    "travelSeconds": 52
+  },
+  "metro": {
+    "id": "metro-leninskaya-north",
+    "route": "Ленинская линия",
+    "direction": "Заельцовская",
+    "routeOsmId": "relation/7733914",
+    "operatorMap": "https://nsk-metro.ru/map",
+    "stops": [
+      {"label":"Площадь Ленина","position":[51.5,-202.91],"entranceOsmId":"node/280797705","trackStop":[36.99,-117.35],"trackStopOsmId":"node/8409914525"},
+      {"label":"Красный проспект","position":[-148.43,-1258.94],"streetSpawn":[-148.09,-1256.19],"streetSpawnOsmId":"node/8536831359","entranceOsmId":"node/775791497","exitNumber":"6","stopAreaOsmId":"relation/7591092","stationCenter":[-201.43,-1365.43],"stationOsmId":"node/296995573","trackStop":[-198.72,-1380.13],"trackStopOsmId":"node/8409914524"}
+    ],
+    "trackWay": "way/27070583",
+    "trackCenterline": [[36.99,-117.35],[-165.62,-1201.27],[-168.35,-1215.63],[-174.65,-1249.73],[-198.72,-1380.13]],
+    "verticalSource": "unmeasured",
+    "path": [[36.99,-117.35],[-165.62,-1201.27],[-168.35,-1215.63],[-174.65,-1249.73],[-198.72,-1380.13]],
+    "sourceCenterlineLengthM": 1284.59,
+    "headway": 88,
+    "dwell": 13,
+    "travelSeconds": 115
+  }
+}
