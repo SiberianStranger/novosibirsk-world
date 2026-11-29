@@ -232,7 +232,7 @@ export function createDriving(options: DrivingOptions) {
 
   return {
     snapshot, enter, exit, step, restore,
-    obstacles: () => vehicleFootprint(state).map((disc) => ({ ...disc, yieldMargin: state.occupied ? 0.75 : 0 })),
+    obstacles: (): DrivingObstacle[] => vehicleFootprint(state).map((disc) => ({ ...disc, yieldMargin: state.occupied ? 0.75 : 0 })),
     telemetry: (): Readonly<DrivingTelemetry> => telemetry,
     frame: (): DrivingFrame => ({ ...snapshot(), telemetry }),
   };
