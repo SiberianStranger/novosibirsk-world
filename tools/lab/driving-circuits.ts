@@ -184,7 +184,14 @@ function run(name: string) {
       const i = progress + Math.ceil(ahead / step);
       const point = at(i);
       const pose = { x: point[0], z: point[1], yaw: direction(at(i - 1), at(i + 1)) };
-      if (vehicleFootprint(pose).some((disc) => obstacles.some((obstacle) => flatOverlap(disc, obstacle)))) {
+      const arrival = Math.min(1.1, ahead / Math.max(2.5, state.speed));
+      if (vehicleFootprint(pose).some((disc) => obstacles.some((obstacle) => {
+        if (flatOverlap(disc, obstacle)) return true;
+        const body = obstacle.body;
+        return !!body && flatOverlap(disc, {
+          x: obstacle.x + body.velocityX * arrival, z: obstacle.z + body.velocityZ * arrival, radius: obstacle.radius,
+        });
+      }))) {
         speed = Math.min(speed, Math.sqrt(4.8 * Math.max(0, ahead - 0.95)));
         queued = true;
         break;

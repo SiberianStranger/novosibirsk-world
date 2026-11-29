@@ -148,6 +148,17 @@ async function main() {
       return result.value;
     }
 
+    const simulatedTime = (milliseconds) => evaluate(`new Promise((resolve) => {
+      let previous, elapsed = 0;
+      function frame(time) {
+        if (previous !== undefined) elapsed += Math.min(100, time - previous);
+        previous = time;
+        if (elapsed >= ${milliseconds}) resolve(true);
+        else requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    })`, 65000);
+
     const visible = (id) => evaluate(`Boolean(document.getElementById(${JSON.stringify(id)})?.checkVisibility())`);
     async function mouse(target, options = {}) {
       const { x, y } = await evaluate(`(() => {
@@ -283,15 +294,8 @@ async function main() {
     await menu();
     const initial = (await save()).snapshot;
     await begin();
-    await key('KeyW', 'w', 87, 1300);
-    await evaluate(`new Promise((resolve) => {
-      const stoppedAt = performance.now() + 180;
-      function settle(time) {
-        if (time >= stoppedAt) resolve(true);
-        else requestAnimationFrame(settle);
-      }
-      requestAnimationFrame(settle);
-    })`);
+    await holdKey('KeyW', 'w', 87, () => simulatedTime(900));
+    await simulatedTime(500);
     await menu();
     await mouse('lang');
     const { filename, snapshot: moved } = await save();
@@ -422,7 +426,8 @@ async function checkControls({ evaluate, key, holdKey, mouse, menu, initial: spa
 
   // Observe the canvas transform after orbiting the camera without walking.
   const beforeOrbit = await probe();
-  await key('ArrowRight', 'ArrowRight', 39, 550);
+  await holdKey('ArrowRight', 'ArrowRight', 39, () => waitFor('camera orbits on ArrowRight', async () =>
+    Math.abs((await probe()).cameraYaw - beforeOrbit.cameraYaw) > 0.1));
   const orbit = await probe();
   assert.equal(orbit.yaw, beforeOrbit.yaw);
   assert.ok(Math.abs(orbit.cameraYaw - beforeOrbit.cameraYaw) > 0.1, 'camera should orbit independently');
