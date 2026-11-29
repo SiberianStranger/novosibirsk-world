@@ -504,8 +504,10 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
     return car.speed > 1.5 && separation(car, spawn) > 0.9 && car;
   }));
   await holdKey('KeyW', 'w', 87, () => audio.signal('acceleration', idle.rms * 1.15));
-  await holdKey('KeyW', 'w', 87, () => waitFor('speed for brake effect', async () => (await probe()).driving.speed > 4.3));
   const brakeBefore = (await audio.read()).brake;
+  // The transient uses the speed after the brake tick, so leave room for
+  // deceleration in a software-rendered frame before checking the cue.
+  await holdKey('KeyW', 'w', 87, () => waitFor('speed for brake effect', async () => (await probe()).driving.speed > 6.2));
   await holdKey('Space', ' ', 32, () => audio.event('brake', brakeBefore));
   await holdKey('KeyS', 's', 83, () => waitFor('S brakes the forward car', async () =>
     Math.abs((await probe()).driving.speed) < moving.speed * 0.5));
