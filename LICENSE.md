@@ -1,5 +1,9 @@
-# Лицензии Siberian Kino
+# Siberian Kino licenses
 
-Собственный игровой код, приложения и инструменты проекта распространяются под [Apache License 2.0](licenses/Apache-2.0.txt). Оригинальная процедурная геометрия и звук задаются этим кодом. Собственная документация и редакционная подборка доступны под [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode). Для атрибуции использовать SiberianStranger, название проекта, ссылку и обозначение изменений.
+The project’s original game code, applications, and tools are distributed under the [Apache License 2.0](licenses/Apache-2.0.txt). This code defines the original procedural geometry and sound. Original documentation and editorial selections are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode). For attribution, credit SiberianStranger and the project name, add a link, and indicate any changes.
 
-Производная база площади Ленина опубликована под ODbL 1.0. Модель и анимации персонажа имеют лицензию CC BY 4.0. Исходники фотографических поверхностей, материалов для деревьев и панорамы неба имеют лицензию CC0. Текстура кирпича nsk-brick.webp распространяется под CC BY-SA 4.0 как переработка указанной в титрах фотографии. Three.js используется под MIT. У компонентов Windows действуют отдельные условия Microsoft, включённые в их настольную поставку. [Авторы и происхождение](ATTRIBUTION.md).
+The derived Lenin Square database is published under ODbL 1.0. The character model and animations use CC BY 4.0. The Poly Haven surface maps and sky panorama, and paramecij’s tree materials, use CC0. The `nsk-brick.webp` brick texture uses CC BY-SA 4.0 as a derivative of the photograph named in the credits. The two City Trading House textures by A.Savin, Wikipedia, adapted by SiberianStranger, use the [Free Art License 1.3](https://artlibre.org/licence/lal/en/). [Original photographs and adaptations](assets/source/trade-house.md).
+
+Three.js and vehicle code adapted from Jolt Physics use the MIT license. Microsoft’s separate terms for Windows components are included with the desktop distribution. [Credits and provenance](ATTRIBUTION.md).
+
+The separately distributed square-facades.webp atlas uses [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The [source record](assets/source/square-perimeter.md) identifies the four photographs and their authors.

@@ -1,6 +1,6 @@
-import { segmentDistance, StreetMap, type Point } from '../world/area';
+import { insideSurface, polyBounds, segmentDistance, StreetMap, type Point, type Surface } from '../world/area';
 import type { DistrictZone, loadStreamedSquare } from '../world/streamed-square';
-import { createDriving, type DriveInput, type DrivingObstacle } from './driving';
+import { createDriving, type DriveInput, type DrivingObstacle, type DrivingSurface } from './driving';
 import { createPassenger, type PassengerNetwork } from './passenger';
 import type { SaveSnapshot } from './save';
 import { angle, step, type Motion, type Walker } from './walk';
@@ -14,11 +14,11 @@ type Traffic = {
   reseatTraffic(obstacles: readonly DrivingObstacle[]): void;
 };
 
-function roadLookup(edges: readonly DrivingRoad[]) {
+function roadLookup(edges: readonly DrivingRoad[], margin = 0) {
   const size = 16;
   const cells = new Map<string, { a: Point; b: Point; radius: number }[]>();
   for (const edge of edges) {
-    const radius = edge.width / 2 + 0.45;
+    const radius = edge.width / 2 + margin;
     for (let i = 1; i < edge.points.length; i++) {
       const a = edge.points[i - 1], b = edge.points[i];
       for (let x = Math.floor((Math.min(a[0], b[0]) - radius) / size);
@@ -38,6 +38,42 @@ function roadLookup(edges: readonly DrivingRoad[]) {
   ));
 }
 
+export function createDrivingGround(map: StreetMap, roads: readonly DrivingRoad[]) {
+  const onRoad = roadLookup([...map.data.roads.filter((road) => !road.layer), ...roads], 0.45);
+  const onPath = roadLookup(map.data.paths);
+  const size = 32;
+  const cells = new Map<string, { polygon: Surface; loose: boolean }[]>();
+  for (const polygon of map.data.surfaces) {
+    const loose = ['park', 'grass', 'wood'].includes(polygon.kind);
+    if (!loose && !['parking', 'paving', 'memorial'].includes(polygon.kind)) continue;
+    const entry = { polygon, loose };
+    const b = polyBounds(polygon.rings[0]);
+    for (let x = Math.floor(b.minX / size); x <= Math.floor(b.maxX / size); x++) {
+      for (let z = Math.floor(b.minZ / size); z <= Math.floor(b.maxZ / size); z++) {
+        const key = `${x},${z}`;
+        const entries = cells.get(key) ?? [];
+        entries.push(entry);
+        cells.set(key, entries);
+      }
+    }
+  }
+  return {
+    surfaceAt(x: number, z: number): DrivingSurface {
+      if (onRoad(x, z)) return 'asphalt';
+      const entries = cells.get(`${Math.floor(x / size)},${Math.floor(z / size)}`);
+      if (!entries || onPath(x, z)) return 'paving';
+      let ground: DrivingSurface = 'paving';
+      for (const { polygon, loose } of entries) {
+        if (!insideSurface(x, z, polygon)) continue;
+        if (!loose) return 'paving';
+        ground = 'loose';
+      }
+      return ground;
+    },
+    elevationAt: (x: number, z: number) => map.elevation(x, z),
+  };
+}
+
 function clearOfVehicles(x: number, z: number, radius: number, obstacles: readonly DrivingObstacle[]) {
   return !obstacles.some((body) => (x - body.x) ** 2 + (z - body.z) ** 2 < (radius + body.radius) ** 2);
 }
@@ -47,14 +83,14 @@ export function createCitySession(
   starter: StarterCar, roads: readonly DrivingRoad[],
 ) {
   const surface = district.streetMap;
-  const isRoad = roadLookup(roads);
+  const drivingGround = createDrivingGround(surface, roads);
   const newDriving = () => createDriving({
     vehicle: {
       vehicleId: starter.id, x: starter.position[0], z: starter.position[1],
       yaw: Math.PI - (starter.headingDeg * Math.PI) / 180,
     },
     isBlocked: (x, z, radius) => !surface.open(x, z, radius),
-    isRoad,
+    ...drivingGround,
   });
   let driving = newDriving(), passenger = createPassenger(network);
   let walkingObstacles: readonly DrivingObstacle[] = [];
@@ -66,6 +102,9 @@ export function createCitySession(
     surface.open(x, z, radius) && clearOfVehicles(x, z, radius, walkingObstacles);
 
   const surfaceAt = ({ x, z }: { x: number; z: number }) => {
+    const districtBounds = district.world.bounds;
+    if (x >= districtBounds.minX && x < districtBounds.maxX && z >= districtBounds.minZ && z < districtBounds.maxZ)
+      return surface;
     const bounds = pocket.data.bounds;
     return x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ ? pocket : surface;
   };
@@ -129,15 +168,18 @@ export function createCitySession(
     if (ride.result === 'none' && oldRide.zone === 'street' && driving.enter(actor)) {
       actor.x = car.x;
       actor.z = car.z;
+      actor.velocityX = actor.velocityZ = 0;
       actor.yaw = actor.cameraYaw = car.yaw;
       actor.jumpElapsed = 0;
       return 'entered-car';
     }
     if (ride.position) {
       Object.assign(actor, ride.position);
+      actor.velocityX = actor.velocityZ = 0;
       actor.cameraYaw = actor.yaw;
       traffic.reseatTraffic(trafficExclusions(actor));
     } else if (ride.snapshot.zone !== oldRide.zone) {
+      actor.velocityX = actor.velocityZ = 0;
       actor.cameraYaw = ride.snapshot.yaw;
       actor.jumpElapsed = 0;
     }
@@ -160,6 +202,7 @@ export function createCitySession(
       speed = step(actor, motion, map === surface ? walkSurface : map, dt);
     } else {
       // The same game tick advances jump and recovery, without translating along the street.
+      actor.velocityX = actor.velocityZ = 0;
       step(actor, { side: 0, forward: 0, turn: motion.turn, run: false }, map, dt);
       if (car.occupied) {
         const moved = driving.step(dt, controls, obstacles);
@@ -167,7 +210,7 @@ export function createCitySession(
         actor.z = moved.z;
         actor.yaw = moved.yaw;
         actor.cameraYaw = angle(actor.cameraYaw + angle(moved.yaw - car.yaw));
-        speed = Math.abs(moved.speed);
+        speed = Math.hypot(moved.speed, moved.dynamics.lateralSpeed);
       } else {
         const moved = passenger.snapshot();
         speed = Math.hypot(moved.x - ride.x, moved.z - ride.z) / dt;
@@ -181,9 +224,10 @@ export function createCitySession(
   return {
     network, surface, pocket, surfaceAt, carNear, prepare, restore, interact, tick,
     driving: () => driving.snapshot(),
+    drivingTelemetry: () => driving.telemetry(),
     passenger: () => passenger.snapshot(),
     activity: (actor: Walker) => {
-      const car = driving.snapshot();
+      const car = driving.frame();
       return {
         driving: car, steer, brake, passenger: passenger.presentation(car.occupied ? undefined : actor),
         pocket: surfaceAt(actor) === pocket, grid,

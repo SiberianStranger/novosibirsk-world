@@ -1,4 +1,5 @@
-import { CAMERA_DISTANCE, JUMP_DURATION, SPRINT_DURATION, SPRINT_RECOVERY } from "./walk";
+import { CAMERA_DISTANCE, JUMP_DURATION, SPRINT_DURATION, SPRINT_RECOVERY, SPRINT_SPEED } from "./walk";
+import { readDrivingDynamics, starterCar } from "./car-physics";
 import type { DrivingSnapshot } from "./driving";
 import type { PassengerSnapshot } from "./passenger";
 
@@ -13,6 +14,8 @@ export interface SaveState {
   worldRelease: string;
   x: number;
   z: number;
+  velocityX?: number;
+  velocityZ?: number;
   yaw: number;
   cameraYaw: number;
   cameraPitch: number;
@@ -31,6 +34,8 @@ export interface SaveSnapshot extends SaveState {
   schemaVersion: typeof SAVE_SCHEMA_VERSION;
   rulesVersion: typeof SAVE_RULES_VERSION;
   savedAt: string;
+  velocityX: number;
+  velocityZ: number;
   driving: DrivingSnapshot | null;
   passenger: PassengerSnapshot | null;
 }
@@ -105,8 +110,11 @@ function drivingSnapshot(value: unknown): DrivingSnapshot | null {
   const record = activityRecord(value);
   if (!record) return null;
   if (typeof record.occupied !== "boolean") throw new SaveError("data", "Invalid vehicle occupancy.");
-  const speed = inRange(record.speed, -4.2, 15, "driving.speed");
-  if (!record.occupied && speed !== 0) throw new SaveError("data", "Invalid parked vehicle speed.");
+  const dynamics = record.dynamics === undefined ? null : readDrivingDynamics(record.dynamics);
+  if (record.dynamics !== undefined && !dynamics) throw new SaveError("data", "Invalid vehicle dynamics.");
+  const speed = inRange(record.speed, dynamics ? -starterCar.maxSpeed : -4.2, dynamics ? starterCar.maxSpeed : 15, "driving.speed");
+  if (!record.occupied && (speed !== 0 || (dynamics && (dynamics.lateralSpeed !== 0 || dynamics.yawRate !== 0))))
+    throw new SaveError("data", "Invalid parked vehicle motion.");
   return {
     vehicleId: activityId(record.vehicleId, "driving.vehicleId"),
     x: boundedNumber(record.x, WORLD_COORDINATE_LIMIT, "driving.x"),
@@ -114,6 +122,7 @@ function drivingSnapshot(value: unknown): DrivingSnapshot | null {
     yaw: boundedNumber(record.yaw, Math.PI, "driving.yaw"),
     speed,
     occupied: record.occupied,
+    ...(dynamics ? { dynamics } : {}),
   };
 }
 
@@ -176,6 +185,9 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
   const cameraDistance = legacy
     ? CAMERA_DISTANCE.initial
     : inRange(record.cameraDistance, CAMERA_DISTANCE.min, CAMERA_DISTANCE.max, "cameraDistance");
+  const hasVelocity = !legacy && (record.velocityX !== undefined || record.velocityZ !== undefined);
+  const velocityX = hasVelocity ? boundedNumber(record.velocityX, SPRINT_SPEED + 1e-9, "velocityX") : 0;
+  const velocityZ = hasVelocity ? boundedNumber(record.velocityZ, SPRINT_SPEED + 1e-9, "velocityZ") : 0;
   const jumpElapsed = legacy ? 0 : inRange(record.jumpElapsed, 0, JUMP_DURATION, "jumpElapsed");
   const sprintRemaining = legacy ? 0 : inRange(record.sprintRemaining, 0, SPRINT_DURATION, "sprintRemaining");
   const sprintRecovery = legacy ? 0 : inRange(record.sprintRecovery, 0, SPRINT_RECOVERY, "sprintRecovery");
@@ -183,6 +195,9 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
     throw new SaveError("data", "Invalid movement state.");
   const driving = legacy ? null : drivingSnapshot(record.driving);
   const passenger = legacy ? null : passengerSnapshot(record.passenger);
+  const speed = Math.hypot(velocityX, velocityZ);
+  if (speed > SPRINT_SPEED + 1e-9 || (speed > 0 && (driving?.occupied || (passenger && passenger.zone !== "street"))))
+    throw new SaveError("data", "Invalid walking velocity.");
   if (driving?.occupied && passenger && passenger.zone !== "street")
     throw new SaveError("data", "Conflicting vehicle and passenger states.");
 
@@ -195,6 +210,8 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
     tick: tick === 0 ? 0 : tick,
     x: boundedNumber(record.x, WORLD_COORDINATE_LIMIT, "x"),
     z: boundedNumber(record.z, WORLD_COORDINATE_LIMIT, "z"),
+    velocityX,
+    velocityZ,
     yaw: boundedNumber(record.yaw, Math.PI, "yaw"),
     cameraYaw: boundedNumber(record.cameraYaw, Math.PI, "cameraYaw"),
     cameraPitch: boundedNumber(record.cameraPitch, Math.PI / 2, "cameraPitch"),
@@ -213,6 +230,8 @@ export function createSnapshot(state: SaveState): SaveSnapshot {
     worldRelease: state.worldRelease,
     x: state.x,
     z: state.z,
+    velocityX: state.velocityX,
+    velocityZ: state.velocityZ,
     yaw: normalizeYaw(state.yaw),
     cameraYaw: normalizeYaw(state.cameraYaw),
     cameraPitch: state.cameraPitch,

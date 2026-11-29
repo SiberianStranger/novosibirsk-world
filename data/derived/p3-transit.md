@@ -1,10 +1,10 @@
 # P3 passenger geodata
 
-The [manifest](../../apps/web/public/world/p3/manifest.json) identifies the transit payload and the street pocket. World coordinates use EPSG:32644, local X east, Z south, origin E 622720 and N 6099712.
+The [manifest](../../apps/web/public/world/p3/manifest.json) identifies the transit payload and the retained exterior pocket for the original surface extent. World coordinates use EPSG:32644, local X east, Z south, origin E 622720 and N 6099712.
 
 ## Bus 8 towards Tsvetnoy Proyezd
 
-The municipal register lists Dom Lenina immediately before the Mayakovsky cinema in this direction. The corresponding OSM route is relation 1694925. The two platform nodes are west of the southbound one-way carriageway of Krasny Prospekt. The reverse service is relation 1694926 and serves different platforms. Its Mayakovsky platform is outside the P2 bounds. [Municipal route register, 54АВ08/0116](https://nskgortrans.ru/downloadDocuments/download?name=9d7167d6ff0992263108349a3b6e8f60&type=pdf), [OSM route](https://www.openstreetmap.org/relation/1694925).
+The municipal register lists Dom Lenina immediately before the Mayakovsky cinema in this direction. The corresponding OSM route is relation 1694925. The two platform nodes are west of the southbound one-way carriageway of Krasny Prospekt. The reverse service is relation 1694926 and serves different platforms. Its Mayakovsky platform is now inside the expanded bounds at `[170.74,534.40]`. The playable bus service follows the southbound route. [Municipal route register, 54АВ08/0116](https://nskgortrans.ru/downloadDocuments/download?name=9d7167d6ff0992263108349a3b6e8f60&type=pdf), [OSM route](https://www.openstreetmap.org/relation/1694925).
 
 | Stop | Platform X,Z | Centreline stop X,Z | OSM platform and stop IDs |
 | --- | --- | --- | --- |
@@ -19,7 +19,7 @@ OSM relation 7733914 shows Krasnyi Prospekt as the next station after Ploshchad 
 
 Exit 6 opens onto the east side of Krasny Prospekt at building 66 and Krylova 7. The entrance node `[-148.43,-1258.94]` is part of the building perimeter. Place the player at the exterior sidewalk node `[-148.09,-1256.19]`, 2.77 m away along mapped footway 919173345. The exit is identified by a separate visible marker. The data does not specify a measured opening, a walkable interior or indoor elevation. Exit 5 is also mapped in the pocket, but the ways connected to its portal are tagged as covered and underground. It was not selected as a street spawn. [Exit 6 and connected ways](https://api.openstreetmap.org/api/0.6/node/775791497/ways), [OSM exit 6](https://www.openstreetmap.org/node/775791497).
 
-The 256 × 256 m exterior pocket contains 29 buildings, four ground surfaces, 30 road fragments and 22 pedestrian fragments. It shares the P2 coordinate system and lies outside the P2 bounds. The passenger transfer can switch scenes via the metro. It does not represent a continuous surface walk from P2. Filter visible landmark labels using `localLandmarkKeys` in the pocket. The Square-compatible record includes the original P1 keys for existing clients.
+Exit 6 and its exterior approach are inside cell `c-1_-5` of the expanded district. Surface collision and rendering use the same world as Lenin Square. The original 256 × 256 m pocket contains 29 buildings, four ground surfaces, 30 road fragments and 22 pedestrian fragments. The game retains the pocket as a fallback for the original district extent. The Square-compatible record includes the original P1 keys for existing clients.
 
 ## Reproduce the exterior
 

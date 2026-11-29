@@ -1,28 +1,28 @@
-# Новосибирск 1:1. Техническая спецификация
+# Novosibirsk 1:1 — Technical specification
 
-Утверждённое название игры — Siberian Kino. В версии 0.2.1 доступны пешие прогулки, автомобиль, автобус и метро. [Дорожная карта](../ROADMAP.md). [Играть в браузере](play/index.html).
+Siberian Kino is a third-person city game at 1:1 scale. Version 0.2.1 offers walking, driving, and passenger journeys by bus and metro. Version 0.3.0 is in development. [Roadmap](../ROADMAP.md) · [Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Published specification overview](https://siberianstranger.github.io/novosibirsk-world/).
 
-[Читать спецификацию в браузере](index.html).
+The fourteen chapters describe the full game and its acceptance criteria. The roadmap records which parts are playable today.
 
-| Глава | Основной вопрос |
+| Chapter | Scope |
 | --- | --- |
-| [Мир и критерии сходства](spec/01-world.md) | Что входит в территорию и как проверить точность |
-| [Геоданные и сборка территории](spec/02-geodata.md) | Чем полезны данные 2ГИС и откуда строить открытую географию |
-| [Клиент, форматы и загрузка мира](spec/03-runtime.md) | Как общий клиент обслуживает браузер и автономный Windows |
-| [Облик города и производство моделей](spec/04-art.md) | Как принимаются архитектура, люди, техника, материалы, погода и звук |
-| [Персонаж, транспорт и жизнь города](spec/05-simulation.md) | Как работают пешеход, водитель, пассажир, потоки и метро |
-| [Производительность, лаборатория и публикация](spec/06-performance.md) | Как выдержать бюджеты встроенной графики ноутбука и GitHub Free |
-| [Заимствования, открытые материалы и права](spec/07-reuse.md) | Какие части четырёх проектов и ExM применимы |
-| [План разработки и приёмка](spec/08-production.md) | Чем закончится каждый этап и как повторить проверку |
-| [Пересборка ресурсов для встроенной графики](spec/09-conversion.md) | Как выбирать ретопологию, запекание или генерацию по происхождению ресурса |
-| [Сохранение в файл и продолжение игры](spec/10-portable-save.md) | Как скачать файл через Esc и продолжить в другом браузере или на ПК |
-| [Вся транспортная сеть и расширение карты](spec/11-regions-transit.md) | Как учесть все рейсы, пассажирские поездки, область и соседние регионы |
-| [Уроки TES, Fallout и GTA](spec/12-open-world-lessons.md) | Что подтверждают первоисточники и как испытать приёмы на встроенной графике |
-| [Возможность будущей сетевой игры](spec/13-multiplayer.md) | Как отделить ввод и состояние для будущих сессий на десятки игроков |
-| [Английские названия NSK](spec/14-names.md) | Утверждённое название Siberian Kino и правила игровых подписей |
+| [World and fidelity](spec/01-world.md) | Define the territory and how to measure fidelity to the real city |
+| [Geodata and world assembly](spec/02-geodata.md) | Use 2GIS for comparison and identify open sources for public geography |
+| [Client, formats, and world loading](spec/03-runtime.md) | Share one client between the browser and standalone Windows application |
+| [City art and asset production](spec/04-art.md) | Verify architecture, people, vehicles, materials, weather, and sound |
+| [Player, transit, and city life](spec/05-simulation.md) | Define pedestrian, driver, passenger, traffic, and metro behavior |
+| [Performance, lab, and publication](spec/06-performance.md) | Meet laptop integrated-GPU budgets and publish within GitHub Free limits |
+| [Reuse, open material, and rights](spec/07-reuse.md) | Evaluate which parts of four external projects and ExM can be reused |
+| [Production plan and acceptance criteria](spec/08-production.md) | Define each milestone and its reproducible checks |
+| [Asset conversion for integrated graphics](spec/09-conversion.md) | Choose retopology, baking, or generation based on an asset’s origin |
+| [Portable saves](spec/10-portable-save.md) | Download a save through Esc and resume in another browser or on Windows |
+| [Full transit network and map expansion](spec/11-regions-transit.md) | Cover transit services and passenger journeys, then expand into the oblast and neighboring regions |
+| [Lessons from TES, Fallout, and GTA](spec/12-open-world-lessons.md) | Review primary sources and evaluate techniques on integrated graphics |
+| [Future multiplayer support](spec/13-multiplayer.md) | Separate input and state for future sessions with dozens of players |
+| [Naming and in-game labels](spec/14-names.md) | Record the approved Siberian Kino title and rules for UI names |
 
-Приложения — [реестр 100 объектов](../data/catalogs/landmarks.tsv), [матрица требований](../knowledge/requirements.md), [исследованные снимки](research/snapshots.md), [передача проекта](../knowledge/handoff/current.md), [правила для агентов](../AGENTS.md) и [атрибуция](../ATTRIBUTION.md).
+[Landmark catalog](../data/catalogs/landmarks.tsv) · [Requirements matrix](../knowledge/requirements.md) · [Research snapshots](research/snapshots.md) · [Project handoff](../knowledge/handoff/current.md) · [Project instructions](../AGENTS.md) · [Attribution](../ATTRIBUTION.md).
 
-## Материалы первого участка
+## Research for the first playable area
 
-[Сверка с 2ГИС](research/2gis-square.md), [серии домов](research/housing-series.md), [исследование моделей](research/model-catalogs.md), [снимки и фактуры](research/street-photo-sources.md), [панорамные ракурсы](research/panorama-check.md), [Three.js для больших миров](research/three-large-worlds.md), [методика архива PastVu](research/pastvu.md).
+[2GIS comparison](research/2gis-square.md) · [Housing series](research/housing-series.md) · [Model catalogs](research/model-catalogs.md) · [Street photographs and materials](research/street-photo-sources.md) · [Panorama alignment](research/panorama-check.md) · [Three.js for large worlds](research/three-large-worlds.md) · [PastVu archive methodology](research/pastvu.md).

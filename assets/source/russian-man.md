@@ -1,6 +1,6 @@
 # Mature summer pedestrian
 
-The current release uses the five files frozen on 29 November 2026 in `apps/web/public/people/mature/`. Later wardrobe experiments are staged in `local/research/model-downloads/russian-man/candidate/`. The source character is [Realistic Old Russian Guy (animated)](https://sketchfab.com/3d-models/realistic-old-russian-guy-animated-6b8009a6e4f747f59ccadb121adc3679) by [Jungle Jim](https://sketchfab.com/jungle_jim), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The asset's embedded metadata and the Sketchfab API response agree on its UID and attribution. The downloaded GLB is 76,224,528 bytes, SHA-256 `4432b8e785347fcb1b6040ebcdb01c342a8d7ea02a60e63e74448c580e0029b9`. It contains 53,891 triangles, 102 joints, 16 mesh primitives, 17 embedded images and one animation.
+The player uses the geometry, rig and atlas frozen on 29 November 2026 in `apps/web/public/people/mature/`. Later wardrobe experiments are staged in `local/research/model-downloads/russian-man/candidate/`. The source character is [Realistic Old Russian Guy (animated)](https://sketchfab.com/3d-models/realistic-old-russian-guy-animated-6b8009a6e4f747f59ccadb121adc3679) by [Jungle Jim](https://sketchfab.com/jungle_jim), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The asset's embedded metadata and the Sketchfab API response agree on its UID and attribution. The downloaded GLB is 76,224,528 bytes, SHA-256 `4432b8e785347fcb1b6040ebcdb01c342a8d7ea02a60e63e74448c580e0029b9`. It contains 53,891 triangles, 102 joints, 16 mesh primitives, 17 embedded images and one animation.
 
 ## Frozen release
 
@@ -36,6 +36,8 @@ These are the 80th-percentile clearance values in six preselected bands. Both ve
 | Short swept hair | MakeHuman short04 and the CC0 export by kblood | Fitted, recolored and trimmed the source strand cutouts to opaque geometry. The close taper is baked into the original scalp UVs. [CharacterCreator license and part inventory](https://github.com/kblood/CharacterCreator/blob/master/LICENSE-NOTES.md) |
 
 The local candidate ships its own `CREDITS.txt`. The department-store and personal reference photos informed the fit. Their pixels are absent from the game atlas. The model uses one opaque skinned draw, one shared atlas and 30 joints. Switching among the three geometries retains the same skeleton and animation time.
+
+The runtime uses the original idle and a separate sidecar of retargeted Open Motion Project captures. The walk, run, two turning steps, stop and jump come from the Ohio State recordings. The sprint extends the recorded running stride. Foot-contact correction and trimming happen during conversion. [Motion provenance and measurements](../../docs/research/player-locomotion.md)
 
 ## Fitting reference
 

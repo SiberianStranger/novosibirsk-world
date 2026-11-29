@@ -4,7 +4,7 @@ from collections import defaultdict
 from itertools import pairwise
 import json
 
-from p2_import import OUTPUT, P1, polygon_contains, point_segment_distance, project
+from p2_import import BOUNDS, LEGACY_WAY_SPLITS, OUTPUT, P1, box_record, cell_at, cell_id, cell_indexes, polygon_contains, point_segment_distance, project
 
 
 def read(path):
@@ -25,15 +25,18 @@ def verify():
     assert world["spawn"]==p1["spawn"] and world["landmarks"]==p1["landmarks"]
     assert world["origin"]==p1["origin"] and world["crs"]==p1["crs"]
     records={row["id"]:row for row in world["cells"]}
-    assert len(records)==16
+    assert world["bounds"]==box_record(BOUNDS)
+    assert len(world["cells"])==len(records)==54
+    assert set(records)=={cell_id(index) for index in cell_indexes(BOUNDS)}
     mx,mz=world["landmarks"]["monument"]["position"]
     assert all(contains(world["bounds"],p) for p in ((mx-250,mz),(mx+250,mz),(mx,mz-250),(mx,mz+250)))
     parallels=defaultdict(list)
     instances={}
-    for cell_id,row in records.items():
+    for identifier,row in records.items():
         cell=read(OUTPUT/row["url"])
-        assert cell["id"]==cell_id and cell["bounds"]==row["bounds"]
+        assert cell["id"]==identifier and cell["bounds"]==row["bounds"]
         assert len(cell["portals"])==row["portalCount"]
+        assert cell["buildings"] and cell["roads"] and cell["paths"],identifier
         for layer,total in row["featureCounts"].items():
             assert len(cell[layer])==total
             listed=set()
@@ -46,16 +49,20 @@ def verify():
                     assert all(len(ring)>=4 and ring[0]==ring[-1] for ring in feature["rings"])
         for portal in cell["portals"]:
             peer=portal["peer"]
-            assert peer in row["neighbors"] and cell_id in records[peer]["neighbors"]
+            assert peer in row["neighbors"] and identifier in records[peer]["neighbors"]
             assert contains(row["bounds"],portal["position"])
             assert contains(records[peer]["bounds"],portal["position"])
-            parallels[portal["id"]].append((cell_id,portal))
+            parallels[portal["id"]].append((identifier,portal))
     assert len(parallels)==world["portalPairs"]
     for portal_id,entries in parallels.items():
         assert len(entries)==2,portal_id
         (left,a),(right,b)=entries
         assert left==b["peer"] and right==a["peer"],portal_id
         assert (a["position"],a["kind"],a["wayId"])==(b["position"],b["kind"],b["wayId"]),portal_id
+    assert any(a["position"][1]==-512 and a["kind"]=="path" for (_,a),_ in parallels.values())
+    for identifier in LEGACY_WAY_SPLITS:
+        assert any((layer,f"way/{identifier}:1") in instances and (layer,f"way/{identifier}:2") in instances
+                   for layer in ("roads","paths"))
 
     drive=read(OUTPUT/world["driving"])
     edges={edge["id"]:edge for edge in drive["edges"]}
@@ -87,7 +94,17 @@ def verify():
     ring=instances["surfaces",parking["surfaceId"]]["rings"][0]
     assert polygon_contains(parking["position"],ring)
     assert min(point_segment_distance(parking["position"],a,b) for a,b in pairwise(ring))>=2.45
-    print(f"Verified {len(records)} cells, {len(parallels)} portal pairs, {len(edges)} directed edges, both QA routes and parking pose.")
+    p3=OUTPUT.parent/"p3"
+    transit=read(p3/"transit.json")
+    pocket_manifest=read(p3/"manifest.json")
+    assert transit["origin"]==pocket_manifest["origin"]==world["origin"]
+    pocket=next(item for item in pocket_manifest["streetPockets"] if item["id"]=="metro-krasnyi-6")
+    exit6=transit["metro"]["stops"][1]
+    assert exit6["streetSpawn"]==pocket["streetSpawn"] and exit6["position"]==pocket["streetExit"]
+    arrival_cell=read(OUTPUT/records[cell_id(cell_at(exit6["streetSpawn"]))]["url"])
+    assert any(row["id"]=="way/919173345" and row["points"]==[exit6["position"],exit6["streetSpawn"]]
+               for row in arrival_cell["paths"])
+    print(f"Verified {len(records)} populated cells, {len(parallels)} portal pairs, {len(edges)} directed edges, both QA routes, parking and the surface path at exit 6.")
 
 
 if __name__=="__main__":

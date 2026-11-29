@@ -261,8 +261,9 @@ async function main() {
       else if (scenario === 'p3') await checkPassenger(session);
       else await checkMetro(session);
       for (const required of scenario === 'p2'
-        ? ['world/p2/manifest.json', 'world/p2/driving.json', 'world/p2/cells/c0_-1.json', 'world/p2/cells/c0_-2.json']
-        : ['world/p3/manifest.json', 'world/p3/transit.json']) {
+        ? ['world/p2/manifest.json', 'world/p2/driving.json', 'world/p2/cells/c0_-1.json',
+          'world/p2/cells/c0_-2.json', 'world/p2/cells/c-1_-3.json']
+        : ['world/p3/manifest.json', 'world/p3/transit.json', 'world/p2/cells/c-1_-5.json']) {
         assert.ok(loaded.has(required), `Browser did not load ${required}`);
       }
       assert.deepEqual(issues, []);
@@ -277,10 +278,19 @@ async function main() {
     const initial = (await save()).snapshot;
     await begin();
     await key('KeyW', 'w', 87, 1300);
+    await evaluate(`new Promise((resolve) => {
+      const stoppedAt = performance.now() + 180;
+      function settle(time) {
+        if (time >= stoppedAt) resolve(true);
+        else requestAnimationFrame(settle);
+      }
+      requestAnimationFrame(settle);
+    })`);
     await menu();
     await mouse('lang');
     const { filename, snapshot: moved } = await save();
     assert.ok(Math.hypot(moved.x - initial.x, moved.z - initial.z) > 0.3, 'W must move the player');
+    assert.deepEqual([moved.velocityX, moved.velocityZ], [0, 0], 'the walker must stop after W is released');
     assert.equal(moved.locale, 'en');
     await send('Page.reload');
     await ready();
@@ -318,9 +328,12 @@ async function main() {
     await begin();
     await checkControls({ evaluate, key, mouse });
     for (const required of [
-      'world/p2/manifest.json', 'people/civilian.glb', 'scenery/asphalt.jpg',
+      'world/p2/manifest.json', 'people/civilian.glb', 'people/mature/street-lod0.glb',
+      'people/mature/street-atlas.jpg', 'people/mature/locomotion.json', 'scenery/asphalt.jpg',
       'scenery/grass.jpg', 'scenery/nsk-brick.webp', 'scenery/sky.jpg',
       'scenery/square-stone.jpg', 'scenery/tree-1.png', 'scenery/tree-2.png',
+      'scenery/trade-house-facade.webp', 'scenery/trade-house-metro.webp',
+      'scenery/square-facades.webp', 'scenery/plaza-slabs.webp', 'scenery/plaza-bond.webp', 'scenery/paving.jpg',
     ]) {
       assert.ok(loaded.has(required), `Browser did not load ${required}`);
     }
@@ -429,26 +442,28 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   assert.ok(separation(await probe(), (await probe()).driving) > 1.0);
   await pause();
 
-  // The right lane of Krasny Prospekt has a straight run over the z = -256 seam.
   const road = await readAsset('world/p2/driving.json');
-  const segment = road.edges.find(({ id }) => id === '173152688/1/1').rightLanePoints;
-  const [[ax, az], [bx, bz]] = segment;
-  const z = -cellSize + 7;
-  const x = ax + (bx - ax) * (z - az) / (bz - az);
-  const yaw = Math.atan2(bx - ax, bz - az);
   const cellAt = (car) => `c${Math.floor(car.x / cellSize)}_${Math.floor(car.z / cellSize)}`;
-  const approach = { ...occupied.snapshot.driving, x, z, yaw, speed: 0 };
-  await importFile(await writeSave('krasny-prospekt-seam', {
-    ...occupied.snapshot, x, z, yaw, cameraYaw: yaw, driving: approach,
-  }));
-  const firstCell = cellAt(approach);
-  await waitFor('approach cell active', async () => (await probe()).grid.center === firstCell);
-  const crossed = await holdKey('KeyW', 'w', 87, () => waitFor('P2 seam crossed under W', async () => {
-    const { driving, grid } = await probe();
-    return driving.occupied && driving.z < -cellSize - 1 && grid.center === cellAt(driving) &&
-      grid.center !== firstCell && grid;
-  }, 45000));
-  console.log(`Passed P2 starter car, controls, portable car save and seam ${firstCell} → ${crossed.center}`);
+  // Krasny Prospekt crosses a seam inside the old district and then its former north limit.
+  for (const [seam, edgeId] of [[-cellSize, '173152688/1/1'], [-2 * cellSize, '378307480/2/1']]) {
+    const [[ax, az], [bx, bz]] = road.edges.find(({ id }) => id === edgeId).rightLanePoints;
+    const z = seam + 7;
+    const x = ax + (bx - ax) * (z - az) / (bz - az);
+    const yaw = Math.atan2(bx - ax, bz - az);
+    const approach = { ...occupied.snapshot.driving, x, z, yaw, speed: 0 };
+    await importFile(await writeSave(`krasny-prospekt-seam-${Math.abs(seam)}`, {
+      ...occupied.snapshot, x, z, yaw, cameraYaw: yaw, driving: approach,
+    }));
+    const firstCell = cellAt(approach);
+    await waitFor('approach cell active', async () => (await probe()).grid.center === firstCell);
+    const crossed = await holdKey('KeyW', 'w', 87, () => waitFor(`seam ${seam} crossed under W`, async () => {
+      const { driving, grid } = await probe();
+      return driving.occupied && driving.z < seam - 1 && grid.center === cellAt(driving) &&
+        grid.center !== firstCell && grid;
+    }, 45000));
+    console.log(`Passed P2 driving seam ${firstCell} → ${crossed.center}`);
+    await pause();
+  }
 }
 
 async function checkPassenger({ probe, begin, key, pause, save, writeSave, importFile, reset }) {
@@ -563,7 +578,7 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   await interact();
   const arrived = await waitFor('outside Krasny Prospekt exit 6', async () => {
     const p = await probe();
-    return p.passenger.zone === 'street' && separation(p, { x: exitX, z: exitZ }) < 0.4 && p;
+    return p.passenger.zone === 'street' && p.grid.center === 'c-1_-5' && separation(p, { x: exitX, z: exitZ }) < 0.4 && p;
   });
   await walk('KeyW', 'w', 87, 'walk on the exit 6 exterior sidewalk', async () =>
     separation(await probe(), arrived) > 1.1);

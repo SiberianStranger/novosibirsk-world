@@ -4,7 +4,7 @@
 
 The local QA uses the ten owner-supplied screenshots in numeric order and the separate red outline. All derived images are in `local/screenshots/topdown/`. The original watermark and map controls remain visible. None of the screenshot pixels or overlays are game assets. The acquisition date of the underlying satellite mosaic is unknown. The GIS package is the 28 November 2026 snapshot recorded in the P2 manifest. Coordinates below use local metres (X east, Z south).
 
-The script deduplicates real features by layer and ID across all 16 cells; conflicting duplicate records fail the check. Coral outlines are mapped building ground footprints, blue lines road centerlines, gold lines mapped paths, and green outlines mapped surfaces. Magenta shows modeled support or landscape geometry. Visible roofs, dome and shadows are useful context. They did not supply fit or validation points. Apparent roof displacement cannot establish building ground-footprint error.
+The original overlays use the initial 16 cells. The script loads the active world manifest and deduplicates features by layer and ID. Conflicting duplicate records fail the check. Coral outlines are mapped building ground footprints, blue lines road centerlines, gold lines mapped paths, and green outlines mapped surfaces. Magenta shows modeled support or landscape geometry. The ground registration uses road intersections and the granite apron. Apparent roof displacement cannot establish building ground-footprint error.
 
 ## Registration and independent checks
 
@@ -19,6 +19,8 @@ Frame 07 is the world registration. A six-parameter affine least-squares fit use
 Frames 03 and 07 show a shared ground-level plaza layout at different scales. The other satellite frames are transferred through frame 03 using the explicit zoom/translation table and checked visually against the recurring paving edges, paths, crosswalks and planting. These are approximate registrations of related images, not ten independent GIS fits. In particular, frame 04 supports the central bed shape; its matching corners were part of the close-up registration, so the 0.26–0.73 m corner offsets measure internal consistency rather than independent geographic accuracy. Frame 08 repeats the memorial and extends the visible coverage northward. The full report keeps its three transfer checks separately.
 
 The owner outline was fitted independently to four intersections. Its three withheld picks have 11.57–16.44 m residual. Use that graphic for coverage and priority only. Central plaza details are visually constrained by 03–06; the independent results support metre-scale placement with uncertainty up to about 8 m near the weaker road controls.
+
+The red outline reaches approximately X=572 m east near Kamenskaya Street. Its northern and southern picks are approximately Z=−468 m and Z=415 m. All sampled boundary points fall within the new extent of X=−768 to 768 m and Z=−1,536 to 768 m. The earlier X=512 m edge cut through the eastern part of the outline. Re-running the three held-out satellite checks with the active district gives residuals of 2.09, 7.67 and 6.59 m. The frame registration tests cover the original plaza and adjacent streets.
 
 ## What changed at ground level
 

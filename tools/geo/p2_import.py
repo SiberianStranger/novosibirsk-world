@@ -1,4 +1,4 @@
-"""Generate the sixteen P2 cells and a directed QA road graph from a pinned OSM XML."""
+"""Generate the central district cells and a directed QA road graph from pinned OSM XML."""
 
 from __future__ import annotations
 
@@ -15,14 +15,23 @@ import xml.etree.ElementTree as ET
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "local/research/p2/center-2026-11-28.osm"
+SOURCE = ROOT / "local/research/p2/expanded-center-2026-11-29.osm"
 P1 = ROOT / "apps/web/public/world/lenin-square.json"
 OUTPUT = ROOT / "apps/web/public/world/p2"
-SOURCE_URL = "https://api.openstreetmap.org/api/0.6/map?bbox=82.910,55.023,82.932,55.036"
-SOURCE_SHA = "0c4354b293fc23e4affee609f58998f4310d03d5d1e09ea66357ef42510a5509"
+SOURCE_URL = "https://api.openstreetmap.org/api/0.6/map?bbox=82.9065,55.0214,82.9330,55.0438"
+SOURCE_SHA = "5286014c0b713525efc22f6fc2e6f429ca4dfa2b1642bc19487f228ad6b91f4c"
 ORIGIN = {"easting": 622720, "northing": 6099712}
 SIZE = 256
-LIMIT = 512
+BOUNDS = (-768, -1536, 768, 768)
+LEGACY_CIRCUIT_BOUNDS = (-512, -512, 512, 512)
+# These four ways previously left and re-entered the old envelope. Keep their
+# published piece IDs by joining at a shared mapped vertex outside that envelope.
+LEGACY_WAY_SPLITS = {
+    "1068724742": "3779616307",
+    "1095313376": "10030989028",
+    "330248239": "3372032196",
+    "562483801": "5422457325",
+}
 ROAD_WIDTH = {
     "primary": 9.6, "secondary": 7, "tertiary": 6, "unclassified": 5.5,
     "residential": 5, "living_street": 4, "service": 3.6,
@@ -112,8 +121,9 @@ def overlap(a, b):
     return a[0] <= b[2] and a[2] >= b[0] and a[1] <= b[3] and a[3] >= b[1]
 
 
-def bounded(p, margin=0):
-    return -LIMIT + margin <= p[0] <= LIMIT - margin and -LIMIT + margin <= p[1] <= LIMIT - margin
+def bounded(p, bounds, margin=0):
+    min_x, min_z, max_x, max_z = bounds
+    return min_x + margin <= p[0] <= max_x - margin and min_z + margin <= p[1] <= max_z - margin
 
 
 def cell_at(p):
@@ -122,6 +132,12 @@ def cell_at(p):
 
 def cell_id(pair):
     return f"c{pair[0]}_{pair[1]}"
+
+
+def cell_indexes(bounds):
+    min_x, min_z, max_x, max_z = bounds
+    return ((ix, iz) for ix in range(min_x // SIZE, max_x // SIZE)
+            for iz in range(min_z // SIZE, max_z // SIZE))
 
 
 def polygon_contains(p, ring):
@@ -231,10 +247,11 @@ def line_width(kind, t):
     )
 
 
-def segment_inside_world(a, b):
+def segment_inside_world(a, b, bounds):
     dx, dz = b[0]-a[0], b[1]-a[1]
+    min_x, min_z, max_x, max_z = bounds
     lo, hi = 0.0, 1.0
-    for p, q in ((-dx, a[0]+LIMIT), (dx, LIMIT-a[0]), (-dz, a[1]+LIMIT), (dz, LIMIT-a[1])):
+    for p, q in ((-dx, a[0]-min_x), (dx, max_x-a[0]), (-dz, a[1]-min_z), (dz, max_z-a[1])):
         if p == 0:
             if q < 0:
                 return None
@@ -247,10 +264,10 @@ def segment_inside_world(a, b):
     return tuple((round(a[0]+dx*t, 2), round(a[1]+dz*t, 2)) for t in (lo, hi))
 
 
-def clip_line(points):
+def clip_line(points, bounds):
     parts = []
     for a, b in pairwise(points):
-        clipped = segment_inside_world(a, b)
+        clipped = segment_inside_world(a, b, bounds)
         if clipped is None or clipped[0] == clipped[1]:
             continue
         a, b = clipped
@@ -261,14 +278,13 @@ def clip_line(points):
     return parts
 
 
-def osm_geometry(nodes, ways, relations):
+def osm_geometry(nodes, ways, relations, bounds, way_splits=None):
     result = {key: [] for key in ("buildings", "surfaces", "roads", "paths", "points")}
     omitted = Counter()
     claimed = set()
-    envelope = (-LIMIT, -LIMIT, LIMIT, LIMIT)
 
     def append_polygon(identifier, t, outer, holes):
-        if len(outer) < 4 or abs(ring_area(outer)) < 0.25 or not overlap(bbox(outer), envelope):
+        if len(outer) < 4 or abs(ring_area(outer)) < 0.25 or not overlap(bbox(outer), bounds):
             return
         kind = building_type(t)
         rings = [orient(outer), *(orient(hole, False) for hole in holes)]
@@ -310,7 +326,12 @@ def osm_geometry(nodes, ways, relations):
         kind = t.get("highway")
         if t.get("area") == "yes" or (kind not in ROAD_WIDTH and kind not in PATH_WIDTH):
             continue
-        parts = clip_line(points)
+        split = (way_splits or {}).get(identifier)
+        if split:
+            offset = refs.index(split)
+            parts = [*clip_line(points[:offset + 1], bounds), *clip_line(points[offset:], bounds)]
+        else:
+            parts = clip_line(points, bounds)
         for i, part in enumerate(parts):
             suffix = f":{i+1}" if len(parts)>1 else ""
             width, width_source = line_width(kind, t)
@@ -344,7 +365,10 @@ def traversed_cells(points):
         cuts = {0.0, 1.0}
         for axis in range(2):
             if a[axis] != b[axis]:
-                for seam in (-SIZE, 0, SIZE):
+                low = math.floor(min(a[axis], b[axis]) / SIZE)
+                high = math.ceil(max(a[axis], b[axis]) / SIZE)
+                for edge in range(low + 1, high):
+                    seam = edge * SIZE
                     t = (seam-a[axis]) / (b[axis]-a[axis])
                     if 0 < t < 1:
                         cuts.add(t)
@@ -394,7 +418,7 @@ def vehicular(t):
     )
 
 
-def road_graph(nodes, tagged_nodes, ways, relations):
+def road_graph(nodes, tagged_nodes, ways, relations, bounds):
     connections = defaultdict(list)
     edges = {}
     restrictions = defaultdict(list)
@@ -425,7 +449,7 @@ def road_graph(nodes, tagged_nodes, ways, relations):
         width, source = line_width(t["highway"], t)
         directions = sorted(get_directions(t))
         for offset,(src,dst) in enumerate(pairwise(refs)):
-            if src not in nodes or dst not in nodes or not bounded(nodes[src],1) or not bounded(nodes[dst],1):
+            if src not in nodes or dst not in nodes or not bounded(nodes[src],bounds,1) or not bounded(nodes[dst],bounds,1):
                 continue
             if src in closed_gates or dst in closed_gates:
                 continue
@@ -447,7 +471,7 @@ def road_graph(nodes, tagged_nodes, ways, relations):
                     row["postedSpeedKph"] = limit
                 connections[a].append((b, identifier, identifier_edge, length))
                 edges[identifier_edge]=row
-    signal_nodes={node:nodes[node] for node,t in tagged_nodes.items() if t.get("highway")=="traffic_signals" and bounded(nodes[node])}
+    signal_nodes={node:nodes[node] for node,t in tagged_nodes.items() if t.get("highway")=="traffic_signals" and bounded(nodes[node],bounds)}
     return connections, edges, restrictions, complex_restrictions, signal_nodes
 
 
@@ -595,24 +619,26 @@ def main():
     if p1["crs"]!="EPSG:32644" or p1["origin"]!=ORIGIN:
         raise ValueError("P1 origin changed")
     nodes,tagged_nodes,ways,relations,source_counts,latest=read_osm(args.source)
-    features,omitted=osm_geometry(nodes,ways,relations)
-    for identifier,t in tagged_nodes.items():
-        if bounded(nodes[identifier]) and t.get("natural")=="tree":
-            features["points"].append({"id":f"node/{identifier}","kind":"tree","position":nodes[identifier]})
-    graph,edges,restrictions,complex_restrictions,signals=road_graph(nodes,tagged_nodes,ways,relations)
-    routes=driving_routes(graph,edges,restrictions,complex_restrictions)
-    parking=parking_pose(features,p1["spawn"]["position"])
+    features,omitted=osm_geometry(nodes,ways,relations,BOUNDS,LEGACY_WAY_SPLITS)
     cells={}
-    for ix in range(-2,2):
-        for iz in range(-2,2):
-            cells[ix,iz]={"bounds":(ix*SIZE,iz*SIZE,(ix+1)*SIZE,(iz+1)*SIZE),"portals":[],
-                          **{name:[] for name in features}}
+    for ix,iz in cell_indexes(BOUNDS):
+        cells[ix,iz]={"bounds":(ix*SIZE,iz*SIZE,(ix+1)*SIZE,(iz+1)*SIZE),"portals":[],
+                      **{name:[] for name in features}}
+    for identifier,t in tagged_nodes.items():
+        if t.get("natural")=="tree" and cell_at(nodes[identifier]) in cells:
+            features["points"].append({"id":f"node/{identifier}","kind":"tree","position":nodes[identifier]})
+    _,edges,restrictions,_,signals=road_graph(nodes,tagged_nodes,ways,relations,BOUNDS)
+    graph,circuit_edges,circuit_restrictions,complex_restrictions,_=road_graph(
+        nodes,tagged_nodes,ways,relations,LEGACY_CIRCUIT_BOUNDS,
+    )
+    routes=driving_routes(graph,circuit_edges,circuit_restrictions,complex_restrictions)
+    parking=parking_pose(features,p1["spawn"]["position"])
     for key, rows in features.items():
         for row in rows:
             for index in memberships(row,key,cells):
                 cells[index][key].append(row)
     pairs=add_portals(cells,features)
-    if not bounded(p1["landmarks"]["monument"]["position"],250):
+    if not bounded(p1["landmarks"]["monument"]["position"],BOUNDS,250):
         raise ValueError("The 250 m memorial radius is not fully covered")
 
     cell_manifest=[]
@@ -635,18 +661,18 @@ def main():
             if "name" not in row or row["id"] in {"way/25642973","way/1254292477"}:
                 continue
             bor=bbox(row["rings"][0])
-            partial=any(not bounded(p) for p in row["rings"][0])
+            partial=any(not bounded(p,BOUNDS) for p in row["rings"][0])
             landmark_tree["surroundings"].append({"id":row["id"],"label":row["name"],"kind":row["kind"],
                                                    "partial":partial,"bounds":box_record(bor)})
     named_restrictions=[{"via":via,"from":f"way/{origin}","kind":kind,"to":[f"way/{id}" for id in sorted(destinations)]}
-                        for (via,origin),rules in restrictions.items() if via in nodes and bounded(nodes[via])
+                        for (via,origin),rules in restrictions.items() if via in nodes and bounded(nodes[via],BOUNDS)
                         for kind,destinations in rules]
     outputs["driving.json"]={"schemaVersion":1,"trafficSide":"right","widthsAreEstimates":True,"edges":list(edges.values()),
                              "nodes":{node:nodes[node] for node in sorted(set(e["from"] for e in edges.values()) | set(e["to"] for e in edges.values()))},
                              "restrictions":named_restrictions,"signals":signals,"routes":routes,"starterCar":parking}
     manifest={
         "schemaVersion":1,"id":"lenin-square-p2","crs":"EPSG:32644","origin":ORIGIN,
-        "bounds":box_record((-LIMIT,-LIMIT,LIMIT,LIMIT)),"cellSize":SIZE,"spawn":p1["spawn"],"landmarks":p1["landmarks"],
+        "bounds":box_record(BOUNDS),"cellSize":SIZE,"spawn":p1["spawn"],"landmarks":p1["landmarks"],
         "ground":{"height":0,"heightSource":"flat-p2-placeholder"},
         "source":{"name":"OpenStreetMap contributors","url":SOURCE_URL,"sha256":source_sha,
                   "latestElementTimestamp":latest,"license":"ODbL-1.0","copyright":"https://www.openstreetmap.org/copyright",

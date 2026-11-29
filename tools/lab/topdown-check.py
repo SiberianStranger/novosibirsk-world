@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "local/screenshots/owner-priorities"
 OUTPUT = ROOT / "local/screenshots/topdown"
-CELLS = ROOT / "apps/web/public/world/p2/cells"
+DISTRICT = ROOT / "apps/web/public/world/p2"
 
 # Pixel picks are on road centerlines or the ground-level granite apron.
 # Fit on frame 07. Two granite corners and two road points train the fit.
@@ -124,11 +124,9 @@ def residuals(matrix, anchors):
 
 def load_world():
     world = {layer: {} for layer in COLORS}
-    tiles = sorted(CELLS.glob("c*.json"))
-    if len(tiles) != 16:
-        raise ValueError(f"Expected 16 real P2 tiles, got {len(tiles)}")
-    for file in tiles:
-        tile = json.loads(file.read_text(encoding="utf8"))
+    manifest = json.loads((DISTRICT / "manifest.json").read_bytes())
+    for row in manifest["cells"]:
+        tile = json.loads((DISTRICT / row["url"]).read_bytes())
         for layer,records in world.items():
             for row in tile[layer]:
                 previous = records.setdefault(row["id"], row)

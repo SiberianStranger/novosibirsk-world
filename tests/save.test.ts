@@ -25,6 +25,8 @@ test("reads a portable fixture, accepts a UTF-8 BOM, and exports a stable shape"
   assert.equal(save.jumpElapsed, 0);
   assert.equal(save.sprintRemaining, 0);
   assert.equal(save.sprintRecovery, 0);
+  assert.equal(save.velocityX, 0);
+  assert.equal(save.velocityZ, 0);
   assert.equal(save.driving, null);
   assert.equal(save.passenger, null);
   assert.deepEqual(parseSave(exportSave(save), world), save);
@@ -41,6 +43,7 @@ test("portable saves preserve mobility state and reject malformed or conflicting
   const rideSave = createSnapshot({ ...base, passenger: ride });
   assert.deepEqual(parseSave(exportSave(driveSave)).driving, car);
   assert.deepEqual(parseSave(exportSave(rideSave)).passenger, ride);
+  assert.equal(parseSave(exportSave(createSnapshot({ ...base, velocityX: 3, velocityZ: -4 }))).velocityZ, -4);
   for (const patch of [
     { driving: { ...car, vehicleId: "../starter-car" } },
     { driving: { ...car, speed: 16 } },
@@ -50,6 +53,9 @@ test("portable saves preserve mobility state and reject malformed or conflicting
     { passenger: { ...ride, routeId: "/unknown" } },
     { passenger: { ...ride, elapsed: null } },
     { driving: car, passenger: ride },
+    { velocityX: 6, velocityZ: 6 },
+    { velocityX: 1, velocityZ: undefined },
+    { driving: car, velocityX: 1 },
   ]) assert.throws(() => parseSave(JSON.stringify({ ...base, ...patch })), { code: "data" });
   const { driving, passenger, ...earlierV2 } = base;
   assert.deepEqual(parseSave(JSON.stringify(earlierV2)), base);

@@ -1,9 +1,9 @@
-# Ресурсы локальной разработки
+# Local Development Resources
 
-Тяжёлые задания на целевом ноутбуке делят один бюджет независимо от числа чатов. Ведущий проверяет доступную RAM и запас системного commit перед запуском и во время выполнения. Параллельные архиваторы, три процесса для контактных листов и интерактивный браузер могут исчерпать общий бюджет даже при скромном рабочем наборе отдельного процесса.
+Heavy tasks on the target laptop share the same budget regardless of the number of chats. The project lead checks the available RAM and the system commit headroom before starting and during execution. Parallel archivers, three processes for contact sheets, and an interactive browser can exhaust the total budget even with a modest working set of a single process.
 
-Локальная машина включила защиту файлом local/qa/host-policy.json. Инструмент tools/lab/host_budget.py status показывает оба счётчика. Режим run выдаёт одно разрешение на всю рабочую сессию Windows, записывает замеры и контролирует своё дерево процессов. Код 75 означает, что задание не было допущено или было прервано для сохранения резерва. Перезапуск другим инструментом отменил бы защиту.
+The local machine has enabled protection with the local/qa/host-policy.json file. The tools/lab/host_budget.py status tool shows both counters. The run mode issues one permission for the entire Windows working session, records measurements and controls its process tree. Code 75 means the job was not allowed or was aborted to maintain reserve. Restarting with another tool would cancel the protection.
 
-Если чат потерял управляющий процесс, до возобновления сверить PID, ресурсные показатели и журнал. Состояние фонового архива проверять по манифесту и отчёту штатной остановки. После завершённой геоинвентаризации режим resume продолжает скачивание без загрузки библиотеки пространственной геометрии. Карта памяти, конфигурация подкачки, браузер и приложения владельца остаются под его управлением. Частные свидетельства инцидента хранятся локально.
+If the chat has lost the controlling process, check the PID, resource indicators and log before resuming. Check the status of the background archive using the manifest and the shutdown report. After the geo-inventory is completed, resume mode continues downloading without loading the spatial geometry library. The owner's memory card, swap configuration, browser and applications remain under his control. Private incident evidence is stored locally.
 
-Значения порогов относятся к этому ноутбуку и режиму разработки. Игровой клиент для конечного пользователя не включает этот механизм.
+Threshold values are specific to this laptop and development mode. The end user game client does not include this mechanism.

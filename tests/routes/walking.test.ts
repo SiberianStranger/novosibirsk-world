@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { jumpHeight, spawnWalker, step, type Motion, type Walker } from "../../packages/simulation/walk";
+import { AnimationClip, Box3, Raycaster, Texture, Vector3 } from "three";
+import { makePlazaPaving, plazaPavingId } from "../../packages/render/plaza-paving";
+import type { TextureLoader } from "three";
+import { makeSquarePerimeter } from "../../packages/render/square-perimeter";
+import { leninaStreet } from "../../packages/render/lenina-street";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { createMatureLocomotion, decodeMatureLocomotion } from "../../packages/render/mature-locomotion";
+import { jumpHeight, RUN_SPEED, SPRINT_DURATION, SPRINT_RECOVERY, SPRINT_SPEED, spawnWalker, step, WALK_SPEED, type Motion, type Walker } from "../../packages/simulation/walk";
 import { createSnapshot, exportSave, parseSave } from "../../packages/simulation/save";
 import { paintMap } from "../../apps/web/src/atlas";
 import { createCitySession, type DrivingRoad } from "../../packages/simulation/city-session";
@@ -12,8 +19,8 @@ import { goal, insideSurface, OPERA_ID, StreetMap, type Point, type Square } fro
 const world = JSON.parse(readFileSync("apps/web/public/world/lenin-square.json", "utf8")) as Square;
 const map = new StreetMap(world);
 const dt = 1 / 60;
-const walkSpeed = 1.52;
 const walking = { turn: 0, run: false };
+const still = { ...walking, side: 0, forward: 0 };
 const opera = world.buildings.find((building) => building.id === OPERA_ID);
 assert.ok(opera, "the theatre footprint is published");
 
@@ -44,7 +51,7 @@ function advance(actor: Walker, input: Motion): number {
   const moved = Math.hypot(actor.x - x, actor.z - z);
   assert.equal(actor.tick, tick + 1);
   assert.ok(map.open(actor.x, actor.z), "walk remained at a traversable point");
-  assert.ok(moved <= (input.run ? 4.2 : walkSpeed) * dt + 1e-12, "no movement jump");
+  assert.ok(moved <= (input.run ? RUN_SPEED : WALK_SPEED) * dt + 1e-12, "no movement jump");
   assert.equal(speed, moved / dt);
   return moved;
 }
@@ -52,7 +59,7 @@ function advance(actor: Walker, input: Motion): number {
 function follow(actor: Walker, points: Point[]): number {
   let travelled = 0;
   for (const point of points) {
-    const limit = Math.ceil((distance(actor, point) + 1) / (walkSpeed * dt));
+    const limit = Math.ceil((distance(actor, point) + 1) / (WALK_SPEED * dt));
     let ticks = 0;
     while (distance(actor, point) > 0.04 && ticks++ < limit) {
       travelled += advance(actor, motionTowards(actor, point));
@@ -91,15 +98,22 @@ for (const [name, checkpoints, documentedLength] of [
   });
 }
 
-test("walks immediately across paved open ground without treating the square as a wall", () => {
+test("accelerates promptly on paving and comes to a controlled stop", () => {
   const actor = spawnWalker(map);
   const input = motionTowards(actor, metro[0]);
+  let previous = 0;
   for (let n = 0; n < 300; n++) {
     const moved = advance(actor, input);
-    assert.ok(Math.abs(moved - walkSpeed * dt) < 1e-12);
+    assert.ok(moved + 1e-12 >= previous);
+    if (n > 6) assert.ok(Math.abs(moved - WALK_SPEED * dt) < 1e-12);
     assert.equal(map.ground(actor.x, actor.z), "paving");
+    previous = moved;
   }
-  assert.ok(Math.abs(distance(actor, world.spawn.position) - 7.6) < 1e-9);
+  assert.ok(distance(actor, world.spawn.position) > 7.5);
+  assert.ok(distance(actor, world.spawn.position) < 7.6);
+  assert.ok(advance(actor, still) > 0);
+  for (let n = 0; n < 5; n++) advance(actor, still);
+  assert.equal(advance(actor, still), 0);
 });
 
 test("blocks the NOVAT wall and permits walking around the outer wing", () => {
@@ -165,30 +179,37 @@ test("30 and 60 Hz frames feed identical 60 Hz simulation ticks and state", () =
   assert.deepEqual(low, high);
 });
 
-test("sprint is faster than run for 900 ticks, then recovers for 600 ticks", () => {
-  const moving = { ...motionTowards(spawnWalker(map), metro[0]), run: true };
-  const jog = step(spawnWalker(map), moving, map, dt);
+test("sprint reaches a faster gait, tapers by 15 seconds and recovers for 10 seconds", () => {
+  const track = Object.assign(Object.create(map) as StreetMap, { open: () => true });
   const actor = spawnWalker(map);
-  const fast = step(actor, { ...moving, sprint: true }, map, dt);
-  assert.ok(Math.abs(jog - 4.2) < 1e-9);
-  assert.ok(Math.abs(fast - 6.7) < 1e-9);
-  const still = { ...walking, side: 0, forward: 0 };
-  for (let tick = 1; tick < 899; tick++) step(actor, still, map, dt);
+  const moving = { ...motionTowards(actor, metro[0]), run: true };
+  assert.ok(step(actor, moving, track, dt) < WALK_SPEED);
+  for (let tick = 1; tick < 30; tick++) step(actor, moving, track, dt);
+  assert.ok(Math.abs(step(actor, moving, track, dt) - RUN_SPEED) < 1e-9);
+
+  const accelerating = step(actor, { ...moving, sprint: true }, track, dt);
+  assert.ok(accelerating > RUN_SPEED && accelerating < SPRINT_SPEED);
+  for (let tick = 1; tick < SPRINT_DURATION / dt - 1; tick++) {
+    const speed = step(actor, moving, track, dt);
+    if (tick === 60) assert.ok(Math.abs(speed - SPRINT_SPEED) < 1e-9);
+  }
   assert.ok(actor.sprintRemaining > 0);
-  assert.ok(Math.abs(step(actor, moving, map, dt) - fast) < 1e-9);
+  assert.ok(Math.abs(step(actor, moving, track, dt) - RUN_SPEED) < 1e-9);
   assert.equal(actor.sprintRemaining, 0);
-  assert.equal(actor.sprintRecovery, 10);
-  assert.ok(Math.abs(step(actor, { ...moving, sprint: true }, map, dt) - jog) < 1e-9);
-  for (let tick = 1; tick < 600; tick++) step(actor, still, map, dt);
+  assert.equal(actor.sprintRecovery, SPRINT_RECOVERY);
+  assert.ok(Math.abs(step(actor, { ...moving, sprint: true }, track, dt) - RUN_SPEED) < 1e-9);
+  for (let tick = 1; tick < SPRINT_RECOVERY / dt; tick++) step(actor, moving, track, dt);
   assert.equal(actor.sprintRecovery, 0);
-  assert.ok(Math.abs(step(actor, { ...moving, sprint: true }, map, dt) - fast) < 1e-9);
+  assert.ok(step(actor, { ...moving, sprint: true }, track, dt) > RUN_SPEED);
 });
 
 test("jump rises, peaks and lands once, and a save restores the exact airborne sprint state", () => {
   const actor = spawnWalker(map);
   actor.cameraDistance = 8;
-  const still = { ...walking, side: 0, forward: 0 };
-  step(actor, { ...still, jump: true, sprint: true }, map, dt);
+  const moving = { ...motionTowards(actor, metro[0]), run: true };
+  for (let tick = 0; tick < 60; tick++) step(actor, { ...moving, sprint: tick === 0 }, map, dt);
+  const launchX = actor.x, launchZ = actor.z;
+  step(actor, { ...still, jump: true }, map, dt);
   assert.ok(jumpHeight(actor) > 0);
   const heights = [jumpHeight(actor)];
   for (let tick = 1; tick < 21; tick++) {
@@ -197,6 +218,7 @@ test("jump rises, peaks and lands once, and a save restores the exact airborne s
   }
   assert.ok(heights.every((height, index) => index === 0 || height > heights[index - 1]));
   assert.ok(jumpHeight(actor) > 0.63);
+  assert.ok(Math.hypot(actor.x - launchX, actor.z - launchZ) > 2, "jump carries sprint momentum after input release");
   const snapshot = createSnapshot({ ...actor, locale: "ru", worldRelease: "p1-test-world" });
   const loaded = parseSave(exportSave(snapshot));
   assert.deepEqual(loaded, snapshot);
@@ -225,7 +247,49 @@ test("an airborne sprint cannot cross the NOVAT wall", () => {
     assert.ok(map.open(actor.x, actor.z));
     assert.ok(actor.x < 202.2);
   }
-  assert.equal(actor.x, x);
+  assert.ok(actor.x >= x && actor.x - x < 0.005, "the jump can only close the last few millimetres to the wall");
+  assert.ok(!map.open(actor.x + 0.01, actor.z), "the wall still blocks the capsule immediately ahead");
+});
+
+test("the player rig plays captured gaits and grounds the mesh during walk and landing", async () => {
+  const file = readFileSync("apps/web/public/people/mature/street-lod2.glb");
+  const captures = decodeMatureLocomotion(JSON.parse(readFileSync("apps/web/public/people/mature/locomotion.json", "utf8")));
+  assert.ok(captures.walk.distance < captures.run.distance);
+  assert.ok(captures.sprint.distance > captures.run.distance);
+  for (const { clip } of Object.values(captures)) assert.ok(clip.validate(), clip.name);
+  const loader = new GLTFLoader().register(() => ({
+    name: "TestAtlas",
+    loadTexture: async () => new Texture(),
+  }));
+  const { scene, animations } = await loader.parseAsync(Uint8Array.from(file).buffer, "");
+  const idle = AnimationClip.findByName(animations, "Idle");
+  assert.ok(idle);
+  const rig = createMatureLocomotion(scene, idle, captures);
+  const pose = () => ["Hip", "L_Thigh", "R_Calf", "L_Forearm"].flatMap((name) => scene.getObjectByName(name)!.quaternion.toArray());
+  const footHeight = () => Math.min(...["L_Foot", "R_Foot"].map((name) =>
+    scene.getObjectByName(name)!.getWorldPosition(new Vector3()).y,
+  ));
+  const sole = () => new Box3().setFromObject(scene, true).min.y;
+  const settled = (speed: number) => {
+    for (let frame = 0; frame < 50; frame++) rig.update(dt, speed, 0, 0);
+  };
+  settled(WALK_SPEED);
+  const walk = pose();
+  assert.ok(Math.abs(sole()) < 0.025, "the walking sole meets the reference floor");
+  for (let frame = 0; frame < 9; frame++) rig.update(dt, WALK_SPEED, 0, 0.09 * (frame + 1));
+  assert.notDeepEqual(pose(), walk);
+  settled(RUN_SPEED);
+  const run = pose();
+  assert.notDeepEqual(run, walk);
+  settled(SPRINT_SPEED);
+  assert.notDeepEqual(pose(), run);
+  rig.update(0, SPRINT_SPEED, 0.34); // The pose also updates on a paused, restored frame.
+  assert.ok(footHeight() > 0.14, "both feet lift during the jump");
+  rig.update(dt, 0, 0);
+  assert.ok(Math.abs(sole()) < 0.025, "a foot returns to ground contact at landing");
+  settled(0);
+  assert.ok(Math.abs(sole()) < 0.025, "the landing blend returns to idle");
+  rig.dispose();
 });
 
 test("both map arrows follow body yaw and remain anchored during zoom", () => {
@@ -258,7 +322,7 @@ test("both map arrows follow body yaw and remain anchored during zoom", () => {
   }
 });
 
-test("city restore validates activities before swapping and opens the mapped station pocket", async () => {
+test("city restore preserves transit saves and the surface extends across its former north edge", async () => {
   const root = new URL("file:///siberian-kino/world/");
   const read = (path: string) => readFileSync("apps/web/public/world/" + path, "utf8");
   const district = await loadStreamedSquare(new URL("p2/manifest.json", root), {
@@ -281,9 +345,23 @@ test("city restore validates activities before swapping and opens the mapped sta
   assert.deepEqual(city.driving(), car);
   assert.equal(city.passenger().zone, "street");
 
+  const seam = district.cells.get("c-1_-3")!.portals.find((portal) =>
+    portal.wayId === "way/448509195" && portal.peer === "c-1_-2")!;
+  const footway = district.world.paths.find((way) => way.id === seam.wayId)!;
+  const ia = footway.points.findIndex(([, z]) => z < seam.position[1]);
+  const [a, b] = [footway.points[ia - 1], footway.points[ia]];
+  const onPath = (z: number): Point => [a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]), z];
+  const [startX, startZ] = onPath(-510);
+  Object.assign(actor, { x: startX, z: startZ });
+  const through = onPath(-514);
+  for (let tick = 0; tick < 240 && distance(actor, through) > 0.04; tick++)
+    city.tick(actor, motionTowards(actor, through), { throttle: 0, brake: 0, steer: 0 }, dt, traffic);
+  assert.ok(distance(actor, through) <= 0.04, "walker crosses the former playable limit along the mapped sidewalk");
+  assert.equal(city.activity(actor).grid.center, "c-1_-3");
+
   const [x, z] = network.metro.stops[1].streetSpawn!;
   Object.assign(actor, { x, z });
-  assert.equal(city.surfaceAt(actor), pocket);
+  assert.equal(city.surfaceAt(actor), district.streetMap);
   assert.equal(city.interact(actor, traffic), "enter-metro");
   assert.equal(city.passenger().station, 1);
   const saved = createSnapshot({ ...initial, ...actor, passenger: city.passenger() });
@@ -292,5 +370,46 @@ test("city restore validates activities before swapping and opens the mapped sta
   city.restore(loaded, actor, traffic);
   assert.equal(city.interact(actor, traffic), "exit-street");
   assert.deepEqual([actor.x, actor.z], [x, z]);
-  assert.equal(city.surfaceAt(actor), pocket);
+  assert.equal(city.surfaceAt(actor), district.streetMap);
+  assert.equal(city.activity(actor).pocket, false);
+  assert.equal(city.activity(actor).grid.center, "c-1_-5");
+});
+
+test("the mapped plaza changes paving after the memorial and keeps the monument opening", () => {
+  const cell = JSON.parse(readFileSync("apps/web/public/world/p2/cells/c0_-1.json", "utf8"));
+  for (const surfaces of [world.surfaces, cell.surfaces as Square["surfaces"]]) {
+    const plaza = surfaces.find(s => s.id === plazaPavingId)!;
+    const group = makePlazaPaving(plaza, new Texture(), new Texture(), new Texture());
+    group.updateMatrixWorld(true);
+    const hit = (x: number, z: number) => {
+      const ray = new Raycaster(new Vector3(x, 2, z), new Vector3(0, -1, 0));
+      return ray.intersectObjects(group.children)[0]?.object.name;
+    };
+    assert.equal(hit(97.86, -121.29), "memorial slabs");
+    assert.equal(hit(100.25, -121.71), "light stone band");
+    assert.equal(hit(113, -123.9), "square and bar paving");
+    assert.equal(hit(181, -139), "theatre quarter fans");
+    assert.equal(hit(74, -121), undefined);
+    assert.equal(hit(52, -185), undefined);
+  }
+});
+
+test("Gosbank steps down around its open yard and Lenina parking clears the traffic lanes", () => {
+  const cell: Square = JSON.parse(readFileSync("apps/web/public/world/p2/cells/c-1_-1.json", "utf8"));
+  const loader = { load: () => new Texture() } as TextureLoader;
+  const ids = new Set(["way/77790917", "way/45311830", "way/45311829", "relation/339464"]);
+  const buildings = makeSquarePerimeter(cell, loader).filter(model => ids.has(model.id));
+  assert.equal(buildings.length, 4);
+  const roofs = buildings.map(model => model.mass);
+  roofs.forEach(group => group.updateMatrixWorld(true));
+  const height = (x: number, z: number) => new Raycaster(new Vector3(x, 60, z), new Vector3(0, -1, 0))
+    .intersectObjects(roofs, true)[0]?.point.y;
+  assert.ok(height(-75, -137)! > 21);
+  assert.ok(height(-99, -157)! < 16 && height(-99, -157)! > 12);
+  assert.ok(height(-97, -112)! < 16 && height(-97, -112)! > 13);
+  assert.equal(height(-102, -133), undefined);
+  assert.equal(height(-80, -49), undefined);
+  const curb = leninaStreet(cell.roads);
+  assert.ok(curb.cars.length >= 25 && curb.trees.length >= 7);
+  for (const p of [...curb.cars, ...curb.trees]) assert.ok(!cell.buildings.some(b => insideSurface(p.x, p.z, b)));
 });

@@ -7,10 +7,12 @@ const path = require('node:path');
 const publicFiles = [
   'licenses/Apache-2.0.txt',
   'licenses/credits.html',
+  'licenses/jolt-vehicle.txt',
   'licenses/three-MIT.txt',
   'people/NOTICE.txt',
   'people/civilian.glb',
   'people/mature/CREDITS.txt',
+  'people/mature/locomotion.json',
   'people/mature/street-atlas.jpg',
   'people/mature/street-lod0.glb',
   'people/mature/street-lod1.glb',
@@ -20,8 +22,13 @@ const publicFiles = [
   'scenery/grass.jpg',
   'scenery/nsk-brick.webp',
   'scenery/paving.jpg',
+  'scenery/plaza-bond.webp',
+  'scenery/plaza-slabs.webp',
   'scenery/sky.jpg',
   'scenery/square-stone.jpg',
+  'scenery/square-facades.webp',
+  'scenery/trade-house-metro.webp',
+  'scenery/trade-house-facade.webp',
   'scenery/tree-1.png',
   'scenery/tree-2.png',
   'vegetation/NOTICE.txt',
@@ -37,8 +44,8 @@ const publicFiles = [
   'world/p3/metro-krasnyi-6.json',
   'world/p3/transit.json',
 ];
-for (const x of [-2, -1, 0, 1]) {
-  for (const z of [-2, -1, 0, 1]) publicFiles.push(`world/p2/cells/c${x}_${z}.json`);
+for (let x = -3; x < 3; x++) {
+  for (let z = -6; z < 3; z++) publicFiles.push(`world/p2/cells/c${x}_${z}.json`);
 }
 
 const [mode, root, manifestPath] = process.argv.slice(2);

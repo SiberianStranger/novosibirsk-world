@@ -1,12 +1,12 @@
-# Название игры
+# Game title and in-game labels
 
-На обложке две строки.
+The cover uses two lines.
 
 **NOVOSIBIRSK 1:1**<br>
 **SIBERIAN KINO**
 
-Для магазина и текстовых ссылок используется Novosibirsk 1:1 — Siberian Kino. Короткое название — Siberian Kino, аббревиатура — NSK. Игроки видят это имя в обеих локализациях. Обозначение масштаба относится к реальным расстояниям на карте.
+Use Novosibirsk 1:1 — Siberian Kino in store listings and text links. The short name is Siberian Kino and the abbreviation is NSK. Both game localizations use this name. The scale refers to real-world distances on the map.
 
-В интерфейсе употребляются названия «Оперный театр» и «Театр оперы и балета». Подсказки описывают действие короткими словами. Клавиши и команды показаны отдельными подписями. Авторы и лицензии доступны из меню.
+The Russian interface uses «Оперный театр» or «Театр оперы и балета» for the Opera House. Keep action hints short. Display keys and commands in separate labels. Credits and licenses are available through the menu.
 
-Выбор имени сохраняет адрес публикации, пространство идентификаторов мира и расширение файла .nsk-save.json.
+The title retains the publication address, the world identifier namespace, and the `.nsk-save.json` save-file extension.

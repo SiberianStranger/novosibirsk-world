@@ -2,6 +2,8 @@ import * as T from 'three';
 import { loadStreamedSquare, type DistrictZone } from '../world/streamed-square';
 import { makeDistrictDetail, setDistrictDetailVisibility } from './district-detail';
 import { makePlazaLandscape } from './plaza-landscape';
+import { makePlazaPaving, plazaPavingId } from './plaza-paving';
+import { leninaStreet } from './lenina-street';
 import { preloadFir, makeFir } from './conifers';
 import { createMaturePedestrian } from './mature-pedestrian';
 import { createDrivableCar } from './drivable-car';
@@ -20,6 +22,7 @@ import type { SurveyView } from '../world/survey';
 import { jumpHeight, type Walker } from '../simulation/walk';
 import { makeOpera, makeMonument } from './landmarks';
 import { makeStreetProps } from './street-props';
+import { centralAvenuePavement, hasCentralLaneMarkings, makeRoadscape } from './roadscape';
 import { createPedestrian } from './pedestrian';
 import {
   OPERA_ID,
@@ -231,15 +234,15 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
     new T.MeshLambertMaterial({ color, map: map ?? null, side: T.DoubleSide });
   const grass = photo(loader, 'grass.jpg', true),
     asphalt = photo(loader, 'asphalt.jpg', true);
-  const squareStone = photo(loader, 'square-stone.jpg', true);
-  const core = new Batch(mat(0xe0dbd0, squareStone)),
+  const paving = photo(loader, 'paving.jpg', true);
+  const core = new Batch(mat(0xe0dbd0, paving)),
     garden = new Batch(mat(0xb2c68a, grass)),
     woodland = new Batch(mat(0x94ac76, grass));
-  const yard = new Batch(mat(0xf0ede4, squareStone)),
+  const yard = new Batch(mat(0xf0ede4, paving)),
     parked = new Batch(mat(0xa6a6a1, asphalt)),
     street = new Batch(mat(0xbbbcb9, asphalt)),
     curb = new Batch(mat(0xcfc6ad)),
-    walk = new Batch(mat(0xf0ede4, squareStone)),
+    walk = new Batch(mat(0xf0ede4, paving)),
     paint = new Batch(mat(0xd8d4c0));
   const b = world.bounds;
   flat(
@@ -261,6 +264,11 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
       ['park', 'wood', 'grass', 'parking', 'paving', 'memorial'].indexOf(b.kind),
   );
   for (const s of sorted) {
+    if (s.id === plazaPavingId) {
+      group.add(makePlazaPaving(s, photo(loader, 'plaza-slabs.webp', true),
+        photo(loader, 'plaza-bond.webp', true), photo(loader, 'square-stone.jpg', true)));
+      continue;
+    }
     const batches: Record<string, [Batch, number, number]> = {
       park: [garden, 0.002, 2.2],
       wood: [woodland, 0.012, 2],
@@ -271,6 +279,8 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
     const cfg = batches[s.kind];
     if (cfg) flat(cfg[0], s.rings, cfg[1], cfg[2]);
   }
+  const avenue = centralAvenuePavement(world);
+  if (avenue.length > 3) flat(street, [avenue], 0.049, 3);
   for (const way of world.roads) {
     if ((way.layer ?? 0) < 0) continue;
     drawWay(curb, way, 0.043, 0.44);
@@ -282,7 +292,8 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
         dx = b[0] - a[0],
         dz = b[1] - a[1],
         len = Math.hypot(dx, dz);
-      for (let t = 2; t < len - 4; t += 10)
+      for (let t = 2; t < len - 4; t += 10) {
+        if (hasCentralLaneMarkings(way, [a[0] + dx * (t + 1.5) / len, a[1] + dz * (t + 1.5) / len])) continue;
         stripe(
           paint,
           [a[0] + (dx * t) / len, a[1] + (dz * t) / len],
@@ -290,9 +301,13 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
           0.13,
           0.067,
         );
+      }
     }
   }
   for (const p of world.paths) if ((p.layer ?? 0) >= 0) drawWay(walk, p, 0.074);
+  const lenina = leninaStreet(world.roads);
+  for (const apron of lenina.aprons) flat(street, [apron], .052, 3);
+  for (const [a,b] of lenina.lines) stripe(paint, a, b, .085, .066);
   for (const bucket of [core, garden, woodland, yard, parked, street, curb, walk, paint])
     bucket.finish(group);
 }
@@ -311,6 +326,9 @@ function shadeTexture() {
 function trees(group: T.Group, world: Square, map: StreetMap, loader: T.TextureLoader) {
   const random = rng(44132),
     chosen: { x: number; z: number; h: number; variant: number }[] = [];
+  for (const tree of leninaStreet(world.roads).trees) {
+    if (map.open(tree.x, tree.z, .65)) chosen.push(tree);
+  }
   const wood = world.surfaces.filter(
     (s) => s.kind === 'wood' || s.kind === 'grass' || s.kind === 'park',
   );
@@ -443,7 +461,8 @@ export async function createSquare(
   const root = new T.Group();
   scene.add(root);
   addGround(root, world, loader);
-  const detail = makeDistrictDetail(world);
+  root.add(makeRoadscape(world));
+  const detail = makeDistrictDetail(world, loader);
   root.add(detail.root, makePlazaLandscape(world));
   addBuildings(root, world, loader, detail.replacedIds);
   const pocketRoot = new T.Group();
@@ -477,7 +496,7 @@ export async function createSquare(
   const foliage = trees(root, world, map, loader);
   const props = makeStreetProps(world);
   root.add(props.root);
-  const [actor, firPack] = await Promise.all([createPedestrian(0), preloadFir(), texturesReady]);
+  const [actor, firPack] = await Promise.all([createMaturePedestrian(), preloadFir(), texturesReady]);
   // Small conifer groups on the two street-side lawns, verified against the overhead view.
   // Placement of individual stems is approximate; the open central walk stays clear.
   const firSites: [number,number,number][] = [
@@ -513,6 +532,7 @@ export async function createSquare(
     t: number;
     dir: number;
     speed: number;
+    moving?: boolean;
   }[] = [];
   for (const [i, way] of routes
     .filter((_, i) => i % 5 === 0)
@@ -525,10 +545,26 @@ export async function createSquare(
     root.add(npc.root);
     walkers.push({ actor: npc, a, b, t: (i * 0.31) % 1, dir: 1, speed: 0.83 + i * 0.06 });
   }
-  const mature=await createMaturePedestrian();
-  root.add(mature.root);
+  const footwayPedestrian = await createPedestrian(0);
+  root.add(footwayPedestrian.root);
   // A real public footway from the standing plaza to the metro entrance.
-  walkers.push({actor:mature, a:[51.65,-146.35], b:[41.05,-209.86], t:.17, dir:-1, speed:1.12});
+  walkers.push({ actor: footwayPedestrian, a: [51.65, -146.35], b: [41.05, -209.86], t: .17, dir: -1, speed: 1.12 });
+  function walkerPosition(npc: (typeof walkers)[number], t = npc.t) {
+    return { x: npc.a[0] + (npc.b[0] - npc.a[0]) * t, z: npc.a[1] + (npc.b[1] - npc.a[1]) * t, radius: 0.28 };
+  }
+  function trafficStep(dt: number, obstacles: readonly DrivingObstacle[]) {
+    props.step(dt, [...obstacles, ...walkers.map((npc) => walkerPosition(npc))]);
+    const vehicles = [...obstacles, ...props.getObstacles()];
+    for (const npc of walkers) {
+      const length = Math.hypot(npc.b[0] - npc.a[0], npc.b[1] - npc.a[1]);
+      const next = T.MathUtils.clamp(npc.t + npc.dir * npc.speed * dt / length, 0, 1);
+      const pose = walkerPosition(npc, next);
+      npc.moving = !vehicles.some((body) => (pose.x - body.x) ** 2 + (pose.z - body.z) ** 2 < (body.radius + 0.4) ** 2);
+      if (!npc.moving) continue;
+      npc.t = next;
+      if (next === 0 || next === 1) npc.dir *= -1;
+    }
+  }
   const look = new T.Vector3(),
     eye = new T.Vector3(),
     target = new T.Vector3();
@@ -580,21 +616,14 @@ export async function createSquare(
     const elevation = activeMap.elevation(p.x, p.z);
     const airborne = jumpHeight(p);
     actor.root.position.set(p.x, 0.09 + elevation + airborne, p.z);
-    actor.root.rotation.set(airborne * 0.23, p.yaw, 0, 'YXZ');
-    actor.update(dt, p.jumpElapsed > 0 ? 0 : speed);
+    actor.root.rotation.set(0, p.yaw, 0);
+    actor.update(dt, speed, p.jumpElapsed, p.yaw);
     blob.position.set(p.x, 0.105 + elevation, p.z);
-    mature.setDistance(Math.hypot(mature.root.position.x-p.x,mature.root.position.z-p.z));
     for (const npc of walkers) {
-      const dx = npc.b[0] - npc.a[0],
-        dz = npc.b[1] - npc.a[1];
-      npc.t += (npc.dir * npc.speed * dt) / Math.hypot(dx, dz);
-      if (npc.t >= 1 || npc.t <= 0) {
-        npc.dir *= -1;
-        npc.t = Math.max(0, Math.min(1, npc.t));
-      }
-      npc.actor.root.position.set(npc.a[0] + dx * npc.t, 0.09, npc.a[1] + dz * npc.t);
-      npc.actor.root.rotation.y = Math.atan2(dx * npc.dir, dz * npc.dir);
-      npc.actor.update(dt, npc.speed);
+      const { x, z } = walkerPosition(npc);
+      npc.actor.root.position.set(x, 0.09, z);
+      npc.actor.root.rotation.y = Math.atan2((npc.b[0] - npc.a[0]) * npc.dir, (npc.b[1] - npc.a[1]) * npc.dir);
+      npc.actor.update(dt, npc.moving ? npc.speed : 0);
     }
     const passengerView=interior && ride ? transport.getView(ride) : null;
     if (survey) {
@@ -642,11 +671,12 @@ export async function createSquare(
       camera.position.z - (title ? -169 : p.z),
     );
     foliage.forEach((fn) => fn(survey ? -T.MathUtils.degToRad(survey.heading) : yaw));
+    actor.setDistance(camera.position.distanceTo(actor.root.position));
     renderer.render(scene, camera);
   }
   return {
     draw,
-    trafficStep:(dt:number, obstacles:readonly DrivingObstacle[])=>props.step(dt,obstacles),
+    trafficStep,
     trafficObstacles:()=>props.getObstacles(),
     reseatTraffic:(obstacles:readonly DrivingObstacle[])=>props.reseat(obstacles),
     stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),

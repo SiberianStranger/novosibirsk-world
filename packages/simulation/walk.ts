@@ -4,12 +4,17 @@ export const CAMERA_DISTANCE = { min: 1.5, initial: 4.25, max: 12 };
 export const SPRINT_DURATION = 15;
 export const SPRINT_RECOVERY = 10;
 export const JUMP_DURATION = 0.72;
-const SPRINT_SPEED = 6.7;
+export const WALK_SPEED = 1.52;
+export const RUN_SPEED = 4.2;
+export const SPRINT_SPEED = 7.4;
 const JUMP_APEX = 0.64;
+const SPRINT_TAPER = 0.45;
 
 export interface Walker {
   x: number;
   z: number;
+  velocityX: number;
+  velocityZ: number;
   yaw: number;
   cameraYaw: number;
   cameraPitch: number;
@@ -34,6 +39,8 @@ export function spawnWalker(map: StreetMap): Walker {
   return {
     x: position[0],
     z: position[1],
+    velocityX: 0,
+    velocityZ: 0,
     yaw,
     cameraYaw: yaw,
     cameraPitch: 0.12,
@@ -73,23 +80,38 @@ export function step(p: Walker, input: Motion, map: StreetMap, dt: number): numb
     if (p.sprintRecovery < 1e-9) p.sprintRecovery = 0;
   }
   const mag = Math.hypot(input.side, input.forward);
-  if (mag < 0.025) return 0;
-  const speed = sprinting ? SPRINT_SPEED : input.run ? 4.2 : 1.52;
-  const f = input.forward / Math.max(1, mag),
-    s = input.side / Math.max(1, mag);
-  const dx = (Math.sin(p.cameraYaw) * f - Math.cos(p.cameraYaw) * s) * speed * dt;
-  const dz = (Math.cos(p.cameraYaw) * f + Math.sin(p.cameraYaw) * s) * speed * dt;
+  const baseSpeed = input.run ? RUN_SPEED : WALK_SPEED;
+  const burst = Math.min(1, p.sprintRemaining / SPRINT_TAPER);
+  const speed = sprinting ? baseSpeed + (SPRINT_SPEED - baseSpeed) * burst : baseSpeed;
+  const strength = mag < 0.025 ? 0 : speed / Math.max(1, mag);
+  const sin = Math.sin(p.cameraYaw), cos = Math.cos(p.cameraYaw);
+  const vx = (sin * input.forward - cos * input.side) * strength;
+  const vz = (cos * input.forward + sin * input.side) * strength;
+  const difference = Math.hypot(vx - p.velocityX, vz - p.velocityZ);
+  const braking = Math.hypot(vx, vz) < Math.hypot(p.velocityX, p.velocityZ);
+  const acceleration = p.jumpElapsed > 0 ? (braking ? 2 : 4) : (braking ? 20 : 15);
+  const blend = difference > 0 ? Math.min(1, acceleration * dt / difference) : 1;
+  p.velocityX += (vx - p.velocityX) * blend;
+  p.velocityZ += (vz - p.velocityZ) * blend;
+  const dx = p.velocityX * dt, dz = p.velocityZ * dt;
+  if (dx === 0 && dz === 0) return 0;
   const ox = p.x,
     oz = p.z;
   const segments = Math.ceil(Math.hypot(dx, dz) / 0.12);
   const sx = dx / segments,
     sz = dz / segments;
   for (let segment = 0; segment < segments; segment++) {
-    if (map.open(p.x + sx, p.z)) p.x += sx;
-    if (map.open(p.x, p.z + sz)) p.z += sz;
+    if (sx !== 0) {
+      if (map.open(p.x + sx, p.z)) p.x += sx;
+      else p.velocityX = 0;
+    }
+    if (sz !== 0) {
+      if (map.open(p.x, p.z + sz)) p.z += sz;
+      else p.velocityZ = 0;
+    }
   }
   const distance = Math.hypot(p.x - ox, p.z - oz);
   if (distance > 0.0001)
-    p.yaw = angle(p.yaw + angle(Math.atan2(p.x - ox, p.z - oz) - p.yaw) * Math.min(1, dt * 15));
+    p.yaw = angle(p.yaw + angle(Math.atan2(p.x - ox, p.z - oz) - p.yaw) * (1 - Math.exp(-14 * dt)));
   return distance / dt;
 }

@@ -1,9 +1,9 @@
-# Первый игровой выпуск
+# First game release
 
-Владелец утвердил имя Novosibirsk 1:1 — Siberian Kino и разрешил P1. Русский интерфейс использует название «Оперный театр». Веб- и настольная версии исполняют один и тот же JS-клиент и используют одинаковый формат сохранения.
+The owner approved the name Novosibirsk 1:1 - Siberian Kino and authorized P1. The Russian interface uses the name "Opera Theater". The web and desktop versions run the same JS client and use the same save format.
 
-Для первого выпуска выбран WinForms с WebView2 вместо первоначально предложенного Tauri. На рабочей машине доступен .NET, поэтому удалось проверить отдельную автономную поставку с локальным защищённым источником, стандартным выбором файла и системным диалогом сохранения без зависимости от локального HTTP-сервера. Архитектура модели мира и форматы не зависят от этой оболочки.
+For the first release, WinForms with WebView2 was chosen instead of the originally proposed Tauri. .NET is available on the production machine, so we were able to test a separate standalone delivery with a local protected source, standard file selection and a system save dialog without depending on the local HTTP server. The world model architecture and formats are independent of this shell.
 
-Данные улиц публикуются под ODbL. Атрибуция карты доступна на странице титров, открываемой из игрового меню. Это предусмотрено отдельным разделом правил для компьютерных игр. [Правила OSM Foundation](https://osmfoundation.org/wiki/Licence/Attribution_Guidelines#Computer_games_and_simulations).
+Street data is published under ODbL. Map attribution is available on the credits page, opened from the game menu. This is provided for in a separate section of the rules for computer games. [OSM Foundation Rules](https://osmfoundation.org/wiki/Licence/Attribution_Guidelines#Computer_games_and_simulations).
 
-Расположение игрового мира сверяется с уже имеющимися родными файлами 2ГИС и разрешёнными видами местности. Для выпуска у каждого опубликованного материала есть установленное основание. Фотографическая кладка изготовлена по новосибирскому снимку с лицензией CC BY-SA. Реконструкция ракурсов по панорамам ведётся отдельно от создания игровых текстур.
+The location of the game world is checked against the existing 2GIS native files and permitted types of terrain. Each published material has a stated basis for release. The photographic masonry was made from a Novosibirsk photograph with a CC BY-SA license. Reconstruction of camera angles from panoramas is carried out separately from the creation of game textures.

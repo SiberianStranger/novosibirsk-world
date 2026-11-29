@@ -346,9 +346,9 @@ function walk(requestLock: boolean) {
   accumulator = 0;
   clearInput();
   status();
-  audio.activate();
   audio.setEnabled(enabled);
   audio.setPaused(false);
+  if (enabled) audio.activate();
   renderUi();
   canvas.focus({ preventScroll: true });
   if (requestLock) lock();
@@ -385,6 +385,8 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
   actor = {
     x: s.x,
     z: s.z,
+    velocityX: s.velocityX,
+    velocityZ: s.velocityZ,
     yaw: s.yaw,
     cameraYaw: s.cameraYaw,
     cameraPitch: s.cameraPitch,
@@ -397,7 +399,7 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
   if (view) city.restore(prepared, actor, view);
   cached = s;
   groundAt = -1;
-  lastSpeed = 0;
+  lastSpeed = Math.hypot(s.velocityX, s.velocityZ);
   arrived = false;
 }
 $('start').onclick = () => {
@@ -426,9 +428,9 @@ $('lang').onclick = () => {
 };
 $('sound').onclick = () => {
   enabled = !enabled;
-  audio.activate();
   audio.setEnabled(enabled);
-  audio.setPaused(phase !== 'walk' || !!overlay);
+  audio.setPaused(phase !== 'walk' || !!overlay || document.hidden);
+  if (enabled) audio.activate();
   try {
     localStorage.setItem('nsk.sound', enabled ? 'on' : 'off');
   } catch {}
@@ -660,6 +662,7 @@ function frame(time: number) {
   const playing = phase === 'walk' && !overlay;
   let speed = lastSpeed;
   if (playing) {
+    let vehicleImpact = 0;
     accumulator += dt;
     while (accumulator >= tickLength) {
       if (interactQueued) {
@@ -690,6 +693,7 @@ function frame(time: number) {
         steer: Math.max(-1, Math.min(1, input.side)),
         brake: Number(keys.has('Space')),
       }, tickLength, view);
+      vehicleImpact = Math.max(vehicleImpact, city.drivingTelemetry().impact);
       lastSpeed = speed;
       accumulator -= tickLength;
     }
@@ -701,9 +705,11 @@ function frame(time: number) {
       groundAt = time;
     }
     const passengerZone=city.passenger().zone;
-    const inVehicle=city.driving().occupied || passengerZone==='onboard' || passengerZone==='arrived';
+    const driving = city.driving();
+    const inVehicle=driving.occupied || passengerZone==='onboard' || passengerZone==='arrived';
+    const vehicleSound = driving.occupied ? { ...city.drivingTelemetry(), speed: driving.speed } : undefined;
     audio.update(dt, actor.jumpElapsed>0 || inVehicle ? 0 : speed, lastSoundGround,
-      inVehicle || passengerZone!=='street', streetTrafficProximity);
+      inVehicle || passengerZone!=='street', streetTrafficProximity, vehicleSound, vehicleImpact);
     if (time - lastMap > 125) {
       lastMap = time;
       refreshMap();

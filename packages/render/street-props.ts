@@ -1,17 +1,19 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createJunctionTraffic, type DrivingObstacle, type TrafficPath } from '../simulation/driving';
+import { makeCityTraffic } from '../simulation/city-traffic';
+import { createJunctionTraffic, type DrivingObstacle } from '../simulation/driving';
+import type { Way } from '../world/area';
+import { leninaStreet } from './lenina-street';
 
 type Point = [number, number];
 type Road = { kind: string; points: Point[]; width: number; name?: string; layer?: number };
 type World = {
-  roads: Road[];
+  roads: Way[];
   paths: Road[];
   landmarks: { metro: { position: Point } };
   surfaces?: { id?: string; kind: string; rings: Point[][] }[];
 };
 type Pose = { x: number; z: number; yaw: number };
-type Segment = { x: number; z: number; dx: number; dz: number; length: number; start: number; width: number };
 
 function box(x: number, y: number, z: number, width: number, height: number, depth: number) {
   return new THREE.BoxGeometry(width, height, depth).translate(x, y, z);
@@ -158,53 +160,6 @@ function furniture(root: THREE.Group, world: World) {
   place(box(0, 3.912, 0.57, 0.19, 0.043, 0.35), glass, lights, 0.2);
 }
 
-function buildRoute(roads: Road[]): Segment[] {
-  let start = 0;
-  return roads.flatMap((road) => road.points.slice(1).flatMap(([endX, endZ], i) => {
-    const [x, z] = road.points[i];
-    const length = Math.hypot(endX - x, endZ - z);
-    if (length < 0.01) return [];
-    const segment = { x, z, dx: (endX - x) / length, dz: (endZ - z) / length, length, start, width: road.width };
-    start += length;
-    return [segment];
-  }));
-}
-
-function roadChains(roads: Road[]) {
-  const majors = roads.filter((road) => (road.kind === 'primary' || road.kind === 'secondary') && road.points.length > 1);
-  const samePoint = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.1;
-  const matches = (source: Road, other: Road) => other.kind === source.kind && other.name === source.name;
-  const chains: Road[][] = [];
-  const unused = new Set(majors);
-  for (const source of majors) {
-    if (!unused.delete(source)) continue;
-    const chain = [source];
-    for (let next = true; next;) {
-      const head = chain[0];
-      const tail = chain[chain.length - 1];
-      const before = [...unused].filter((r) => matches(source, r) && samePoint(r.points[r.points.length - 1], head.points[0]));
-      const after = [...unused].filter((r) => matches(source, r) && samePoint(r.points[0], tail.points[tail.points.length - 1]));
-      next = before.length === 1 || after.length === 1;
-      if (before.length === 1 && unused.delete(before[0])) chain.unshift(before[0]);
-      if (after.length === 1 && unused.delete(after[0])) chain.push(after[0]);
-    }
-    chains.push(chain);
-  }
-  return chains.map(buildRoute).filter((route) => route.length > 0);
-}
-
-function routeLength(route: Segment[]) {
-  const last = route[route.length - 1];
-  return last.start + last.length;
-}
-
-function drivePose(route: Segment[], distance: number, offset: (width: number) => number): Pose {
-  const s = route.find((segment) => distance < segment.start + segment.length) ?? route[route.length - 1];
-  const along = distance - s.start;
-  const right = offset(s.width);
-  return { x: s.x + s.dx * along - s.dz * right, z: s.z + s.dz * along + s.dx * right, yaw: Math.atan2(s.dx, s.dz) };
-}
-
 function parkedCars(world: World): Pose[] {
   const obstacles = [...world.paths, ...world.roads];
   const entrance = world.landmarks.metro.position;
@@ -239,60 +194,12 @@ function parkedCars(world: World): Pose[] {
 }
 
 function traffic(root: THREE.Group, world: World) {
-  const roads = world.roads.filter((road) => !road.layer);
-  const chains = roadChains(roads).filter((route) => routeLength(route) > 175)
-    .sort((a, b) => routeLength(b) - routeLength(a));
-  const routes = chains.slice(0, 3);
-  const turn = junctionTurn(roads);
-  if (turn.length) routes.push(turn);
-  const laneOffset = (width: number) => Math.min(2.4, width * 0.22);
-  const paths = routes.map<TrafficPath>((route) => ({
-    length: routeLength(route),
-    at: (distance) => {
-      const sample = Math.min(3, distance, routeLength(route) - distance);
-      if (sample < 0.015) return drivePose(route, distance, laneOffset);
-      const before = drivePose(route, distance - sample, laneOffset);
-      const after = drivePose(route, distance + sample, laneOffset);
-      return {
-        x: (before.x + after.x) / 2,
-        z: (before.z + after.z) / 2,
-        yaw: Math.atan2(after.x - before.x, after.z - before.z),
-      };
-    },
-    crossings: [],
-  }));
-  for (let a = 0; a < routes.length; a++) {
-    for (let b = a + 1; b < routes.length; b++) {
-      for (const one of routes[a]) {
-        for (const two of routes[b]) {
-          const det = one.dx * two.dz - one.dz * two.dx;
-          if (Math.abs(det) < 0.55) continue;
-          const dx = two.x - one.x, dz = two.z - one.z;
-          const s = (dx * two.dz - dz * two.dx) / det;
-          const t = (dx * one.dz - dz * one.dx) / det;
-          if (s < -0.3 || s > one.length + 0.3 || t < -0.3 || t > two.length + 0.3) continue;
-          for (const [path, part, d] of [[paths[a], one, s], [paths[b], two, t]] as const) {
-            const distance = part.start + d;
-            const phase = Math.abs(part.dx) > Math.abs(part.dz) ? 0 : 1;
-            if (distance > 8 && distance < path.length - 8 && !path.crossings.some((c) => Math.abs(c.distance - distance) < 7))
-              path.crossings.push({ distance, phase });
-          }
-        }
-      }
-    }
-  }
-  const cars = paths.flatMap((path, i) => {
-    const { length } = path;
-    const count = i === 0 ? 4 : 3;
-    return Array.from({ length: i === 3 ? 1 : count }, (_, j) => ({
-      path, distance: length * (j + 0.38) / count, cruise: i === 3 ? 5.9 : 8.5 + i * 0.65,
-    }));
-  });
-  const parked = parkedCars(world);
-  const count = cars.length + parked.length;
-  const simulation = createJunctionTraffic(cars, parked);
+  const { seeds, signals: signalSites } = makeCityTraffic(world.roads);
+  const parked = [...parkedCars(world), ...leninaStreet(world.roads).cars];
+  const count = seeds.length + parked.length;
+  const simulation = createJunctionTraffic(seeds, parked);
   if (!count) return { step: simulation.step, getObstacles: simulation.obstacles, reseat: simulation.reseat };
-  const signals = addSignals(root, routes, paths);
+  const signals = addSignals(root, signalSites);
 
   const lowerShell = outline([
     [-2.23, 0.4], [-2.2, 0.75], [-1.9, 0.87], [-1.24, 0.91], [1.23, 0.94], [1.9, 0.85], [2.2, 0.7], [2.2, 0.41],
@@ -322,17 +229,18 @@ function traffic(root: THREE.Group, world: World) {
   });
   for (let i = 0; i < count; i++) paint.setColorAt(i, new THREE.Color(palette[i % palette.length]));
   const frame = new THREE.Object3D();
-  function place(pose: Pose, i: number) {
+  function place(pose: Pose, i: number, active = true) {
     frame.position.set(pose.x, 0.041, pose.z);
     frame.rotation.y = pose.yaw;
     // Modest body dimension changes give hatchback, sedan and wagon proportions.
     frame.scale.set(1 + (i % 3) * 0.035, 0.94 + (i % 3) * 0.065, 0.88 + (i % 3) * 0.095);
+    if (!active) frame.scale.setScalar(0);
     frame.updateMatrix();
     pieces.forEach((piece) => piece.setMatrixAt(i, frame.matrix));
   }
 
   function sync() {
-    simulation.states().forEach(place);
+    simulation.states().forEach((pose, i) => place(pose, i, pose.active));
     pieces.forEach((piece) => { piece.instanceMatrix.needsUpdate = true; });
     signals(simulation.isGreen);
   }
@@ -345,12 +253,12 @@ function traffic(root: THREE.Group, world: World) {
     sync();
   }
 
-  parked.forEach((pose, i) => place(pose, cars.length + i));
+  parked.forEach((pose, i) => place(pose, seeds.length + i));
   sync();
   return { step, getObstacles: simulation.obstacles, reseat };
 }
 
-function addSignals(root: THREE.Group, routes: Segment[][], paths: TrafficPath[]) {
+function addSignals(root: THREE.Group, signals: ReturnType<typeof makeCityTraffic>['signals']) {
   const group = new THREE.Group();
   group.name = 'Traffic signals';
   const metal = surface(0x3c494a);
@@ -359,26 +267,23 @@ function addSignals(root: THREE.Group, routes: Segment[][], paths: TrafficPath[]
     new THREE.MeshStandardMaterial({ color: 0x1d2321, emissive: color, emissiveIntensity: 0 }),
   ));
   const positions: Pose[] = [];
-  paths.forEach((path, i) => {
-    for (const crossing of path.crossings) {
-      const pose = drivePose(routes[i], crossing.distance - 5, (width) => width / 2 + 0.55);
-      if (positions.some((p) => Math.hypot(p.x - pose.x, p.z - pose.z) < 4)) continue;
-      positions.push(pose);
-      const pole = new THREE.Group();
-      pole.position.set(pose.x, 0, pose.z);
-      pole.rotation.y = pose.yaw;
-      pole.add(new THREE.Mesh(joined([
-        cylinder(0, 1.57, 0, 0.037, 0.07, 3.14),
-        box(0, 3.04, -0.04, 0.29, 0.62, 0.18),
-      ]), metal));
-      indicators[crossing.phase].forEach((material, lamp) => {
-        const lens = new THREE.CylinderGeometry(0.075, 0.075, 0.025, 10)
-          .rotateX(Math.PI / 2).translate(0, 3.18 - 0.28 * lamp, -0.145);
-        pole.add(new THREE.Mesh(lens, material));
-      });
-      group.add(pole);
-    }
-  });
+  for (const { pose, phase } of signals) {
+    if (positions.some((p) => Math.hypot(p.x - pose.x, p.z - pose.z) < 4)) continue;
+    positions.push(pose);
+    const pole = new THREE.Group();
+    pole.position.set(pose.x, 0, pose.z);
+    pole.rotation.y = pose.yaw;
+    pole.add(new THREE.Mesh(joined([
+      cylinder(0, 1.57, 0, 0.037, 0.07, 3.14),
+      box(0, 3.04, -0.04, 0.29, 0.62, 0.18),
+    ]), metal));
+    indicators[phase].forEach((material, lamp) => {
+      const lens = new THREE.CylinderGeometry(0.075, 0.075, 0.025, 10)
+        .rotateX(Math.PI / 2).translate(0, 3.18 - 0.28 * lamp, -0.145);
+      pole.add(new THREE.Mesh(lens, material));
+    });
+    group.add(pole);
+  }
   root.add(group);
   return (isGreen: (phase: 0 | 1) => boolean) => {
     for (const phase of [0, 1] as const) {
@@ -387,25 +292,6 @@ function addSignals(root: THREE.Group, routes: Segment[][], paths: TrafficPath[]
       indicators[phase][1].emissiveIntensity = green ? 0.95 : 0.04;
     }
   };
-}
-
-function junctionTurn(roads: Road[]): Segment[] {
-  const major = roads.filter((road) => ['primary', 'secondary'].includes(road.kind) && road.points.length > 1);
-  for (const arrival of major) {
-    const joint = arrival.points[arrival.points.length - 1];
-    const approach = arrival.points[arrival.points.length - 2];
-    for (const departure of major) {
-      if (departure === arrival || departure.name === arrival.name ||
-          Math.hypot(departure.points[0][0] - joint[0], departure.points[0][1] - joint[1]) > 0.15) continue;
-      const outgoing = departure.points[1];
-      const ax = joint[0] - approach[0], az = joint[1] - approach[1];
-      const bx = outgoing[0] - joint[0], bz = outgoing[1] - joint[1];
-      if ((ax * bz - az * bx) / (Math.hypot(ax, az) * Math.hypot(bx, bz)) < 0.55) continue;
-      const route = buildRoute([arrival, departure]);
-      if (routeLength(route) > 135) return route;
-    }
-  }
-  return [];
 }
 
 export function makeStreetProps(world: World) {

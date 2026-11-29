@@ -26,4 +26,4 @@ The spawn heading is 107° clockwise from north. From the spawn position the the
 Walking check points use local `[x,z]` metres in route order.
 
 - Metro entrance 2: `[51.65,-146.35]`, `[41.05,-209.86]`, `[57.99,-204.89]`, `[51.50,-202.91]`.
-- Opera Theatre (`Оперный театр`): start with the first three metro points, then `[83.05,-168.87]`, `[87.01,-152.43]`, `[96.76,-130.02]`, `[119.43,-133.67]`, `[169.15,-141.69]`, `[173.89,-142.45]`, `[183.38,-143.98]`, `[198.70,-140.78]`. The last link crosses the prototype's open ground.
+- Opera Theater (`Оперный театр`): start with the first three metro points, then `[83.05,-168.87]`, `[87.01,-152.43]`, `[96.76,-130.02]`, `[119.43,-133.67]`, `[169.15,-141.69]`, `[173.89,-142.45]`, `[183.38,-143.98]`, `[198.70,-140.78]`. The last link crosses the prototype's open ground.

@@ -56,13 +56,9 @@ def main():
     def unshift(point):
         return tuple(round(value + center, 2) for value, center in zip(point, CENTER))
 
-    # The existing geometry importer clips around its coordinate origin.
-    previous_limit = geo.LIMIT
-    geo.LIMIT = HALF
-    try:
-        features, omitted = geo.osm_geometry({key: shift(p) for key, p in nodes.items()}, ways, relations)
-    finally:
-        geo.LIMIT = previous_limit
+    # Preserve the pinned pocket serialization from its pocket-centered import.
+    features, omitted = geo.osm_geometry({key: shift(p) for key, p in nodes.items()}, ways, relations,
+                                         (-HALF, -HALF, HALF, HALF))
     for layer, rows in features.items():
         for row in rows:
             if layer in {"roads","paths"}:

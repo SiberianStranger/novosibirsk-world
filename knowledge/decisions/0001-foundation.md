@@ -1,9 +1,9 @@
-# Исходные решения для согласования
+# Initial architecture proposal
 
-Редакция 28 ноября 2026 года. Установленные владельцем требования — масштаб 1:1, старт у памятника на площади Ленина, лето в MVP и смена четырёх сезонов в полной игре, русский и английский, GitHub Free и Pages, настольная версия, ноутбуки со встроенной графикой. Обе стороны водохранилища и пригороды входят в конечную поставку.
+Revised November 28, 2026. The requirements set by the owner are 1:1 scale, start at the monument on Lenin Square, summer in MVP and the change of four seasons in the full game, Russian and English, GitHub Free and Pages, desktop version, laptops with integrated graphics. Both sides of the reservoir and the suburbs are included in the full release.
 
-Предложение ведущего — летний эталон на 31 августа 2026 года, общий клиент TypeScript и Three.js, настольный контейнер Tauri для Windows x64, базовые проверки UHD 620 и Iris Xe, внутренний предел 800 МБ на полный базовый сайт. Технику, производительность и дату среза предстоит подтвердить экспериментом и согласованием. Внешний хостинг или платный сервис в базовый вариант не заложены.
+Project lead's proposal - Summer benchmark for August 31, 2026, common TypeScript and Three.js client, Tauri desktop container for Windows x64, UHD 620 and Iris Xe base checks, 800 MB internal limit for full base site. The technology, performance, and reference date must be confirmed by experiment and approval. External hosting or paid services are not included in the basic version.
 
-Для переиспользования сначала рассмотреть n4spb. Всем ресурсам назначать разрешённые операции. Ретопология и генеративная обработка сохраняют происхождение, независимо построенные модели опираются на мир и документированные разрешённые источники.
+For reuse, consider n4spb first. Assign allowed operations to all resources. Retopology and generative processing preserve origins, independently built models are based on the world and documented authorized sources.
 
-Подтверждение P1 означает разрешение на первый игровой участок, сборку и замеры. Решение о полноте города принимают после карты покрытия, приёмки сотни и сквозных поездок.
+Approval P1 means approval for the first play area, assembly and measurements. The decision on the completeness of the city is made after the coverage map, acceptance of the 100 landmarks, and end-to-end trips.

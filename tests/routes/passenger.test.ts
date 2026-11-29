@@ -72,7 +72,7 @@ test('metro requires the public corridor and the correct platform, then releases
   const exit = p.interact();
   assert.equal(exit.result, 'exit-street');
   assert.deepEqual(exit.position, point(network.metro.stops[1].streetSpawn!));
-  assert.ok(exit.position.z < -512, 'destination is in its own street pocket');
+  assert.ok(exit.position.z < -512, 'destination is north of the former P2 boundary');
   assert.equal(p.interact(exit.position).result, 'enter-metro');
   assert.equal(p.snapshot().station, 1);
   assert.deepEqual(p.interact().position, exit.position);

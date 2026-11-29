@@ -1,0 +1,795 @@
+"""Plan, index, and resume a zoom-20 satellite reference survey."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+import io
+import json
+import logging
+from logging.handlers import RotatingFileHandler
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+from tempfile import TemporaryDirectory
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+DEFAULT_OUTPUT = ROOT / "local/screenshots/satellite-survey"
+REGIONS = HERE / "satellite-survey-regions.geojson"
+BASEMAP = HERE / "satellite-survey-basemap.geojson"
+DEFAULT_REGION = "state-bank-block"
+DEFAULT_ZONE = "State Bank and Business House"
+ZONE_CAP = 1_000_000_000
+LOG_BYTES = 64 * 1024
+Y_CAP = 84.0
+ZOOM = 20
+WORLD_PIXELS = 2 ** (8 + ZOOM)
+R = 6_378_137.0
+ECCENTRICITY = math.sqrt(0.0066943799901413165)
+PIXEL = 2 * math.pi * R / WORLD_PIXELS
+MID = WORLD_PIXELS / 2
+MIB = 1024 * 1024
+MAX_FRAME = 10 * MIB
+MAX_PIXELS = 5_000_000
+APP_USER_AGENT = "SiberianKinoSatelliteSurvey/1.0 (https://github.com/SiberianStranger/novosibirsk-world)"
+
+
+def forward(lon, lat):
+    if not (-180 <= lon <= 180 and -Y_CAP <= lat <= Y_CAP):
+        raise ValueError("Longitude must be within ±180° and latitude within ±84°.")
+    phi = math.radians(lat)
+    y = R * (math.asinh(math.tan(phi)) - ECCENTRICITY * math.atanh(ECCENTRICITY * math.sin(phi)))
+    return MID + R * math.radians(lon) / PIXEL, MID - y / PIXEL
+
+
+def inverse(x, y):
+    north = (MID - y) * PIXEL / R
+    phi = math.atan(math.sinh(north))
+    for _ in range(7):
+        phi = math.atan(math.sinh(north + ECCENTRICITY * math.atanh(ECCENTRICITY * math.sin(phi))))
+    return math.degrees((x - MID) * PIXEL / R), math.degrees(phi)
+
+
+def projected_bounds(box):
+    left, top, right, bottom = box
+    return ((left - MID) * PIXEL, (MID - bottom) * PIXEL,
+            (right - MID) * PIXEL, (MID - top) * PIXEL)
+
+
+def box_polygon(text):
+    try:
+        west, south, east, north = map(float, text.split(","))
+    except ValueError as error:
+        raise ValueError("Enter a bounding box as west,south,east,north.") from error
+    if not (west < east and south < north and east - west <= 5 and north - south <= 5):
+        raise ValueError("The bounds must be ordered and span at most 5° on either axis.")
+    return [[[(west, south), (east, south), (east, north), (west, north), (west, south)]]]
+
+
+def read_polygons(path, region=None):
+    with path.open("rb") as source:
+        raw = source.read(2 * MIB + 1)
+    if len(raw) > 2 * MIB:
+        raise ValueError("The GeoJSON file exceeds 2 MiB.")
+    view = json.loads(raw)
+    features = view["features"] if view.get("type") == "FeatureCollection" else [view]
+    result = []
+    for feature in features:
+        if region and feature.get("properties", {}).get("region") != region:
+            continue
+        geometry = feature["geometry"] if feature.get("type") == "Feature" else feature
+        if geometry["type"] == "MultiPolygon":
+            result.extend(geometry["coordinates"])
+        elif geometry["type"] == "Polygon":
+            result.append(geometry["coordinates"])
+        else:
+            raise ValueError("Use Polygon or MultiPolygon GeoJSON, with WGS84 longitude first.")
+    if not result:
+        raise ValueError("The selected area has no polygons.")
+    return result
+
+
+def directory_bytes(root):
+    total = 0
+    for folder, directories, files in os.walk(root, followlinks=False):
+        directory = Path(folder)
+        directories[:] = [name for name in directories if (directory / name).resolve() == directory.resolve() / name]
+        for name in files:
+            try:
+                total += (directory / name).lstat().st_size
+            except FileNotFoundError:
+                continue
+    return total
+
+
+def zone_directory(workspace, name):
+    if not isinstance(name, str) or name != name.strip() or not 1 <= len(name) <= 80 or not name.isprintable():
+        raise ValueError("Enter a zone name of 1–80 printable characters.")
+    base = workspace.resolve() / "zones"
+    slug = re.sub(r"[^a-z0-9]+", "-", name.casefold()).strip("-")[:36] or "zone"
+    key = slug + "-" + hashlib.sha256(name.encode()).hexdigest()[:10]
+    directory = base / key
+    if base.resolve() != base or directory.resolve() != directory:
+        raise ValueError("Choose a workspace without linked zone directories.")
+    return directory
+
+
+def zone_names(workspace):
+    names = [DEFAULT_ZONE]
+    base = workspace.resolve() / "zones"
+    if base.resolve() != base:
+        return names
+    for definition in sorted(base.glob("*/zone.geojson")):
+        if definition.resolve() != definition or definition.stat().st_size > 2 * MIB:
+            continue
+        try:
+            name = json.loads(definition.read_bytes())["name"]
+            if zone_directory(workspace, name) == definition.parent and name not in names:
+                names.append(name)
+        except (ValueError, KeyError, OSError, TypeError):
+            continue
+    return names
+
+
+def save_zone(workspace, name, polygons):
+    Plan(polygons)
+    if name == DEFAULT_ZONE and json.loads(json.dumps(polygons)) != read_polygons(REGIONS, DEFAULT_REGION):
+        raise ValueError("Choose a different name for an area that differs from the State Bank preset.")
+    directory = zone_directory(workspace, name)
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / "zone.geojson"
+    data = (json.dumps({"type": "FeatureCollection", "name": name,
+                        "features": [{"type": "Feature", "properties": {}, "geometry": {
+                            "type": "MultiPolygon", "coordinates": polygons,
+                        }}]}, ensure_ascii=False) + "\n").encode()
+    if target.exists():
+        if read_polygons(target) != json.loads(data)["features"][0]["geometry"]["coordinates"]:
+            raise ValueError("This zone name already describes a different area. Give the new area a different name.")
+        return directory
+    if len(data) > 2 * MIB or directory_bytes(directory) + len(data) > ZONE_CAP:
+        raise ValueError("The zone definition exceeds its storage allowance.")
+    with target.open("xb") as output:
+        output.write(data)
+    return directory
+
+
+def zone_polygons(workspace, name):
+    source = zone_directory(workspace, name) / "zone.geojson"
+    if source.is_file():
+        if source.resolve() != source:
+            raise ValueError("The zone definition must be a local file in its archive folder.")
+        return read_polygons(source)
+    if name == DEFAULT_ZONE:
+        return read_polygons(REGIONS, DEFAULT_REGION)
+    raise ValueError(f"No saved zone named {name!r}.")
+
+
+@dataclass(frozen=True)
+class Frame:
+    ix: int
+    iy: int
+    width: int
+    height: int
+    pitch_x: int
+    pitch_y: int
+
+    @property
+    def token(self):
+        return f"z20-{self.width}x{self.height}-{self.pitch_x}x{self.pitch_y}-{self.ix}-{self.iy}"
+
+    @property
+    def center(self):
+        return inverse(self.ix * self.pitch_x, self.iy * self.pitch_y)
+
+    @property
+    def pixel_bounds(self):
+        x, y = self.ix * self.pitch_x, self.iy * self.pitch_y
+        return x - self.width / 2, y - self.height / 2, x + self.width / 2, y + self.height / 2
+
+    @property
+    def yandex_url(self):
+        lon, lat = self.center
+        return "https://yandex.ru/maps/?" + urlencode({"l": "sat", "ll": f"{lon:.9f},{lat:.9f}", "z": "20"})
+
+
+def frame_metadata(box):
+    left, top, right, bottom = box
+    return {"zoom": ZOOM, "coordinate_crs": "EPSG:3395", "bbox": projected_bounds(box),
+            "footprint": {"type": "Polygon", "coordinates": [[inverse(x, y) for x, y in (
+                (left, bottom), (right, bottom), (right, top), (left, top), (left, bottom)
+            )]]}}
+
+
+def intersect_x(a, b, y):
+    return a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1])
+
+
+class Plan:
+    def __init__(self, polygons, width=1024, height=640, overlap=15):
+        if not (320 <= width <= 1920 and 240 <= height <= 1080 and 0 <= overlap <= 60):
+            raise ValueError("Use a viewport between 320×240 and 1920×1080 and overlap between 0% and 60%.")
+        self.width, self.height = width, height
+        self.pitch_x = max(1, round(width * (1 - overlap / 100)))
+        self.pitch_y = max(1, round(height * (1 - overlap / 100)))
+        lines = []
+        all_points = []
+        for polygon in polygons:
+            edges = []
+            for ring in polygon:
+                if len(ring) < 4 or ring[0] != ring[-1]:
+                    raise ValueError("Each GeoJSON ring must have at least three vertices and be closed.")
+                points = [forward(float(lon), float(lat)) for lon, lat, *_ in ring]
+                all_points.extend(points)
+                edges.extend((a, b) if a[1] <= b[1] else (b, a) for a, b in zip(points, points[1:]))
+            if edges:
+                lines.append(edges)
+        if not lines or len(all_points) > 20_000:
+            raise ValueError("Use an area with 1–20,000 vertices.")
+        xs, ys = zip(*all_points)
+        if max(xs) - min(xs) > WORLD_PIXELS * 5 / 360 or max(ys) - min(ys) > WORLD_PIXELS / 22:
+            raise ValueError("The survey extent is too broad for a single zoom-20 plan.")
+        self.bands = []
+        first = math.ceil((min(ys) - height / 2) / self.pitch_y)
+        last = math.floor((max(ys) + height / 2) / self.pitch_y)
+        if last - first > 15_000:
+            raise ValueError("Use a smaller area or a larger viewport.")
+        for iy in range(first, last + 1):
+            y = iy * self.pitch_y
+            top, bottom = y - height / 2, y + height / 2
+            spans = []
+            for edges in lines:
+                crossings = []
+                for a, b in edges:
+                    if a[1] <= y < b[1]:
+                        crossings.append(intersect_x(a, b, y))
+                    if a[1] > bottom or b[1] < top:
+                        continue
+                    if a[1] == b[1]:
+                        x1, x2 = a[0], b[0]
+                    else:
+                        x1 = intersect_x(a, b, max(a[1], top))
+                        x2 = intersect_x(a, b, min(b[1], bottom))
+                    spans.append((min(x1, x2), max(x1, x2)))
+                crossings.sort()
+                spans.extend(zip(crossings[::2], crossings[1::2]))
+            merged = []
+            for x1, x2 in sorted(spans):
+                start = math.ceil((x1 - width / 2) / self.pitch_x)
+                end = math.floor((x2 + width / 2) / self.pitch_x)
+                if start > end:
+                    continue
+                if merged and start <= merged[-1][1] + 1:
+                    merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+                else:
+                    merged.append((start, end))
+            self.bands.extend((iy, start, end) for start, end in merged)
+        self.count = sum(end - start + 1 for _, start, end in self.bands)
+
+    def __iter__(self):
+        for iy, start, end in self.bands:
+            for ix in range(start, end + 1):
+                yield Frame(ix, iy, self.width, self.height, self.pitch_x, self.pitch_y)
+
+
+def original_image(body):
+    from PIL import Image
+
+    if len(body) > MAX_FRAME:
+        raise ValueError("The frame exceeds the 10 MiB file limit.")
+    with Image.open(io.BytesIO(body)) as image:
+        if image.format not in {"PNG", "JPEG"} or image.width * image.height > MAX_PIXELS:
+            raise ValueError("Use an original PNG or JPEG no larger than five megapixels.")
+        size, ext = image.size, ".png" if image.format == "PNG" else ".jpg"
+        image.verify()
+    return size, ext
+
+
+class SurveyArchive:
+    def __init__(self, root, maximum_bytes=ZONE_CAP):
+        if not 256 * 1024 <= maximum_bytes <= ZONE_CAP:
+            raise ValueError("Use a zone limit between 262,144 and 1,000,000,000 bytes.")
+        self.root, self.limit = root.resolve(), maximum_bytes
+        self.images = self.root / "frames"
+        if self.images.resolve() != self.root / "frames":
+            raise ValueError("The frame directory must belong to the selected zone.")
+        if directory_bytes(self.root) + 32 * 1024 > self.limit and not (root / "survey.sqlite3").exists():
+            raise ValueError("The zone has insufficient space for its archive index.")
+        self.images.mkdir(parents=True, exist_ok=True)
+        self.database_path = self.root / "survey.sqlite3"
+        if self.database_path.resolve() != self.database_path:
+            raise ValueError("The archive index must belong to the selected zone.")
+        self.db = sqlite3.connect(self.database_path, timeout=2)
+        self.db.execute("PRAGMA journal_mode=DELETE")
+        self.db.executescript("""
+          CREATE TABLE IF NOT EXISTS frames (identity TEXT PRIMARY KEY, metadata TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS assets (sha TEXT PRIMARY KEY, name TEXT NOT NULL, bytes INTEGER NOT NULL);
+        """)
+
+    def close(self):
+        self.db.close()
+
+    def recorded(self, identity):
+        row = self.db.execute("SELECT metadata FROM frames WHERE identity = ?", (identity,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def usage(self):
+        return directory_bytes(self.root)
+
+    def ensure_writable(self):
+        if (self.root / "retirement.json").exists():
+            raise ValueError("This zone has been retired. Save a new zone to collect images again.")
+
+    def footprint_allowance(self):
+        return self.db.execute("SELECT COALESCE(SUM(length(CAST(metadata AS BLOB)) + 160), 0) + 128 FROM frames").fetchone()[0]
+
+    def store(self, identity, body, metadata):
+        size, extension = original_image(body)
+        sha = hashlib.sha256(body).hexdigest()
+        name = sha + extension
+        path = self.images / name
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            self.ensure_writable()
+            if previous := self.recorded(identity):
+                return "already recorded", self.root / previous["image"]
+            known = self.db.execute("SELECT name FROM assets WHERE sha = ?", (sha,)).fetchone()
+            record = {**metadata, "id": identity, "image": "frames/" + name, "width": size[0], "height": size[1],
+                      "sha256": sha, "bytes": len(body), "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            serialized = json.dumps(record, ensure_ascii=False)
+            record_bytes = len(serialized.encode())
+            if record_bytes > 16 * 1024:
+                raise ValueError("Frame metadata exceeds 16 KiB.")
+            reserve = self.database_path.stat().st_size * 2 + self.footprint_allowance() + LOG_BYTES * 3 + 64 * 1024 + record_bytes * 3
+            extra = 0 if path.exists() else len(body)
+            if self.usage() + reserve + extra > self.limit:
+                raise ValueError("The aggregate zone limit was reached, including space for the index, logs, temporary files and footprint export.")
+            if path.resolve() != self.images.resolve() / name:
+                raise ValueError("A frame path resolves outside the selected zone.")
+            if not path.exists():
+                if shutil.disk_usage(self.root).free < len(body) + 64 * MIB:
+                    raise ValueError("The drive needs 64 MiB of free space beyond the next frame.")
+                pending = self.images / ".satellite-survey-incoming.part"
+                if pending.resolve() != pending:
+                    raise ValueError("Temporary frames must stay within the selected zone.")
+                try:
+                    pending.write_bytes(body)
+                    pending.replace(path)
+                finally:
+                    pending.unlink(missing_ok=True)
+            self.db.execute("INSERT OR IGNORE INTO assets VALUES (?, ?, ?)", (sha, name, len(body)))
+            self.db.execute("INSERT INTO frames VALUES (?, ?)", (identity, serialized))
+        return "reused identical image" if known else "saved", path
+
+    def write_footprints(self):
+        target = self.root / "camera-footprints.geojson"
+        pending = self.root / "camera-footprints.geojson.part"
+        if pending.resolve() != pending or target.resolve() != target:
+            raise ValueError("The export must stay within the zone.")
+        if self.usage() + self.footprint_allowance() > self.limit:
+            raise ValueError("The footprint export would exceed the aggregate zone limit.")
+        with pending.open("w", encoding="utf-8", newline="\n") as file:
+            file.write('{"type":"FeatureCollection","features":[\n')
+            for index, (metadata,) in enumerate(self.db.execute("SELECT metadata FROM frames ORDER BY identity")):
+                row = json.loads(metadata)
+                shape = row.pop("footprint")
+                if index:
+                    file.write(",\n")
+                json.dump({"type": "Feature", "geometry": shape, "properties": row}, file, ensure_ascii=False)
+            file.write("\n]}\n")
+        pending.replace(target)
+        return target
+
+    def export(self):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            return self.write_footprints()
+
+    def retire(self):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            target = self.root / "retirement.json"
+            pending = target.with_suffix(".json.part")
+            if target.resolve() != target or pending.resolve() != pending:
+                raise ValueError("The retirement report must stay within this zone.")
+            if target.is_file() and json.loads(target.read_bytes()).get("status") == "retired":
+                return target
+            scratch = self.images / ".satellite-survey-incoming.part"
+            if scratch.resolve() != scratch:
+                raise ValueError("Temporary frames must stay in the selected zone.")
+            scratch.unlink(missing_ok=True)
+            self.write_footprints()
+            originals = self.db.execute("SELECT name, bytes FROM assets").fetchall()
+            for name, _ in originals:
+                if not re.fullmatch(r"[a-f0-9]{64}\.(png|jpg)", name) or (self.images / name).resolve() != self.images / name:
+                    raise ValueError("A managed image path did not resolve safely within this zone.")
+            if self.usage() + 4096 > self.limit:
+                raise ValueError("The retirement report exceeds the aggregate zone allowance.")
+            report = {"status": "retiring", "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                      "footprints": "camera-footprints.geojson", "frames": self.db.execute("SELECT COUNT(*) FROM frames").fetchone()[0],
+                      "original_files": len(originals), "original_bytes": sum(size for _, size in originals)}
+
+            def save_report():
+                pending.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+                pending.replace(target)
+
+            save_report()
+            for name, _ in originals:
+                (self.images / name).unlink(missing_ok=True)
+            report["status"] = "retired"
+            report["retained_bytes_excluding_report"] = self.usage() - target.stat().st_size
+            save_report()
+        return target
+
+
+def log_for(root):
+    root.mkdir(parents=True, exist_ok=True)
+    target = root / "survey.log"
+    if target.resolve() != target or target.with_suffix(".log.1").resolve() != target.with_suffix(".log.1"):
+        raise ValueError("The log files must stay within the selected zone.")
+    handler = RotatingFileHandler(target, maxBytes=LOG_BYTES, backupCount=1, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+    logger = logging.Logger("satellite-survey", logging.INFO)
+    logger.addHandler(handler)
+    return logger, handler
+
+
+def chrome_executable():
+    for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+        if value := os.environ.get(variable):
+            candidate = Path(value) / "Google/Chrome/Application/chrome.exe"
+            if candidate.is_file():
+                return candidate
+    if found := shutil.which("chrome"):
+        return Path(found)
+    raise ValueError("Google Chrome was not found in its standard installation locations.")
+
+
+class DevTools:
+    def __init__(self, url):
+        from websocket import WebSocketException, create_connection
+        try:
+            self.connection = create_connection(url, timeout=8, suppress_origin=True)
+        except (OSError, ValueError, WebSocketException):
+            raise ValueError("Chrome's dedicated survey connection could not be opened.") from None
+        self.counter = 0
+
+    def request(self, method, **params):
+        from websocket import WebSocketException
+        self.counter += 1
+        try:
+            self.connection.send(json.dumps({"id": self.counter, "method": method, "params": params}))
+            while True:
+                message = json.loads(self.connection.recv())
+                if message.get("id") == self.counter:
+                    if "error" in message:
+                        raise ValueError(f"Chrome could not complete {method}.")
+                    return message.get("result", {})
+        except (OSError, ValueError, TypeError, WebSocketException):
+            raise ValueError(f"The dedicated Chrome window did not complete {method}.") from None
+
+    def close(self):
+        self.connection.close()
+
+
+MAP_STATE = """(() => {
+  const u = new URL(location.href);
+  if (!['yandex.ru','www.yandex.ru','yandex.com','www.yandex.com'].includes(u.hostname)
+      || !u.pathname.startsWith('/maps')) return null;
+  const map = document.querySelector('.map-container__map') || document.querySelector('ymaps[class$="-map"]') ||
+    document.querySelector('.map-container');
+  const r = map?.getBoundingClientRect();
+  return { center:u.searchParams.get('ll'), zoom:u.searchParams.get('z'), layer:u.searchParams.get('l'),
+    rect:r && [r.x,r.y,r.width,r.height], viewport:[innerWidth,innerHeight],
+    ready: document.readyState === 'complete' && map?.getAttribute('aria-busy') !== 'true' };
+})()"""
+
+
+class SurveyChrome:
+    """Own a temporary, supervised Chrome profile, with access limited to the rendered map page."""
+
+    def __init__(self):
+        self.profile = None
+        self.process = None
+        self.page = None
+
+    def local_url(self, target_id=None):
+        if not self.profile:
+            raise ValueError("Open the dedicated Chrome survey window first.")
+        port, browser = (Path(self.profile.name) / "DevToolsActivePort").read_text(encoding="ascii").splitlines()[:2]
+        if not port.isdecimal() or not browser.startswith("/devtools/browser/"):
+            raise ValueError("The dedicated Chrome session did not report valid connection details.")
+        return f"ws://127.0.0.1:{port}" + (browser if target_id is None else "/devtools/page/" + target_id)
+
+    def launch(self, frame, stop):
+        if os.name != "nt":
+            raise ValueError("The dedicated Yandex Chrome workflow runs on Windows.")
+        if self.process and self.process.poll() is not None:
+            self.close()
+        if not self.profile:
+            chrome = chrome_executable()
+            directory = ROOT / "local/research/satellite-survey/profiles"
+            directory.mkdir(parents=True, exist_ok=True)
+            self.profile = TemporaryDirectory(prefix="chrome-", dir=directory)
+            self.process = subprocess.Popen([
+                sys.executable, "-B", "-X", "utf8", str(ROOT / "tools/lab/host_budget.py"), "run", "satellite-browser", "--",
+                str(chrome), "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0",
+                "--remote-debugging-address=127.0.0.1", f"--user-data-dir={self.profile.name}",
+                f"--window-size={min(frame.width + 245, 1920)},{min(frame.height + 150, 1080)}", "about:blank",
+            ], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+            deadline = time.monotonic() + 20
+            while not (Path(self.profile.name) / "DevToolsActivePort").is_file():
+                if self.process.poll() is not None:
+                    raise ValueError("Chrome did not start. Check the workstation admission status and host-budget log.")
+                if stop.wait(0.3):
+                    raise ValueError("Chrome launch paused.")
+                if time.monotonic() >= deadline:
+                    raise ValueError("Chrome did not become ready in 20 seconds.")
+        with closing(DevTools(self.local_url())) as browser:
+            target = browser.request("Target.createTarget", url=frame.yandex_url, background=False)["targetId"]
+            previous, self.page = self.page, target
+            if previous:
+                browser.request("Target.closeTarget", targetId=previous)
+
+    def capture(self, frame):
+        if not self.page:
+            raise ValueError("Open this frame in the dedicated Chrome window first.")
+        with closing(DevTools(self.local_url(self.page))) as page:
+            def read_map():
+                return page.request("Runtime.evaluate", expression=MAP_STATE, returnByValue=True).get("result", {}).get("value")
+            view = read_map()
+            if not view or not view.get("ready") or not view.get("rect") or not view.get("center"):
+                raise ValueError("Return to the map in the survey tab and wait for the map viewport.")
+            if float(view["zoom"] or 0) != ZOOM or view["layer"] != "sat":
+                raise ValueError("Select Satellite in Yandex Maps and keep zoom at 20, then retry.")
+            center = list(map(float, view["center"].split(",")))
+            x, y = forward(*center)
+            target_x, target_y = forward(*frame.center)
+            if math.hypot(x - target_x, y - target_y) > 2:
+                raise ValueError("The map center changed. Reopen this frame before saving it.")
+            ox, oy, width, height = view["rect"]
+            viewport_w, viewport_h = view["viewport"]
+            if not (0 <= ox <= viewport_w - width + 1 and 0 <= oy <= viewport_h - height + 1
+                    and width >= frame.width and height >= frame.height):
+                raise ValueError("The visible map is smaller than the planned frame. Enlarge Chrome or reduce the planned size.")
+            screenshot = page.request("Page.captureScreenshot", format="png", fromSurface=True, captureBeyondViewport=False)["data"]
+            if read_map() != view:
+                raise ValueError("The map changed during capture. Inspect the frame and retry.")
+        if len(screenshot) > (MAX_FRAME * 4 + 2) // 3 + 4:
+            raise ValueError("The captured PNG is larger than the archive's per-frame limit.")
+        body = base64.b64decode(screenshot, validate=True)
+        (actual_w, actual_h), _ = original_image(body)
+        scale_x, scale_y = actual_w / viewport_w, actual_h / viewport_h
+        box = (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
+        metadata = {**frame_metadata(box), "provider": "Yandex Maps",
+                    "source_url": frame.yandex_url, "center_lonlat": center,
+                    "map_window_px": [round(ox * scale_x), round(oy * scale_y), round(width * scale_x), round(height * scale_y)],
+                    "camera_basis": "approximate: published center and rendered north-up map element extent",
+                    "attribution": "As shown in the unmodified screenshot; Yandex Maps and its imagery providers",
+                    "usage": "Local personal reference"}
+        return body, metadata
+
+    def close(self):
+        if self.process and self.process.poll() is None:
+            try:
+                with closing(DevTools(self.local_url())) as browser:
+                    browser.request("Browser.close")
+            except (ValueError, OSError):
+                pass
+            try:
+                self.process.wait(3)
+            except subprocess.TimeoutExpired:
+                raise ValueError("Close the dedicated Chrome window to finish removing its temporary profile.") from None
+        if self.profile:
+            self.profile.cleanup()
+        self.profile, self.process, self.page = None, None, None
+
+
+class LicensedChrome:
+    def __init__(self, browser, basis):
+        if not basis.strip():
+            raise ValueError("Enter the attribution and authorization reference for the browser collection.")
+        self.browser, self.basis = browser, basis.strip()
+
+    def identity(self, frame):
+        return "yandex:" + frame.token
+
+    def capture(self, frame, stop):
+        from PIL import Image, ImageStat
+
+        self.browser.launch(frame, stop)
+        if stop.wait(3):
+            return None
+        last_error = "The satellite frame did not finish loading."
+        deadline = time.monotonic() + 18
+        while not stop.is_set() and time.monotonic() < deadline:
+            try:
+                body, metadata = self.browser.capture(frame)
+                x, y, width, height = metadata["map_window_px"]
+                with Image.open(io.BytesIO(body)) as image:
+                    map_image = image.crop((x, y, x + width, y + height)).convert("L")
+                    map_image.thumbnail((64, 64))
+                    if ImageStat.Stat(map_image).stddev[0] < 3:
+                        raise ValueError("The map viewport appears blank.")
+                metadata["usage"] = "Authorized browser collection"
+                metadata["authorization_reference"] = self.basis
+                return body, metadata
+            except ValueError as error:
+                last_error = str(error)
+            stop.wait(1.5)
+        if not stop.is_set():
+            raise ValueError(last_error)
+        return None
+
+
+def wms_endpoint(endpoint):
+    url = urlsplit(endpoint.strip())
+    if url.scheme != "https" or not url.hostname or url.username or url.password or url.fragment:
+        raise ValueError("Use the provider's authorized HTTPS WMS endpoint.")
+    return url
+
+
+def wms_bounds(frame, crs):
+    if crs == "EPSG:3395":
+        return projected_bounds(frame.pixel_bounds)
+    left, top, right, bottom = frame.pixel_bounds
+    west, south = inverse(left, bottom)
+    east, north = inverse(right, top)
+    if crs == "EPSG:4326":
+        return west, south, east, north
+    if crs == "EPSG:3857":
+        return (R * math.radians(west), R * math.asinh(math.tan(math.radians(south))),
+                R * math.radians(east), R * math.asinh(math.tan(math.radians(north))))
+    raise ValueError("Choose a WMS CRS supported by the satellite layer.")
+
+
+def wms_url(endpoint, layer, frame, crs):
+    url = wms_endpoint(endpoint)
+    bbox = ",".join(f"{value:.9f}" for value in wms_bounds(frame, crs))
+    parameters = {"SERVICE": "WMS", "VERSION": "1.1.1", "REQUEST": "GetMap", "LAYERS": layer, "STYLES": "",
+                  "FORMAT": "image/png", "SRS": crs, "BBOX": bbox, "WIDTH": frame.width, "HEIGHT": frame.height}
+    extra = [(key, value) for key, value in parse_qsl(url.query, keep_blank_values=True) if key.upper() not in parameters]
+    return urlunsplit((url.scheme, url.netloc, url.path, urlencode([*extra, *parameters.items()]), ""))
+
+
+class WmsRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urlsplit(req.full_url).netloc != wms_endpoint(newurl).netloc:
+            raise ValueError("The WMS service redirected to a different origin.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class LicensedWms:
+    def __init__(self, endpoint, layer, attribution, crs="EPSG:3395"):
+        url = wms_endpoint(endpoint)
+        if not layer.strip() or not attribution.strip():
+            raise ValueError("Enter a satellite layer name and the provider's attribution.")
+        self.endpoint, self.layer, self.attribution, self.crs = endpoint.strip(), layer.strip(), attribution.strip(), crs
+        self.origin = f"{url.scheme}://{url.netloc}"
+        self.source_key = hashlib.sha256((self.endpoint + "\n" + self.layer + "\n" + crs).encode()).hexdigest()[:16]
+        self.opener = build_opener(WmsRedirect())
+
+    def identity(self, frame):
+        return f"wms:{self.source_key}:{frame.token}"
+
+    def capture(self, frame, stop):
+        try:
+            request = Request(wms_url(self.endpoint, self.layer, frame, self.crs), headers={"User-Agent": APP_USER_AGENT})
+            data = bytearray()
+            with self.opener.open(request, timeout=12) as image:
+                while block := image.read(64 * 1024):
+                    if stop.is_set():
+                        return None
+                    data.extend(block)
+                    if len(data) > MAX_FRAME:
+                        raise ValueError("The WMS response exceeded the 10 MiB per-frame limit.")
+        except HTTPError as error:
+            raise ValueError(f"The WMS service returned HTTP {error.code}.") from None
+        except (URLError, TimeoutError, OSError):
+            raise ValueError("The WMS service could not be reached.") from None
+        body = bytes(data)
+        try:
+            size, _ = original_image(body)
+        except (OSError, ValueError):
+            raise ValueError("The WMS service did not return a supported image. Verify the layer and its CRS support.") from None
+        if size != (frame.width, frame.height):
+            raise ValueError("The WMS provider returned an image with different dimensions.")
+        return body, {**frame_metadata(frame.pixel_bounds), "provider": "Licensed WMS",
+                      "source_origin": self.origin, "layer": self.layer, "attribution": self.attribution,
+                      "coordinate_crs": self.crs, "bbox": wms_bounds(frame, self.crs),
+                      "camera_basis": "WMS GetMap BBOX in " + self.crs, "center_lonlat": frame.center}
+
+
+def survey_batch(provider, archive, plan, limit, stop, report):
+    if not 1 <= limit <= 1_000_000:
+        raise ValueError("Use a batch size of 1–1,000,000 new frames.")
+    archive.ensure_writable()
+    saved = 0
+    for frame in plan:
+        if stop.is_set() or saved >= limit:
+            break
+        identity = provider.identity(frame)
+        if archive.recorded(identity):
+            continue
+        if archive.usage() >= archive.limit:
+            raise ValueError("The aggregate zone limit was reached.")
+        result = provider.capture(frame, stop)
+        if not result or stop.is_set():
+            break
+        state, path = archive.store(identity, *result)
+        saved += 1
+        report(saved, state, frame, path)
+        if saved < limit:
+            stop.wait(1.25)
+    return saved
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    operations = parser.add_mutually_exclusive_group()
+    operations.add_argument("--estimate", action="store_true", help="Print a plan estimate without opening Chrome.")
+    operations.add_argument("--list-zones", action="store_true")
+    operations.add_argument("--define-zone", metavar="NAME", help="Save a named area from --bbox or --geojson.")
+    operations.add_argument("--export-zone", metavar="NAME")
+    operations.add_argument("--retire-zone", metavar="NAME", help="Export footprints and explicitly remove this zone's original images.")
+    parser.add_argument("--workspace", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--zone", help="Select a saved zone for estimation or the desktop app.")
+    parser.add_argument("--bbox", help="west,south,east,north")
+    parser.add_argument("--geojson", type=Path)
+    parser.add_argument("--region", default=DEFAULT_REGION)
+    parser.add_argument("--width", type=int, default=880)
+    parser.add_argument("--height", type=int, default=500)
+    parser.add_argument("--overlap", type=int, default=15)
+    args = parser.parse_args()
+    try:
+        workspace = args.workspace.resolve()
+        if args.list_zones:
+            print("\n".join(zone_names(workspace)))
+            return
+        if args.define_zone or args.estimate:
+            if args.bbox:
+                polygons = box_polygon(args.bbox)
+            elif args.geojson:
+                polygons = read_polygons(args.geojson)
+            elif args.zone:
+                polygons = zone_polygons(workspace, args.zone)
+            elif args.define_zone:
+                raise ValueError("Define a zone with --bbox or --geojson.")
+            else:
+                polygons = read_polygons(REGIONS, None if args.region == "all" else args.region)
+            if args.define_zone:
+                print(save_zone(workspace, args.define_zone, polygons))
+                return
+            plan = Plan(polygons, args.width, args.height, args.overlap)
+            print(f"{plan.count:,} zoom-20 frames. At 0.5–2 MiB each: {plan.count / 2048:,.2f}–{plan.count / 512:,.2f} GiB."
+                  f" Aggregate zone cap: {ZONE_CAP:,} bytes.")
+            return
+        if name := (args.export_zone or args.retire_zone):
+            directory = zone_directory(workspace, name)
+            if not (directory / "zone.geojson").is_file() or not (directory / "survey.sqlite3").is_file():
+                raise ValueError("No recorded archive for the selected zone.")
+            with closing(SurveyArchive(directory)) as archive:
+                print(archive.retire() if args.retire_zone else archive.export())
+            return
+    except (ValueError, OSError, KeyError, sqlite3.Error) as error:
+        parser.exit(1, f"{error}\n")
+    from satellite_survey_gui import gui
+    gui(workspace, args.zone or DEFAULT_ZONE, (args.width, args.height, args.overlap))
+
+
+if __name__ == "__main__":
+    main()

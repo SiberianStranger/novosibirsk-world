@@ -1,15 +1,15 @@
-# Фотографии улиц Новосибирска
+# Photos of Novosibirsk streets
 
-Проверено 28 ноября 2026 года.
+Retrieved November 28, 2026.
 
 ## Wikimedia Commons
 
-[Кирпичный дом в Центральном районе](https://commons.wikimedia.org/wiki/File:Brick_house,_Novosibirsk.jpg), фотография 2015 года, автор К.Артём.1. Автор разместил снимок на условиях [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). При публикации производной работы требуется указать автора, источник, лицензию и изменения; производная работа распространяется на условиях той же или совместимой лицензии. Совместимость с лицензией игровых материалов нужно проверить перед выпуском.
+[Brick house in the Central District](https://commons.wikimedia.org/wiki/File:Brick_house,_Novosibirsk.jpg), photograph from 2015, by K. Artyom.1. The author posted the photo under the conditions [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). When publishing a derivative work, you must acknowledge the author, source, license, and changes; any derivative work is distributed under the same or a compatible license. Compatibility with the game content license must be verified before release.
 
-Из фотографии получен локальный образец кирпичной кладки размером 180 × 180 пикселей. В нём нет лиц и номеров. Сохранились перспектива и неравномерное освещение; разрешение невысокое, края не подготовлены для повторения. Снимок показывает состояние дома в 2015 году. Оригинал, фрагмент и контрольные суммы находятся в локальной библиотеке `local/research/photo-textures/PROVENANCE.md`.
+A local sample of brickwork measuring 180 × 180 pixels was obtained from the photograph. There are no faces or numbers in it. Perspective and uneven lighting are preserved; the resolution is low, the edges are not prepared for repetition. The picture shows the condition of the house in 2015. The original, fragment and checksums are located in the local library `local/research/photo-textures/PROVENANCE.md`.
 
-## Панорамы и уличные снимки
+## Panoramas and street shots
 
-[Условия Яндекс Карт](https://yandex.ru/legal/maps_api/ru/) разрешают показ панорам в рамках соответствующих API и SDK. Разрешение на извлечение изображения в распространяемую игровую текстуру в проверенных условиях не найдено. Для такого применения требуется отдельное разрешение правообладателя.
+[Yandex Maps Terms](https://yandex.ru/legal/maps_api/ru/) allow the display of panoramas within the framework of the relevant API and SDK. Permission to extract an image into a distributed game texture was not found under tested conditions. Such use requires separate permission from the copyright holder.
 
-[Справка Mapillary](https://help.mapillary.com/hc/en-us/articles/115001770409-CC-BY-SA-license-for-open-data) указывает лицензию CC BY-SA для снимков. Перед использованием конкретного изображения необходимо проверить его авторство, лицензию и применимые условия сервиса. Отдельный пригодный снимок Новосибирска из Mapillary в этой проверке не выбран.
+[Mapillary Help](https://help.mapillary.com/hc/en-us/articles/115001770409-CC-BY-SA-license-for-open-data) specifies the CC BY-SA license for the images. Before using a specific image, you should check its authorship, license, and applicable terms of service. A separate suitable image of Novosibirsk from Mapillary was not selected in this check.

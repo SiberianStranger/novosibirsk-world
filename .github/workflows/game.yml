@@ -35,6 +35,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - run: npm ci
+      - run: python3 -B -X utf8 tools/geo/p2_verify.py
       - run: npm test
       - name: Drive both complete GIS circuits in the fixed-step simulation
         run: |

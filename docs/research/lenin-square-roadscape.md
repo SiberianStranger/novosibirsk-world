@@ -1,0 +1,16 @@
+# Lenin Square road markings and overhead equipment
+
+The central street layer uses the 2023 road panoramas supplied by the owner and the registered overhead views of Lenin Square. The panoramas show the approach to Ordzhonikidze from the theater side of Krasny Prospekt, the City Trade House and the west-side parking lot, and the view back toward the monument. They support the appearance and order of the markings, fixtures and cables. The camera parameters and surveyed heights are unavailable. [Street views](center-street-evidence.md) · [Overhead registration](center-topdown.md)
+
+| Element | Placement and evidence |
+| --- | --- |
+| Krasny Prospekt | Pale gray lane dividers and edge lines follow the mapped five-lane southbound and three-lane northbound ways. The mapped two-lane branch gets separate striping and the theater-side approach has short amber dashes. An asphalt infill joins the narrow road ribbons across the open avenue from around Z = −220 m south toward the chapel junction. |
+| Lenina and Ordzhonikidze streets | The Lenina approach has edge paint. Ordzhonikidze uses its mapped street axis and the eight-lane count on its wide western segment. The outer district continues to use the general street renderer. |
+| Parking lot | Stall dividers run along three observed rows in the surface lot west of the avenue (`way/25657586`). Both endpoints of each divider lie inside the mapped polygon. Overhead imagery shows planting in part of the separate mapped parking strip north of Ordzhonikidze, where the bay layout remains unverified. |
+| Contact wires | The OSM ways for both straight carriageways carry `trolley_wire=yes`. Each direction has a pair of contact wires 0.62 m apart, above the outside running lane. Cross-spans support the pairs with hangers. Heights around 6 m for contact and 7.5 m for supports are estimates from the road views. |
+| Lamps and decorations | Plain masts, curved streetlamp arms and taller floodlight poles match three forms visible in the panoramas. The short bulb strings follow the theater-side pavement independently of the trolley contact runs. |
+| Suspended lane signs | Blue plates with white left-turn, straight and right-turn arrows follow the photographed northbound sequence and face approaching drivers. The southbound row and exact positions on both spans are approximations. |
+
+The geometry is authored in the game without using panorama image pixels. Flat paint and each material of the fixtures, wires and plates are batched. The visuals use the existing local metric coordinates and road data. The driving graph and surface physics still use the published map. [World sources and coordinates](../../data/derived/p2-world.md) · [Scene implementation](../../packages/render/roadscape.ts)
+
+A headless check on the published district records counted 11 material batches and 13,996 triangles for the markings and fixtures. Its fixture tests that the asphalt joins the two carriageways near the monument, stays outside the plaza paving and leaves the generic markings active farther north. The local overlay in `local/screenshots/roadscape/08-overlay.jpg` projects the actual renderer's geometry onto frame 08. It checks the plan alignment. Wire heights and the driver-level appearance require a separate street view.

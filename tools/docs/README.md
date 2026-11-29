@@ -1,7 +1,7 @@
-# Сборка документации
+# Build the specification website
 
-Редактируемые источники — главы docs/spec и таблица data/catalogs/landmarks.tsv в UTF-8.
+The generator reads the [overview](../../docs/index.md), the detailed chapters in [docs/spec](../../docs/spec), and the [landmark catalog](../../data/catalogs/landmarks.tsv). All three use UTF-8.
 
-Из корня репозитория установить зависимость командой python -m pip install Markdown и выполнить python tools/docs/build_web.py. Сборщик формирует docs/index.html для GitHub Pages. Проверить открытие глав по оглавлению, количество карточек в каталоге и совпадение публичной версии с локальной сборкой.
+From the repository root, install the Markdown dependency with `python -m pip install Markdown` and run `python tools/docs/build_web.py`. The generator writes `docs/index.html`. Check the fourteen chapter anchors, the 100 catalog entries, and the browser and Windows entry points. Verify the generated page against the published version after deployment.
 
-Исходный код сборщика доступен под Apache-2.0. [Лицензия](../../licenses/Apache-2.0.txt).
+The generator is licensed under [Apache-2.0](../../licenses/Apache-2.0.txt).

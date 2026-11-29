@@ -1,33 +1,43 @@
-# Журнал изменений
+# Changelog
 
-## 0.2.1. Сохранение языка
+## 0.3.0 — In development
 
-29 ноября 2026 года. Игра запоминает язык, выбранный в главном меню или во время паузы. При загрузке сохранения из файла восстанавливается язык этого сохранения. Проверка в Chromium теперь меняет язык на титульном экране перед продолжением игры. [Версия для Windows](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.2.1).
+The development map covers 3.54 km² across 54 downtown cells. It extends the playable streets toward Kamenskaya Street and connects Exit 6 of Krasny Prospekt to the main map. The City Trading House has a dedicated model with photo-derived facade and metro entrance textures. [Map provenance](data/derived/p2-world.md) · [City Trading House asset notes](assets/source/trade-house.md).
 
-## 0.2.0. Кварталы и пассажирские поездки
+The playable character now uses the mature pedestrian model with dedicated run, sprint, jump, and landing animations. Movement adds gradual acceleration and a recoverable sprint, and saves can restore horizontal momentum while airborne. Street audio distinguishes footsteps on pavement, grass, and asphalt, and adds vehicle sounds tied to engine load, shifting, braking, tire slip, and impacts.
 
-29 ноября 2026 года. [Дорожная карта](ROADMAP.md) · [Исходники веб-версии](https://github.com/SiberianStranger/novosibirsk-world/tree/v0.2.0).
+Traffic follows four through routes, keeps speed-dependent separation, and checks the road ahead before entering an intersection. Vehicle and pedestrian simulations share the same tick. Regression checks cover movement and save restoration, both driving loops, and traffic passing the chapel after a blockage clears. [Traffic analysis](docs/research/center-traffic.md) · [Release acceptance criteria](ROADMAP.md#acceptance-criteria-for-030).
 
-Район разделён на 16 ячеек. Добавлены управляемый автомобиль, безопасный выход у двери, фоновые машины и светофоры, короткий автобусный рейс и поездка на метро с выходом в отдельный уличный участок. Используется сохранение положения пассажира и автомобиля. Появились зум, прыжок, отдельный спринт и стрелка по направлению персонажа.
+Vehicle handling adapts Jolt Physics wheel slip, tire impulses, automatic shifting, clutch timing, and torque-curve lookup for the game’s two-dimensional driving simulation. [Source and license](ATTRIBUTION.md).
 
-Оперный театр, видимые здания и благоустройство уточнены по архивным обмерам, SKP, наземным и спутниковым ракурсам. Чешуйки купола и узор четырёх плит переданы материалом. Добавлены объёмные ели и один зрелый прохожий. Его одежда остаётся предметом отдельного художественного тестирования. [Проверка выпуска](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46198438788).
+## 0.2.1 — Language persistence
 
-## После испытания на ноутбуке, 28 ноября 2026 года
+Released November 29, 2026. The game remembers the language selected on the title screen or in the pause menu. Loading a save file restores the language recorded in that save. The Chromium check now switches languages on the title screen before resuming play. [Windows release](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.2.1).
 
-Добавлена проверка двух резервов памяти и ограничение параллельных локальных запусков. Исправлена привязка стрелки на карте к направлению персонажа. Эти изменения находятся в исходниках после первого тестового ZIP.
+## 0.2.0 — City blocks and passenger journeys
 
-## Первый игровой участок, 28 ноября 2026 года
+Published for browsers on November 29, 2026. [Roadmap](ROADMAP.md) · [Source at v0.2.0](https://github.com/SiberianStranger/novosibirsk-world/tree/v0.2.0).
 
-Утверждено название Siberian Kino. Появился летний пеший участок площади Ленина с ориентиром у памятника, Оперным театром, входом в метро, фоновой уличной жизнью и звуком. Одна сцена работает в браузере и настольной оболочке Windows. Сохранение скачивается через меню Esc и переносится между клиентами.
+The central district is divided into 16 cells. This release added a drivable car with safe exit beside the door, background traffic and signals, a short bus service, and a metro journey ending in a separate street area. Saves retain passenger and vehicle state. Other additions include camera zoom, jumping, a separate sprint action, and a map arrow showing the character’s heading.
 
-Добавлены сквозные проверки ходьбы, файла сохранения и открытия ориентиров, диагностическая камера для сверки с панорамой. Локальные кадры хранятся отдельно от кода и дистрибутива. Собраны исследования по геоданным и городским сериям, источникам моделей и масштабированию Three.js.
+The Opera House, surrounding buildings, and public-space details were refined using archival measurements, SKP models, and street-level and satellite imagery. Materials represent the dome’s scales and the four-part paving pattern. The release added three-dimensional spruce trees and one mature pedestrian. His clothing remains subject to a separate art review. [Release verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46198438788).
 
-## 0.1 — 28 ноября 2026 года
+## After the laptop playtest — November 28, 2026
 
-Подготовлены проектные каталоги, спецификация, реестр 100 архитектурных ориентиров, описание исходных данных, решение о технологиях и критерии приёмки. Изучены четыре внешних проекта, локальные данные 2ГИС и материалы ExM. Внесены ограничения GitHub Free и схема поставки.
+Added checks for two kinds of memory headroom and a limit on concurrent local runs. Corrected the map arrow to follow character heading. These changes landed in source after the first test ZIP.
 
-По уточнению владельца обе целевые конфигурации используют встроенную графику ноутбука. Добавлены маршруты ретопологии, запекания, генерации текстур и отдельная проверка права на производный ресурс. Замеры четырёх локальных моделей служат примерами для планирования конвертации. Включены переносимые сохранения из меню Esc, полная маршрутная сеть, область и соседние регионы как перспективные очереди, исследование TES, Fallout и GTA, а также архитектура будущих серверных сессий на десятки игроков.
+## First playable area — November 28, 2026
 
-Лето закреплено для MVP. В полной версии весна, лето, осень и зима сменяют друг друга по игровому календарю. Добавлена приёмка годового цикла на улице, в транспорте и при переносе сохранения. Для второй строки обложки NOVOSIBIRSK 1:1 / SIBERIAN … предложены 30 новых слов на K с акцентом на российский быт, наблюдение за городом и юмор.
+Siberian Kino became the approved title. The first summer walking area covered Lenin Square, with the monument as a starting landmark, the Opera House, a metro entrance, ambient street activity, and sound. The same scene runs in a browser and the Windows desktop shell. Save files can be downloaded through the Esc menu and carried between clients.
 
-В правила проверки перенесены уроки Endgame: Singularity о воспроизводимости срезов, ошибках испытательного сценария и связи плейтеста с исправляющей версией. Редакция передана на согласование до начала программирования.
+Added end-to-end checks for walking, save files, and discovering landmarks, along with a diagnostic camera for matching panoramas. Local captures are stored separately from the code and distribution. Research covered geodata, standard building series, model sources, and scaling Three.js to a large world.
+
+## 0.1 — November 28, 2026
+
+Established project directories, a technical specification, a catalog of 100 landmarks, the source-data inventory, technology decisions, and acceptance criteria. Reviewed four external projects, local 2GIS data, and ExM material. Recorded GitHub Free limits and the publication workflow.
+
+Both target configurations were clarified to use laptop integrated graphics. Added workflows for retopology, baking, and texture generation, plus a dedicated check for derivative asset rights. Measurements from four local models provide examples for planning conversion. The specification also gained portable saves from the Esc menu, the full transit network, future regional expansion, research on TES, Fallout, and GTA, and an architecture for future server sessions with dozens of players.
+
+Summer was confirmed for the MVP. In the full game, spring, summer, autumn, and winter follow an in-game calendar. The acceptance plan covers the annual cycle on foot, in transit, and when transferring a save. Thirty more K-words were proposed for the cover line NOVOSIBIRSK 1:1 / SIBERIAN …, drawing on everyday life in Russia, city observation, and humor.
+
+The verification process adopted lessons from Endgame: Singularity on reproducible slices, failures caused by test scenarios, and linking playtest findings to the build that fixes them. The specification was submitted for approval before programming began.

@@ -1,17 +1,29 @@
-# Дорожная карта Siberian Kino
+# Siberian Kino roadmap
 
-Версия 0.2.1 охватывает центральный квадрат размером 1 024 × 1 024 м и отдельный участок у выхода № 6 станции «Красный проспект». Оба маршрута первой пассажирской версии работают в одном направлении. Масштаб, смена сезонов и развитие территории остаются обязательствами полной игры.
+Version 0.2.1 covers a 1,024 × 1,024 m central district and a separate area around Exit 6 of Krasny Prospekt metro station. Both initial passenger routes operate in one direction. The full game is planned at 1:1 scale with a wider territory and a four-season cycle.
 
-| Этап | Что доступно | Что ещё проверить или построить |
+| Stage | Available today | Further work and verification |
 | --- | --- | --- |
-| P0. Основа и спецификация | 14 глав, каталог 100 ориентиров, источники данных и критерии приёмки | При изменении охвата обновлять решение и карту проверок |
-| P1. Площадь | Старт у памятника, прогулка до Оперного театра и метро, два языка и переносимые сохранения | Дальнейшая сверка геометрии и видов с улицы на реальном ноутбуке |
-| P2. Кварталы | 16 ячеек, управляемая машина, посадка и выход, видимый трафик и светофоры | Два полных дорожных кольца проверены в симуляции. Браузерный тест проходит через шов ячеек. Расширять измерения на разных встроенных GPU |
-| P3. Первые пассажирские поездки | Автобус № 8 от Дома Ленина до кинотеатра Маяковского; метро от площади Ленина до «Красного проспекта» с выходом на улицу | Уточнять интерьеры, расписания и обратные рейсы. Перенос сохранения по ходу обеих поездок проверен в Chromium |
-| P4. Коридоры агломерации | Следующая географическая очередь | Связать центральный участок с Толмачёво, Краснообском, Академгородком, Бердском, Кольцово, Пашино и северным обходом. Проверить непрерывность маршрутов и стоимость квадратного километра |
-| P5. Полнота и годовой цикл | В проекте | Принять всю согласованную территорию и оба берега водохранилища, 100 моделей, все подтверждённые пассажирские варианты, смену четырёх сезонов |
-| P6. Полный выпуск | В проекте | Пройти итоговые поездки на обеих платформах и целевых ноутбуках, проверить автономную установку, обновление, миграции и откат |
+| P0. Foundation and specification | Fourteen chapters, a catalog of 100 landmarks, data sources, and acceptance criteria | Revisit the decisions and verification plan whenever scope changes |
+| P1. Lenin Square | Start at the monument, walk to the Opera House and the metro, switch between two languages, and transfer saves between clients | Continue measuring geometry and checking street-level views on a target laptop |
+| P2. City blocks | Sixteen cells, a drivable car with boarding and exit, visible traffic, and traffic signals | Two complete road loops passed in simulation. A browser test crosses a cell boundary. Extend measurements to more integrated GPUs |
+| P3. First passenger journeys | Bus No. 8 from the Lenin House to the Mayakovsky Cinema, and the metro from Lenin Square to Krasny Prospekt with a street exit | Refine interiors, timetables, and return services. Transferring a save mid-journey was checked in Chromium for both journeys |
+| P4. Metropolitan corridors | Planned geographic expansion | Connect the central district to Tolmachevo, Krasnoobsk, Akademgorodok, Berdsk, Koltsovo, Pashino, and the northern bypass. Check route continuity and the cost per square kilometer |
+| P5. Full territory and annual cycle | Planned | Verify the agreed territory and both shores of the reservoir, 100 models, all confirmed passenger options, and the transition through all four seasons |
+| P6. Full release | Planned | Complete final journeys on both platforms and target laptops. Verify offline installation, updates, migrations, and rollback |
 
-Ближайшие улучшения центра — сверка фасадов и благоустройства с новыми ракурсами, стабильность кадра на ноутбуках, посадка одежды и упрощения дальних объектов. Областные пакеты, соседние регионы и многопользовательский режим относятся к последующим очередям.
+## Acceptance criteria for 0.3.0
 
-[Играть в браузере](https://siberianstranger.github.io/novosibirsk-world/play/) · [Изменения по версиям](CHANGELOG.md) · [Этапы и критерии приёмки](docs/spec/08-production.md) · [Проверка игровых сценариев 0.2.0](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46198438788).
+The development map expands downtown to 54 cells covering 3.54 km² and connects the metro exit to the continuous street surface. The checks below cover the new extent, updated art, and player and vehicle behavior.
+
+| Area | Verification |
+| --- | --- |
+| Expanded downtown | Walk and drive across the former district boundary, complete both existing driving loops, and verify that Exit 6 opens onto the main street surface. Record verified coverage and approximate street details separately. |
+| Lenin Square and the Opera House | Match overhead and pedestrian-level reference views using corresponding camera positions and angles. Check the colonnade, wing junctions, dome pattern, all four quarters of the paving pattern, curbs, lamps, and flower bed boundaries. Attach captures to the local verification record. |
+| Characters | Capture the base body and clothed model from the front, side, and back both at rest and mid-stride. Check the collar, shoulder, chest profile, hem, belt, and hairline as levels of detail switch. |
+| Journeys and saves | Start the selected route in a browser, save while in transit, load the file on Windows, and disembark at the intended stop. For a new direction, check both termini and the drop-off point at the curb. |
+| Laptops with integrated graphics | Record the GPU model, resolution, cold-start time, median frame time, and 95th-percentile frame time on the same walk and ride. Use the measurements to set detail levels for the next district. |
+
+After downtown, expansion follows metropolitan transit corridors into Novosibirsk Oblast. Neighboring regions and multiplayer sessions for several dozen players belong to later stages.
+
+[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Changelog](CHANGELOG.md) · [Production stages and acceptance criteria](docs/spec/08-production.md) · [0.2.0 gameplay verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46198438788).

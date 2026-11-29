@@ -1,149 +1,31 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { DetailBatch } from './district-batch';
+import { makeTradeHouse } from './trade-house';
+import { makeSquarePerimeter, perimeterCoverage } from './square-perimeter';
 import { insideSurface, polyBounds, segmentDistance, type Building, type Point, type Square } from '../world/area';
 import type { DistrictZone, FeatureLayer } from '../world/streamed-square';
 
 const IDs = {
-  museum: 'way/25657749', bank: 'way/77790917', cityHall: 'way/29160127',
-  chapel: 'way/25657846', chamber: 'way/25643039', garden: 'way/25642999',
+  museum: 'way/25657749',
+  chapel: 'way/25657846', garden: 'way/25642999',
 } as const;
 
 export const districtCoverage = [
-  { id: IDs.museum, label: 'City Trading House', kind: 'modeled', source: 'https://novo-sibirsk.ru/about/for-visitors/attractions/763/', evidence: 'Footprint pinned to tiles; brick, cream trim and north gable observed from the avenue; vertical dimensions estimated.' },
-  { id: IDs.bank, label: 'State Bank', kind: 'modeled', source: 'https://novo-sibirsk.ru/about/for-visitors/attractions/779/', evidence: 'Tile shell and public street face; dark earth-colored introductory block is stylized and its summer tone is unverified.' },
-  { id: IDs.cityHall, label: 'City Hall / Prombank', kind: 'modeled', source: 'https://novo-sibirsk.ru/about/for-visitors/attractions/765/', evidence: 'Tile shell, avenue-facing vertical bays, neutral stone tones; recess depths estimated.' },
+  ...perimeterCoverage,
+  { id: IDs.museum, label: 'City Trading House', kind: 'modeled', source: 'https://novo-sibirsk.ru/about/for-visitors/attractions/763/', evidence: 'Mapped footprint, photographic avenue elevation, metro doors, three projecting bays, metal roofs and restored fire lookout. Park-side arch, oriels, stepped terrace and gallery entrance observed. Heights and projections estimated.' },
   { id: IDs.chapel, label: 'St Nicholas Chapel', kind: 'modeled', source: 'https://novo-sibirsk.ru/about/for-visitors/attractions/', evidence: 'Mapped cruciform outline and viewed public silhouette; tiers and gilded dome scaled approximately.' },
-  { id: IDs.chamber, label: 'Lenin House / Chamber Hall', kind: 'modeled', source: 'https://phil-nsk.ru/zaly/25/', evidence: 'Tile shell and public chamber hall association; simplified window spacing and upper cornice.' },
   { id: IDs.garden, label: 'Pervomaysky garden', kind: 'dressed', source: 'https://www.novo-sibirsk.ru/about/for-visitors/attractions/790/', evidence: 'Mapped park and paths preserved; tree and bench positions are estimates.' },
   { id: 'way/51255370', label: 'Park cascade fountain', kind: 'dressed', source: 'https://www.novo-sibirsk.ru/about/for-visitors/attractions/790/', evidence: 'Public OSM fountain outline retained from importer snapshot; water level and basins are approximations.' },
   { id: 'node/1829831870', label: 'Bear fountain', kind: 'dressed', source: 'https://www.openstreetmap.org/node/1829831870', evidence: 'Public OSM coordinate; represented by a low ornamental basin.' },
 ] as const;
 
-type V3 = [number, number, number];
 const mat = (color: number, roughness = 0.85, metalness = 0) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness });
-const plain = (x: number, y: number, z: number) => new THREE.BoxGeometry(x, y, z);
-
-class DetailBatch {
-  private readonly batch = new Map<THREE.Material, THREE.BufferGeometry[]>();
-  add(material: THREE.Material, geometry: THREE.BufferGeometry, [x, y, z]: V3, rotation = 0) {
-    if (!geometry.index) {
-      geometry.setIndex(Array.from({ length: geometry.getAttribute('position').count }, (_, i) => i));
-    }
-    geometry.rotateY(rotation).translate(x, y, z);
-    const collection = this.batch.get(material) ?? [];
-    collection.push(geometry);
-    this.batch.set(material, collection);
-  }
-  box(material: THREE.Material, center: V3, size: V3, rotation = 0) {
-    this.add(material, plain(...size), center, rotation);
-  }
-  finish(id: string) {
-    const group = new THREE.Group();
-    group.name = id;
-    for (const [material, parts] of this.batch) {
-      const geometry = mergeGeometries(parts);
-      parts.forEach(part => part.dispose());
-      if (!geometry) throw new Error('Invalid district mesh ' + id);
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      group.add(mesh);
-    }
-    return group;
-  }
-}
-
 function extrude(rings: Point[][], height: number) {
   const boundary = (points: Point[]) => points.map(([x, z]) => new THREE.Vector2(x, -z));
   const shape = new THREE.Shape(boundary(rings[0]));
   shape.holes = rings.slice(1).map(ring => new THREE.Path(boundary(ring)));
   return new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false }).rotateX(-Math.PI / 2);
-}
-
-function brickTexture() {
-  const width = 64, height = 64;
-  const colors = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const row = Math.floor(y / 8);
-      const brickX = (x + 8 * (row & 1)) % 16;
-      const joint = y % 8 === 0 || brickX === 0;
-      const shade = (x * 11 + y * 7) % 11 + (row * 13 + Math.floor((x + 8 * (row & 1)) / 16) * 9) % 15;
-      colors.set(joint ? [151, 119, 96, 255] : [126 + shade, 63 + shade, 46 + shade, 255], (y * width + x) * 4);
-    }
-  }
-  const texture = new THREE.DataTexture(colors, width, height);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.needsUpdate = true;
-  return texture;
-}
-
-function facadeEdge(building: Building, a: Point, b: Point) {
-  const bounds = polyBounds(building.rings[0]);
-  const x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2;
-  const span = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  const tx = (b[0] - a[0]) / span, tz = (b[1] - a[1]) / span;
-  const sign = tz * (x - (bounds.minX + bounds.maxX) / 2) - tx * (z - (bounds.minZ + bounds.maxZ) / 2) > 0 ? 1 : -1;
-  const nx = tz * sign, nz = -tx * sign;
-  return { span, rotation: Math.atan2(-tz, tx), position: (along: number, y: number, projection: number): V3 =>
-    [x + tx * along + nx * projection, y, z + tz * along + nz * projection] };
-}
-
-type FacadeStyle = {
-  wall: THREE.Material; trim: THREE.Material; stories: number; height: number; rhythm: number;
-  pilasters: boolean; rustBase?: THREE.Material;
-};
-
-function streetFacade(detail: DetailBatch, b: Building, a: Point, end: Point, style: FacadeStyle, glass: THREE.Material) {
-  const { span, rotation, position } = facadeEdge(b, a, end);
-  const { trim, stories, height, rhythm } = style;
-  const floor = (height - 1.35) / stories;
-  const bays = Math.max(2, Math.round(span / rhythm));
-  const interval = span / bays;
-  if (style.rustBase) detail.box(style.rustBase, position(0, 3.6, 0.17), [span, 7.2, 0.25], rotation);
-  for (const y of [0.45, height - 0.85, height - 0.35]) {
-    detail.box(trim, position(0, y, 0.17), [span + 0.12, y < 1 ? 0.7 : 0.25, 0.46], rotation);
-  }
-  for (let i = 0; i < bays; i++) {
-    const center = (i + 0.5) * interval - span / 2;
-    if (style.pilasters) {
-      detail.box(trim, position(center - interval / 2, height * 0.51, 0.16), [0.54, height - 1.6, 0.5], rotation);
-    }
-    for (let k = 0; k < stories; k++) {
-      const y = 0.95 + floor * (k + 0.5);
-      const w = Math.min(interval * 0.64, 2.5), h = floor * 0.66;
-      detail.box(trim, position(center, y, 0.27), [w + 0.26, h + 0.24, 0.18], rotation);
-      detail.box(glass, position(center, y, 0.38), [w, h, 0.08], rotation);
-      detail.box(trim, position(center, y, 0.45), [0.075, h, 0.06], rotation);
-      detail.box(trim, position(center, y - h / 2 - 0.12, 0.29), [w + 0.52, 0.13, 0.33], rotation);
-    }
-  }
-}
-
-function lowShell(b: Building, style: FacadeStyle, roofing: THREE.Material) {
-  const low = new DetailBatch();
-  low.add(style.wall, extrude(b.rings, style.height), [0, b.baseHeight, 0]);
-  low.add(roofing, extrude(b.rings, 0.12), [0, b.baseHeight + style.height, 0]);
-  return low.finish(b.id + ':mass');
-}
-
-function gable(detail: DetailBatch, b: Building, a: Point, end: Point, y: number, material: THREE.Material, roof: THREE.Material) {
-  const { span, rotation, position } = facadeEdge(b, a, end);
-  const width = Math.min(10, span * 0.72);
-  for (const tier of [0, 1, 2]) {
-    const segment = width - tier * 2.65;
-    detail.box(material, position(0, y + 0.57 + tier * 0.85, -0.35), [segment, 1.05, 1.25], rotation);
-    detail.box(roof, position(0, y + 1.1 + tier * 0.85, -0.35), [segment + 0.2, 0.18, 1.46], rotation);
-  }
-  for (const direction of [-1, 1]) {
-    detail.box(material, position(direction * span * 0.38, y + 1.12, -0.3), [1.35, 2.3, 1.75], rotation);
-    detail.add(roof, new THREE.ConeGeometry(1.05, 0.95, 4).rotateY(Math.PI / 4), position(direction * span * 0.38, y + 2.55, -0.3), rotation);
-  }
 }
 
 function chapelModel(b: Building) {
@@ -235,29 +117,21 @@ function gardenProps(world: Square) {
   return parts.finish(IDs.garden + ':detail');
 }
 
-export function makeDistrictDetail(world: Square) {
+export function makeDistrictDetail(world: Square, loader: THREE.TextureLoader) {
   const root = new THREE.Group();
   root.name = 'P2 public district landmarks';
   const replacedIds = new Set<string>();
   const detailGroups = new Map<string, { layer: FeatureLayer; group: THREE.Group }>();
-  const glass = mat(0x34454a, 0.29, 0.12), roof = mat(0x696963), pale = mat(0xd9c6a1);
-  const museumBrick = mat(0xffffff);
-  museumBrick.map = brickTexture();
-  const styles = [
-    { id: IDs.museum, style: { wall: museumBrick, trim: pale, stories: 2, height: 10.8, rhythm: 7.6, pilasters: true }, edges: [[0, 2], [2, 3], [3, 4], [4, 0]], gables: [[4, 0], [2, 3]] },
-    { id: IDs.bank, style: { wall: mat(0xaca99a), trim: mat(0xc2bbab), stories: 4, height: 15.2, rhythm: 4.1, pilasters: true, rustBase: mat(0xa86350) }, edges: [[7, 8], [8, 9]], gables: [] },
-    { id: IDs.cityHall, style: { wall: mat(0xb5b1a2), trim: mat(0xcac7b9), stories: 6, height: 21.4, rhythm: 4.2, pilasters: true }, edges: [[14, 0], [0, 1]], gables: [] },
-    { id: IDs.chamber, style: { wall: mat(0xb6a893), trim: mat(0xcfbea5), stories: 3, height: 16, rhythm: 4.6, pilasters: true }, edges: [[19, 20], [21, 22], [23, 24], [24, 25]], gables: [] },
-  ];
-  for (const { id, style, edges, gables } of styles) {
-    const feature = world.buildings.find(b => b.id === id);
-    if (!feature) continue;
-    const facade = new DetailBatch();
-    for (const [a, b] of edges) streetFacade(facade, feature, feature.rings[0][a], feature.rings[0][b], style, glass);
-    for (const [a, b] of gables) gable(facade, feature, feature.rings[0][a], feature.rings[0][b], style.height, style.trim, roof);
-    const details = facade.finish(id + ':detail');
-    root.add(lowShell(feature, style, roof), details);
-    detailGroups.set(id, { layer: 'buildings', group: details });
+  const museum = world.buildings.find(b => b.id === IDs.museum);
+  if (museum) {
+    const { mass, detail } = makeTradeHouse(museum, loader);
+    root.add(mass, detail);
+    detailGroups.set(museum.id, { layer: 'buildings', group: detail });
+    replacedIds.add(museum.id);
+  }
+  for (const { id, mass, detail } of makeSquarePerimeter(world, loader)) {
+    root.add(mass, detail);
+    detailGroups.set(id, { layer: 'buildings', group: detail });
     replacedIds.add(id);
   }
   const chapel = world.buildings.find(b => b.id === IDs.chapel);

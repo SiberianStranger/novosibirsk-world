@@ -14,3 +14,7 @@ The public derived database is `apps/web/public/world/lenin-square.json`. The im
 Coordinates are local metres on EPSG:32644. X increases east and Z increases south. The origin is E=622720, N=6099712. The first ring is the shell, followed by any holes. All rings repeat the initial vertex at the end. The runtime may move the floating origin without altering saved positions. Heading is clockwise from north. The spawn is on mapped footway 570435290 and starts at 107°, between the bearings to the theatre entrance and the memorial centroid. The theatre anchor identifies its mapped doorway, and the metro anchor identifies the street-level point of entrance 2.
 
 The map data is © OpenStreetMap contributors, available under the Open Database License (ODbL 1.0). Credit the contributor community on the game credits page and make the derived JSON and licensing information discoverable there. See [OpenStreetMap copyright](https://www.openstreetmap.org/copyright) and the [ODbL 1.0 license](https://opendatacommons.org/licenses/odbl/1-0/).
+
+For local panorama indexing and licensed image collection, see the [Panorama Archive guide](panorama-archive.md).
+
+For zoom-20 satellite references and exported camera footprints, see the [Satellite Survey guide](satellite-survey.md).

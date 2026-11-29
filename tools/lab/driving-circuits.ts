@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { makeStreetProps } from '../../packages/render/street-props';
-import { createDriving, vehicleFootprint, type DrivePoint, type DrivingObstacle } from '../../packages/simulation/driving';
+import { createDrivingGround } from '../../packages/simulation/city-session';
+import { createDriving, starterCar, steeringLock, vehicleFootprint, type DrivePoint, type DrivingObstacle } from '../../packages/simulation/driving';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import type { Point } from '../../packages/world/area';
 
@@ -10,9 +11,6 @@ interface Lane { id: string; from: string; to: string; points: Point[]; rightLan
 interface Circuit { orderedEdgeIds: string[]; cells: string[]; distanceM: number }
 interface DrivingGraph { edges: Lane[]; routes: Record<string, Circuit> }
 const dt = 1 / 30;
-const steeringLimit = 0.61;
-const steeringFalloff = 0.068;
-const wheelbase = 2.58;
 const spacing = 0.4;
 const limit = (x: number, min: number, max: number) => Math.min(max, Math.max(min, x));
 const angle = (x: number) => Math.atan2(Math.sin(x), Math.cos(x));
@@ -109,6 +107,7 @@ const graph = JSON.parse(graphText) as DrivingGraph;
 const graphSha256 = createHash('sha256').update(graphText).digest('hex');
 const laneIndex = new Map(graph.edges.map((edge) => [edge.id, edge]));
 const map = streamed.streetMap;
+const ground = createDrivingGround(map, graph.edges);
 const rangeFrom = (s: DrivePoint, p: Point) => Math.hypot(s.x - p[0], s.z - p[1]);
 const flatOverlap = (a: DrivingObstacle, b: DrivingObstacle) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2 < (a.radius + b.radius) ** 2;
 
@@ -133,7 +132,7 @@ function run(name: string) {
       if (blocked && recordBlocks) staticBlocks++;
       return blocked;
     },
-    isRoad: (x, z) => map.ground(x, z) === 'asphalt',
+    ...ground,
   });
   assert.ok(car.obstacles().every((p) => map.open(p.x, p.z, p.radius)), 'starting footprint is blocked');
   assert.ok(car.obstacles().every((p) => traffic.getObstacles().every((other) => !flatOverlap(p, other))),
@@ -164,9 +163,10 @@ function run(name: string) {
     const remaining = Math.max(0, (count - progress) * step);
     const lookahead = Math.min(remaining + 0.05, 2.55 + Math.abs(state.speed) * 0.56);
     const target = at(progress + Math.max(1, Math.round(lookahead / step)));
-    const relative = angle(Math.atan2(target[0] - state.x, target[1] - state.z) - state.yaw);
+    const travelAngle = Math.atan2(state.dynamics.lateralSpeed, Math.max(2, state.speed));
+    const relative = angle(Math.atan2(target[0] - state.x, target[1] - state.z) - state.yaw - travelAngle);
     const curvature = 2 * Math.sin(relative) / Math.max(1.1, rangeFrom(state, target));
-    const steer = limit(-Math.atan(wheelbase * curvature) / (steeringLimit / (1 + state.speed * steeringFalloff)), -1, 1);
+    const steer = limit(-Math.atan(starterCar.wheelbase * curvature) / steeringLock(state.speed), -1, 1);
     let speed = Math.min(9.25, Math.sqrt(4.0 * Math.max(0, remaining - 0.08)));
     const horizon = Math.min(25, 5 + Math.ceil(state.speed ** 2 / 3 / step));
     for (let lead = 0; lead < horizon; lead += 2) {
@@ -192,7 +192,7 @@ function run(name: string) {
     }
     const stoppingAtFinish = remaining < 0.45;
     const brake = stoppingAtFinish && state.speed > 0.2 ? 1 : Math.max(0, Math.min(1, (state.speed - speed - 0.26) * 0.8));
-    const throttle = stoppingAtFinish ? 0 : (map.ground(state.x, state.z) === 'asphalt' ? speed / 15 : speed / 4.2);
+    const throttle = stoppingAtFinish ? 0 : Math.max(0, (speed - state.speed) * 0.52 + 0.045);
     const previous = state;
     state = car.step(dt, { throttle: limit(throttle, 0, 1), steer, brake }, obstacles);
     pathLength += Math.hypot(state.x - previous.x, state.z - previous.z);

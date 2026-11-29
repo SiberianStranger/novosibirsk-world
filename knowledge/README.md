@@ -1,23 +1,23 @@
-# База знаний
+# Knowledge base
 
-[Дорожная карта](../ROADMAP.md) и [журнал выпусков](../CHANGELOG.md) дают актуальное состояние этапов.
+The [roadmap](../ROADMAP.md) and [changelog](../CHANGELOG.md) describe current milestones and shipped changes.
 
-[Методики, команды, проверки и ограничения](methods.md), [реестр направлений и результатов](handoff/workstreams.md), [история сборок](releases.md).
+[Methods, commands, checks, and constraints](methods.md) · [Workstreams and evidence](handoff/workstreams.md) · [Release records](releases.md).
 
-Основная спецификация состоит из четырнадцати [глав](../docs/index.md). Обязательства и приёмка связаны в [реестре требований](requirements.md). Предположения о сезоне, движке и ноутбуках вынесены в [решение 0001](decisions/0001-foundation.md). [Передача](handoff/current.md) описывает рабочий этап и следующий разрешённый шаг.
+The specification consists of fourteen [chapters](../docs/index.md). The [requirements matrix](requirements.md) links commitments to acceptance criteria. [Decision 0001](decisions/0001-foundation.md) records assumptions about seasons, the engine, and target laptops. The [current handoff](handoff/current.md) records development status and the next authorized step.
 
-| Путь | Назначение |
+| Path | Contents |
 | --- | --- |
-| docs/spec | Нормативные главы и первичные ссылки по месту утверждения |
-| docs/research | Указатель снимков и воспроизводимых мест исследований |
-| data/catalogs | Архитектурные объекты, в дальнейшем остановки, маршруты и парки техники |
-| data/derived | Подлежащие распространению подготовленные геоданные и манифесты с оформленными условиями |
-| assets/source, assets/runtime | Разрешённые редактируемые исходники и подготовленная игровая форма |
-| apps/web, apps/desktop | Клиенты браузера и Windows |
-| packages/world, packages/simulation, packages/render | Форматы мира, логика города и отрисовка |
-| tools/geo, tools/assets, tools/lab | Обработка территории, производство ресурсов, тестовая лаборатория |
-| tests/fixtures, tests/routes | Эталонные малые данные и поездки по штатному клиенту |
-| licenses | Ведомость отдельных лицензий и происхождения |
-| local/research, local/qa | Исследовательские копии, исходный запрос, сборка документа и свидетельства проверки на компьютере владельца |
+| `docs/spec` | Specification chapters with primary sources cited next to the relevant claims |
+| `docs/research` | Snapshot inventory and references for reproducing research findings |
+| `data/catalogs` | Architectural landmarks and, in later stages, stops, routes, and fleets |
+| `data/derived` | Geodata and manifests prepared for distribution with documented terms |
+| `assets/source`, `assets/runtime` | Cleared editable source assets and game-ready assets |
+| `apps/web`, `apps/desktop` | Browser and Windows clients |
+| `packages/world`, `packages/simulation`, `packages/render` | World formats, city logic, and rendering |
+| `tools/geo`, `tools/assets`, `tools/lab` | Geodata processing, asset production, and test tooling |
+| `tests/fixtures`, `tests/routes` | Small reference datasets and journeys through the normal client |
+| `licenses` | License texts and provenance |
+| `local/research`, `local/qa` | Research copies, original requests, document builds, and verification evidence on the owner’s computer |
 
-На стадии P0 папки игровой реализации зарезервированы. Полезный результат P0 — спецификация и данные для планирования. При появлении первого скрипта или игровой модели заполнить паспорт выпуска и записать реальную команду проверки.
+P0 reserved implementation directories and delivered the specification and planning data. When introducing a script or game model, update its release record and document the command that actually verifies it.

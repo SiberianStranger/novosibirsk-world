@@ -1,30 +1,30 @@
-# Реестр требований
+# Requirements matrix
 
-Строки описывают требования к конечному продукту. В P1 реализованы первая территория, ходьба, камера, два языка и переносимый файл. Полевые замеры геометрии и полная аппаратная приёмка остаются открытыми. Идентификатор включается в поручение и протокол приёмки.
+The lines describe the requirements for the final product. The P1 features first territory, walking, camera, two languages and portable file. Field geometry measurements and full hardware acceptance remain open. The identifier is included in the order and acceptance protocol.
 
-| ID | Объём | Проверка | Нормативная глава |
+| ID | Scope | Verification | Specification chapter |
 | --- | --- | --- | --- |
-| GEO-01 | Город, агломерация, аэропорт, северный обход и всё море в масштабе 1:1 | Маски и поездки QA-06–09, независимый контроль метрики | 01, 02 |
-| GEO-02 | Гаражи, промзоны, поля, леса, оба берега и острова | Выборки по каждому классу, карта пробелов и дальние створы | 01, 02, 04 |
-| GEO-03 | Документированная высота и дата каждого существенного слоя | Протокол даты, единого вертикального датума и уровня воды | 01, 02 |
-| ARC-01 | Сто уникальных узнаваемых объектов, включая Академ и аэропорт | Сто паспортов с габаритами, эталонами, правами и кадрами | 01, 04 |
-| ACT-01 | Старт у памятника, третье лицо, ходьба и бег | QA-01, QA-02 и камера в узком проходе | 01, 05 |
-| ACT-02 | Машина, посадка, выход, коллизии, управляемость | QA-03 и лабораторная прямая | 05 |
-| SIM-01 | Пешеходы, распорядок, движение на полосах и поворотах | Три района, затор, выгрузка и восстановление очереди | 05 |
-| TRN-01 | Наземные рейсы, местный парк и пересадки | QA-04, 06–08 и проверка источников на летний период | 05 |
-| TRN-02 | Работа обеих линий метро, все 14 станций и пересадка | Полные поездки в обе стороны, все выходы, QA-05 и QA-10 | 05 |
-| ART-01 | Реалистичные жители, машины и фактурные фасады | Контроль ближних видов, движения, запекания и атласов | 04, 09 |
-| ENV-01 | Летняя погода, туман, ветер, тени, грязь, пыль и городской звук | Кадры улица/тоннель, сухо/дождь, день/вечер, прослушивание | 04 |
-| ENV-02 | Смена четырёх сезонов по игровому календарю в полной версии; лето в MVP | На одном маршруте пройти полный год с четырьмя переходами. Проверить состояние улиц, транспорт, перенос сохранения и бюджеты ноутбуков | 01, 04, 06, 08, 10, 11 |
-| INT-01 | Русский по умолчанию, английский по выбору | Первый запуск на двух системных локалях, сохранение языка | 08 |
-| RUN-01 | Публичный клиент Pages и автономный Windows x64 | URL чистого профиля и установка на втором компьютере | 03, 06, 08 |
-| GPU-01 | Два целевых класса ноутбуков со встроенной графикой | Нагретый ноутбук, p95/p99, память, трафик и швы | 06, 09 |
-| PKG-01 | GitHub Free, общий базовый город в пределах сайта | Измерение артефакта, бюджета трафика и холодной загрузки | 06 |
-| SRC-01 | Возможность использовать и перерабатывать материал | Паспорта ресурсов и ведомость атрибуции, включая производные текстуры | 02, 07, 09 |
-| OPS-01 | Быстрая итерация и передача, личная проверка ведущим | Повторить штатный путь, открыть снимки, восстановить задачу по файлам | 03, 06, 08 |
-| SAVE-01..06 | Переносимый файл через Esc в Pages, Windows и обратно | Реальное скачивание, чистый браузер, UTF-8, восстановление поездки, отказ и отмена | 10 |
-| TRN-03 | Все маршруты и варианты на дату, включая маршрутки, электрички и работающие речные линии | 100% вариантов и остановок с показанным знаменателем, доступная посадка и высадка | 11 |
-| REG-01 | Вся область, позднее соседние сибирские регионы | Отдельные очереди, сквозные порталы, региональный паспорт и перенос сохранения | 11 |
-| NET-01 | Архитектурная готовность к будущему общему серверу для десятков игроков | Локальные проверки конкуренции за место, один поезд на две камеры. Серверный запуск в отдельной очереди | 13 |
-| NAME-01 | Название Novosibirsk 1:1 — Siberian Kino | Название утверждено, проверяется в заголовках двух клиентов. Идентификаторы и форматы независимы от имени | 14 |
-| DOC-01 | Обширная спецификация, каталоги, журнал и связь с GitHub | Этап P0, файлы на диске, открытие Markdown и публичной страницы | Весь комплект |
+| GEO-01 | City, metropolitan area, airport, northern bypass and the entire Ob Reservoir on a scale of 1:1 | Masks and travel QA-06–09, independent metric control | 01, 02 |
+| GEO-02 | Garages, industrial areas, fields, forests, both shores and islands | Selections for each class, gap map and long range targets | 01, 02, 04 |
+| GEO-03 | Documented height and date of each significant layer | Protocol of date, single vertical datum and water level | 01, 02 |
+| ARC-01 | One hundred unique recognizable objects, including Akademgorodok and the airport | 100 landmark records with dimensions, references, rights, and captures | 01, 04 |
+| ACT-01 | Start at the monument, third person, walking and running | QA-01, QA-02 and camera in a narrow aisle | 01, 05 |
+| ACT-02 | Car, boarding, exit, collisions, handling | QA-03 and a direct lab route | 05 |
+| SIM-01 | Pedestrians, routine, traffic on lanes and turns | Three areas, congestion, unloading and restoring the queue | 05 |
+| TRN-01 | Surface transit trips, local fleet and transfers | QA-04, 06–08 and verification of sources for the summer period | 05 |
+| TRN-02 | Operation of both metro lines, all 14 stations and transfers | Full round trip, all exits, QA-05 and QA-10 | 05 |
+| ART-01 | Realistic residents, cars and textured facades | Control of near views, motion, baking and atlases | 04, 09 |
+| ENV-01 | Summer weather, fog, wind, shadows, dirt, dust and city sound | Shots street/tunnel, dry/rainy, day/evening, listening | 04 |
+| ENV-02 | Change of four seasons according to the game calendar in the full version; summer in MVP | Travel a full year on one route with four transitions. Check street conditions, transport, save transfers and laptop budgets | 01, 04, 06, 08, 10, 11 |
+| INT-01 | Russian by default, English by choice | First launch on two system locales, saving the language | 08 |
+| RUN-01 | Public Pages client and standalone Windows x64 | Clean profile URL and installation on a second computer | 03, 06, 08 |
+| GPU-01 | Two target classes of laptops with integrated graphics | Heated laptop, p95/p99, memory, traffic and seams | 06, 09 |
+| PKG-01 | GitHub Free, shared base city within site | Measuring artifact, traffic budget and cold boot | 06 |
+| SRC-01 | Ability to use and recycle material | Asset passports and attribution sheets, including derived textures | 02, 07, 09 |
+| OPS-01 | Fast iteration and handover, personal review by the project lead | Repeat the normal path, open snapshots, restore the task by files | 03, 06, 08 |
+| SAVE-01..06 | Transferable file via Esc to Pages, Windows and vice versa | Real download, clean browser, UTF-8, trip restoration, refusal and cancellation | 10 |
+| TRN-03 | All routes and options for the date, including minibuses, electric trains and operating river lines | 100% of options and stops with the denominator shown, accessible boarding and disembarkation | 11 |
+| REG-01 | Entire region, later neighboring Siberian regions | Separate queues, pass-through portals, regional passport and save transfer | 11 |
+| NET-01 | Architecturally ready for a future shared server for dozens of players | Local checks of competition for space, one train for two cameras. Server launch in a separate queue | 13 |
+| NAME-01 | Title Novosibirsk 1:1 – Siberian Kino | The name is approved, checked in the titles of two clients. Identifiers and formats are name independent | 14 |
+| DOC-01 | Extensive specification, catalogs, changelog, and link to GitHub | Stage P0, files on disk, opening Markdown and public page | The whole set |

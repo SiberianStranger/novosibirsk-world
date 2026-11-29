@@ -45,9 +45,10 @@ function ensure(ok: unknown, message: string): asserts ok {
 
 function inspectManifest(m: StreamedManifest) {
   ensure(m?.schemaVersion === 1 && m.id === 'lenin-square-p2' && m.crs === 'EPSG:32644', 'unsupported manifest schema');
-  ensure(orderedBounds(m.bounds) && m.cellSize === 256 &&
-    m.bounds.minX === -512 && m.bounds.maxX === 512 && m.bounds.minZ === -512 && m.bounds.maxZ === 512,
-  'unexpected P2 extent');
+  ensure(orderedBounds(m.bounds) && m.cellSize === 256, 'invalid district extent or cell size');
+  const minX = m.bounds.minX / m.cellSize, maxX = m.bounds.maxX / m.cellSize;
+  const minZ = m.bounds.minZ / m.cellSize, maxZ = m.bounds.maxZ / m.cellSize;
+  ensure([minX, maxX, minZ, maxZ].every(Number.isSafeInteger), 'world bounds must align to the cell grid');
   ensure(m.origin?.easting === 622720 && m.origin?.northing === 6099712, 'incompatible origin');
   ensure(/^[a-f0-9]{64}$/.test(m.source?.sha256) && Number.isFinite(Date.parse(m.source?.latestElementTimestamp)) &&
     typeof m.source?.seasonVerification === 'string', 'missing source epoch');
@@ -59,11 +60,12 @@ function inspectManifest(m: StreamedManifest) {
       (destination.approachPosition === undefined || point(destination.approachPosition) && contains(m.bounds, destination.approachPosition)),
     'bad destination ' + key);
   }
-  ensure(m.driving === 'driving.json' && Array.isArray(m.cells) && m.cells.length === 16, 'missing cells or driving reference');
+  ensure(m.driving === 'driving.json' && Array.isArray(m.cells) && m.cells.length === (maxX - minX) * (maxZ - minZ),
+    'missing cells or driving reference');
   const map = new Map<string, CellIndex>();
   for (const row of m.cells) {
     const { id, ix, iz, bounds } = row;
-    ensure(Number.isInteger(ix) && Number.isInteger(iz) && ix >= -2 && ix <= 1 && iz >= -2 && iz <= 1 &&
+    ensure(Number.isInteger(ix) && Number.isInteger(iz) && ix >= minX && ix < maxX && iz >= minZ && iz < maxZ &&
       id === `c${ix}_${iz}` && !map.has(id) && row.url === `cells/${id}.json`, 'bad cell index ' + id);
     ensure(orderedBounds(bounds) && equalBounds(bounds, {
       minX: ix * m.cellSize, maxX: (ix + 1) * m.cellSize,
@@ -72,8 +74,9 @@ function inspectManifest(m: StreamedManifest) {
     map.set(id, row);
   }
   for (const row of map.values()) {
-    const expected = [...map.values()].filter(other =>
-      Math.abs(row.ix - other.ix) + Math.abs(row.iz - other.iz) === 1).map(other => other.id);
+    const { ix, iz } = row;
+    const expected = [`c${ix - 1}_${iz}`, `c${ix + 1}_${iz}`, `c${ix}_${iz - 1}`, `c${ix}_${iz + 1}`]
+      .filter(id => map.has(id));
     ensure(Array.isArray(row.neighbors) && row.neighbors.length === expected.length &&
       expected.every(id => row.neighbors.includes(id)), 'invalid neighbors for ' + row.id);
   }
@@ -152,7 +155,7 @@ function validateSeams(cells: ReadonlyMap<string, Cell>) {
 }
 
 /**
- * P2 brings up the finite 16-cell district transactionally. Fetch is nearest-first and at most four
+ * P2 brings up the finite district transactionally. Fetch is nearest-first and at most four
  * requests at once. Physics owns a single deduplicated map and never puts blockers at cell edges.
  * The manifest has an OSM source epoch; cells currently carry schema/ID/bounds/counts but no own
  * hash/epoch. Validation detects inconsistencies across cells, not arbitrary equal-count edits.

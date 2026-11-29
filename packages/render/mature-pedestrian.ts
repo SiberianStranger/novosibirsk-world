@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { Pedestrian } from './pedestrian';
+import { createMatureLocomotion, decodeMatureLocomotion } from './mature-locomotion';
 
 const directory = `${import.meta.env.BASE_URL}people/mature/`;
 
@@ -26,7 +27,10 @@ async function loadStreetModels() {
       return atlas;
     },
   }));
-  const models = await Promise.all([0, 1, 2].map((lod) => loader.loadAsync(`${directory}street-lod${lod}.glb`)));
+  const [models, motion] = await Promise.all([
+    Promise.all([0, 1, 2].map(lod => loader.loadAsync(`${directory}street-lod${lod}.glb`))),
+    new THREE.FileLoader().setResponseType('json').loadAsync(`${directory}locomotion.json`),
+  ]);
   const geometry = models.map((model) => bodyOf(model.scene).geometry);
   // Only the first model supplies a runtime skeleton, animation set and atlas material.
   for (const model of models.slice(1)) {
@@ -35,7 +39,9 @@ async function loadStreetModels() {
     const materials = Array.isArray(body.material) ? body.material : [body.material];
     for (const material of materials) material.dispose();
   }
-  return { template: models[0], geometry };
+  const idle = THREE.AnimationClip.findByName(models[0].animations, 'Idle');
+  if (!idle) throw new Error('The mature pedestrian asset has no idle animation.');
+  return { template: models[0], geometry, idle, captures: decodeMatureLocomotion(motion) };
 }
 
 let cached: ReturnType<typeof loadStreetModels> | undefined;
@@ -43,6 +49,7 @@ let cached: ReturnType<typeof loadStreetModels> | undefined;
 export interface MaturePedestrian extends Pedestrian {
   /** Camera distance in world metres. Can be called less frequently than update(). */
   setDistance(distance: number): void;
+  update(dt: number, speed: number, jumpElapsed?: number, yaw?: number): void;
 }
 
 /** The actor faces local +Z. Movement and world translation belong to the simulation. */
@@ -51,47 +58,33 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
     cached = undefined;
     throw error;
   });
-  const { template, geometry } = await cached;
+  const { template, geometry, idle, captures } = await cached;
   const root = new THREE.Group();
-  root.name = 'Mature summer pedestrian';
+  root.name = 'Player';
   const model = clone(template.scene);
   root.add(model);
   const body = bodyOf(model);
   body.castShadow = true;
-  // The source is in centimetres. This bound covers the authored idle and walking poses.
-  body.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 82), 108);
-  const mixer = new THREE.AnimationMixer(model);
-  const idleClip = THREE.AnimationClip.findByName(template.animations, 'Idle');
-  const walkClip = THREE.AnimationClip.findByName(template.animations, 'Walk');
-  if (!idleClip || !walkClip) throw new Error('Mature pedestrian animation clips are incomplete.');
-  const idle = mixer.clipAction(idleClip).play();
-  const walk = mixer.clipAction(walkClip).setEffectiveWeight(0).play();
+  // The source is in centimetres. Keep the extended sprint and landing poses in view.
+  body.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 82), 116);
+  const locomotion = createMatureLocomotion(model, idle, captures);
   let level = 0;
-  let pace = 0;
   return {
     root,
     setDistance(distance) {
       if (!Number.isFinite(distance)) return;
       const near = level === 0 ? 12 : 10;
       const far = level === 2 ? 27 : 31;
-      level = distance < near ? 0 : distance < far ? 1 : 2;
-      body.geometry = geometry[level];
+      const next = distance < near ? 0 : distance < far ? 1 : 2;
+      if (next !== level) body.geometry = geometry[level = next];
     },
-    update(dt, speed) {
-      if (!(dt > 0) || !Number.isFinite(dt)) return;
-      const step = Math.min(dt, 0.1);
-      pace = THREE.MathUtils.damp(pace, Number.isFinite(speed) ? Math.abs(speed) : 0, 10, step);
-      const moving = THREE.MathUtils.smoothstep(pace, 0.03, 0.45);
-      idle.setEffectiveWeight(1 - moving);
-      walk.setEffectiveWeight(moving);
-      walk.setEffectiveTimeScale(THREE.MathUtils.clamp(pace / 1.25, 0.32, 1.6));
-      mixer.update(step);
+    update(dt, speed, jumpElapsed = 0, yaw) {
+      locomotion.update(dt, speed, jumpElapsed, yaw);
     },
     dispose() {
-      mixer.stopAllAction();
-      mixer.uncacheRoot(model);
+      locomotion.dispose();
       body.skeleton.dispose();
-      root.remove(model);
+      root.removeFromParent();
     },
   };
 }

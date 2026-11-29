@@ -1,13 +1,17 @@
-# Авторы и источники Siberian Kino
+# Siberian Kino credits and sources
 
-| Что вошло в P1 | Автор и условия | Что изменено |
+| Included material | Creator and license | Changes |
 | --- | --- | --- |
-| Участок площади Ленина | © OpenStreetMap contributors, ODbL 1.0 | Пространственная вырезка, перепроецирование в метры, обработка контуров, оценка недостающих высот и ширин. [База](apps/web/public/world/lenin-square.json), [атрибуция](apps/web/public/world/attribution.md) |
-| Пешеход Low-poly animated Man, дополнительные анимации Low-poly Man | Kobi и Razvan Savescu, CC BY 4.0, из закреплённого снимка n4spb | Сохранён GLB, на исполнении скорректированы рост, нормали, материалы и смешивание движения. [Авторы и оригиналы](apps/web/public/people/NOTICE.txt) |
-| Асфальт, камень, трава, кора, лиственные ветви и небо | Авторы Poly Haven и paramecij, CC0 | Подготовлены компактные текстуры, две формы деревьев и облегчённая небесная панорама. [Пофайловая ведомость с хешами](assets/source/scenery.md) |
-| Кладка типовых зданий | К.Артём.1, CC BY-SA 4.0 | Переработка местной фотографии генератором изображений, сжатие и повторение текстуры. [Источник и изменения](assets/source/scenery.md) |
-| Three.js | Авторы Three.js, MIT | Движок входит в клиент. [Уведомление MIT](apps/web/public/licenses/three-MIT.txt) |
-| Архитектурные этюды, уличный антураж, шаги и синтез городской среды | SiberianStranger, Apache-2.0 | Оригинальные процедурные ресурсы. [Размеры и источники наблюдений](assets/source/landmark-notes.md) |
-| Документация и реестр ориентиров | SiberianStranger, CC BY 4.0 | Для каждой карточки приведён источник идентификации |
+| Lenin Square district | © OpenStreetMap contributors, ODbL 1.0 | Clipped to the project area, reprojected in meters, processed building footprints, and estimated missing heights and widths. [Database](apps/web/public/world/lenin-square.json) · [Attribution](apps/web/public/world/attribution.md) |
+| Low-poly animated Man pedestrian and additional Low-poly Man animations | Kobi and Razvan Savescu, CC BY 4.0, from the pinned n4spb snapshot | Retained the GLB and adjusted height, normals, materials, and animation blending at runtime. [Creators and originals](apps/web/public/people/NOTICE.txt) |
+| Player walk, run, sprint, stops, turns and jump | Open Motion Project, ACCAD / The Ohio State University, CC BY 3.0 | Selected motion-capture takes, transferred the joints, corrected shoe contact and prepared in-place runtime clips. [Source and retargeting](docs/research/player-locomotion.md) |
+| Asphalt, stone, grass, bark, deciduous branches, and sky | Poly Haven contributors and paramecij, CC0 | Prepared compact textures, two tree forms, and a lightweight sky panorama. [File inventory and hashes](assets/source/scenery.md) |
+| Masonry for standard building types | К.Артём.1, CC BY-SA 4.0 | Used an image generator to adapt a local photograph, then compressed and tiled the result. [Source and changes](assets/source/scenery.md) |
+| City Trading House facade and metro entrance | A.Savin, Wikipedia. Free Art License 1.3 | Photographs cropped, rectified and resampled by SiberianStranger. [Sources, changes and texture hashes](assets/source/trade-house.md) |
+| Square perimeter facade details | Imdestroy, К.Артём.1, Vyacheslav Bukharov. CC BY-SA 4.0 | Five architectural details rectified and assembled by SiberianStranger. [Source photographs and atlas](assets/source/square-perimeter.md) |
+| Three.js | Three.js contributors, MIT | The client includes the engine. [MIT notice](apps/web/public/licenses/three-MIT.txt) |
+| Vehicle dynamics adapted from Jolt Physics | Copyright 2021 Jorrit Rouwe, MIT | Adapted wheel slip and impulses, automatic shifting and clutch timing, and normalized torque-curve lookup for the two-dimensional city simulation. [Jolt Physics source revision](https://github.com/jrouwe/JoltPhysics/tree/7c06cfc25903844e2b9e1618bb7b107969f9b607) · [MIT notice](apps/web/public/licenses/jolt-vehicle.txt) |
+| Architectural studies, street props, footsteps, and synthesized urban ambience | SiberianStranger, Apache-2.0 | Original procedural assets. [Dimensions and reference sources](assets/source/landmark-notes.md) |
+| Documentation and landmark catalog | SiberianStranger, CC BY 4.0 | Each catalog entry lists a source for identifying the landmark. |
 
-Исследовательские каталоги показывают кандидатов для следующих выпусков. Исходные файлы 2ГИС, скриншоты, превью площадок и образцы текстур из локальных исследований в дистрибутив не входят. [Лицензии](LICENSE.md).
+Research catalogs identify candidates for later releases. The distribution excludes 2GIS source files, screenshots, marketplace previews, and texture samples from local research. [Licenses](LICENSE.md).
