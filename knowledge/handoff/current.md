@@ -1,5 +1,9 @@
 # Передача P1 / P2
 
+## Unreleased north corridor
+
+The independent worktree now covers the Gagarinskaya exit 4 approach and Kalinina Square. The 241-cell map retains the whole 178-cell south revision and its destination route. The separate north route covers 3,369.97 m. The fixed-step suite passed 39/39, including both northern sidewalks, a portable save at each marker and driving across the former north edge. June building heights and open photo references are documented in the [north corridor report](../../docs/research/kalinina-corridor.md). An April height archive has not been located.
+
 ## Unreleased south corridor
 
 The worktree now covers the Rechnoy Vokzal exterior and Mikhailovskaya Embankment. The 178-cell mask preserves the previous 120 cells. The measured compatibility check retained every previous feature ID, portal ID and directed road edge. The fixed-step tests cover the south seam, exterior save positions, river collision and the mapped bridge, with 39/39 passing under the supervisor. See the [south corridor report](../../docs/research/river-station-corridor.md) for the exact source evidence and the remaining vertical and client-rendering limits.

@@ -7,7 +7,8 @@ type Counts = Record<FeatureLayer, number>;
 type Portal = { id: string; kind: 'road' | 'path'; position: Point; wayId: string; peer: string; allowsExit: boolean };
 type CellIndex = { id: string; ix: number; iz: number; bounds: Bounds; url: string; neighbors: string[]; featureCounts: Counts; portalCount: number };
 type Cell = Pick<Square, FeatureLayer> & { id: string; bounds: Bounds; schemaVersion: number; portals: Portal[] };
-export type DistrictDestination = { id: string; ru: string; en: string; position: Point; buildingId?: string; surfaceId?: string };
+export type DistrictDestination = { id: string; ru: string; en: string; position: Point;
+  buildingId?: string; surfaceId?: string; entranceId?: string; streetId?: string };
 export type StreamedManifest = Pick<Square, 'id' | 'schemaVersion' | 'bounds' | 'spawn' | 'landmarks'> & {
   crs: string;
   origin: { easting: number; northing: number };
@@ -69,7 +70,8 @@ function inspectManifest(m: StreamedManifest) {
     const ids = new Set<string>();
     for (const place of m.destinations) {
       ensure(place && typeof place.id === 'string' && /^[a-z][a-z-]+$/.test(place.id) && !ids.has(place.id) &&
-        typeof place.ru === 'string' && typeof place.en === 'string' && featureId.test(place.buildingId ?? place.surfaceId ?? '') &&
+        typeof place.ru === 'string' && typeof place.en === 'string' &&
+        featureId.test(place.buildingId ?? place.surfaceId ?? place.entranceId ?? place.streetId ?? '') &&
         point(place.position) && contains(m.bounds, place.position), 'bad district destination');
       ids.add(place.id);
     }

@@ -27,7 +27,7 @@ def verify():
     assert world["origin"]==p1["origin"] and world["crs"]==p1["crs"]
     records={row["id"]:row for row in world["cells"]}
     assert world["bounds"]==box_record(BOUNDS)
-    assert len(world["cells"])==len(records)==178
+    assert len(world["cells"])==len(records)==241
     assert set(records)=={cell_id(index) for index in playable_cells()}
     mx,mz=world["landmarks"]["monument"]["position"]
     assert all(contains(world["bounds"],p) for p in ((mx-250,mz),(mx+250,mz),(mx,mz-250),(mx,mz+250)))
@@ -108,26 +108,31 @@ def verify():
     assert any(row["id"]=="way/919173345" and row["points"]==[exit6["position"],exit6["streetSpawn"]]
                for row in arrival_cell["paths"])
     destinations=world["destinations"]
-    approach=drive["destinationRoute"]
-    assert approach["waypointNodeIds"][1:]==[place["roadNodeId"] for place in destinations if "roadNodeId" in place]
-    chain=[edges[identifier] for identifier in approach["orderedEdgeIds"]]
-    assert len(approach["centerline"])==len(chain)+1
-    assert set(approach["cells"]).issubset(records)
-    passage=iter((chain[0]["from"],*(edge["to"] for edge in chain)))
-    assert all(any(node==waypoint for node in passage) for waypoint in approach["waypointNodeIds"])
-    for a,b in pairwise(chain):
-        assert a["to"]==b["from"] and a["from"]!=b["to"]
-        for rule in restrictions[a["to"],a["wayId"]]:
-            if rule["kind"].startswith("only_"):
-                assert b["wayId"] in rule["to"],rule
-            elif rule["kind"].startswith("no_") and rule["kind"]!="no_u_turn":
-                assert b["wayId"] not in rule["to"],rule
+    for key,places in (("destinationRoute",destinations[:-2]),("northRoute",destinations[-2:])):
+        approach=drive[key]
+        assert approach["waypointNodeIds"][1:]==[place["roadNodeId"] for place in places if "roadNodeId" in place]
+        chain=[edges[identifier] for identifier in approach["orderedEdgeIds"]]
+        assert len(approach["centerline"])==len(chain)+1
+        assert set(approach["cells"]).issubset(records)
+        passage=iter((chain[0]["from"],*(edge["to"] for edge in chain)))
+        assert all(any(node==waypoint for node in passage) for waypoint in approach["waypointNodeIds"])
+        for a,b in pairwise(chain):
+            assert a["to"]==b["from"] and a["from"]!=b["to"]
+            for rule in restrictions[a["to"],a["wayId"]]:
+                if rule["kind"].startswith("only_"):
+                    assert b["wayId"] in rule["to"],rule
+                elif rule["kind"].startswith("no_") and rule["kind"]!="no_u_turn":
+                    assert b["wayId"] not in rule["to"],rule
     for place in destinations:
         cell=cells[cell_id(cell_at(place["position"]))]
         if "surfaceId" in place:
             assert ("surfaces",place["surfaceId"]) in instances
-        else:
+        elif "streetId" in place:
+            assert ("roads",place["streetId"]) in instances
+        elif "buildingId" in place:
             assert ("buildings",place["buildingId"]) in instances
+        else:
+            assert place["entranceId"].startswith("node/")
         assert any(place["position"] in path["points"] for path in cell["paths"]),(place["id"],place["position"])
         assert not any(polygon_contains(place["position"],building["rings"][0]) and not any(
             polygon_contains(place["position"],hole) for hole in building["rings"][1:])

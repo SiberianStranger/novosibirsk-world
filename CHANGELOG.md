@@ -5,6 +5,7 @@
 - Connected the main railway station, State Circus, Central Market and Aura to the central surface, with public exterior approach markers and a 5.5 km reference road route.
 - Expanded the grid to 120 cells while retaining the former 54 cell IDs and URLs, legacy save anchors and the original road circuits. The new cells arrive in four shared packages.
 - Added 58 connected cells toward Rechnoy Vokzal metro and Mikhailovskaya Embankment. The atlas shows the playable perimeter and the Ob River has mapped water and bridge collision.
+- Added 63 connected cells up Krasny Prospekt to Gagarinskaya and Kalinina Square, with a 3.37 km directed road reference and verified exterior approaches.
 
 ## 0.3.0 — In development
 
