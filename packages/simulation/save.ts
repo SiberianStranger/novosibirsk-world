@@ -3,6 +3,8 @@ import { readDrivingDynamics, starterCar } from "./car-physics";
 import type { DrivingSnapshot } from "./driving";
 import type { PassengerSnapshot } from "./passenger";
 import { readBusDriveState } from "./bus-driving";
+import { streetLevels } from "../world/street-levels";
+import type { VehicleDeck } from "./traffic-car-body";
 
 export const SAVE_FORMAT = "novosibirsk-world.save";
 export const SAVE_SCHEMA_VERSION = 2;
@@ -23,7 +25,9 @@ export interface SaveState {
   cameraDistance: number;
   jumpElapsed: number;
   jumpOrigin?: number;
+  flightBase?: number;
   dropping?: true;
+  vehicleDeck?: VehicleDeck;
   sprintRemaining: number;
   sprintRecovery: number;
   tick: number;
@@ -199,17 +203,22 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
   const velocityX = hasVelocity ? boundedNumber(record.velocityX, SPRINT_SPEED + 1e-9, "velocityX") : 0;
   const velocityZ = hasVelocity ? boundedNumber(record.velocityZ, SPRINT_SPEED + 1e-9, "velocityZ") : 0;
   const jumpOrigin = legacy || record.jumpOrigin === undefined ? undefined : inRange(record.jumpOrigin, 0.01, 2, "jumpOrigin");
+  const flightBase = legacy || record.flightBase === undefined ? undefined : inRange(record.flightBase, streetLevels.base, 3, "flightBase");
   const dropping = !legacy && record.dropping === true;
-  const flightTime = jumpLimit(jumpOrigin, dropping);
+  const flightTime = jumpLimit((jumpOrigin ?? 0) + (flightBase === undefined ? 0 : flightBase - streetLevels.base), dropping);
   const jumpElapsed = legacy ? 0 : inRange(record.jumpElapsed, 0, flightTime, "jumpElapsed");
   const sprintRemaining = legacy ? 0 : inRange(record.sprintRemaining, 0, SPRINT_DURATION, "sprintRemaining");
   const sprintRecovery = legacy ? 0 : inRange(record.sprintRecovery, 0, SPRINT_RECOVERY, "sprintRecovery");
-  if (jumpElapsed >= flightTime || (jumpOrigin !== undefined && jumpElapsed === 0) ||
-      (!legacy && record.dropping !== undefined && (!dropping || jumpOrigin === undefined)) ||
+  if (jumpElapsed >= flightTime || ((jumpOrigin !== undefined || flightBase !== undefined) && jumpElapsed === 0) ||
+      (!legacy && record.dropping !== undefined && (!dropping || jumpOrigin === undefined && flightBase === undefined)) ||
       (sprintRemaining > 0 && sprintRecovery > 0))
     throw new SaveError("data", "Invalid movement state.");
   const driving = legacy ? null : drivingSnapshot(record.driving);
   const passenger = legacy ? null : passengerSnapshot(record.passenger);
+  const vehicleDeck = legacy ? undefined : record.vehicleDeck;
+  if (vehicleDeck !== undefined && ((vehicleDeck !== "bonnet" && vehicleDeck !== "roof") || !driving || driving.occupied ||
+      jumpElapsed > 0 || passenger?.bus?.occupied || passenger && passenger.zone !== "street"))
+    throw new SaveError("data", "Invalid standing vehicle deck.");
   const speed = Math.hypot(velocityX, velocityZ);
   if (speed > SPRINT_SPEED + 1e-9 ||
       (speed > 0 && (driving?.occupied || passenger?.bus?.occupied || (passenger && passenger.zone !== "street"))))
@@ -238,7 +247,9 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
     cameraDistance,
     jumpElapsed,
     ...(jumpOrigin === undefined ? {} : { jumpOrigin }),
+    ...(flightBase === undefined ? {} : { flightBase }),
     ...(dropping ? { dropping: true } : {}),
+    ...(vehicleDeck === undefined ? {} : { vehicleDeck }),
     sprintRemaining,
     sprintRecovery,
     driving,
@@ -251,6 +262,8 @@ export function createSnapshot(state: SaveState & Pick<Walker, "vehicleRide">): 
   // Ambient cars have no durable identity across sessions. A saved rider
   // resumes at the same height as a fall while traffic clears that position.
   const ride = state.vehicleRide;
+  const attachedToStarter = ride?.vehicleId !== undefined && ride.vehicleId === state.driving?.vehicleId;
+  const fall = ride && !attachedToStarter;
   return validatedSnapshot({
     worldRelease: state.worldRelease,
     x: state.x,
@@ -261,9 +274,11 @@ export function createSnapshot(state: SaveState & Pick<Walker, "vehicleRide">): 
     cameraYaw: normalizeYaw(state.cameraYaw),
     cameraPitch: state.cameraPitch,
     cameraDistance: state.cameraDistance,
-    jumpElapsed: ride ? 1e-8 : state.jumpElapsed,
-    jumpOrigin: ride?.height ?? state.jumpOrigin,
-    dropping: ride ? true : state.dropping,
+    jumpElapsed: fall ? 1e-8 : state.jumpElapsed,
+    jumpOrigin: state.jumpOrigin,
+    flightBase: fall ? ride.height : state.flightBase,
+    dropping: fall ? true : state.dropping,
+    vehicleDeck: attachedToStarter ? ride.deck : state.vehicleDeck,
     sprintRemaining: state.sprintRemaining,
     sprintRecovery: state.sprintRecovery,
     driving: state.driving,

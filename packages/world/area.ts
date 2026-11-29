@@ -1,5 +1,7 @@
 import { theatreGardenPaths } from './theatre-paths';
-import { containsGroundBox, landmarkLocal, memorialDais, memorialPlacement, operaDoorWallX, operaPlacement, operaLanding } from './street-levels';
+import { containsGroundBox, curbExtraWidth, landmarkLocal, memorialApron, memorialApronHeight, memorialDais,
+  memorialDaisNosing, memorialPedestals, memorialPlacement, operaDoorWallX, operaLampPlinths, operaLanding,
+  operaPavement, operaPierPlinths, operaPlacement, plazaPavingId, streetLevels } from './street-levels';
 export type Point = [number, number];
 export interface Surface {
   id: string;
@@ -9,6 +11,8 @@ export interface Surface {
   water?: string;
 }
 export interface Building extends Surface {
+  part?: boolean;
+  heightSource?: string;
   height: number;
   baseHeight: number;
   levels?: number;
@@ -86,6 +90,57 @@ export function polyBounds(ring: Point[]) {
 type Solid = { surface: Surface; box: ReturnType<typeof polyBounds> };
 const collisionBin = 32;
 
+export function roadLookup(edges: readonly Pick<Way, 'points' | 'width'>[], margin = 0) {
+  const size = 16;
+  const cells = new Map<string, { a: Point; b: Point; radius: number }[]>();
+  for (const { points, width } of edges) {
+    const radius = width / 2 + margin;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      for (let x = Math.floor((Math.min(a[0], b[0]) - radius) / size); x <= Math.floor((Math.max(a[0], b[0]) + radius) / size); x++) {
+        for (let z = Math.floor((Math.min(a[1], b[1]) - radius) / size); z <= Math.floor((Math.max(a[1], b[1]) + radius) / size); z++) {
+          const key = `${x},${z}`;
+          const segments = cells.get(key) ?? [];
+          segments.push({ a, b, radius });
+          cells.set(key, segments);
+        }
+      }
+    }
+  }
+  return (x: number, z: number) => Boolean(cells.get(`${Math.floor(x / size)},${Math.floor(z / size)}`)?.some(
+    ({ a, b, radius }) => segmentDistance(x, z, a, b) <= radius));
+}
+
+function streetElevation(world: Square) {
+  const road = world.roads.filter(way => (way.layer ?? 0) >= 0);
+  const onRoad = roadLookup(road), onCurb = roadLookup(road, curbExtraWidth / 2);
+  const onPath = roadLookup(world.paths.filter(way => (way.layer ?? 0) >= 0));
+  const cells = new Map<string, { surface: Surface; height: number }[]>();
+  for (const surface of world.surfaces) {
+    const height = surface.id === plazaPavingId ? streetLevels.plaza :
+      streetLevels[surface.kind as 'park' | 'wood' | 'grass' | 'parking' | 'paving'];
+    if (height === undefined) continue;
+    const bounds = polyBounds(surface.rings[0]);
+    for (let x = Math.floor(bounds.minX / collisionBin); x <= Math.floor(bounds.maxX / collisionBin); x++) {
+      for (let z = Math.floor(bounds.minZ / collisionBin); z <= Math.floor(bounds.maxZ / collisionBin); z++) {
+        const key = `${x},${z}`;
+        const entries = cells.get(key) ?? [];
+        entries.push({ surface, height });
+        cells.set(key, entries);
+      }
+    }
+  }
+  return (x: number, z: number) => {
+    let floor: number = onRoad(x, z) ? streetLevels.road : onCurb(x, z) ? streetLevels.curb : onPath(x, z) ? streetLevels.path : streetLevels.base;
+    for (const { surface, height } of cells.get(`${Math.floor(x / collisionBin)},${Math.floor(z / collisionBin)}`) ?? []) {
+      if (height > floor && insideSurface(x, z, surface)) floor = height;
+    }
+    return floor;
+  };
+}
+
+const operaColumnBases = [...operaPierPlinths, ...operaLampPlinths];
+
 export class StreetMap {
   private solids = new Map<string, Solid[]>();
   private street: Way[];
@@ -95,6 +150,8 @@ export class StreetMap {
   private rivers: Solid[];
   private bridges: Way[];
   private memorial?: Surface;
+  private hasOpera: boolean;
+  private levelAt?: ReturnType<typeof streetElevation>;
   constructor(public data: Square) {
     const alleys=theatreGardenPaths(data);
     if(alleys.length)this.data={...data,paths:[...data.paths,...alleys]};
@@ -113,6 +170,7 @@ export class StreetMap {
     }
     this.street = data.roads.filter((w) => !w.layer || w.layer === 0);
     this.memorial = data.surfaces.find((s) => s.kind === 'memorial');
+    this.hasOpera = data.buildings.some(building => building.id === OPERA_ID);
     this.hardscape = data.surfaces.filter((s) => ['parking', 'paving', 'memorial'].includes(s.kind));
     this.green = data.surfaces.filter((s) => ['park', 'grass', 'wood'].includes(s.kind));
     this.rivers = data.surfaces.filter(surface => surface.kind === 'water' && surface.water === 'river')
@@ -145,13 +203,19 @@ export class StreetMap {
     return true;
   }
   open(x: number, z: number, r = 0.28): boolean {
-    return this.openAt(x, z, r, false);
+    return this.openAt(x, z, r, 'planar');
   }
   drivingOpen(x: number, z: number, r: number): boolean {
-    return this.openAt(x, z, r, true);
+    return this.openAt(x, z, r, 'car');
   }
-  private openAt(x: number, z: number, r: number, byCar: boolean): boolean {
-    if (!this.covered(x, z, r)) return false;
+  ambientDrivingOpen(x: number, z: number, r: number): boolean {
+    return this.openAt(x, z, r, 'car', false);
+  }
+  walkingOpen(x: number, z: number, feetLimit: number, r = 0.28): boolean {
+    return this.openAt(x, z, r, 'walker') && (feetLimit === Infinity || this.elevation(x, z) <= feetLimit + 1e-6);
+  }
+  private openAt(x: number, z: number, r: number, mode: 'planar' | 'car' | 'walker', requireCoverage = true): boolean {
+    if (!Number.isFinite(x) || !Number.isFinite(z) || (requireCoverage && !this.covered(x, z, r))) return false;
     const inRiver = this.rivers.some(({ surface, box }) =>
       x >= box.minX - r && x <= box.maxX + r && z >= box.minZ - r && z <= box.maxZ + r &&
       (insideSurface(x, z, surface) || r > 0 && surface.rings.some(ring =>
@@ -161,14 +225,19 @@ export class StreetMap {
     // Inner granite dais. The OSM outline also contains low walkable paving.
     if (this.memorial) {
       const local = landmarkLocal(memorialPlacement, x, z);
-      if (containsGroundBox(memorialDais, local.x, local.z, r)) return false;
+      if (mode === 'walker' ? memorialPedestals.some(box => containsGroundBox(box, local.x, local.z, r))
+        : containsGroundBox(memorialDais, local.x, local.z, r)) return false;
+    }
+    if (mode === 'walker' && this.hasOpera && x > 190 && x < 225 && z > -192 && z < -94) {
+      const local = landmarkLocal(operaPlacement, x, z);
+      if (operaColumnBases.some(box => containsGroundBox(box, local.x, local.z, r))) return false;
     }
     const margin = r > 0 ? r : 0;
     for (let ix = Math.floor((x - margin) / collisionBin); ix <= Math.floor((x + margin) / collisionBin); ix++) {
       for (let iz = Math.floor((z - margin) / collisionBin); iz <= Math.floor((z + margin) / collisionBin); iz++) {
         for (const { surface, box } of this.solids.get(`${ix},${iz}`) ?? []) {
           if (x < box.minX - r || x > box.maxX + r || z < box.minZ - r || z > box.maxZ + r) continue;
-          if (byCar && surface.id === OPERA_ID) {
+          if (mode !== 'planar' && surface.id === OPERA_ID) {
             const local = landmarkLocal(operaPlacement, x, z);
             // The mapped outline follows the stair edge. The wall behind the
             // portico is recessed; its piers remain in the vehicle heightfield.
@@ -183,7 +252,20 @@ export class StreetMap {
     return true;
   }
   elevation(x: number, z: number) {
-    return this.memorial && insideSurface(x, z, this.memorial) ? 0.2 : 0;
+    this.levelAt ??= streetElevation(this.data);
+    let height = this.levelAt(x, z);
+    if (this.hasOpera) height = Math.max(height, operaPavement(x, z));
+    if (this.memorial && Math.abs(x - memorialPlacement.x) < 17 && Math.abs(z - memorialPlacement.z) < 24) {
+      const local = landmarkLocal(memorialPlacement, x, z);
+      if (containsGroundBox(memorialDaisNosing, local.x, local.z)) return memorialPlacement.y + memorialDaisNosing.height;
+      if (containsGroundBox(memorialDais, local.x, local.z)) return memorialPlacement.y + memorialDais.height;
+      if (insideRing(local.x, local.z, memorialApron)) height = Math.max(height, memorialPlacement.y + memorialApronHeight);
+    }
+    return height;
+  }
+  nearSteps(x: number, z: number) {
+    return this.hasOpera && x > 190 && x < 225 && z > -192 && z < -94 || Boolean(this.memorial) &&
+      Math.abs(x - memorialPlacement.x) < 17 && Math.abs(z - memorialPlacement.z) < 24;
   }
   ground(x: number, z: number): 'grass' | 'paving' | 'asphalt' {
     const near = (w: Way) =>

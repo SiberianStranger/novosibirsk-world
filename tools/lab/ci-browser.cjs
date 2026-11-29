@@ -10,7 +10,7 @@ const { browserAudio, installAudioProbe } = require('./browser-audio.cjs');
 const basename = '/novosibirsk-world/play/';
 const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
-assert.ok(['walking', 'p2', 'p3', 'metro', 'survey'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['walking', 'p2', 'p3', 'metro', 'survey', 'loading'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -32,7 +32,7 @@ async function waitFor(label, predicate, timeout = 15000) {
   throw new Error(`Timed out waiting for ${label}`);
 }
 
-function serve(port) {
+function serve(port, loading) {
   return http.createServer(async (request, response) => {
     const name = new URL(request.url, 'http://127.0.0.1').pathname;
     const relative = name.slice(basename.length) || 'index.html';
@@ -41,9 +41,21 @@ function serve(port) {
       response.writeHead(404).end();
       return;
     }
+    if (loading) {
+      if (relative.endsWith('.js')) await loading.module.promise;
+      if (relative === 'world/p2/manifest.json') {
+        await loading.district.promise;
+        if (loading.fail) {
+          response.writeHead(404, { 'Cache-Control': 'no-store' }).end();
+          return;
+        }
+      }
+    }
     try {
       const contents = await fs.readFile(filename);
-      response.writeHead(200, { 'Content-Type': mime[path.extname(filename)] ?? 'text/plain' });
+      const headers = { 'Content-Type': mime[path.extname(filename)] ?? 'text/plain' };
+      if (loading && relative.endsWith('.glb')) headers['Cache-Control'] = 'public, max-age=300';
+      response.writeHead(200, headers);
       response.end(contents);
     } catch {
       response.writeHead(404).end();
@@ -85,7 +97,10 @@ async function main() {
   const downloads = path.join(temporary, 'downloads');
   await fs.mkdir(downloads);
   const profile = path.join(temporary, 'profile');
-  const server = serve(0);
+  const loading = scenario === 'loading' ? {
+    module: Promise.withResolvers(), district: Promise.withResolvers(), fail: false,
+  } : null;
+  const server = serve(0, loading);
   await new Promise((resolve, reject) => server.once('listening', resolve).once('error', reject));
   const url = `http://127.0.0.1:${server.address().port}${basename}`;
   const browser = spawn(process.env.CHROME_BIN || 'google-chrome', [
@@ -253,6 +268,44 @@ async function main() {
     }
     const position = ({ x, z, yaw, locale }) => ({ x, z, yaw, locale });
 
+    if (loading) {
+      await send('Page.navigate', { url });
+      await waitFor('loading screen before the game module', () => evaluate(
+        "document.querySelector('#loading-screen')?.checkVisibility() && !document.documentElement.dataset.bootStarted"));
+      assert.ok(!await visible('start'));
+      loading.module.resolve();
+      await waitFor('live district stage while its manifest is delayed', () => evaluate(
+        "document.querySelector('#loading-stage')?.textContent.includes('кварталы')"));
+      loading.district.resolve();
+      await ready();
+      assert.ok(!await visible('loading-screen'));
+      assert.ok(await evaluate("document.querySelector('#world').width > 400"));
+      assert.deepEqual(issues, []);
+
+      await send('Page.navigate', { url: 'about:blank' });
+      await waitFor('unloaded prior document', () => evaluate("location.href === 'about:blank'"));
+      await send('Page.navigate', { url });
+      await ready();
+      assert.ok(await evaluate(`performance.getEntriesByType('resource').some(
+        e => e.name.endsWith('.glb') && e.transferSize === 0 && e.decodedBodySize > 0)`),
+      'Warm navigation did not read a model from browser cache');
+      assert.deepEqual(issues, []);
+
+      loading.fail = true;
+      await send('Page.reload', { ignoreCache: true });
+      await waitFor('visible retry after required file fails', () => visible('loading-retry'));
+      assert.ok(await visible('loading-error'));
+      assert.ok(!await visible('start'));
+      assert.ok(issues.some(issue => String(issue).includes('HTTP 404')));
+      issues.length = 0;
+      loading.fail = false;
+      await mouse('loading-retry');
+      await ready();
+      assert.ok(!await visible('loading-screen'));
+      assert.deepEqual(issues, []);
+      console.log('Passed cold load, warm asset cache, failed manifest, and retry.');
+      return;
+    }
     if (scenario === 'survey') {
       await checkSurvey(send, evaluate, url);
       assert.deepEqual(issues, []);
@@ -276,6 +329,15 @@ async function main() {
       const probe = () => evaluate('window.nskProbe()');
       const session = {
         probe, begin, key, holdKey, pause, save, writeSave, importFile, evaluate, mouse,
+        async capture(name) {
+          const frame = await send('Page.captureScreenshot', { format: 'png' }, 60000);
+          assert.ok(frame.data.length > 5000, `Empty frame ${name}`);
+          if (process.env.NSK_BROWSER_CAPTURES) {
+            const directory = path.resolve(process.env.NSK_BROWSER_CAPTURES);
+            await fs.mkdir(directory, { recursive: true });
+            await fs.writeFile(path.join(directory, `${name}.png`), frame.data, 'base64');
+          }
+        },
         reset: () => cleanStart(target),
       };
       if (scenario === 'p2') await checkDriving(session);
@@ -371,6 +433,8 @@ async function main() {
     if (diagnostics) console.error(diagnostics);
     throw error;
   } finally {
+    loading?.module.resolve();
+    loading?.district.resolve();
     socket?.close();
     browser.kill();
     server.close();
@@ -392,6 +456,7 @@ async function checkSurvey(send, evaluate, url) {
     surveyFrames.add(require('node:crypto').createHash('sha256').update(frame.data, 'base64').digest('hex'));
   }
   assert.equal(surveyFrames.size, 3, 'Moving the survey camera must change the rendered frame');
+  await require('./ci-generic-facades.cjs')(send, evaluate);
   console.log('Rendered three distinct survey views in one WebGL scene');
 }
 
@@ -481,7 +546,7 @@ async function checkControls({ evaluate, key, holdKey, mouse, menu, initial: spa
 const readAsset = async (name) => JSON.parse(await fs.readFile(path.join(root, name), 'utf8'));
 const separation = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, mouse }) {
+async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, mouse, capture }) {
   const audio = browserAudio(evaluate, waitFor);
   const manifest = await readAsset('world/p2/manifest.json');
   const { starterCar, cellSize } = manifest;
@@ -492,6 +557,65 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   await holdKey('KeyW', 'w', 87, () => audio.event('step'));
   await pause();
   const opening = (await save()).snapshot;
+
+  // Walk across the real memorial apron and jump onto its higher granite tier.
+  const bearing = 0.176, east = Math.cos(bearing), north = Math.sin(bearing);
+  const along = -12.1, sideways = -13;
+  const memorial = { x: 78.2491 + along * east + sideways * north, z: -115.3351 - along * north + sideways * east,
+    yaw: Math.PI / 2 + bearing, cameraYaw: Math.PI / 2 + bearing };
+  const depthAt = ({ x, z }) => (x - 78.2491) * east - (z + 115.3351) * north;
+  await importFile(await writeSave('memorial-walk', { ...opening, ...memorial, velocityX: 0, velocityZ: 0 }));
+  assert.ok((await probe()).walkingGround < 0.28);
+  await holdKey('KeyW', 'w', 87, async () => {
+    await waitFor('walking on the memorial apron', async () => {
+      const state = await probe();
+      return state.walkingGround === 0.28 && state.walkingFeet === 0.28 && depthAt(state) >= -6.3;
+    });
+    await key('Space', ' ', 32);
+    await waitFor('jump takes off from granite', async () => {
+      const state = await probe();
+      return state.flightBase === 0.28 && state.walkingFeet > 0.56;
+    });
+    await waitFor('jump lands on the raised memorial terrace', async () => {
+      const state = await probe();
+      return state.jumpElapsed === 0 && state.walkingGround === 0.63 && state.walkingFeet === 0.63;
+    });
+  });
+  await pause();
+  const terrace = await save();
+  await importFile(terrace.filename);
+  await waitFor('portable save reopens at terrace height', async () => {
+    const state = await probe();
+    return state.phase === 'walk' && state.walkingGround === 0.63 && state.walkingFeet === 0.63;
+  });
+  await pause();
+
+  // Exercise the published parked car with normal W and Space before anyone enters it.
+  const cs = Math.sin(spawn.yaw), cc = Math.cos(spawn.yaw);
+  const towardBonnet = Math.atan2(-cs, -cc);
+  const front = { x: spawn.x + cs * 4.59, z: spawn.z + cc * 4.59, yaw: towardBonnet, cameraYaw: towardBonnet };
+  const frontDistance = (state) => (state.x - spawn.x) * cs + (state.z - spawn.z) * cc;
+  await importFile(await writeSave('starter-bonnet-approach', { ...opening, ...front, velocityX: 0, velocityZ: 0 }));
+  await holdKey('KeyW', 'w', 87, async () => {
+    await waitFor('approaches the parked bonnet on foot', async () => frontDistance(await probe()) <= 3.28);
+    await key('Space', ' ', 32);
+    await waitFor('lands on the actual parked bonnet', async () => {
+      const state = await probe();
+      return state.vehicleRide?.deck === 'bonnet' && state.vehicleRide.vehicleId === starterCar.id && !state.driving.occupied;
+    });
+  });
+  const bonnet = await probe();
+  assert.ok(bonnet.walkingFeet > bonnet.walkingGround + 0.8);
+  await capture('starter-bonnet-contact');
+  await pause();
+  const standing = await save();
+  assert.equal(standing.snapshot.vehicleDeck, 'bonnet');
+  await importFile(standing.filename);
+  await waitFor('reload preserves the parked bonnet height', async () => {
+    const state = await probe();
+    return state.vehicleRide?.vehicleId === starterCar.id && state.vehicleRide.deck === 'bonnet' && state.walkingFeet === bonnet.walkingFeet;
+  });
+  await pause();
 
   // A normal portable save places the walker next to the real GIS starter car.
   const door = { x: spawn.x + Math.cos(spawn.yaw) * 1.7, z: spawn.z - Math.sin(spawn.yaw) * 1.7 };
@@ -557,6 +681,55 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   await pause();
 
   const road = await readAsset('world/p2/driving.json');
+  const [[ax, az], [bx, bz]] = road.edges.find(({ id }) => id === '173152688/1/1').rightLanePoints;
+  const z = -249, x = ax + (bx - ax) * (z - az) / (bz - az);
+  const yaw = Math.atan2(bx - ax, bz - az), speed = 100 / 3.6;
+  const omega = speed / 0.325;
+  const fastSnapshot = {
+    ...occupied.snapshot, x, z, yaw, cameraYaw: yaw,
+    driving: { ...occupied.snapshot.driving, x, z, yaw, speed,
+      dynamics: { ...occupied.snapshot.driving.dynamics, gear: 4, rpm: 3200,
+        frontRightOmega: omega, frontLeftOmega: omega, rearRightOmega: omega, rearLeftOmega: omega } },
+  };
+  const fastFile = await writeSave('krasny-atlas-speed', fastSnapshot);
+  await evaluate(`(() => {
+    const pen = document.querySelector('#bigmap').getContext('2d');
+    const stroke = pen.stroke.bind(pen), drawImage = pen.drawImage.bind(pen);
+    window.ciAtlasWork = { strokes: 0, composites: 0 };
+    pen.stroke = (...args) => { window.ciAtlasWork.strokes++; stroke(...args); };
+    pen.drawImage = (...args) => { window.ciAtlasWork.composites++; drawImage(...args); };
+  })()`);
+  async function sampleFastDrive(atlas) {
+    await importFile(fastFile);
+    if (atlas) await key('KeyM', 'm', 77);
+    const sample = await evaluate(`new Promise((resolve) => {
+      const start = window.nskProbe(), initial = { ...window.ciAtlasWork }, frames = [];
+      let previous;
+      function sampleFrame(time) {
+        if (previous !== undefined) frames.push(time - previous);
+        previous = time;
+        if (frames.length < 5 || frames.reduce((sum, duration) => sum + duration, 0) < 500) {
+          requestAnimationFrame(sampleFrame);
+          return;
+        }
+        const end = window.nskProbe();
+        const sorted = frames.slice().sort((a, b) => a - b);
+        resolve({ p90: sorted[Math.floor((sorted.length - 1) * 0.9)], overlay: start.overlay, speed: start.driving.speed,
+          travelled: Math.hypot(end.x - start.x, end.z - start.z), ticks: end.tick - start.tick,
+          strokes: window.ciAtlasWork.strokes - initial.strokes, composites: window.ciAtlasWork.composites - initial.composites });
+      }
+      requestAnimationFrame(sampleFrame);
+    })`);
+    if (atlas) await key('KeyM', 'm', 77);
+    await pause();
+    return sample;
+  }
+  const minimapDrive = await sampleFastDrive(false);
+  const atlasDrive = await sampleFastDrive(true);
+  assert.equal(atlasDrive.overlay, 'atlas');
+  assert.ok(atlasDrive.speed > 22 && atlasDrive.travelled > 3 && atlasDrive.ticks > 5, JSON.stringify(atlasDrive));
+  assert.ok(atlasDrive.composites > 0 && atlasDrive.strokes <= atlasDrive.composites + 1, JSON.stringify(atlasDrive));
+  console.log('100 km/h frame timing (p90 ms)', { minimap: minimapDrive.p90, atlas: atlasDrive.p90 });
   const cellAt = (car) => `c${Math.floor(car.x / cellSize)}_${Math.floor(car.z / cellSize)}`;
   // Krasny Prospekt crosses a seam inside the old district and then its former north limit.
   for (const [seam, edgeId] of [[-cellSize, '173152688/1/1'], [-2 * cellSize, '378307480/2/1']]) {

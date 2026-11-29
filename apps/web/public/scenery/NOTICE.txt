@@ -75,3 +75,8 @@ Park upper crowns (park-crown.webp): paramecij, CC0 1.0, vegetation_tree_branch_
 Opera lower metal pitches (opera-sheet-roofs.webp): original procedural sheet seams, oxidation pattern and grain by SiberianStranger, Apache 2.0. No satellite pixels are included.
 
 University sign (university-sign.webp): original front-facing artwork by SiberianStranger, Apache 2.0. Letter shapes rendered with DejaVu Sans Bold (https://dejavu-fonts.github.io/). The supplied image contains raster pixels only. Reference photographs: https://commons.wikimedia.org/wiki/File:Krasny_Avenue_38,_Novosibirsk_02.jpg and https://commons.wikimedia.org/wiki/File:Здание_госучреждений,_Новосибирск_001.jpg. The earlier university crop in square-facades.webp is not sampled for the active building sign.
+
+
+Park branch sprays (park-branches.webp): three branch photographs by paramecij, CC0 1.0, arranged into an alpha atlas. https://opengameart.org/content/paramecijs-vegetation-base-texture-pack
+City Hall details (city-hall-details.webp): three window samples and a carved pilaster capital rectified from Vyacheslav Bukharov, Krasny Avenue 34, Novosibirsk, 2 May 2025. Adaptation by SiberianStranger, CC BY-SA 4.0. https://commons.wikimedia.org/wiki/File:Krasny_Avenue_34,_Novosibirsk_(May_2025).jpg and https://creativecommons.org/licenses/by-sa/4.0/
+City Hall masonry (city-hall-stone.webp): original procedural stone courses by SiberianStranger, Apache 2.0.

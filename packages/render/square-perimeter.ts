@@ -73,10 +73,10 @@ const samples = {
   bank: [122, 3, 190, 57], coop: [2, 144, 248, 187],
   cityCrest: [346, 1, 463, 40], lyre: [343, 56, 442, 114]
 } as const;
-const materials = (spec: CenterFrontage, photo: T.Material, glazing: ReturnType<typeof makeGlazing>, universitySign: T.Material) => ({
+const materials = (spec: CenterFrontage, photo: T.Material, glazing: ReturnType<typeof makeGlazing>, universitySign: T.Material, hallDetails: T.Material) => ({
   wall: paint(spec.wall), trim: paint(spec.trim), glass: paint(0x58666a, .42),
   glassLight: paint(0x7d8886, .44), steel: paint(0x575c5b), frame: paint(0xc7c7bd),
-  base: paint(0x817e77), roof: paint(0x747b77), photo, glazing, universitySign,
+  base: paint(0x817e77), roof: paint(0x747b77), photo, glazing, universitySign, hallDetails,
 });
 type Palette = ReturnType<typeof materials>;
 type Work = { mass: DetailBatch; detail: DetailBatch; m: Palette; h: number };
@@ -167,6 +167,49 @@ function cooperative(w: Work, [avenue, square]: Face[]) {
     solid(detail, f, m.trim, 0, h * .304, .10, f.span, .17, .22);
   }
   panel(mass, square, m.photo, 0, h * .923, .10, 11.0, .86, samples.coop);
+}
+
+function cityHall(w: Work, faces: Face[]) {
+  const { mass, detail, m, h } = w;
+  const cornice = h - 3.4, floor = (cornice - .55) / 5;
+  for (const [side, f] of faces.entries()) {
+    const front = side === 0, bays = front ? 13 : Math.max(3, Math.round(f.span / 4.1));
+    const pitch = f.span / bays;
+    for (let i = 0; i < bays; i++) {
+      const u = (i + .5) * pitch - f.span / 2;
+      const central = front && i >= 3 && i < 10;
+      for (let j = 0; j < 5; j++) {
+        if (front && j === 0 && i >= 5 && i <= 7) continue;
+        const y = .47 + floor * (j + .5);
+        const width = pitch * (central ? .55 : .43), height = floor * (j === 4 ? .49 : .64);
+        const tile = central ? (i+j)%2 : 2;
+        panel(mass, f, m.hallDetails, u, y, .09, width, height, [tile*192+2,2,(tile+1)*192-2,254]);
+        solid(detail, f, m.trim, u, y-height/2-.04, .16, width+.18, .12, .36);
+      }
+    }
+    solid(mass, f, m.base, 0, .32, .08, f.span, .64, .22);
+    for (const [offset, thickness, depth] of [[-.39,.15,.53],[-.13,.27,.82],[.12,.17,1.05]]) {
+      solid(mass, f, m.trim, 0, cornice+offset, depth*.32, f.span+.25, thickness, depth);
+    }
+    if (front) {
+      for (let edge=3; edge<=10; edge++) {
+        const u = (edge/bays-.5)*f.span;
+        solid(mass,f,m.wall,u,cornice*.49,.20,pitch*.30,cornice*.92,.50);
+        solid(detail,f,m.trim,u,cornice-2.06,.32,pitch*.40,.24,.70);
+        panel(mass,f,m.hallDetails,u,cornice-1.27,.49,pitch*.42,1.35,[578,2,766,254]);
+      }
+      for (const sign of [-1,1]) {
+        const wingWidth = 3*pitch, mid = sign*(f.span-wingWidth)/2;
+        solid(mass,f,m.trim,mid,.55+floor*2.1,.22,wingWidth,.40,.57);
+      }
+      for (const u of [-pitch,0,pitch]) {
+        window(w,f,u,1.56,1.86,2.92,.15);
+        solid(mass,f,m.trim,u,3.74,.60,2.94,.38,1.31);
+        for (const sign of [-1,1]) solid(detail,f,m.base,u+sign*1.04,1.81,.18,.16,3.16,.42);
+      }
+      panel(mass,f,m.photo,0,h-1.60,.23,5.4,1.72,samples.cityCrest);
+    }
+  }
 }
 
 function classical(w: Work, fs: Face[], university: boolean) {
@@ -331,7 +374,7 @@ function leninaWall(w: Work, fs: Face[]) {
 }
 
 const renderers: Record<Key, (w: Work, fs: Face[]) => void> = {
-  bank, business, cooperative, university: (w, fs) => classical(w, fs, true), cityHall: (w, fs) => classical(w, fs, false), chamber,
+  bank, business, cooperative, university: (w, fs) => classical(w, fs, true), cityHall, chamber,
   northResidence: (w, fs) => residence(w, fs, 9, false), northLink: (w, fs) => residence(w, fs, 9, true),
   southResidence: (w, fs) => residence(w, fs, 7, false), telecom,
   bankWing:leninaWall,leninaFour:leninaWall,textile:leninaWall,sovetskaya:leninaWall,
@@ -353,8 +396,22 @@ export function makeSquarePerimeter(world: Square, loader: T.TextureLoader) {
   signMap.anisotropy = 8;
   const universitySign = new T.MeshStandardMaterial({ name: 'University entrance inscription', map: signMap, roughness: .83,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  const hallTexture = (name: string) => {
+    const texture = loader.load((import.meta.env?.BASE_URL ?? './') + 'scenery/city-hall-' + name + '.webp');
+    texture.colorSpace = T.SRGBColorSpace;
+    texture.anisotropy = 8;
+    return texture;
+  };
+  const hasHall = mapped.some(({key}) => key === 'cityHall');
+  const hallDetails = hasHall ? new T.MeshStandardMaterial({ map: hallTexture('details'), roughness: .70 }) : photo;
+  const hallStone = hasHall ? hallTexture('stone') : undefined;
+  if (hallStone) {
+    hallStone.wrapS = hallStone.wrapT = T.RepeatWrapping;
+    hallStone.repeat.set(1/4.8,1/2.4);
+  }
   return mapped.map(({ key, spec, building }) => {
-    const mass = new DetailBatch(), detail = new DetailBatch(), m = materials(spec, photo, glazing, universitySign);
+    const mass = new DetailBatch(), detail = new DetailBatch(), m = materials(spec, photo, glazing, universitySign, hallDetails);
+    if (key === 'cityHall' && hallStone) { m.wall.map = hallStone; m.wall.color.setHex(0xffffff); }
     const mainHeight = key === 'chamber' ? spec.height - spec.atticHeight : key === 'bank' ? 13 : spec.height;
     mass.add(m.wall, shell(building.rings, mainHeight), [0, building.baseHeight, 0]);
     const steelRoof = paint(bankRoofMaterials.silver,.72), redRoof = paint(bankRoofMaterials.burgundy,.72);

@@ -17,6 +17,18 @@ const up = new Vector3(0, 1, 0);
 const sides = ['Left', 'Right'];
 const secondsPerFrame = 1 / 30;
 const rad = MathUtils.degToRad;
+// Degrees relative to this rig's neutral calf and shoe. The clip budgets keep
+// the captured mechanics while bounding reconstruction through gait blending.
+const legLimits = {
+  idle: { knee: 26, down: 18, up: 16, yaw: 18, swing: 18 },
+  walk: { knee: 83, down: 33, up: 23, yaw: 20, swing: 25 },
+  run: { knee: 119, down: 42, up: 26, yaw: 22, swing: 25 },
+  sprint: { knee: 123, down: 45, up: 26, yaw: 22, swing: 25 },
+  jump: { knee: 126, down: 44, up: 28, yaw: 24, swing: 32 },
+  stop: { knee: 92, down: 35, up: 24, yaw: 22, swing: 28 },
+  turnLeft: { knee: 90, down: 35, up: 24, yaw: 26, swing: 32 },
+  turnRight: { knee: 90, down: 35, up: 24, yaw: 26, swing: 32 },
+};
 const stages = [
   { name: 'walk', start: 49, middle: 66, end: 83, loop: true },
   { name: 'run', start: 18, middle: 28, end: 39, loop: true },
@@ -163,24 +175,62 @@ function orientArm(leg, upperPitch, spread, bend, wristDirection, curl) {
   poseHand(leg, hand, curl);
 }
 
-function solveLeg({ thigh, calf, foot, toe }, ankle, footOrientation, bendDirection) {
+function legFrame(down, hinge) {
+  const y = down.clone().normalize().negate();
+  const x = hinge.clone().addScaledVector(y, -hinge.dot(y)).normalize();
+  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, x.clone().cross(y)));
+}
+
+const calibratedLegs = new Map(tags.map(leg => {
+  const shin = bindDelta(leg.calf, leg.foot).normalize();
+  const forward = bindDelta(leg.foot, leg.toe).normalize();
+  const hinge = forward.clone().cross(shin).normalize();
+  const calfBasis = legFrame(shin, hinge);
+  const thighBasis = legFrame(bindDelta(leg.thigh, leg.calf), hinge);
+  const inverseBasis = calfBasis.clone().invert();
+  return [leg, { calfBasis, thighBasis, inverseBasis, restPitch: pitchOfVector(forward.applyQuaternion(inverseBasis)) }];
+}));
+
+function pitchOfVector(direction) {
+  return Math.atan2(direction.y, Math.hypot(direction.x, direction.z));
+}
+
+function solveLeg(leg, ankle, footOrientation, bendDirection, limits) {
+  const { thigh, calf, foot } = leg;
+  const axes = calibratedLegs.get(leg);
   const origin = world(thigh);
   const upper = bindDelta(thigh, calf).length(), lower = bindDelta(calf, foot).length();
   const ray = delta(origin, ankle);
-  const distance = MathUtils.clamp(ray.length(), 0.22, upper + lower - 0.0005);
+  const minimum = Math.sqrt(upper ** 2 + lower ** 2 + 2 * upper * lower * Math.cos(rad(limits.knee)));
+  const distance = MathUtils.clamp(ray.length(), minimum, upper + lower - 0.0005);
   const axis = ray.normalize();
-  const bend = bendDirection.clone().addScaledVector(axis, -bendDirection.dot(axis));
-  if (bend.lengthSq() < 1e-8) bend.set(0, 0, 1).addScaledVector(axis, -axis.z);
-  bend.normalize();
+  const forward = new Vector3(0, 0, 1).addScaledVector(axis, -axis.z);
+  if (forward.lengthSq() < 1e-8) forward.copy(up).addScaledVector(axis, -axis.y);
+  forward.normalize();
+  const captured = bendDirection.clone().addScaledVector(axis, -bendDirection.dot(axis)).normalize();
+  const swing = Math.atan2(axis.dot(forward.clone().cross(captured)), Math.max(0.35, forward.dot(captured)));
+  const bend = forward.applyAxisAngle(axis, MathUtils.clamp(swing, -rad(limits.swing), rad(limits.swing)));
   const reach = (upper * upper + distance * distance - lower * lower) / (2 * distance);
   const knee = origin.clone().addScaledVector(axis, reach).addScaledVector(bend, Math.sqrt(Math.max(0, upper * upper - reach * reach)));
-  align(thigh, calf, delta(origin, knee));
-  align(calf, foot, delta(world(calf), origin.clone().addScaledVector(axis, distance)));
-  align(foot, toe, footOrientation);
+  const hinge = bend.clone().cross(axis).normalize();
+  const rotateThigh = legFrame(delta(origin, knee), hinge).multiply(axes.thighBasis.clone().invert());
+  worldRotation(thigh, rotateThigh.multiply(bind.get(thigh).world));
+  const shin = delta(world(calf), origin.clone().addScaledVector(axis, distance));
+  const rotateCalf = legFrame(shin, hinge).multiply(axes.inverseBasis);
+  worldRotation(calf, rotateCalf.clone().multiply(bind.get(calf).world));
+
+  // Solve the ankle relative to the moving lower leg. A world-space toe aim
+  // alone can reverse the shoe against the calf when the heel swings back.
+  const calfAim = rotateCalf.clone().multiply(axes.calfBasis);
+  const desired = footOrientation.clone().applyQuaternion(calfAim.clone().invert());
+  const pitch = MathUtils.clamp(pitchOfVector(desired) - axes.restPitch, -rad(limits.down), rad(limits.up));
+  const yaw = MathUtils.clamp(Math.atan2(desired.x, Math.max(0.25, desired.z)), -rad(limits.yaw), rad(limits.yaw));
+  const joint = new Quaternion().setFromEuler(new Euler(-pitch, yaw, 0, 'YXZ'));
+  worldRotation(foot, calfAim.multiply(joint).multiply(axes.inverseBasis).multiply(bind.get(foot).world));
 }
 
 const motions = Object.fromEntries(Object.entries(files).map(([label, file]) => [label, readMotion(file)]));
-const pitchOf = direction => Math.atan2(direction.y, Math.hypot(direction.x, direction.z));
+const pitchOf = pitchOfVector;
 const referencePitch = Object.fromEntries(tags.map(leg => {
   const measured = motions.stand.slice(45, 110).map(pose =>
     pitchOf(delta(pose[leg.side + 'Foot'], pose[leg.side + 'ToeBase']))).sort((a, b) => a - b);
@@ -230,6 +280,17 @@ function groundPose(hips, gap) {
 }
 
 function pack(times, distance, roots, quaternions) {
+  for (const values of Object.values(quaternions)) {
+    const previous = new Quaternion(), q = new Quaternion();
+    for (let i = 0; i < values.length; i += 4) {
+      q.fromArray(values, i);
+      assert.ok(Number.isFinite(q.lengthSq()) && q.lengthSq() > 0.9, 'Retargeted key must have a finite rotation');
+      q.normalize();
+      if (i && previous.dot(q) < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+      q.toArray(values, i);
+      previous.copy(q);
+    }
+  }
   return { times: times.map(time => Math.round(time * 30_000)), distance: Math.round(distance * 1_000),
     hip: roots.map(value => Math.round(value * 100)), joints: Object.fromEntries(Object.entries(quaternions)
       .map(([joint, keys]) => [joint, keys.map(value => Math.round(value * 32767))])) };
@@ -335,7 +396,7 @@ function retarget(stage) {
       MathUtils.clamp(neck.x * 0.12, -rad(2.5), rad(2.5)),
       MathUtils.clamp(-neck.x * 0.17, -rad(2.5), rad(2.5)), 'YXZ'));
     worldRotation(head, headAim.multiply(bind.get(head).world));
-    for (const { leg, ankle, foot, knee } of legs) {
+    for (const { leg, ankle, foot, knee, contact } of legs) {
       const s = leg.side;
       const arm = direction(s + 'Arm', s + 'ForeArm');
       const fore = direction(s + 'ForeArm', s + 'Hand');
@@ -356,7 +417,12 @@ function retarget(stage) {
         align(leg.fore, leg.hand, fore);
         poseHand(leg, fore.normalize().lerp(hand, 0.32), name === 'jump' ? 14 : 23);
       }
-      solveLeg(leg, ankle, foot, knee);
+      solveLeg(leg, ankle, foot, knee, legLimits[name]);
+      if (contact > 0.8) {
+        const planted = ankle.clone().addScaledVector(foot, bindDelta(leg.foot, leg.toe).length());
+        const shift = planted.sub(world(leg.toe)).setY(0).clampLength(0, 0.04);
+        solveLeg(leg, ankle.clone().add(shift), foot, knee, legLimits[name]);
+      }
     }
     // Use the actual deformed shoe mesh to establish floor contact after IK.
     groundPose(hips, gap);
@@ -423,7 +489,7 @@ function makeIdle() {
       const pitch = pitchOf(restDirection);
       const yaw = leg.sign * rad(left ? 6 : 9);
       const toe = new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-      solveLeg(leg, foot, toe, new Vector3(0.11 * leg.sign, 0, 1));
+      solveLeg(leg, foot, toe, new Vector3(0.11 * leg.sign, 0, 1), legLimits.idle);
       const armPitch = rad((left ? -4 : 3.5) + 1.7 * Math.sin(slow + leg.sign * 0.5));
       const flex = rad((left ? 12 : 19) + 1.8 * weight * leg.sign);
       orientArm(leg, armPitch, rad(left ? 9 : 7), flex, armDirection(armPitch + flex - rad(5), 0),

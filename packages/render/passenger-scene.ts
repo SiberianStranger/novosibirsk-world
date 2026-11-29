@@ -169,7 +169,7 @@ function streetBus(network: PassengerNetwork, destination?: string) {
   const wheels: THREE.Mesh[] = [];
   box(group, skirt, 0, 0.65, 0, 2.48, 0.61, 10.4);
   box(group, body, 0, 1.53, 0, 2.25, 1.36, 10.4);
-  box(group, body, 0, 2.87, 0, 2.46, 0.26, 10.38);
+  box(group, body, 0, urbanBus.roofHeight - 0.13, 0, 2.46, 0.26, 10.38);
   for (const side of [-1, 1]) {
     for (let z = -4.63; z < 4.7; z += 1.34)
       box(group, window, side * 1.22, 2.34, z, 0.085, 0.86, 1.24);
@@ -201,7 +201,11 @@ function streetBus(network: PassengerNetwork, destination?: string) {
   box(driverDoor, body, 0.05, 1.42, 0.23, 0.019, 0.05, 0.14);
   group.add(driverDoor);
   batchStatic(group, wheels);
-  return { group, door, driverDoor, indicator, wheels };
+  const materials = new Set<THREE.Material>();
+  group.traverse((object) => {
+    if (object instanceof THREE.Mesh && !Array.isArray(object.material)) materials.add(object.material);
+  });
+  return { group, door, driverDoor, indicator, wheels, materials, opacity: 1 };
 }
 
 export function createPassengerScene(network: PassengerNetwork, driver?: THREE.Object3D, animateDriver?: (dt: number, speed: number) => void) {
@@ -235,9 +239,21 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
   platforms.group.add(platformTrain.group);
 
   function placeRoadBus(model: ReturnType<typeof streetBus>, pose: PassengerPresentation['busPose'],
-    visible: boolean, speed: number) {
+    visible: boolean, speed: number, opacity = 1) {
     const wasOnStreet = model.group.visible;
-    model.group.visible = visible && pose !== null;
+    model.group.visible = visible && pose !== null && opacity > 0;
+    if (model.opacity !== opacity && model.group.visible) {
+      const transparent = opacity < 1;
+      for (const material of model.materials) {
+        material.opacity = opacity;
+        if (material.transparent !== transparent) {
+          material.transparent = transparent;
+          material.depthWrite = !transparent;
+          material.needsUpdate = true;
+        }
+      }
+      model.opacity = opacity;
+    }
     if (!pose) return;
     const travel = Math.hypot(pose.x - model.group.position.x, pose.z - model.group.position.z);
     if (wasOnStreet && model.group.visible && travel < 6)
@@ -279,7 +295,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
         extraBuses[index] = model;
       }
       const model = extraBuses[index];
-      placeRoadBus(model, bus.pose, bus.active && scene === 'street', bus.speed);
+      placeRoadBus(model, bus.pose, bus.active && scene === 'street', bus.speed, bus.opacity);
       model.door.position.z = bus.open ? -0.9 : 0;
     }
     platformTrain.group.visible = state.station === 1 || doorsOpen;

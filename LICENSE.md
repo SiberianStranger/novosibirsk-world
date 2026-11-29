@@ -7,3 +7,5 @@ The derived Lenin Square database is published under ODbL 1.0. The character mod
 Three.js and vehicle code adapted from Jolt Physics use the MIT license. Microsoft’s separate terms for Windows components are included with the desktop distribution. [Credits and provenance](ATTRIBUTION.md).
 
 The separately distributed square-facades.webp atlas uses [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The [source record](assets/source/square-perimeter.md) identifies the four photographs and their authors.
+
+The client uses polygon-clipping, splaytree and robust-predicates for building exteriors. Their MIT and public-domain license texts are included in the [distribution notices](apps/web/public/licenses/polygon-clipping.txt).

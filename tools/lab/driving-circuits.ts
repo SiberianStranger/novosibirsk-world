@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { makeStreetProps } from '../../packages/render/street-props';
+import { createStreetTraffic } from '../../packages/render/street-props';
 import { createDrivingGround } from '../../packages/simulation/city-session';
 import { createDriving, starterCar, steeringLock, vehicleFootprint, type DrivePoint, type DrivingObstacle } from '../../packages/simulation/driving';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
@@ -122,7 +122,8 @@ function run(name: string) {
   const preferred = curve(lanePath);
   const { at, count, step } = preferred;
   const start = at(0), yaw = direction(at(-1), at(1));
-  const traffic = makeStreetProps(streamed.world);
+  const { simulation: traffic } = createStreetTraffic(streamed.world,
+    (x, z, radius) => !map.ambientDrivingOpen(x, z, radius));
   let staticBlocks = 0;
   let recordBlocks = false;
   const car = createDriving({
@@ -135,7 +136,7 @@ function run(name: string) {
     ...ground,
   });
   assert.ok(car.obstacles().every((p) => map.open(p.x, p.z, p.radius)), 'starting footprint is blocked');
-  assert.ok(car.obstacles().every((p) => traffic.getObstacles().every((other) => !flatOverlap(p, other))),
+  assert.ok(car.obstacles().every((p) => traffic.obstacles().every((other) => !flatOverlap(p, other))),
     'ambient traffic already occupies the starting footprint');
   assert.ok(car.enter({ x: start[0] + Math.cos(yaw) * 1.58, z: start[1] - Math.sin(yaw) * 1.58 }), 'driver cannot reach simulated seat');
   recordBlocks = true;
@@ -177,7 +178,7 @@ function run(name: string) {
     if (remaining > 1.05) speed = Math.max(1.15, speed);
     const footprint = car.obstacles();
     traffic.step(dt, footprint);
-    const obstacles = traffic.getObstacles();
+    const obstacles = traffic.obstacles();
     let queued = false;
     const stopping = Math.max(1.6, state.speed ** 2 / 6 + 1.1);
     for (let ahead = 0.8; ahead <= stopping; ahead += 0.65) {

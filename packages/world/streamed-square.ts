@@ -33,7 +33,11 @@ export type DistrictZone = {
   exited: readonly string[];
 };
 
-type LoaderOptions = { signal?: AbortSignal; fetch?: typeof fetch };
+type LoaderOptions = {
+  signal?: AbortSignal;
+  fetch?: typeof fetch;
+  onPackages?: (loaded: number, total: number) => void;
+};
 type Metrics = { fetchedCells: number; fetchedPackages: number; peakInFlight: number; portalPairs: number; duplicateReferences: number; features: Counts; epoch: string };
 type PackedCell = Omit<Cell, FeatureLayer> & Record<FeatureLayer, number[]>;
 type CellPack = { schemaVersion: 1; cells: Record<string, Cell> } |
@@ -249,6 +253,8 @@ export async function loadStreamedSquare(manifestUrl: URL, options: LoaderOption
   }
   const queue: [string, CellIndex[]?][] = [...packages];
   if (manifest.runtimeRoads) queue.unshift([manifest.runtimeRoads]);
+  let loaded = 0;
+  options.onPackages?.(loaded, queue.length);
   const metrics: Metrics = { fetchedCells: 0, fetchedPackages: 0, peakInFlight: 0, portalPairs: 0, duplicateReferences: 0,
     features: { buildings: 0, surfaces: 0, roads: 0, paths: 0, points: 0 }, epoch: manifest.source.sha256 };
   const cells = new Map<string, Cell>();
@@ -263,6 +269,7 @@ export async function loadStreamedSquare(manifestUrl: URL, options: LoaderOption
         const source = new URL(url, manifestUrl);
         if (!rows) {
           runtimeRoads = inspectRuntimeRoads(await read(source), manifest.source.sha256);
+          options.onPackages?.(++loaded, queue.length);
           continue;
         }
         let payload: Record<string, Cell>;
@@ -279,6 +286,7 @@ export async function loadStreamedSquare(manifestUrl: URL, options: LoaderOption
           metrics.fetchedCells++;
         }
         metrics.fetchedPackages++;
+        options.onPackages?.(++loaded, queue.length);
       } catch (error) {
         controller.abort(error);
         throw error;

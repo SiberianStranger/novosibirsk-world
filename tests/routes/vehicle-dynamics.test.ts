@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDriving, createJunctionTraffic, starterCar, type DrivingOptions } from '../../packages/simulation/driving.ts';
 import { solveWheel } from '../../packages/simulation/jolt-vehicle.ts';
+import { createVehicleContact, separateFootprint } from '../../packages/simulation/planar-contact.ts';
 
 const dt = 1 / 120;
 const coast = { throttle: 0, steer: 0, brake: 0 };
@@ -125,6 +126,22 @@ test('a moving ambient car can transfer momentum into a stopped player car', () 
   assert.ok(traffic.states()[0].speed > 4 && traffic.states()[0].speed < 7.5);
   player.step(dt, coast, traffic.obstacles());
   assert.ok(player.telemetry().impact > 10, 'preserve the collision cue through the player tick');
+});
+
+test('separation cannot push a parked body farther into a third obstacle', () => {
+  const footprint = ({ x, z }: { x: number; z: number }) => [{ x, z, radius: 1 }];
+  const moving = createVehicleContact({ x: 0, z: 0, yaw: 0 }, footprint, () => false, 1000, 1000, 0.1);
+  const parked = createVehicleContact({ x: 1.88, z: 0, yaw: 0 }, footprint, () => false, 3000, 3000, 0.1);
+  const registered = parked.obstacles();
+  separateFootprint(moving.body, moving.obstacles, [...registered, { x: 3.85, z: 0, radius: 1 }]);
+  assert.equal(parked.body.x, 1.88);
+  assert.ok(Math.abs(moving.body.x + 0.10) < 1e-9);
+
+  moving.reset({ x: 0, z: 0, yaw: 0 });
+  separateFootprint(moving.body, moving.obstacles, registered);
+  assert.ok(Math.abs(moving.body.x + 0.075) < 1e-9);
+  assert.ok(Math.abs(parked.body.x - 1.905) < 1e-9);
+  assert.equal(registered[0].x, parked.body.x);
 });
 
 test('a hard wall strike lifts the rear through pitch, while a glancing wall strike rolls the body', () => {

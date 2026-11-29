@@ -16,16 +16,31 @@ export function decodeMatureLocomotion(value: unknown): Mocap {
   if (data.clips?.idle) names.push('idle');
   for (const name of names) {
     const entry = data.clips?.[name];
-    if (!entry || entry.times.length < 2 || !(name === 'idle' ? entry.distance === 0 : entry.distance > 0) ||
-        entry.hip.length !== 3 * entry.times.length)
+    if (!entry || entry.times.length < 2 || !Number.isFinite(entry.distance) ||
+        !(name === 'idle' ? entry.distance === 0 : entry.distance > 0) || entry.hip.length !== 3 * entry.times.length ||
+        !entry.hip.every(Number.isFinite))
       throw new Error(`Player motion is incomplete: ${name}`);
+    if (entry.times[0] !== 0 || !entry.times.every((time, i) => Number.isFinite(time) && (!i || time > entry.times[i - 1])))
+      throw new Error(`Player motion has invalid key times: ${name}`);
     const times = entry.times.map(time => time / 30_000);
     const tracks: THREE.KeyframeTrack[] = [
       new THREE.VectorKeyframeTrack('Hip.position', times, entry.hip.map(value => value / 100)),
     ];
     for (const [bone, keys] of Object.entries(entry.joints)) {
       if (keys.length !== 4 * times.length) throw new Error(`Player motion has bad keys: ${name}/${bone}`);
-      tracks.push(new THREE.QuaternionKeyframeTrack(`${bone}.quaternion`, times, keys.map(value => value / 32767)));
+      const rotations = new Float32Array(keys.length);
+      const q = new THREE.Quaternion(), previous = new THREE.Quaternion();
+      for (let i = 0; i < keys.length; i += 4) {
+        q.set(keys[i], keys[i + 1], keys[i + 2], keys[i + 3]);
+        const length = q.length();
+        if (!Number.isFinite(length) || Math.abs(length / 32767 - 1) > 0.005)
+          throw new Error(`Player motion has an invalid rotation: ${name}/${bone}`);
+        q.normalize();
+        if (i && previous.dot(q) < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+        q.toArray(rotations, i);
+        previous.copy(q);
+      }
+      tracks.push(new THREE.QuaternionKeyframeTrack(`${bone}.quaternion`, times, rotations));
     }
     decoded[name] = { clip: new THREE.AnimationClip(name, times.at(-1), tracks), distance: entry.distance / 1000 };
   }

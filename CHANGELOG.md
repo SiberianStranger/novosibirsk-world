@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.4.1 — Connected river streets and reciprocal vehicle impacts
+
+Release candidate.
+
+### Added
+
+- Connect 259 cells over 16.97 km², including Fabrichnaya Street, the river port and Gorodskoye Nachalo Park. Krasny Prospekt now links the city centre and the waterfront approach past Alexander Nevsky Cathedral. [Map provenance](data/derived/p2-world.md) · [Right-bank routes](docs/research/right-bank-corridor.md)
+- Display startup stages, asset counts and retry while the first street scene loads. [Loading checks](docs/research/loading-screen.md)
+- Let the player jump from the parked sedan's bonnet to its roof and restore a save on either surface. [Riding checks](docs/research/traffic-riding.md)
+
+### Changed
+
+- Reuse the atlas base drawing across updates to the player marker and group the map's jump targets into geographic zones. [Browser controls](tools/lab/ci-browser.cjs)
+- Update City Hall's stone and facade details, the summer canopy behind the museum and around the theatre park, and the character's shoe contact on stairs. [Building references](assets/source/square-perimeter.md) · [Canopy](docs/research/park-canopy-roofs.md) · [Locomotion](docs/research/player-locomotion.md)
+
+### Fixed
+
+- Allow cars to separate after side contact. Parked and moving cars and buses exchange momentum, and manual bus saves preserve collision motion. Background route 8 buses enter and leave through road portals and continue serving both mapped directions. [Collision measurements](docs/research/car-dynamics.md) · [Bus fleet checks](data/derived/p3-transit.md)
+- Remove overlapping generic facade and roof surfaces while preserving visible upper storeys and courtyard walls. [Citywide geometry and pixel checks](docs/research/generic-facades.md)
+
+### Known limitations
+
+- The connected right-bank street surface uses modeled terrain heights. The two passenger journeys retain their existing playable directions. The background fleet also travels along the two route 8 directions. [Street coverage](data/derived/p2-world.md) · [Passenger scope](data/derived/p3-transit.md)
+
 ## 0.4.0 — From the city center to the Ob and Kalinina Square
 
 Released November 29, 2026. [Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows release](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.4.0) · [Route and browser checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46294484951) · [Windows checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46295621368).

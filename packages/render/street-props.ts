@@ -199,11 +199,15 @@ function parkedCars(world: World): Pose[] {
   return poses.sort((a, b) => distance(a) - distance(b)).slice(0, 4);
 }
 
-function traffic(root: THREE.Group, world: World) {
-  const { seeds, signals: signalSites } = makeCityTraffic(world.roads, world.paths, world.playableCells);
+export function createStreetTraffic(world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean) {
+  const { seeds, signals } = makeCityTraffic(world.roads, world.paths, world.playableCells);
   const parked = [...parkedCars(world), ...leninaStreet(world.roads).cars];
+  return { seeds, signals, parked, simulation: createJunctionTraffic(seeds, parked, terrainBlocked) };
+}
+
+function traffic(root: THREE.Group, world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean) {
+  const { seeds, parked, signals: signalSites, simulation } = createStreetTraffic(world, terrainBlocked);
   const count = seeds.length + parked.length;
-  const simulation = createJunctionTraffic(seeds, parked);
   if (!count) return { step: simulation.step, getObstacles: simulation.obstacles, cars: simulation.states, reseat: simulation.reseat, isGreen: simulation.isGreen };
   const signals = addSignals(root, signalSites, confirmedCrossings(world));
 
@@ -252,6 +256,7 @@ function traffic(root: THREE.Group, world: World) {
 
   function sync() {
     simulation.states().forEach((pose, i) => place(pose, i, pose.active));
+    simulation.parkedStates().forEach((pose, i) => place(pose, seeds.length + i));
     pieces.forEach((piece) => { piece.instanceMatrix.needsUpdate = true; });
     signals(simulation.aspect);
   }
@@ -264,7 +269,6 @@ function traffic(root: THREE.Group, world: World) {
     sync();
   }
 
-  parked.forEach((pose, i) => place(pose, seeds.length + i));
   sync();
   return { step, getObstacles: simulation.obstacles, cars: simulation.states, reseat, isGreen: simulation.isGreen };
 }
@@ -333,10 +337,10 @@ function addSignals(root: THREE.Group, signals: ReturnType<typeof makeCityTraffi
   };
 }
 
-export function makeStreetProps(world: World) {
+export function makeStreetProps(world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean) {
   const root = new THREE.Group();
   root.name = 'Lenin Square street props';
   root.add(metroEntrance(world.landmarks.metro.position, world.paths));
   furniture(root, world);
-  return { root, ...traffic(root, world) };
+  return { root, ...traffic(root, world, terrainBlocked) };
 }

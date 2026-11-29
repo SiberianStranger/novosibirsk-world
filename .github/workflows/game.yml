@@ -80,7 +80,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [walking, p2, p3, metro, survey]
+        scenario: [walking, p2, p3, metro, survey, loading]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -144,7 +144,7 @@ jobs:
             $jobs = (gh api "$api/jobs" | ConvertFrom-Json).jobs
             $required = @('Web build and unit tests', 'Drive both complete GIS circuits',
                 'Browser scenario (walking)', 'Browser scenario (p2)', 'Browser scenario (p3)',
-                'Browser scenario (metro)', 'Browser scenario (survey)')
+                'Browser scenario (metro)', 'Browser scenario (survey)', 'Browser scenario (loading)')
             foreach ($name in $required) {
               if (-not ($jobs | Where-Object { $_.name -ceq $name -and $_.conclusion -ceq 'success' })) {
                 throw "Required job did not pass in the selected run: $name"

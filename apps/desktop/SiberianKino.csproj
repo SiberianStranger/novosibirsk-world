@@ -5,7 +5,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.4.0</Version>
+    <Version>0.4.1</Version>
     <AssemblyName>SiberianKino</AssemblyName>
     <Product>Novosibirsk 1:1 — Siberian Kino</Product>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

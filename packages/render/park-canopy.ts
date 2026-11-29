@@ -74,27 +74,88 @@ export function parkPlanting(world: Square) {
   return {crowns,firs};
 }
 
-/** A shallow three-dimensional crown complements the eye-level photographic tree cards. */
-export function makeCrownCaps(crowns: Crown[], texture:T.Texture) {
-  const vertex:number[]=[],uv:number[]=[],indices:number[]=[];
-  const sectors=12, rings=[[.012,.21],[.49,.16],[.85,.045],[1,-.10]];
-  for(let r=0;r<rings.length;r++)for(let i=0;i<=sectors;i++){
-    const theta=i/sectors*Math.PI*2, radius=rings[r][0]*(1+.046*Math.sin(3*theta+.4)+.04*Math.cos(5*theta));
-    const x=Math.cos(theta)*radius,z=Math.sin(theta)*radius;
-    vertex.push(x,rings[r][1],z);uv.push(.5+x*.45,.5+z*.45);
-    if(r&&i){const a=r*(sectors+1)+i,b=a-sectors-1;indices.push(b-1,b,a,b-1,a,a-1);}
+/** Leaf sprays overlap the photographic crown from the lower boughs to the leader. */
+export function makeCrownCaps(crowns: Crown[], texture: T.Texture) {
+  const positions: number[] = [], uv: number[] = [], indices: number[] = [];
+  const tau = Math.PI * 2;
+  function bough(start: T.Vector3, end: T.Vector3, r0: number, r1: number) {
+    const axis = end.clone().sub(start).normalize();
+    const across = new T.Vector3(0,0,1).cross(axis).normalize();
+    const up = axis.clone().cross(across);
+    const base = positions.length / 3;
+    if (r0 < .02) {
+      for (const [point, radius] of [[start,r0],[end,r1]] as const) {
+        for (const sign of [-1,1]) {
+          const p = point.clone().addScaledVector(up, sign*radius);
+          positions.push(p.x,p.y,p.z); uv.push(.5,.025);
+        }
+      }
+      indices.push(base,base+1,base+2,base+1,base+3,base+2);
+      return;
+    }
+    for (const [point, radius] of [[start,r0],[end,r1]] as const) {
+      for (let i=0; i<5; i++) {
+        const t = i*tau/5;
+        const p = point.clone().addScaledVector(across, radius*Math.cos(t)).addScaledVector(up, radius*Math.sin(t));
+        positions.push(p.x,p.y,p.z); uv.push(.5,.025);
+      }
+    }
+    for (let i=0; i<5; i++) {
+      const a=base+i,b=base+(i+1)%5;
+      indices.push(a,b,b+5,a,b+5,a+5);
+    }
   }
-  const g=new T.BufferGeometry();
-  g.setAttribute('position',new T.Float32BufferAttribute(vertex,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-  g.setIndex(indices);g.computeVertexNormals();
-  const mat=new T.MeshLambertMaterial({map:texture,alphaTest:.37,side:T.DoubleSide});
-  const mesh=new T.InstancedMesh(g,mat,crowns.length),dummy=new T.Object3D();
-  mesh.name='Park upper crowns';mesh.receiveShadow=true;
-  crowns.forEach((p,i)=>{
-    dummy.position.set(p.x,p.h*.86,p.z);dummy.rotation.y=(i*2.39996)%(2*Math.PI);
-    dummy.scale.set(p.diameter*.5,p.h*.59,p.diameter*(.44+.07*(i%3)/2));
-    dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
-    mesh.setColorAt(i,new T.Color().setRGB(p.shade*.90,p.shade,p.shade*.87));
+  const fork = new T.Vector3(.016,.37,-.015);
+  bough(new T.Vector3(),fork,.046,.031);
+  bough(fork,new T.Vector3(-.04,.79,.02),.031,.008);
+  for (let level = 0; level < 4; level++) {
+    const count = [7, 9, 7, 4][level];
+    for (let branch = 0; branch < count; branch++) {
+      const seed = (salt: number) => hash(level, branch, salt);
+      const angle = tau * (branch + seed(3) * .55) / count + level * 2.40;
+      const dx = Math.cos(angle), dz = Math.sin(angle);
+      const sweep = (seed(5) - .5) * .25;
+      const rise = [.085, .10, .13, .12][level];
+      const length = [.76, .91, .77, .43][level] * (.85 + .20 * seed(6));
+      const start = [.43, .55, .66, .76][level] + .055 * seed(8);
+      const tile = Math.floor(seed(9) * 3);
+      const joint = new T.Vector3(dx*length*.24, start+.015, dz*length*.24);
+      bough(new T.Vector3(0,start-.12,0),joint,.013,.008);
+      bough(joint,new T.Vector3(dx*length*.77,start+rise*.9,dz*length*.77),.008,.002);
+      const base = positions.length / 3;
+      for (let row = 0; row < 3; row++) {
+        const t = row / 2;
+        const radius = level === 3 ? -.25 + length * 1.60 * t : .09 + length * t;
+        const y = start + rise * t + .05 * Math.sin(Math.PI * t);
+        const width = [.08, .34, .28][row] * (.8 + .32 * seed(11));
+        for (const side of [-1, 1]) {
+          const cross = width * side + sweep * t * t;
+          positions.push(dx * radius - dz * cross, y + side * width * (.09 + seed(4) * .24), dz * radius + dx * cross);
+          uv.push((tile + (side < 0 ? .004 : .996)) / 3, .099 + t * .897);
+        }
+      }
+      for (const offset of [0, 2]) {
+        const a = base + offset;
+        indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+      }
+    }
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const material = new T.MeshBasicMaterial({ map: texture, alphaTest: .38, side: T.DoubleSide });
+  const mesh = new T.InstancedMesh(geometry, material, crowns.length);
+  const transform = new T.Object3D();
+  mesh.name = 'Park upper crowns';
+  crowns.forEach((tree, i) => {
+    transform.position.set(tree.x, .08, tree.z);
+    transform.rotation.y = i * 2.39996;
+    transform.scale.set(tree.diameter * .5, tree.h, tree.diameter * (.44 + .035 * (i % 3)));
+    transform.updateMatrix();
+    mesh.setMatrixAt(i, transform.matrix);
+    mesh.setColorAt(i, new T.Color().setScalar(tree.shade));
   });
   return mesh;
 }

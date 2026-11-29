@@ -1,38 +1,41 @@
 """Bake the park crown from credited CC0 branches, and original theatre roof sheets."""
 from pathlib import Path
-from math import cos, sin, pi
-import random
 import numpy as np
-from PIL import Image, ImageEnhance
+from PIL import Image, ImageDraw, ImageEnhance
+from random import Random
+from math import cos, sin, pi
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "apps/web/public/scenery"
 
 
 def crown():
-    rng = random.Random(5487)
-    leaves = []
+    tile = 256
+    atlas = Image.new("RGBA", (tile * 3, tile))
+    rng = Random(34)
+    twigs = []
     for number in (10, 17, 30):
         with Image.open(ROOT / f"local/scenery-inputs/vegetation_tree_branch_{number}.png") as source:
-            item = source.convert("RGBA")
-            item = item.crop(item.getchannel("A").getbbox())
-            item.thumbnail((120, 120), Image.Resampling.LANCZOS)
-            leaves.append(item)
-    canopy = Image.new("RGBA", (256, 256))
-    for radius, count, scale, brightness in [(79, 24, .78, .72), (58, 29, .78, .83),
-                                              (36, 21, .70, .94), (13, 12, .74, 1.04)]:
-        for k in range(count):
-            angle = 2*pi*(k + rng.uniform(-.34,.34))/count
-            original = leaves[k % 3]
-            factor = scale * rng.uniform(.8, 1.12)
-            twig = original.resize((round(original.width*factor), round(original.height*factor)),
-                                   Image.Resampling.LANCZOS).rotate(rng.randrange(360), expand=True)
-            color = ImageEnhance.Brightness(twig.convert("RGB")).enhance(brightness)
-            twig = Image.merge("RGBA", (*color.split(), twig.getchannel("A")))
-            r = radius * rng.uniform(.87, 1.07)
-            at = (round(128+r*cos(angle)-twig.width/2), round(128+r*sin(angle)-twig.height/2))
-            canopy.alpha_composite(twig, at)
-    canopy.save(OUT/"park-crown.webp", quality=87, method=5)
+            twig = source.convert("RGBA")
+            twigs.append(twig.crop(twig.getchannel("A").getbbox()))
+    for i in range(3):
+        bunch = Image.new("RGBA", (tile, tile))
+        for j in range(32):
+            angle = j * 2.39996
+            radius = (j / 32) ** .55
+            x = 128 + 75 * radius * cos(angle)
+            y = 125 + 74 * radius * sin(angle)
+            twig = twigs[(i+j)%3].copy()
+            side = rng.randint(56, 90)
+            twig.thumbnail((side, side), Image.Resampling.LANCZOS)
+            twig = twig.rotate(rng.randrange(360), expand=True)
+            rgb = ImageEnhance.Brightness(twig.convert("RGB")).enhance(rng.uniform(.70,.90))
+            twig = Image.merge("RGBA", (*rgb.split(),twig.getchannel("A")))
+            bunch.alpha_composite(twig,(int(x-twig.width/2),int(y-twig.height/2)))
+        atlas.alpha_composite(bunch.resize((tile,232), Image.Resampling.LANCZOS),(i*tile,0))
+    ImageDraw.Draw(atlas).rectangle((0,240,767,255),fill=(91,83,60,255))
+    atlas.save(OUT / "park-branches.webp", quality=90, method=4)
+
 
 
 def opera():

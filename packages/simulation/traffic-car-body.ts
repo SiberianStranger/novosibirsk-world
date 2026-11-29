@@ -1,5 +1,6 @@
-import type { DrivePose } from './driving';
+import type { DrivePose, DrivingFrame } from './driving';
 import { sedan } from './car-ground';
+import { starterCar } from './car-physics';
 import { streetLevels } from '../world/street-levels';
 
 export interface TrafficCarFrame extends DrivePose {
@@ -24,6 +25,21 @@ export const trafficBodyCabin: [number, number][] = [
 export const trafficBodyRoof: [number, number][] = [
   [-0.83, 1.395], [-0.62, 1.468], [0.52, 1.468], [0.68, 1.405],
 ];
+
+export const starterShell: [number, number][] = [
+  [-2.15, 0.42], [-2.14, 0.72], [-1.96, 0.87], [-1.47, 0.9], [-1.16, 0.95],
+  [0.92, 0.95], [1.81, 0.86], [2.12, 0.76], [2.17, 0.48],
+];
+export const starterCabin: [number, number][] = [
+  [-1.54, 0.95], [-1.08, 1.27], [-0.68, 1.44], [0.39, 1.44], [0.67, 1.33], [1.19, 0.94],
+];
+export const starterRoof: [number, number][] = [
+  [-0.91, 1.4], [-0.65, 1.48], [0.4, 1.48], [0.58, 1.41],
+];
+export const starterCabinWidth = 1.49, starterRoofWidth = 1.43, starterUpperBevel = 0.035;
+
+export type RideCarFrame = TrafficCarFrame | (DrivingFrame & { active: boolean });
+export type VehicleDeck = 'bonnet' | 'roof';
 
 export function trafficBodyScale(index: number): [number, number, number] {
   const variant = index % 3;
@@ -50,6 +66,48 @@ function topAt(profile: [number, number][], low: number, high: number) {
     top = Math.max(top, h0 + (h1 - h0) * (a - z0) / (z1 - z0), h0 + (h1 - h0) * (b - z0) / (z1 - z0));
   }
   return top;
+}
+
+function starterHeight(pose: DrivingFrame, x: number, y: number, z: number) {
+  const { groundHeight, bodyHeave, bodyPitch, bodyRoll } = pose.telemetry;
+  const pivot = starterCar.centreHeight;
+  return groundHeight + bodyHeave + pivot + ((y - pivot) * Math.cos(bodyRoll) + x * Math.sin(bodyRoll)) *
+    Math.cos(bodyPitch) - z * Math.sin(bodyPitch);
+}
+
+function starterBodyTop(pose: DrivingFrame, x: number, z: number, radius: number) {
+  const p = toTrafficLocal(pose, x, z);
+  if (Math.abs(p.x) > sedan.bodyHalfWidth + radius || Math.abs(p.z) > sedan.bodyHalfLength + radius) return 0;
+  const top = (profile: [number, number][], width: number, bevel: number) => {
+    if (Math.abs(p.x) > width / 2 + bevel + radius) return 0;
+    const height = topAt(profile, p.z - radius - bevel, p.z + radius + bevel);
+    return height ? height + bevel : 0;
+  };
+  const hood = top(starterShell, sedan.bodyHalfWidth * 2, radius + Math.abs(p.x) >= 0.48 ? sedan.shellBevel : 0);
+  const roof = top(starterRoof, starterRoofWidth, starterUpperBevel);
+  const cabin = top(starterCabin, starterCabinWidth, starterUpperBevel);
+  return starterHeight(pose, p.x, Math.max(hood, roof, cabin, Math.abs(p.z) + radius >= 2.1 ? 0.80 : 0), p.z);
+}
+
+export function starterDeck(pose: DrivingFrame, x: number, z: number) {
+  const p = toTrafficLocal(pose, x, z);
+  if (Math.abs(p.x) <= 0.65 && p.z >= -0.61 && p.z <= 0.36)
+    return { deck: 'roof' as const, height: starterHeight(pose, p.x, 1.48 + starterUpperBevel, p.z) };
+  if (Math.abs(p.x) <= sedan.bodyHalfWidth - 0.04 && p.z >= 1.26 && p.z <= 2.10) {
+    // The boxed center is flush with the profile; the outer fenders are beveled.
+    const height = topAt(starterShell, p.z, p.z) + (Math.abs(p.x) > 0.48 ? sedan.shellBevel : 0);
+    return { deck: 'bonnet' as const, height: starterHeight(pose, p.x, height, p.z) };
+  }
+  return null;
+}
+
+export function rideBodyTop(pose: RideCarFrame, index: number, x: number, z: number, radius: number) {
+  const top = 'telemetry' in pose ? starterBodyTop(pose, x, z, radius) : trafficBodyTop(pose, index, x, z, radius);
+  return top || undefined;
+}
+
+export function rideDeck(pose: RideCarFrame, index: number, x: number, z: number) {
+  return 'telemetry' in pose ? starterDeck(pose, x, z) : trafficDeck(pose, index, x, z);
 }
 
 /** World height of the solid body under the character's horizontal capsule. */

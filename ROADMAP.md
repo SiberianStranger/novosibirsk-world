@@ -12,6 +12,10 @@ Version 0.4.0 covers 15.79 km² in 241 connected cells, including the central di
 | P5. Full territory and annual cycle | Planned | Verify the agreed territory and both shores of the reservoir, 100 models, all confirmed passenger options, and the transition through all four seasons |
 | P6. Full release | Planned | Complete final journeys on both platforms and target laptops. Verify offline installation, updates, migrations, and rollback |
 
+## Acceptance criteria for 0.4.1
+
+Drive both center-city loops and cross the former map boundary on Krasny Prospekt, Fabrichnaya Street and the Sverdlova Street footway. Exercise side contact between moving cars and reciprocal impacts with parked and scheduled buses. Verify cold and cached startup, recovery from a failed map request, map controls, jump and save restoration on the parked bonnet, the Opera House stairs, and the exposed facade surfaces in Chromium. Ship the same test manifest on Pages and inside the offline Windows archive. [Changes](CHANGELOG.md#041--connected-river-streets-and-reciprocal-vehicle-impacts)
+
 ## Acceptance criteria for 0.4.0
 
 The current map covers 241 cells and connects the metro exit to the continuous street surface. The checks below cover the new extent, updated art, and player and vehicle behavior.

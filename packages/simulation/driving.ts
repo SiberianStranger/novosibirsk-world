@@ -3,7 +3,8 @@ import {
   starterCar, suspension, tireForces, type DrivingDynamics, type DrivingSurface, type DrivingTelemetry,
 } from './car-physics';
 import { sampleCarGround, type CarGroundContact } from './car-ground';
-import { contactImpulse, type DrivingContactBody } from './planar-contact';
+import { attachContactBody, canAdvanceFootprint, contactImpulse, createVehicleContact, overlapContact,
+  separateFootprint, type DrivingContactBody } from './planar-contact';
 
 export { starterCar, steeringLock } from './car-physics';
 export type { DrivingSurface, DrivingTelemetry } from './car-physics';
@@ -67,7 +68,10 @@ export function createDriving(options: DrivingOptions) {
   let contact = groundAt(state);
   let telemetry = createDrivingTelemetry(state, ground, contact);
   let pendingImpact = 0;
-  const snapshot = () => ({ ...state, dynamics: { ...state.dynamics } });
+  let contactObstacles: readonly DrivingObstacle[] = [];
+  const snapshot = () => state.occupied
+    ? { ...state, dynamics: { ...state.dynamics } }
+    : { ...state, speed: 0, dynamics: initialDynamics() };
   const inverseMass = 1 / starterCar.mass, inverseInertia = 1 / starterCar.yawInertia;
   const contactBody: DrivingContactBody = {
     get x() { return state.x; },
@@ -76,8 +80,15 @@ export function createDriving(options: DrivingOptions) {
     get velocityZ() { return state.speed * Math.cos(state.yaw) - state.dynamics.lateralSpeed * Math.sin(state.yaw); },
     get yawRate() { return state.dynamics.yawRate; },
     inverseMass, inverseInertia, restitution: 0.2,
+    translate(x, z) {
+      const next = { x: state.x + x, z: state.z + z, yaw: state.yaw };
+      const groundContact = groundAt(next);
+      if (!motionPoseOpen(next, contactObstacles, groundContact)) return false;
+      Object.assign(state, next);
+      contact = groundContact;
+      return true;
+    },
     applyImpulse(impulseX, impulseZ, pointX, pointZ, incoming = 0) {
-      if (!state.occupied) return;
       const s = Math.sin(state.yaw), c = Math.cos(state.yaw);
       const forward = (impulseX * s + impulseZ * c) * inverseMass;
       const side = (impulseX * c - impulseZ * s) * inverseMass;
@@ -100,6 +111,13 @@ export function createDriving(options: DrivingOptions) {
     return bodyOffsets.every((offset) => open(discAt(pose, offset), obstacles)) && !(terrain ?? groundAt(pose)).obstacle;
   }
 
+  function motionPoseOpen(pose: DrivePose, obstacles: readonly DrivingObstacle[], terrain?: CarGroundContact) {
+    const footprint = vehicleFootprint(pose);
+    return footprint.every((disc) => !isBlocked(disc.x, disc.z, disc.radius)) &&
+      !(terrain ?? groundAt(pose)).obstacle &&
+      canAdvanceFootprint(vehicleFootprint(state), footprint, obstacles, contactBody);
+  }
+
   function restore(value: DrivingSnapshot, obstacles: readonly DrivingObstacle[] = []) {
     if (!value || value.vehicleId !== options.vehicle.vehicleId || typeof value.occupied !== 'boolean' ||
         ![value.x, value.z, value.yaw, value.speed].every(Number.isFinite) ||
@@ -113,11 +131,13 @@ export function createDriving(options: DrivingOptions) {
     contact = terrain;
     telemetry = createDrivingTelemetry(state, ground, contact);
     pendingImpact = 0;
+    contactObstacles = [];
     return true;
   }
 
   function enter(person: DrivePoint, vehicleId = state.vehicleId) {
-    if (state.occupied || vehicleId !== state.vehicleId || !Number.isFinite(person.x) || !Number.isFinite(person.z)) return false;
+    if (state.occupied || Math.hypot(state.speed, state.dynamics.lateralSpeed) > 0.45 ||
+        vehicleId !== state.vehicleId || !Number.isFinite(person.x) || !Number.isFinite(person.z)) return false;
     const dx = person.x - state.x, dz = person.z - state.z;
     const lateral = dx * Math.cos(state.yaw) - dz * Math.sin(state.yaw);
     const longitudinal = dx * Math.sin(state.yaw) + dz * Math.cos(state.yaw);
@@ -199,33 +219,35 @@ export function createDriving(options: DrivingOptions) {
     const sweeps = Math.min(10, Math.ceil(Math.log2(travel / 0.00035)));
     for (let iteration = 0; iteration < sweeps; iteration++) {
       const mid = (low + high) / 2;
-      if (validPose(at(mid), obstacles)) low = mid;
+      if (motionPoseOpen(at(mid), obstacles)) low = mid;
       else high = mid;
     }
     const pose = at(low), contact = at(high);
     let impact = 0;
+    const hitBodies = new Set<DrivingContactBody>();
     function applyContact(point: DrivePoint, normal: DrivePoint, body?: DrivingContactBody) {
+      if (body && hitBodies.has(body)) return;
       const impulse = contactImpulse({ ...pose, velocityX: vx, velocityZ: vz, yawRate, inverseMass, inverseInertia },
         body, point, normal, body ? Math.min(0.2, body.restitution) : 0.23, body ? 0.30 : 0.28);
       if (!impulse) return;
       vx += impulse.x * inverseMass;
       vz += impulse.z * inverseMass;
       yawRate += ((point.z - pose.z) * impulse.x - (point.x - pose.x) * impulse.z) * inverseInertia;
-      body?.applyImpulse(-impulse.x, -impulse.z, point.x, point.z, impulse.incoming);
+      if (body) {
+        hitBodies.add(body);
+        body.applyImpulse(-impulse.x, -impulse.z, point.x, point.z, impulse.incoming);
+      }
       impact = Math.max(impact, impulse.incoming);
     }
     for (const offset of bodyOffsets) {
       const disc = discAt(contact, offset);
-      const other = obstacles.find((obstacle) => overlaps(disc, obstacle));
-      let normal: DrivePoint | null = null;
-      if (other) {
-        const dx = disc.x - other.x, dz = disc.z - other.z, length = Math.hypot(dx, dz);
-        if (length > 1e-8) normal = { x: dx / length, z: dz / length };
-      }
+      const before = discAt(state, offset);
+      const hit = overlapContact([disc], obstacles, contactBody, [before]);
+      let normal: DrivePoint | null = hit?.normal ?? null;
       if (!normal && isBlocked(disc.x, disc.z, disc.radius)) normal = staticNormal(disc, discAt(state, offset));
       if (!normal) continue;
       const point = { x: disc.x - normal.x * disc.radius, z: disc.z - normal.z * disc.radius };
-      applyContact(point, normal, other?.body);
+      applyContact(point, normal, hit?.other.body);
     }
     const obstruction = groundAt(contact).obstacle;
     if (obstruction) {
@@ -235,22 +257,25 @@ export function createDriving(options: DrivingOptions) {
     const remaining = (1 - low) * quantum;
     const slide = { x: pose.x + vx * remaining, z: pose.z + vz * remaining, yaw: angle(pose.yaw + yawRate * remaining) };
     const slideTerrain = groundAt(slide);
-    return validPose(slide, obstacles, slideTerrain) ? { pose: slide, terrain: slideTerrain, vx, vz, yawRate, impact }
+    return motionPoseOpen(slide, obstacles, slideTerrain) ? { pose: slide, terrain: slideTerrain, vx, vz, yawRate, impact }
       : { pose, terrain: groundAt(pose), vx, vz, yawRate, impact };
   }
 
   function step(dt: number, input: DriveInput, obstacles: readonly DrivingObstacle[] = []) {
-    if (!state.occupied || !Number.isFinite(dt) || dt <= 0) return snapshot();
-    const controls = {
+    if (!Number.isFinite(dt) || dt <= 0) return snapshot();
+    contactObstacles = obstacles;
+    const dyn = state.dynamics;
+    if (!state.occupied && state.speed === 0 && dyn.lateralSpeed === 0 && dyn.yawRate === 0 && pendingImpact === 0) return snapshot();
+    const controls = state.occupied ? {
       throttle: clamp(input.throttle, -1, 1), steer: clamp(input.steer, -1, 1),
       brake: clamp(input.brake, 0, 1), handbrake: clamp(input.handbrake ?? 0, 0, 1),
-    };
-    const dyn = state.dynamics;
+    } : { throttle: 0, steer: 0, brake: 1, handbrake: 1 };
     telemetry.impact = pendingImpact;
     pendingImpact = 0;
     dyn.remainder += Math.min(dt, 0.25);
     while (dyn.remainder + 1e-10 >= quantum) {
       dyn.remainder = Math.max(0, dyn.remainder - quantum);
+      separateFootprint(contactBody, () => vehicleFootprint(state), obstacles);
       const lastSteering = dyn.steeringAngle;
       const forces = tireForces(state, controls, ground, contact, telemetry);
       const freeForward = state.speed + forces.forward * quantum;
@@ -272,7 +297,7 @@ export function createDriving(options: DrivingOptions) {
       let impact = 0;
       const moving = vx !== 0 || vz !== 0 || yawRate !== 0;
       let terrain = moving || Math.abs(dyn.steeringAngle - lastSteering) > 1e-6 ? groundAt(pose) : contact;
-      if (moving && !validPose(pose, obstacles, terrain)) {
+      if (moving && !motionPoseOpen(pose, obstacles, terrain)) {
         const beforeX = vx, beforeZ = vz;
         ({ pose, terrain, vx, vz, yawRate, impact } = resolveContact(pose, vx, vz, yawRate, obstacles));
         if (impact > 0.85) {
@@ -302,8 +327,8 @@ export function createDriving(options: DrivingOptions) {
 
   return {
     snapshot, enter, exit, step, restore,
-    obstacles: (): DrivingObstacle[] => vehicleFootprint(state).map((disc) => state.occupied
-      ? { ...disc, yieldMargin: 0.75, body: contactBody } : disc),
+    obstacles: (): DrivingObstacle[] => attachContactBody(vehicleFootprint(state).map((disc) =>
+      ({ ...disc, ...(state.occupied ? { yieldMargin: 0.75 } : {}) })), contactBody),
     telemetry: (): Readonly<DrivingTelemetry> => telemetry,
     frame: (): DrivingFrame => ({ ...snapshot(), telemetry }),
   };
@@ -339,18 +364,23 @@ export function junctionSignal(elapsed: number, phase: 0 | 1): SignalAspect {
 }
 export const junctionGreen = (elapsed: number, phase: 0 | 1) => junctionSignal(elapsed, phase) === 'green';
 
-export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: readonly DrivePose[] = []) {
+export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: readonly DrivePose[] = [],
+  terrainBlocked: DrivingOptions['isBlocked'] = () => false) {
   const trafficQuantum = 1 / 60;
   const acceleration = 1.8, braking = 4.2;
   const mass = 1350, inertia = 2490;
   const speedLookahead = [0, 5, 12, 22];
-  const parkedFootprints = parked.flatMap(vehicleFootprint);
+  const stationary = { x: 0, z: 0, yaw: 0 };
+  const parkedPoses = parked.map((pose) => ({ ...pose }));
+  const parkedContacts = parkedPoses.map((pose) => createVehicleContact(pose, vehicleFootprint, terrainBlocked, mass, inertia, 0.15));
+  const parkedFootprints = parkedContacts.map((contact) => contact.obstacles());
   const rest = { offsetX: 0, offsetZ: 0, sideX: 0, sideZ: 0, offsetYaw: 0, yawRate: 0, pitch: 0, roll: 0, pitchRate: 0, rollRate: 0 };
   const cars = seeds.map((seed) => {
     const pose = seed.path.at(seed.distance);
     return { ...seed, speed: clamp(seed.speed ?? 0, 0, seed.cruise), returnAt: 0, active: true, ...pose, laneYaw: pose.yaw, ...rest };
   });
-  const bodies = cars.map((car): DrivingContactBody => ({
+  const localObstacles: (readonly DrivingObstacle[])[] = cars.map(() => []);
+  const bodies = cars.map((car, index): DrivingContactBody => ({
     get x() { return car.x; },
     get z() { return car.z; },
     get velocityX() { return Math.sin(car.laneYaw) * car.speed + car.sideX; },
@@ -359,6 +389,17 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
     inverseMass: 1 / mass,
     inverseInertia: 1 / inertia,
     restitution: 0.15,
+    translate(x, z) {
+      const next = { x: car.x + x, z: car.z + z, yaw: car.yaw };
+      const footprint = vehicleFootprint(next);
+      if (Math.abs(car.offsetX + x) > 2.2 || Math.abs(car.offsetZ + z) > 2.2 ||
+          footprint.some((disc) => terrainBlocked(disc.x, disc.z, disc.radius)) ||
+          !canAdvanceFootprint(vehicleFootprint(car), footprint, localObstacles[index], bodies[index])) return false;
+      Object.assign(car, next);
+      car.offsetX += x;
+      car.offsetZ += z;
+      return true;
+    },
     applyImpulse(impulseX, impulseZ, pointX, pointZ) {
       const dx = impulseX / mass, dz = impulseZ / mass;
       const s = Math.sin(car.laneYaw), c = Math.cos(car.laneYaw);
@@ -372,7 +413,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
     },
   }));
   const trafficFootprint = (pose: DrivePose, trafficIndex: number) =>
-    vehicleFootprint(pose).map(disc => ({ ...disc, trafficIndex, body: bodies[trafficIndex] }));
+    attachContactBody(vehicleFootprint(pose).map((disc) => ({ ...disc, trafficIndex })), bodies[trafficIndex]);
   const footprints = cars.map(trafficFootprint);
   const pedestrianSeenAt = cars.map(() => -Infinity);
   const stopLine = (crossing: TrafficCrossing) => crossing.stop ?? crossing.distance - 5;
@@ -383,14 +424,14 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
   function reseat(external: readonly DrivingObstacle[]) {
     cars.forEach((car, index) => {
       if (!footprints[index].some((disc) => external.some((obstacle) => overlaps(disc, obstacle)))) return;
-      const other = [...external, ...parkedFootprints, ...footprints.flatMap((body, i) => i === index ? [] : body)];
+      const other = [...external, ...parkedFootprints.flat(), ...footprints.flatMap((body, i) => i === index ? [] : body)];
       for (let offset = 5; offset < car.path.length; offset += 5) {
         const distance = (car.distance + offset) % car.path.length;
         const pose = car.path.at(distance);
-        const footprint = trafficFootprint(pose, index);
+        const footprint = vehicleFootprint(pose);
         if (footprint.some((disc) => other.some((obstacle) => overlaps(disc, obstacle)))) continue;
         Object.assign(car, pose, rest, { distance, speed: 0, laneYaw: pose.yaw });
-        footprints[index] = footprint;
+        footprints[index] = trafficFootprint(car, index);
         break;
       }
     });
@@ -398,11 +439,22 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
 
   function step(dt: number, external: readonly DrivingObstacle[] = []) {
     if (!Number.isFinite(dt) || dt <= 0) return;
-    const fixed = [...external, ...parkedFootprints];
+    let fixed = [...external, ...parkedFootprints.flat()];
     remainder += Math.min(dt, 0.25);
     while (remainder + 1e-10 >= trafficQuantum) {
       remainder = Math.max(0, remainder - trafficQuantum);
       elapsed += trafficQuantum;
+      let parkingMoved = false;
+      parkedContacts.forEach((contact, index) => {
+        if (!contact.moving()) return;
+        const current = parkedPoses[index];
+        const nearby = [...external, ...footprints.flat(), ...parkedFootprints.flat()].filter((disc) =>
+          disc.body !== contact.body && Math.abs(disc.x - current.x) < 13 && Math.abs(disc.z - current.z) < 13);
+        contact.move(stationary, trafficQuantum, nearby, undefined, 7.5);
+        parkedFootprints[index] = contact.obstacles();
+        parkingMoved = true;
+      });
+      if (parkingMoved) fixed = [...external, ...parkedFootprints.flat()];
       cars.forEach((car, index) => {
         const { path, distance } = car;
         if (!car.active && elapsed < car.returnAt) return;
@@ -424,15 +476,13 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
           if (i !== index && other.active && Math.abs(other.x - origin.x) < range && Math.abs(other.z - origin.z) < range)
             nearby.push(...footprints[i]);
         }
+        localObstacles[index] = nearby;
+        const body = bodies[index];
+        if (car.active) separateFootprint(body, () => vehicleFootprint(car), nearby);
         const isClear = (pose: DrivePose) => {
-          if (!nearby.length) return true;
-          return vehicleFootprint(pose).every((disc, i) => !nearby.some((obstacle) => {
-            if (!overlaps(disc, obstacle)) return false;
-            const before = footprints[index][i];
-            return !before || !overlaps(before, obstacle) ||
-              Math.hypot(disc.x - obstacle.x, disc.z - obstacle.z) <=
-              Math.hypot(before.x - obstacle.x, before.z - obstacle.z);
-          }));
+          const next = vehicleFootprint(pose);
+          return car.active ? canAdvanceFootprint(footprints[index], next, nearby, body)
+            : next.every((disc) => !nearby.some((obstacle) => overlaps(disc, obstacle)));
         };
         if (!car.active) {
           if (isClear(origin) && isClear(path.at(Math.min(4, path.length)))) {
@@ -480,7 +530,8 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
             const clear = crossing.clear;
             // Reserve receiving space past the intersection. A leader in the
             // box itself may continue draining with this approach's green.
-            const stationary = nearby.filter((body) => !body.body && body.trafficIndex === undefined);
+            const stationary = nearby.filter(({ body, trafficIndex }) =>
+              trafficIndex === undefined && (!body || Math.hypot(body.velocityX, body.velocityZ) < 0.1));
             for (let probe = line + 1; !blocked && stationary.length && probe <= clear; probe += 1) {
               blocked = vehicleFootprint(path.at(probe)).some((disc) => stationary.some((body) => overlaps(disc, body)));
             }
@@ -520,25 +571,22 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         car.rollRate += (-72 * car.roll - 12 * car.rollRate) * h;
         car.pitch = clamp(car.pitch + car.pitchRate * h, -0.25, 0.25);
         car.roll = clamp(car.roll + car.rollRate * h, -0.25, 0.25);
-        if (!isClear(pose)) {
-          const body = bodies[index];
-          for (const disc of vehicleFootprint(pose)) {
-            const other = nearby.find((obstacle) => obstacle.body && obstacle.trafficIndex === undefined && overlaps(disc, obstacle));
-            if (!other?.body) continue;
-            const dx = disc.x - other.x, dz = disc.z - other.z, length = Math.hypot(dx, dz);
-            if (length < 1e-8) continue;
-            const normal = { x: dx / length, z: dz / length };
-            const point = { x: disc.x - normal.x * disc.radius, z: disc.z - normal.z * disc.radius };
+        const diverged = Math.abs(offsetX) + Math.abs(offsetZ) + Math.abs(offsetYaw) > 1e-6;
+        if (!isClear(pose) || (diverged && vehicleFootprint(pose).some((disc) => terrainBlocked(disc.x, disc.z, disc.radius)))) {
+          const hit = overlapContact(vehicleFootprint(pose), nearby, body, footprints[index]);
+          if (hit?.other.body) {
+            const other = hit.other.body;
             const impulse = contactImpulse({
               ...car, velocityX: Math.sin(car.laneYaw) * speed + sideX,
               velocityZ: Math.cos(car.laneYaw) * speed + sideZ, yawRate,
               inverseMass: body.inverseMass, inverseInertia: body.inverseInertia,
-            }, other.body, point, normal, Math.min(body.restitution, other.body.restitution), 0.30);
-            if (!impulse) continue;
-            Object.assign(car, { speed, sideX, sideZ, yawRate });
-            body.applyImpulse(impulse.x, impulse.z, point.x, point.z, impulse.incoming);
-            other.body.applyImpulse(-impulse.x, -impulse.z, point.x, point.z, impulse.incoming);
-            return;
+            }, other, hit.point, hit.normal, Math.min(body.restitution, other.restitution), 0.30);
+            if (impulse) {
+              Object.assign(car, { speed, sideX, sideZ, yawRate });
+              body.applyImpulse(impulse.x, impulse.z, hit.point.x, hit.point.z, impulse.incoming);
+              other.applyImpulse(-impulse.x, -impulse.z, hit.point.x, hit.point.z, impulse.incoming);
+              return;
+            }
           }
           car.speed = 0;
           car.sideX *= -0.14;
@@ -563,6 +611,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
     isGreen: (phase: 0 | 1) => junctionGreen(elapsed, phase),
     aspect: (phase: 0 | 1) => junctionSignal(elapsed, phase),
     states: () => cars.map(({ x, z, yaw, pitch, roll, speed, active }) => ({ x, z, yaw, pitch, roll, speed, active })),
-    obstacles: () => [...footprints.flat(), ...parkedFootprints],
+    parkedStates: () => parkedPoses.map((pose) => ({ ...pose })),
+    obstacles: () => [...footprints.flat(), ...parkedFootprints.flat()],
   };
 }

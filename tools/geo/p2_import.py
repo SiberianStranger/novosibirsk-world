@@ -317,6 +317,8 @@ def building_record(identifier, kind, t, rings):
     if base is None:
         base = (number(t.get("building:min_level")) or 0) * 3.2
     result.update(rings=rings, height=round(height, 2), levels=levels, baseHeight=round(min(base, height-0.1), 2), heightSource=source)
+    if t.get("building:part") not in (None, "no"):
+        result["part"] = True
     return result
 
 

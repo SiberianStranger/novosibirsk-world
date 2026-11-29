@@ -1,9 +1,9 @@
 import './style.css';
-import { DrivingStreetLabel } from './driving-street';
+import { StreetLabel, leninSquare } from './driving-street';
 import { readSurvey } from '../../../packages/world/survey';
 import { StreetMap, WORLD_RELEASE, goal, type Square, type Point } from '../../../packages/world/area';
 import { loadStreamedSquare, type DistrictDestination } from '../../../packages/world/streamed-square';
-import { CAMERA_DISTANCE, spawnWalker, angle, jumpHeight, type Walker } from '../../../packages/simulation/walk';
+import { CAMERA_DISTANCE, spawnWalker, angle, jumpHeight, walkerFeetHeight, type Walker } from '../../../packages/simulation/walk';
 import { createCitySession, type DrivingRoad } from '../../../packages/simulation/city-session';
 import type { PassengerNetwork } from '../../../packages/simulation/passenger';
 import {
@@ -17,8 +17,9 @@ import {
 } from '../../../packages/simulation/save';
 import { StreetAudio } from '../../../packages/simulation/street-audio';
 import { createSquare } from '../../../packages/render/square';
-import { paintMap, paintInteriorMap, places, names, type MapMarker } from './atlas';
+import { paintMap, paintInteriorMap, prepareAtlas, places, names, type MapMarker } from './atlas';
 import { strings } from './strings';
+import { allowLoadingPaint, createLoadingMonitor, type LoadCounts, type LoadStage } from './loading';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('world'),
@@ -27,6 +28,10 @@ const labEnabled = new URLSearchParams(location.search).has('lab');
 type Phase = 'loading' | 'title' | 'walk' | 'pause' | 'error';
 let phase: Phase = 'loading',
   overlay: 'atlas' | 'credits' | null = null;
+let loadStage: LoadStage = 'startup';
+let loadCounts: LoadCounts = {};
+let loadFailure: 'loadError' | 'loadStalled' | 'loadWebGL' = 'loadError';
+let loadingMonitor: ReturnType<typeof createLoadingMonitor> | undefined;
 let locale: SaveLocale = 'ru',
   languageChosen = false,
   enabled = true,
@@ -69,6 +74,7 @@ let saveQueue = Promise.resolve();
 let selected: string | null = null,
   arrived = false,
   lastMap = 0,
+  lastAtlasFrame = 0,
   lastFrame = 0,
   accumulator = 0,
   lastAutosave = 0;
@@ -88,6 +94,7 @@ let noticeTimer = 0,
 let streetTrafficProximity = 0;
 let atlasZoom = 1,
   minimapZoom = 1;
+let atlasMarkers: MapMarker[] = [];
 let displayedLocation = '',
   locationUntil = 0,
   atlasStopsKey = '',
@@ -95,10 +102,12 @@ let displayedLocation = '',
 const tickLength = 1 / 60;
 const coarse = matchMedia('(pointer: coarse)').matches;
 function label(id: string, value: string) {
-  $(id).textContent = value;
+  const element = $(id);
+  if (element.textContent !== value) element.textContent = value;
 }
 function show(id: string, on: boolean) {
-  $(id).hidden = !on;
+  const element = $(id);
+  if (element.hidden === on) element.hidden = !on;
 }
 function feedback(message: string) {
   label('notice', message);
@@ -142,7 +151,8 @@ function renderUi() {
   document.documentElement.lang = locale;
   document.body.classList.toggle('paused', phase === 'pause');
   document.body.classList.toggle('map-open', overlay === 'atlas');
-  show('sheet', phase !== 'walk' && !overlay);
+  show('sheet', (phase === 'title' || phase === 'pause') && !overlay);
+  renderLoading();
   show('hud', phase === 'walk');
   show('atlas', overlay === 'atlas');
   show('credits', overlay === 'credits');
@@ -196,7 +206,6 @@ function renderUi() {
   label('sprint', l.sprint);
   $('map-zoom-in').setAttribute('aria-label', l.zoomIn);
   $('map-zoom-out').setAttribute('aria-label', l.zoomOut);
-  if (phase === 'loading') status(l.loading);
   if (pending) {
     label(
       'preview',
@@ -207,11 +216,41 @@ function renderUi() {
       ].join('\n'),
     );
   }
-  if (phase === 'error') status(l.failure);
   controls();
   if (actor) {
     refreshMap();
     refreshMovement();
+  }
+}
+
+function renderLoading() {
+  const error = phase === 'error';
+  const active = phase === 'loading' || error;
+  show('loading-screen', active);
+  if (!active) return;
+  const l = t();
+  label('loading-title', l.loading);
+  label('loading-stage', l.loadStage[loadStage]);
+  label('loading-counts', (Object.keys(loadCounts) as (keyof LoadCounts)[]).map((kind) => {
+    const { loaded, total } = loadCounts[kind]!;
+    return `${l.loadCount[kind]} ${loaded}/${total}`;
+  }).join('  ·  '));
+  label('loading-hint', l.loadHint);
+  label('loading-error', l[loadFailure]);
+  label('loading-retry', l.retry);
+  show('loading-error', error);
+  show('loading-retry', error);
+  show('loading-bar', !error);
+  const bar = $<HTMLProgressElement>('loading-bar');
+  const { textures, models } = loadCounts;
+  const selected = loadCounts.packages ?? loadCounts.records ?? (textures && models && {
+    loaded: textures.loaded + models.loaded, total: textures.total + models.total,
+  });
+  if (selected) {
+    bar.max = selected.total;
+    bar.value = selected.loaded;
+  } else {
+    bar.removeAttribute('value');
   }
 }
 function renderMapTransparency() {
@@ -286,25 +325,30 @@ function mapMarkers(): MapMarker[] {
     ...districtDestinations.map((place) => ({ id: place.id, label: place[locale], point: place.position })),
   ];
 }
-function refreshMap() {
+type CityActivity = ReturnType<typeof city.activity>;
+function drawMap(activity: CityActivity, markers: readonly MapMarker[]) {
+  const wide = overlay === 'atlas';
+  const element = $<HTMLCanvasElement>(wide ? 'bigmap' : 'minimap');
+  const zoom = wide ? atlasZoom : minimapZoom;
+  if (activity.passenger.scene !== 'street') paintInteriorMap(element, activity.passenger, zoom);
+  else {
+    const pose = activity.passenger.vehiclePose ?? actor;
+    paintMap(element, city.surfaceAt(pose).data, pose, wide, selected, zoom, markers);
+  }
+}
+function refreshMap(paint = true) {
   const wide = overlay === 'atlas';
   const markers = mapMarkers();
   const activity = city.activity(actor);
   if (wide || (phase === 'walk' && !overlay)) {
     if (wide) {
+      atlasMarkers = markers;
       renderAtlasStops(markers);
       const l = t(), { mode } = activity.passenger.state;
       label('atlas-eyebrow', mode === 'bus' ? l.busInterior
         : mode === 'metro' ? l.metroInterior : activity.pocket ? l.krasnyi : l.walk);
     }
-    const element = $<HTMLCanvasElement>(wide ? 'bigmap' : 'minimap');
-    const zoom = wide ? atlasZoom : minimapZoom;
-    if (activity.passenger.scene !== 'street') paintInteriorMap(element, activity.passenger, zoom);
-    else {
-      const pose = activity.passenger.vehiclePose ?? actor;
-      const activeMap = city.surfaceAt(pose);
-      paintMap(element, activeMap.data, pose, wide, selected, zoom, markers);
-    }
+    if (paint) drawMap(activity, markers);
   }
   const target = markers.find((marker) => marker.id === selected);
   show('target', !!target);
@@ -318,7 +362,7 @@ function refreshMap() {
     feedback(t().reached + '. ' + target.label);
   }
 }
-const streetLabel = new DrivingStreetLabel();
+const streetLabel = new StreetLabel();
 function refreshMovement() {
   const l = t(), activity = city.activity(actor);
   const { driving, passenger } = activity;
@@ -332,19 +376,20 @@ function refreshMovement() {
   label('reverse', l.reverse);
   label('brake', l.brake);
   show('walk-controls', !driving.occupied && passenger.scene === 'street');
-  const roadName = driving.occupied ? streetLabel.update(city.surfaceAt(actor).data.roads, actor.x, actor.z, performance.now()) : '';
-  if (!driving.occupied) streetLabel.reset();
-  const location = roadName || (activity.pocket || (passenger.scene === 'station' && passenger.state.station === 1)
-    ? l.krasnyi : l.location);
+  const locationKey = passenger.scene === 'street'
+    ? streetLabel.update(city.surfaceAt(actor).data, actor.x, actor.z, performance.now()) : '';
+  if (passenger.scene !== 'street') streetLabel.reset();
+  const location = activity.pocket || (passenger.scene === 'station' && passenger.state.station === 1) ? l.krasnyi
+    : passenger.scene === 'station' || locationKey === leninSquare ? l.location : locationKey;
   if (phase === 'walk' && displayedLocation !== location) {
     displayedLocation = location;
     locationUntil = performance.now() + 2800;
     label('location-name', location);
-    show('location-title', true);
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+    show('location-title', !!location);
+    if (location && !matchMedia('(prefers-reduced-motion: reduce)').matches)
       $('location-name').animate([{ opacity: 0 }, { opacity: 1 }], 350);
   }
-  show('location-title', performance.now() < locationUntil);
+  show('location-title', !!location && performance.now() < locationUntil);
   show('speedometer', driving.occupied);
   if (driving.occupied) {
     const kmh = Math.round(3.6 * Math.hypot(driving.speed, driving.dynamics?.lateralSpeed ?? 0));
@@ -488,6 +533,7 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
     cameraPitch: s.cameraPitch,
     cameraDistance: s.cameraDistance,
     jumpElapsed: s.jumpElapsed,
+    ...(s.flightBase === undefined ? {} : { flightBase: s.flightBase }),
     ...(s.jumpOrigin === undefined ? {} : { jumpOrigin: s.jumpOrigin }),
     ...(s.dropping ? { dropping: true as const } : {}),
     sprintRemaining: s.sprintRemaining,
@@ -887,7 +933,7 @@ function frame(time: number) {
       inVehicle || passengerZone!=='street', streetTrafficProximity, vehicleSound, vehicleImpact);
     if (time - lastMap > 125) {
       lastMap = time;
-      refreshMap();
+      refreshMap(overlay !== 'atlas');
       refreshMovement();
     }
     if (time - lastAutosave > 15000) {
@@ -896,7 +942,12 @@ function frame(time: number) {
     }
   }
   if (playing || redraw) {
-    view.draw(actor, speed, playing ? dt : 0, phase === 'title', city.activity(actor));
+    const activity = city.activity(actor);
+    view.draw(actor, speed, playing ? dt : 0, phase === 'title', activity);
+    if (overlay === 'atlas' && time - lastAtlasFrame >= 32) {
+      lastAtlasFrame = time;
+      drawMap(activity, atlasMarkers);
+    }
     redraw = false;
   }
 }
@@ -904,32 +955,55 @@ window.addEventListener('resize', () => (redraw = true));
 canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
   if (phase === 'walk') pause();
+  loadStage = 'firstFrame';
+  loadCounts = {};
+  loadFailure = 'loadWebGL';
+  loadingMonitor?.cancel(new Error('WebGL context lost'));
   phase = 'error';
   pending = null;
   renderUi();
 });
 async function boot() {
+  document.documentElement.dataset.bootStarted = 'true';
+  const monitor = createLoadingMonitor((stage, counts) => {
+    loadStage = stage;
+    loadCounts = counts;
+    renderLoading();
+  });
+  loadingMonitor = monitor;
+  monitor.update('startup');
   renderUi();
   try {
+    await allowLoadingPaint();
+    monitor.update('district');
     const worldUrl = (file: string) => new URL(import.meta.env.BASE_URL + 'world/' + file, location.href);
     const read = async <T,>(url: URL): Promise<T> => {
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: monitor.signal });
       if (!response.ok) throw new Error(`World HTTP ${response.status} for ${url.pathname}`);
       return response.json();
     };
     const districtUrl = worldUrl('p2/manifest.json'), transitUrl = worldUrl('p3/manifest.json');
-    const [district, transit] = await Promise.all([
-      loadStreamedSquare(districtUrl),
+    const [district, transit] = await monitor.wait(Promise.all([
+      loadStreamedSquare(districtUrl, {
+        signal: monitor.signal, onPackages: (loaded, total) => monitor.update('district', 'packages', loaded, total),
+      }),
       read<{ schemaVersion: number; transit: string; streetPockets: { id: string; url: string }[] }>(transitUrl),
-    ]);
+    ]));
     const pocketEntry = transit.streetPockets.find((item) => item.id === 'metro-krasnyi-6');
     if (transit.schemaVersion !== 1 || !pocketEntry) throw new Error('Transit manifest schema');
-    const [network, pocketData, roads] = await Promise.all([
-      read<PassengerNetwork & { schemaVersion: number }>(new URL(transit.transit, transitUrl)),
-      read<Square>(new URL(pocketEntry.url, transitUrl)),
+    const transitFiles = district.runtimeRoads ? 2 : 3;
+    let transitLoaded = 0;
+    monitor.update('transit', 'records', transitLoaded, transitFiles);
+    const transitFile = <T,>(file: Promise<T>) => file.then((value) => {
+      monitor.update('transit', 'records', ++transitLoaded, transitFiles);
+      return value;
+    });
+    const [network, pocketData, roads] = await monitor.wait(Promise.all([
+      transitFile(read<PassengerNetwork & { schemaVersion: number }>(new URL(transit.transit, transitUrl))),
+      transitFile(read<Square>(new URL(pocketEntry.url, transitUrl))),
       district.runtimeRoads ? Promise.resolve({ schemaVersion: 1, edges: district.runtimeRoads }) :
-        read<{ schemaVersion: number; edges: DrivingRoad[] }>(new URL(district.manifest.driving, districtUrl)),
-    ]);
+        transitFile(read<{ schemaVersion: number; edges: DrivingRoad[] }>(new URL(district.manifest.driving, districtUrl))),
+    ]));
     if (network.schemaVersion !== 1 || pocketData.schemaVersion !== 1 || roads.schemaVersion !== 1)
       throw new Error('World activity schema');
     const starter = (district.manifest as typeof district.manifest & {
@@ -937,18 +1011,26 @@ async function boot() {
     }).starterCar;
     if (!starter?.id || starter.position.length !== 2 || !starter.position.every(Number.isFinite) ||
         !Number.isFinite(starter.headingDeg)) throw new Error('Starter vehicle pose');
+    monitor.update('assemble');
+    await allowLoadingPaint();
     const pocket = new StreetMap(pocketData);
     city = createCitySession(district, pocket, network, starter, roads.edges);
     districtDestinations = district.manifest.destinations ?? [];
     actor = spawnWalker(district.streetMap);
     const survey = readSurvey(new URLSearchParams(location.search), district.world.bounds);
-    const [scene, slot] = await Promise.all([
-      createSquare(canvas, district.streetMap, survey, { district, pocket, network }),
-      survey ? null : loadSlot(WORLD_RELEASE, (save) => Boolean(city.prepare(save))).catch(() => null),
-    ]);
+    const slotTask = survey ? Promise.resolve(null) :
+      loadSlot(WORLD_RELEASE, (save) => Boolean(city.prepare(save))).catch(() => null);
+    const scene = await monitor.wait(createSquare(canvas, district.streetMap, survey, { district, pocket, network,
+      onAssets: (kind, loaded, total) => monitor.update('assets', kind, loaded, total),
+    }));
+    if (!survey) monitor.update('savedSlot');
+    const slot = await monitor.wait(slotTask);
     cached = slot;
     if (slot && !languageChosen) locale = slot.locale;
     view = scene;
+    monitor.update('firstFrame');
+    await allowLoadingPaint();
+    monitor.signal.throwIfAborted();
     if (survey) {
       document.body.classList.add('survey');
       const renderSurvey = () => scene.draw(actor, 0, 0, true);
@@ -959,35 +1041,53 @@ async function boot() {
         renderSurvey();
       }});
       renderSurvey();
+      show('loading-screen', false);
       window.addEventListener('resize', renderSurvey);
       document.documentElement.dataset.survey = 'ready';
       return;
     }
+    scene.draw(actor, 0, 0, true, city.activity(actor));
+    if (canvas.getContext('webgl2')?.isContextLost()) throw new Error('WebGL context lost');
+    redraw = false;
     phase = 'title';
     status();
     const button = $<HTMLButtonElement>('start');
     button.disabled = false;
     renderUi();
+    const warmAtlas = () => prepareAtlas($<HTMLCanvasElement>('bigmap'), district.world);
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(warmAtlas);
+    else window.setTimeout(warmAtlas, 0);
     requestAnimationFrame(frame);
     // Read-only observations are available only for the explicit QA launch.
     if (labEnabled) {
       Object.defineProperty(window, 'nskProbe', {
-        value: () => ({
-          phase, overlay, locale, ...actor, ...view?.stats(), selected,
-          jumpHeight: jumpHeight(actor), speed: lastSpeed, atlasZoom, minimapZoom, mapTransparency,
-          cameraPosition: view?.camera.position.toArray(),
-          driving: city.driving(), vehicleTelemetry: city.drivingTelemetry(),
-          restoredDriving: labRestoredDriving,
-          passenger: city.passenger(), grid: city.activity(actor).grid,
-        }),
+        value: () => {
+          const walkingGround = city.surfaceAt(actor).elevation(actor.x, actor.z);
+          return {
+            phase, overlay, locale, ...actor, ...view?.stats(), selected,
+            jumpHeight: jumpHeight(actor), walkingGround, walkingFeet: walkerFeetHeight(actor, walkingGround),
+            speed: lastSpeed, atlasZoom, minimapZoom, mapTransparency,
+            cameraPosition: view?.camera.position.toArray(),
+            driving: city.driving(), vehicleTelemetry: city.drivingTelemetry(),
+            restoredDriving: labRestoredDriving,
+            passenger: city.passenger(), grid: city.activity(actor).grid,
+          };
+        },
         configurable: true,
       });
     }
   } catch (error) {
     console.error(error);
+    monitor.cancel(new Error('Startup failed'));
+    if (phase !== 'error') {
+      loadFailure = monitor.timedOut ? 'loadStalled' : error instanceof Error && /webgl/i.test(error.message) ? 'loadWebGL' : 'loadError';
+    }
     phase = 'error';
     $<HTMLButtonElement>('start').disabled = false;
     renderUi();
+  } finally {
+    monitor.close();
+    loadingMonitor = undefined;
   }
 }
 audio.setPaused(true);

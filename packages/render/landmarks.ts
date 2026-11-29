@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { makeBronzeFigure } from './bronze-figures'
 import { curvedBays, drum, forecourt, foyer, portico } from './theatre-detail'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { memorialApron, memorialApronHeight, memorialDais, memorialDaisNosing } from '../world/street-levels'
+import { memorialApron, memorialApronHeight, memorialDais, memorialDaisNosing, memorialPedestals } from '../world/street-levels'
 
 type Point = [number, number, number]
 
@@ -326,19 +326,21 @@ export function makeMonument(): THREE.Group {
     parts.box(joints, [-4.44, 0.24, z], [0.025, 0.28, 0.035])
   }
   parts.box(granite, [0.35, 2.1, 0], [5.95, 3.1, 8.45])
-  parts.box(edges, [0.25, 0.72, 0], [6.37, 0.34, 8.82])
+  const [center, south, north] = memorialPedestals
+  parts.box(edges, [center.x, center.height - 0.17, center.z], [center.width, 0.34, center.depth])
   parts.box(granite, [0.37, 3.84, 0], [5.65, 0.62, 7.86])
   parts.box(edges, [0.34, 4.19, 0], [5.9, 0.18, 8.06])
   parts.add(makeBronzeFigure('lenin', 6.5), bronze, [0.2, 4.28, 0])
 
   for (const group of [
-    { z: -13.2, span: 13.0, figures: [['worker', -4.1, 5.3], ['soldier', 0, 5.85], ['peasant', 3.8, 5.15]] },
-    { z: 13.15, span: 11.8, figures: [['torch', -2.7, 5.55], ['wheat', 2.65, 5.2]] },
+    { cap: south, figures: [['worker', -4.1, 5.3], ['soldier', 0, 5.85], ['peasant', 3.8, 5.15]] },
+    { cap: north, figures: [['torch', -2.7, 5.55], ['wheat', 2.65, 5.2]] },
   ] as const) {
-    parts.box(granite, [0.47, 1.08, group.z], [5.4, 1.06, group.span])
-    parts.box(edges, [0.43, 1.67, group.z], [5.62, 0.16, group.span + 0.16])
+    const { x, z, width, depth, height } = group.cap
+    parts.box(granite, [0.47, 1.08, z], [5.4, 1.06, depth - 0.16])
+    parts.box(edges, [x, height - 0.08, z], [width, 0.16, depth])
     for (const [i, [role, offset, height]] of group.figures.entries()) {
-      parts.add(makeBronzeFigure(role, height), bronze, [i % 2 ? 0.65 : 0, 1.75, group.z + offset])
+      parts.add(makeBronzeFigure(role, height), bronze, [i % 2 ? 0.65 : 0, group.cap.height, z + offset])
     }
   }
   return parts.finish('Lenin Square monument')

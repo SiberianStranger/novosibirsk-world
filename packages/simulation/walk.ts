@@ -1,4 +1,5 @@
 import type { StreetMap } from '../world/area';
+import type { VehicleDeck } from './traffic-car-body';
 
 export const CAMERA_DISTANCE = { min: 1.5, initial: 4.25, max: 12 };
 export const SPRINT_DURATION = 15;
@@ -8,7 +9,7 @@ export const WALK_SPEED = 1.52;
 export const RUN_SPEED = 4.2;
 export const SPRINT_SPEED = 7.4;
 export const JUMP_APEX = 1.06;
-export const WALK_RENDER_BASE = 0.09;
+const stepHeight = 0.24;
 const jumpCurvature = 4 * JUMP_APEX / JUMP_DURATION ** 2;
 const SPRINT_TAPER = 0.45;
 
@@ -23,8 +24,9 @@ export interface Walker {
   cameraDistance: number;
   jumpElapsed: number;
   jumpOrigin?: number;
+  flightBase?: number;
   dropping?: true;
-  vehicleRide?: { index: number; deck: 'bonnet' | 'roof'; height: number };
+  vehicleRide?: { index: number; deck: VehicleDeck; height: number; vehicleId?: string };
   sprintRemaining: number;
   sprintRecovery: number;
   tick: number;
@@ -59,22 +61,36 @@ export function spawnWalker(map: StreetMap): Walker {
 export function angle(a: number) {
   return Math.atan2(Math.sin(a), Math.cos(a));
 }
-type Flight = Pick<Walker, 'jumpElapsed' | 'jumpOrigin' | 'dropping'>;
+type Flight = Pick<Walker, 'jumpElapsed' | 'jumpOrigin' | 'dropping' | 'flightBase'>;
 
 export function jumpLimit(origin = 0, dropping = false): number {
   const travel = origin / jumpCurvature;
-  if (dropping) return Math.sqrt(travel);
-  return JUMP_DURATION / 2 + Math.sqrt((JUMP_DURATION / 2) ** 2 + travel);
+  if (dropping) return Math.sqrt(Math.max(0, travel));
+  return JUMP_DURATION / 2 + Math.sqrt(Math.max(0, (JUMP_DURATION / 2) ** 2 + travel));
 }
 
 export function jumpHeight(p: Flight): number {
+  return Math.max(0, flightOffset(p));
+}
+
+function flightOffset(p: Flight): number {
   const time = p.jumpElapsed;
-  return Math.max(0, (p.jumpOrigin ?? 0) + jumpCurvature * time * ((p.dropping ? 0 : JUMP_DURATION) - time));
+  return (p.jumpOrigin ?? 0) + jumpCurvature * time * ((p.dropping ? 0 : JUMP_DURATION) - time);
+}
+
+export function walkerFeetHeight(p: Flight & Pick<Walker, 'vehicleRide'>, elevation: number) {
+  if (p.vehicleRide) return p.vehicleRide.height;
+  return p.flightBase === undefined ? elevation + jumpHeight(p) : p.flightBase + flightOffset(p);
+}
+
+export function walkerFlightTime(p: Flight, elevation: number) {
+  return jumpLimit((p.jumpOrigin ?? 0) + (p.flightBase === undefined ? 0 : p.flightBase - elevation), p.dropping);
 }
 
 export function clearFlight(p: Walker) {
   p.jumpElapsed = 0;
   delete p.jumpOrigin;
+  delete p.flightBase;
   delete p.dropping;
 }
 
@@ -83,7 +99,7 @@ export function advanceWalker(p: Walker, input: Motion, dt: number) {
   p.cameraYaw = angle(p.cameraYaw - input.turn * dt * 1.7);
   if (p.jumpElapsed > 0 || input.jump) {
     p.jumpElapsed += dt;
-    if (p.jumpElapsed >= jumpLimit(p.jumpOrigin, p.dropping)) clearFlight(p);
+    if (p.flightBase === undefined && p.jumpElapsed >= jumpLimit(p.jumpOrigin, p.dropping)) clearFlight(p);
   }
   if (input.sprint && p.sprintRemaining === 0 && p.sprintRecovery === 0)
     p.sprintRemaining = SPRINT_DURATION;
@@ -100,7 +116,12 @@ export function advanceWalker(p: Walker, input: Motion, dt: number) {
   }
 }
 
-export function step(p: Walker, input: Motion, map: Pick<StreetMap, 'open'>, dt: number): number {
+type WalkMap = Pick<StreetMap, 'open'> & Partial<Pick<StreetMap, 'elevation' | 'walkingOpen'>>;
+
+export function step(p: Walker, input: Motion, map: WalkMap, dt: number): number {
+  const startGround = map.elevation?.(p.x, p.z) ?? 0;
+  const firstFeet = walkerFeetHeight(p, startGround);
+  if (map.elevation && p.flightBase === undefined && (p.jumpElapsed > 0 || input.jump)) p.flightBase = startGround;
   advanceWalker(p, input, dt);
   const mag = Math.hypot(input.side, input.forward);
   const baseSpeed = input.run ? RUN_SPEED : WALK_SPEED;
@@ -117,20 +138,34 @@ export function step(p: Walker, input: Motion, map: Pick<StreetMap, 'open'>, dt:
   p.velocityX += (vx - p.velocityX) * blend;
   p.velocityZ += (vz - p.velocityZ) * blend;
   const dx = p.velocityX * dt, dz = p.velocityZ * dt;
-  if (dx === 0 && dz === 0) return 0;
   const ox = p.x,
     oz = p.z;
-  const segments = Math.ceil(Math.hypot(dx, dz) / 0.12);
+  const segments = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.12));
   const sx = dx / segments,
     sz = dz / segments;
+  const targetFeet = walkerFeetHeight(p, startGround);
+  const open = (x: number, z: number) => {
+    if (!map.walkingOpen) return map.open(x, z);
+    const limit = p.jumpElapsed > 0 ? Math.max(firstFeet, targetFeet) : (map.elevation?.(p.x, p.z) ?? 0) + stepHeight;
+    return map.walkingOpen(x, z, limit);
+  };
   for (let segment = 0; segment < segments; segment++) {
     if (sx !== 0) {
-      if (map.open(p.x + sx, p.z)) p.x += sx;
+      if (open(p.x + sx, p.z)) p.x += sx;
       else p.velocityX = 0;
     }
     if (sz !== 0) {
-      if (map.open(p.x, p.z + sz)) p.z += sz;
+      if (open(p.x, p.z + sz)) p.z += sz;
       else p.velocityZ = 0;
+    }
+  }
+  if (map.elevation) {
+    const ground = map.elevation(p.x, p.z);
+    if (p.jumpElapsed > 0 && targetFeet <= ground + 1e-6) clearFlight(p);
+    else if (p.jumpElapsed === 0 && startGround - ground > stepHeight) {
+      p.flightBase = startGround;
+      p.jumpElapsed = 1e-8;
+      p.dropping = true;
     }
   }
   const distance = Math.hypot(p.x - ox, p.z - oz);

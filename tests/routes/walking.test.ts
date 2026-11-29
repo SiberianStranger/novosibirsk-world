@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { AnimationClip, Box3, Raycaster, Texture, Vector3 } from "three";
+import { AnimationClip, Box3, Group, Raycaster, SkinnedMesh, Texture, Vector3 } from "three";
 import { makePlazaPaving, plazaPavingId } from "../../packages/render/plaza-paving";
 import { parkPlanting } from "../../packages/render/park-canopy";
 import { readSurvey } from "../../packages/world/survey";
@@ -10,16 +10,24 @@ import { makeSquarePerimeter } from "../../packages/render/square-perimeter";
 import { leninaStreet } from "../../packages/render/lenina-street";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { createMatureLocomotion, decodeMatureLocomotion } from "../../packages/render/mature-locomotion";
-import { jumpHeight, RUN_SPEED, SPRINT_DURATION, SPRINT_RECOVERY, SPRINT_SPEED, spawnWalker, step, WALK_SPEED, type Motion, type Walker } from "../../packages/simulation/walk";
+import { createDrivableCar } from "../../packages/render/drivable-car";
+import { fitSolesToTerrain, soleSamples } from "../../packages/render/sole-support";
+import { makeMonument } from "../../packages/render/landmarks";
+import { JUMP_DURATION, jumpHeight, RUN_SPEED, SPRINT_DURATION, SPRINT_RECOVERY, SPRINT_SPEED, spawnWalker, step,
+  walkerFeetHeight, walkerFlightTime, WALK_SPEED, type Motion, type Walker } from "../../packages/simulation/walk";
 import { createSnapshot, exportSave, parseSave } from "../../packages/simulation/save";
 import { paintMap } from "../../apps/web/src/atlas";
+import { leninSquare, StreetLabel } from "../../apps/web/src/driving-street";
 import { createCitySession, type DrivingRoad } from "../../packages/simulation/city-session";
 import { createJunctionTraffic } from "../../packages/simulation/driving";
-import { toTrafficLocal, trafficBodyTop, trafficDeck } from "../../packages/simulation/traffic-car-body";
-import { createTrafficRiding, unstableTrafficRide } from "../../packages/simulation/traffic-riding";
+import { urbanBus } from "../../packages/simulation/bus-driving";
+import { createScheduledBusTraffic } from "../../packages/simulation/scheduled-buses";
+import { fromTrafficLocal, starterDeck, toTrafficLocal, trafficBodyTop, trafficDeck } from "../../packages/simulation/traffic-car-body";
+import { createTrafficRiding, unstableTrafficRide, walkerMeetsCarBody } from "../../packages/simulation/traffic-riding";
 import type { PassengerNetwork } from "../../packages/simulation/passenger";
 import { loadStreamedSquare } from "../../packages/world/streamed-square";
 import { goal, insideSurface, OPERA_ID, segmentDistance, StreetMap, type Point, type Square } from "../../packages/world/area";
+import { landmarkLocal, landmarkWorld, memorialPlacement, operaDoorWallX, operaPlacement } from "../../packages/world/street-levels";
 
 const world = JSON.parse(readFileSync("apps/web/public/world/lenin-square.json", "utf8")) as Square;
 const map = new StreetMap(world);
@@ -55,7 +63,7 @@ function advance(actor: Walker, input: Motion): number {
   const speed = step(actor, input, map, dt);
   const moved = Math.hypot(actor.x - x, actor.z - z);
   assert.equal(actor.tick, tick + 1);
-  assert.ok(map.open(actor.x, actor.z), "walk remained at a traversable point");
+  assert.ok(map.walkingOpen(actor.x, actor.z, walkerFeetHeight(actor, map.elevation(actor.x, actor.z))), "walk remained at a traversable point");
   assert.ok(moved <= (input.run ? RUN_SPEED : WALK_SPEED) * dt + 1e-12, "no movement jump");
   assert.equal(speed, moved / dt);
   return moved;
@@ -121,33 +129,33 @@ test("accelerates promptly on paving and comes to a controlled stop", () => {
   assert.equal(advance(actor, still), 0);
 });
 
-test("blocks the NOVAT wall and permits walking around the outer wing", () => {
+test("climbs the NOVAT steps, stops at the entrance wall and permits walking around the outer wing", () => {
   const actor = spawnWalker(map);
   follow(actor, novat);
-  const wall: Point = [205, -140.78];
+  const wall = landmarkWorld(operaPlacement, operaDoorWallX + 0.4, 1.1);
   assert.ok(insideSurface(wall[0], wall[1], opera));
-  const input = motionTowards(actor, [wall[0], actor.z]);
-  for (let n = 0; n < 300; n++) advance(actor, input);
-  assert.ok(actor.x > 201, "walked to the theatre wall");
-  assert.ok(actor.x < 202.2, "did not pass the theatre wall");
+  follow(actor, [landmarkWorld(operaPlacement, -90, 1.1)]);
+  const input = motionTowards(actor, wall);
+  for (let n = 0; n < 480; n++) advance(actor, input);
+  const local = landmarkLocal(operaPlacement, actor.x, actor.z);
+  assert.ok(local.x > operaDoorWallX - 0.32 && local.x < operaDoorWallX - 0.28);
+  assert.equal(map.elevation(actor.x, actor.z), 0.98);
   assert.equal(advance(actor, input), 0);
   follow(actor, [[196, -139], [193, -173], [211, -174], [222, -171]]);
   assert.ok(actor.z < -170, "continued around the wing");
 });
 
-test("blocks the raised granite dais and permits walking around its end", () => {
+test("walks onto the lower granite tiers and stops at a statue pedestal", () => {
   const actor = spawnWalker(map);
   // Local plan measurements for the granite dais, in east and south coordinates.
-  const around = (u: number, v: number): Point => [
-    78.25 + u * Math.cos(.176) + v * Math.sin(.176),
-    -115.34 - u * Math.sin(.176) + v * Math.cos(.176),
-  ];
+  const around = (u: number, v: number) => landmarkWorld(memorialPlacement, u, v);
   follow(actor, [goal(world, "monument"), around(-7, 0)]);
   const center = around(0, 0);
   assert.ok(!map.open(...center));
   const input = motionTowards(actor, center);
   for (let n = 0; n < 300; n++) advance(actor, input);
-  assert.ok(distance(actor, center) > 4.5, "did not cross the dais");
+  assert.equal(map.elevation(actor.x, actor.z), 0.63, "the lower tiers support the actor");
+  assert.ok(distance(actor, center) > 3.19, "did not cross the statue pedestal");
   assert.ok(advance(actor, input) < 1e-9);
   follow(actor, [around(-7, 0), around(-7, -23), around(7, -23), around(7, 0)]);
   assert.ok(actor.x > center[0], "reached the far side without stepping onto the dais");
@@ -185,7 +193,7 @@ test("30 and 60 Hz frames feed identical 60 Hz simulation ticks and state", () =
 });
 
 test("sprint reaches a faster gait, tapers by 15 seconds and recovers for 10 seconds", () => {
-  const track = Object.assign(Object.create(map) as StreetMap, { open: () => true });
+  const track = { open: () => true };
   const actor = spawnWalker(map);
   const moving = { ...motionTowards(actor, metro[0]), run: true };
   assert.ok(step(actor, moving, track, dt) < WALK_SPEED);
@@ -241,25 +249,92 @@ test("jump rises, peaks and lands once, and a save restores the exact airborne s
   assert.equal(jumpHeight(actor), 0);
 });
 
-test("an airborne sprint cannot cross the NOVAT wall", () => {
+test("an airborne sprint cannot cross the NOVAT wall behind the steps", () => {
   const actor = spawnWalker(map);
   follow(actor, novat);
-  const towardsWall = motionTowards(actor, [205, actor.z]);
-  for (let tick = 0; tick < 300; tick++) advance(actor, towardsWall);
+  follow(actor, [landmarkWorld(operaPlacement, -90, 1.1)]);
+  const towardsWall = motionTowards(actor, landmarkWorld(operaPlacement, operaDoorWallX + 0.4, 1.1));
+  for (let tick = 0; tick < 480; tick++) advance(actor, towardsWall);
   const x = actor.x;
   for (let tick = 0; tick < 50; tick++) {
     step(actor, { ...towardsWall, sprint: tick === 0, jump: tick === 0 }, map, dt);
-    assert.ok(map.open(actor.x, actor.z));
-    assert.ok(actor.x < 202.2);
+    assert.ok(map.walkingOpen(actor.x, actor.z, walkerFeetHeight(actor, map.elevation(actor.x, actor.z))));
+    assert.ok(landmarkLocal(operaPlacement, actor.x, actor.z).x < operaDoorWallX);
   }
   assert.ok(actor.x >= x && actor.x - x < 0.005, "the jump can only close the last few millimetres to the wall");
-  assert.ok(!map.open(actor.x + 0.01, actor.z), "the wall still blocks the capsule immediately ahead");
+  assert.ok(!map.walkingOpen(actor.x + 0.01, actor.z, 2), "the wall still blocks the capsule immediately ahead");
+});
+
+test("three cold-start approaches land on the actual parked starter bonnet and its save restores the deck", () => {
+  const { starterCar } = JSON.parse(readFileSync("apps/web/public/world/p2/manifest.json", "utf8"));
+  const network = JSON.parse(readFileSync("apps/web/public/world/p3/transit.json", "utf8")) as PassengerNetwork;
+  const district = { world, streetMap: map, update: () => ({ center: "c0_-1" }) } as Parameters<typeof createCitySession>[0];
+  const traffic = { trafficStep() {}, trafficObstacles: () => [], reseatTraffic() {} };
+  const controls = { throttle: 0, steer: 0, brake: 0 };
+  const carModel = createDrivableCar();
+  for (const [launch, aim, run] of [
+    [[0, 3.17], [0, 1.65], true],
+    [[1.53, 1.84], [0, 1.84], false],
+    [[-1.74, 2.45], [0, 1.65], true],
+  ] as const) {
+    const actor = spawnWalker(map);
+    const city = createCitySession(district, map, network, starterCar, []);
+    const car = city.starterDriving();
+    const tick = (input: Motion) => city.tick(actor, input, controls, dt, traffic);
+    const [start, destination] = [fromTrafficLocal(car, ...launch), fromTrafficLocal(car, ...aim)];
+    const directionX = start.x - destination.x, directionZ = start.z - destination.z;
+    const distance = Math.hypot(directionX, directionZ);
+    const point: Point = [destination.x, destination.z];
+    for (const target of [metro[0], [start.x + directionX * 1.42 / distance, start.z + directionZ * 1.42 / distance]] as Point[]) {
+      for (let i = 0; i < 3500 && Math.hypot(actor.x - target[0], actor.z - target[1]) > 0.045; i++)
+        tick({ ...motionTowards(actor, target), run: true });
+      assert.ok(Math.hypot(actor.x - target[0], actor.z - target[1]) <= 0.045, "reachable on foot from spawn");
+    }
+    for (let i = 0; i < 40; i++) tick(still);
+    const beforeLaunch = () => (actor.x - start.x) * directionX + (actor.z - start.z) * directionZ > 0;
+    for (let i = 0; i < 150 && beforeLaunch(); i++) tick({ ...motionTowards(actor, point), run });
+    assert.ok(!beforeLaunch() && !city.starterDriving().occupied && !actor.vehicleRide);
+    const input = { ...motionTowards(actor, point), run };
+    const pace = Math.hypot(actor.velocityX, actor.velocityZ);
+    assert.ok(Math.abs(pace - (run ? RUN_SPEED : WALK_SPEED)) < 1e-6);
+    for (let i = 0; i < 60 && !actor.vehicleRide; i++) tick({ ...input, jump: i === 0 });
+    assert.equal(actor.vehicleRide?.deck, "bonnet");
+    assert.equal(actor.vehicleRide?.vehicleId, starterCar.id);
+    const deck = starterDeck(city.activity(actor).car, actor.x, actor.z);
+    assert.equal(actor.vehicleRide?.height, deck?.height);
+    carModel.update(city.activity(actor).car);
+    carModel.root.updateMatrixWorld(true);
+    const ray = new Raycaster(new Vector3(actor.x, 2, actor.z), new Vector3(0, -1, 0));
+    const hit = ray.intersectObject(carModel.root, true)[0];
+    assert.ok(hit && Math.abs(hit.point.y - deck!.height) < 0.018, "the sole stands on the rendered panel");
+    for (let i = 0; i < 24; i++) tick(still);
+    assert.equal(actor.vehicleRide?.height, deck?.height);
+    const saved = parseSave(exportSave(createSnapshot({ ...actor, locale: "ru", worldRelease: "p1-test-world",
+      driving: city.starterDriving(), passenger: city.passenger() })));
+    assert.equal(saved.vehicleDeck, "bonnet");
+    assert.equal(saved.jumpElapsed, 0);
+    const restarted = createCitySession(district, map, network, starterCar, []);
+    const prepared = restarted.prepare(saved);
+    assert.ok(prepared);
+    const restored = { ...spawnWalker(map), ...saved };
+    restarted.restore(prepared, restored, traffic);
+    assert.equal(walkerFeetHeight(restored, map.elevation(restored.x, restored.z)), deck?.height);
+    assert.equal(restarted.interact(restored, traffic), "none", "E does not enter through the hood");
+    if (launch[0] !== 0) continue;
+    const center = fromTrafficLocal(car, 0, 0);
+    const roof = { ...motionTowards(actor, [center.x, center.z]), run: true };
+    tick({ ...roof, jump: true });
+    assert.equal(actor.flightBase, deck?.height);
+    for (let i = 0; i < 60 && !actor.vehicleRide; i++) tick(roof);
+    assert.equal(actor.vehicleRide?.deck, "roof");
+    assert.ok(actor.vehicleRide!.height > 1.53);
+  }
 });
 
 test("normal jumps reach the bonnet and roof of a moving traffic car and braking throws the rider clear", () => {
   let leftBlocked = false;
   const track = Object.assign(Object.create(map) as StreetMap, {
-    open: (x: number) => !leftBlocked || x > -1.05,
+    walkingOpen: (x: number) => !leftBlocked || x > -1.05,
     elevation: () => 0,
   });
   let speedLimit = 5;
@@ -273,7 +348,7 @@ test("normal jumps reach the bonnet and roof of a moving traffic car and braking
   Object.assign(actor, { x: -2.1, z: start.z + start.speed * (0.53 + 8 * dt) + 1.45, yaw: Math.PI / 2, cameraYaw: Math.PI / 2 });
   const riding = createTrafficRiding(track);
   const tick = (motion: Motion) => {
-    const person = actor.vehicleRide || actor.dropping || jumpHeight(actor) >= 0.78 ? [] : [{ x: actor.x, z: actor.z, radius: 0.28 }];
+    const person = actor.vehicleRide || actor.dropping || walkerFeetHeight(actor, 0) >= 0.78 ? [] : [{ x: actor.x, z: actor.z, radius: 0.28 }];
     traffic.step(dt, person);
     riding.update(actor, motion, dt, traffic.states(), traffic.obstacles());
   };
@@ -286,11 +361,11 @@ test("normal jumps reach the bonnet and roof of a moving traffic car and braking
   const carried = traffic.states()[0];
   assert.ok(carried.z - bonnet.z > 1.5);
   assert.deepEqual(toTrafficLocal(carried, actor.x, actor.z), local);
-  assert.equal(actor.vehicleRide?.height, trafficDeck(carried, 0, actor.x, actor.z)!.height - 0.09);
+  assert.equal(actor.vehicleRide?.height, trafficDeck(carried, 0, actor.x, actor.z)!.height);
 
   const saved = parseSave(exportSave(createSnapshot({ ...actor, locale: "ru", worldRelease: "p1-test-world" })));
   assert.equal(saved.dropping, true);
-  assert.equal(saved.jumpOrigin, actor.vehicleRide?.height);
+  assert.equal(saved.flightBase, actor.vehicleRide?.height);
   assert.equal(Object.hasOwn(saved, "vehicleRide"), false);
 
   actor.cameraYaw = Math.PI;
@@ -313,7 +388,7 @@ test("normal jumps reach the bonnet and roof of a moving traffic car and braking
 });
 
 test("a ground-level jump cannot go through the side or windshield of a traffic car", () => {
-  const track = Object.assign(Object.create(map) as StreetMap, { open: () => true, elevation: () => 0 });
+  const track = Object.assign(Object.create(map) as StreetMap, { walkingOpen: () => true, elevation: () => 0 });
   const traffic = createJunctionTraffic([{
     path: { length: 400, at: z => ({ x: 0, z, yaw: 0 }), crossings: [] }, distance: 40, cruise: 0,
   }]);
@@ -323,11 +398,30 @@ test("a ground-level jump cannot go through the side or windshield of a traffic 
   for (let frame = 0; frame < 60; frame++) {
     riding.update(actor, { ...still, forward: 1, run: true, jump: frame === 0 }, dt, traffic.states(), traffic.obstacles());
     assert.equal(actor.vehicleRide, undefined);
-    const top = trafficBodyTop(traffic.states()[0], 0, actor.x, actor.z, 0.28);
-    assert.ok(top <= 0.09 + jumpHeight(actor), "the descending capsule does not pass into the shell");
+    assert.ok(!walkerMeetsCarBody(traffic.states()[0], 0, actor.x, actor.z, walkerFeetHeight(actor, 0)),
+      "the descending capsule does not pass into the shell");
   }
   assert.equal(jumpHeight(actor), 0);
   assert.ok(actor.x > -1.4 && actor.x < -1.03, "the capsule approaches the rendered body and stops at its edge");
+});
+
+test("a street jump stays outside a moving low-floor bus and below its roof", () => {
+  const track = Object.assign(Object.create(map) as StreetMap, { walkingOpen: () => true, elevation: () => 0 });
+  const buses = createScheduledBusTraffic([{
+    path: { length: 150, at: z => ({ x: 0, z, yaw: 0 }) }, initial: [39], stations: [], destination: "Test",
+  }], () => false);
+  const actor = spawnWalker(track);
+  Object.assign(actor, { x: -1.83, z: 42, yaw: Math.PI / 2, cameraYaw: Math.PI / 2 });
+  const riding = createTrafficRiding(track);
+  for (let i = 0; i < 42; i++) {
+    buses.step(dt, []);
+    riding.update(actor, { ...still, forward: 1, run: true, jump: i === 0 }, dt, [], buses.obstacles());
+    assert.ok(walkerFeetHeight(actor, 0) < urbanBus.roofHeight);
+    assert.equal(actor.vehicleRide, undefined);
+    assert.ok(actor.x < -urbanBus.width / 2, "the bus side remains solid during the jump");
+  }
+  const frame = buses.frames()[0];
+  assert.ok(frame.active && frame.speed > 0 && frame.pose.z > 42);
 });
 
 test("traffic-car footing tolerates ordinary acceleration and breaks under speed, load or lateral slip", () => {
@@ -353,6 +447,12 @@ test("the player rig plays captured gaits and grounds the mesh during walk and l
     loadTexture: async () => new Texture(),
   }));
   const { scene, animations } = await loader.parseAsync(Uint8Array.from(file).buffer, "");
+  const root = new Group().add(scene);
+  root.updateMatrixWorld(true);
+  let body!: SkinnedMesh;
+  scene.traverse(object => { if (object instanceof SkinnedMesh) body = object; });
+  const soleIndices = soleSamples(body);
+  assert.ok(soleIndices.length >= 12);
   const idle = AnimationClip.findByName(animations, "Idle");
   assert.ok(idle);
   assert.ok(captures.idle && captures.idle.clip.duration >= 6, "the player has a full authored idle cycle");
@@ -394,6 +494,59 @@ test("the player rig plays captured gaits and grounds the mesh during walk and l
   assert.ok(Math.abs(sole()) < 0.025, "a foot returns to ground contact at landing");
   settled(0);
   assert.ok(Math.abs(sole()) < 0.025, "the landing blend returns to idle");
+
+  const monument = makeMonument();
+  monument.position.set(memorialPlacement.x, memorialPlacement.y, memorialPlacement.z);
+  monument.rotation.y = memorialPlacement.yaw;
+  monument.updateMatrixWorld(true);
+  const up = new Vector3(0, -1, 0), point = new Vector3();
+  const supportAt = (x: number, z: number) => map.elevation(x, z);
+  const actor = spawnWalker(map);
+  const [x, z] = landmarkWorld(memorialPlacement, -12.1, -13);
+  Object.assign(actor, { x, z, yaw: Math.PI / 2 + memorialPlacement.yaw, cameraYaw: Math.PI / 2 + memorialPlacement.yaw });
+  const riding = createTrafficRiding(map);
+  const ahead = { ...still, forward: 1 };
+  const replay = (state: Walker, speed: number) => {
+    const support = supportAt(state.x, state.z);
+    const feet = walkerFeetHeight(state, support);
+    root.position.set(state.x, feet + 0.01, state.z);
+    root.rotation.y = state.yaw;
+    const phase = state.jumpElapsed > 0 ? Math.min(1, state.jumpElapsed / walkerFlightTime(state, support)) : 0;
+    rig.update(dt, speed, JUMP_DURATION * phase, state.yaw);
+    fitSolesToTerrain(root, body, soleIndices, supportAt, support);
+    root.updateMatrixWorld(true);
+    for (const index of soleIndices) {
+      body.getVertexPosition(index, point).applyMatrix4(body.matrixWorld);
+      assert.ok(point.y + 1e-6 >= supportAt(point.x, point.z), "no sampled sole vertex sinks into the granite");
+    }
+  };
+  const tick = (input: Motion) => replay(actor, riding.update(actor, input, dt, [], []));
+  for (let frame = 0; frame < 257; frame++) tick(ahead);
+  assert.equal(supportAt(actor.x, actor.z), 0.28, "walking input puts the player on the public apron");
+  const apron = new Raycaster(new Vector3(actor.x, 2, actor.z), up).intersectObject(monument, true)[0];
+  assert.ok(apron && Math.abs(apron.point.y - 0.28) < 1e-6);
+  for (let frame = 0; frame < 14; frame++) tick({ ...ahead, run: true, jump: frame === 0 });
+  assert.equal(actor.flightBase, 0.28);
+  const saved = parseSave(exportSave(createSnapshot({ ...actor, locale: "ru", worldRelease: "p1-test-world" })));
+  assert.equal(walkerFeetHeight(saved, supportAt(saved.x, saved.z)), walkerFeetHeight(actor, supportAt(actor.x, actor.z)));
+  const restored: Walker = { ...actor, ...saved };
+  const resume = createTrafficRiding(map);
+  let landingY = 0;
+  for (let frame = 0; frame < 60; frame++) {
+    const input = frame < 20 ? { ...ahead, run: true } : still;
+    const wasAirborne = actor.jumpElapsed > 0;
+    tick(input);
+    resume.update(restored, input, dt, [], []);
+    assert.equal(walkerFeetHeight(restored, supportAt(restored.x, restored.z)), walkerFeetHeight(actor, supportAt(actor.x, actor.z)));
+    assert.deepEqual([restored.x, restored.z], [actor.x, actor.z]);
+    if (wasAirborne && actor.jumpElapsed === 0) landingY = supportAt(actor.x, actor.z);
+  }
+  assert.equal(landingY, 0.63, "the jump lands on the raised terrace");
+  const deck = new Raycaster(new Vector3(actor.x, 2, actor.z), up).intersectObject(monument, true)[0];
+  assert.ok(deck && Math.abs(deck.point.y - landingY) < 1e-6);
+  const grounded = parseSave(exportSave(createSnapshot({ ...actor, locale: "ru", worldRelease: "p1-test-world" })));
+  assert.equal(grounded.flightBase, undefined);
+  assert.equal(walkerFeetHeight(grounded, supportAt(grounded.x, grounded.z)), landingY);
   rig.dispose();
 });
 
@@ -436,6 +589,38 @@ test("city restore preserves transit saves and the surface extends across its fo
   assert.equal(district.metrics.fetchedCells, 241);
   assert.equal(district.metrics.fetchedPackages, 62);
   assert.ok(district.metrics.peakInFlight <= 4);
+  let baseStrokes = 0, liveStrokes = 0, composites = 0;
+  const drawContext = (operations: Record<string, () => void>) =>
+    new Proxy(operations, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) });
+  const baseContext = drawContext({ stroke: () => { baseStrokes++; } });
+  const liveContext = drawContext({ stroke: () => { liveStrokes++; }, drawImage: () => { composites++; } });
+  const atlas = {
+    width: 700, height: 480, getContext: () => liveContext,
+    ownerDocument: { createElement: () => ({ getContext: () => baseContext }) },
+  } as unknown as HTMLCanvasElement;
+  const atlasStart = spawnWalker(district.streetMap);
+  paintMap(atlas, district.world, atlasStart, true, null);
+  const initialStrokes = baseStrokes;
+  assert.ok(initialStrokes > 8_000, "the cache contains actual full-district geometry");
+  for (let i = 1; i <= 30; i++) {
+    const pose = { x: atlasStart.x, z: atlasStart.z - i * (100 / 3.6) / 30, yaw: i * .04 };
+    paintMap(atlas, district.world, pose, true, null, 1 + i / 15);
+  }
+  assert.equal(baseStrokes, initialStrokes, "driving and zoom reuse the same atlas background");
+  assert.equal(composites, 31);
+  assert.equal(liveStrokes, 31, "only the player outline needs a vector stroke on each update");
+
+  const street = new StreetLabel(), avenue = "Красный проспект";
+  assert.equal(street.update(district.world, atlasStart.x, atlasStart.z, 0), leninSquare);
+  assert.equal(street.update(district.world, -13, -263, 100), leninSquare, "a brief position change preserves the title");
+  assert.equal(street.update(district.world, -13, -263, 1400), avenue);
+  assert.equal(street.update(district.world, -24, -263, 1600), avenue);
+  assert.equal(street.update(district.world, -24, -263, 2900), avenue, "the western frontage belongs to the avenue");
+  assert.equal(street.update(district.world, 37, -263, 3100), avenue);
+  assert.equal(street.update(district.world, 37, -263, 4400), avenue, "the eastern frontage belongs to the avenue");
+  assert.equal(street.update(district.world, district.world.bounds.minX, district.world.bounds.minZ, 4600), avenue);
+  assert.equal(street.update(district.world, district.world.bounds.minX, district.world.bounds.minZ, 5900), "",
+    "unrelated parts of the district are not named Lenin Square");
   const { starterCar, edges } = JSON.parse(read("p2/driving.json")) as {
     starterCar: { id: string; position: Point; headingDeg: number };
     edges: (DrivingRoad & { id: string; rightLanePoints: [Point, Point] })[];
@@ -482,6 +667,13 @@ test("city restore preserves transit saves and the surface extends across its fo
   assert.equal(city.surfaceAt(actor), district.streetMap);
   assert.equal(city.activity(actor).pocket, false);
   assert.equal(city.activity(actor).grid.center, "c-1_-5");
+
+  const [terraceX, terraceZ] = landmarkWorld(memorialPlacement, -3.6, -13);
+  const onTerrace = parseSave(exportSave({ ...initial, x: terraceX, z: terraceZ }));
+  assert.equal(district.streetMap.elevation(terraceX, terraceZ), 0.63);
+  assert.ok(city.prepare(onTerrace), "the raised terrace is valid when restoring a grounded save");
+  const inFlight = parseSave(exportSave({ ...onTerrace, jumpElapsed: 0.34, flightBase: 0.28 }));
+  assert.ok(city.prepare(inFlight), "the jump keeps world height when it crosses the terrace");
 
   const destinations = district.manifest.destinations!;
   assert.deepEqual(destinations.map(place => place.id), ["station", "circus", "market", "aura", "river-station", "embankment", "gagarinskaya", "kalinina"]);

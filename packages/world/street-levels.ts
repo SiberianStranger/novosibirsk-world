@@ -35,6 +35,11 @@ export const memorialApron: Point[] = [
 export const memorialApronHeight = 0.2;
 export const memorialDais: GroundBox = { x: 0, z: -0.7, width: 9.2, depth: 39.5, height: 0.42 };
 export const memorialDaisNosing: GroundBox = { x: 0.17, z: -0.7, width: 8.83, depth: 39.2, height: 0.55 };
+export const memorialPedestals: GroundBox[] = [
+  { x: 0.25, z: 0, width: 6.37, depth: 8.82, height: 0.89 },
+  { x: 0.43, z: -13.2, width: 5.62, depth: 13.16, height: 1.75 },
+  { x: 0.43, z: 13.15, width: 5.62, depth: 11.96, height: 1.75 },
+];
 
 export function landmarkLocal(placement: typeof operaPlacement, x: number, z: number) {
   const dx = x - placement.x, dz = z - placement.z;

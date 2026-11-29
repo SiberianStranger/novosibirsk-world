@@ -5,6 +5,7 @@ import type { Pedestrian } from './pedestrian';
 import { createMatureLocomotion, decodeMatureLocomotion } from './mature-locomotion';
 import type { PedestrianFall } from '../simulation/pedestrian-contact';
 import { createPedestrianFallPose } from './pedestrian-fall';
+import { fitSolesToTerrain, soleSamples } from './sole-support';
 
 const directory = `${import.meta.env.BASE_URL}people/mature/`;
 
@@ -34,6 +35,10 @@ async function loadStreetModels() {
     new THREE.FileLoader().setResponseType('json').loadAsync(`${directory}locomotion.json`),
   ]);
   const geometry = models.map((model) => bodyOf(model.scene).geometry);
+  const soles = models.map(model => {
+    model.scene.updateMatrixWorld(true);
+    return soleSamples(bodyOf(model.scene));
+  });
   // Only the first model supplies a runtime skeleton, animation set and atlas material.
   for (const model of models.slice(1)) {
     const body = bodyOf(model.scene);
@@ -43,7 +48,7 @@ async function loadStreetModels() {
   }
   const idle = THREE.AnimationClip.findByName(models[0].animations, 'Idle');
   if (!idle) throw new Error('The mature pedestrian asset has no idle animation.');
-  return { template: models[0], geometry, idle, captures: decodeMatureLocomotion(motion) };
+  return { template: models[0], geometry, soles, idle, captures: decodeMatureLocomotion(motion) };
 }
 
 let cached: ReturnType<typeof loadStreetModels> | undefined;
@@ -51,6 +56,7 @@ let cached: ReturnType<typeof loadStreetModels> | undefined;
 export interface MaturePedestrian extends Pedestrian {
   /** Camera distance in world metres. Can be called less frequently than update(). */
   setDistance(distance: number): void;
+  fitSoles(ground: (x: number, z: number) => number, support: number): void;
   update(dt: number, speed: number, jumpElapsed?: number, yaw?: number): void;
 }
 
@@ -60,7 +66,7 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
     cached = undefined;
     throw error;
   });
-  const { template, geometry, idle, captures } = await cached;
+  const { template, geometry, soles, idle, captures } = await cached;
   const root = new THREE.Group();
   root.name = 'Player';
   const model = clone(template.scene);
@@ -86,6 +92,9 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
       const far = level === 2 ? 27 : 31;
       const next = distance < near ? 0 : distance < far ? 1 : 2;
       if (next !== level) body.geometry = geometry[level = next];
+    },
+    fitSoles(ground, support) {
+      if (!fall) fitSolesToTerrain(root, body, soles[level], ground, support);
     },
     update(dt, speed, jumpElapsed = 0, yaw) {
       if (fall) return;

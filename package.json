@@ -1,6 +1,6 @@
 {
   "name": "siberian-kino",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,6 +10,7 @@
     "test": "node tools/lab/test.mjs"
   },
   "dependencies": {
+    "polygon-clipping": "0.15.7",
     "three": "0.180.0"
   },
   "devDependencies": {

@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createPassenger, stationFloor, type PassengerMotion, type PassengerNetwork } from '../../packages/simulation/passenger.ts';
-import { busPoint, urbanBus } from '../../packages/simulation/bus-driving.ts';
+import { busFootprint, busPoint, urbanBus } from '../../packages/simulation/bus-driving.ts';
 import { createCitySession } from '../../packages/simulation/city-session.ts';
 import { makeScheduledBusRoutes } from '../../packages/simulation/city-traffic.ts';
 import { createScheduledBusTraffic } from '../../packages/simulation/scheduled-buses.ts';
-import { createJunctionTraffic } from '../../packages/simulation/driving.ts';
-import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save.ts';
+import { createPedestrianContact } from '../../packages/simulation/pedestrian-contact.ts';
+import { createDriving, createJunctionTraffic, vehicleFootprint, type DrivePose, type TrafficPath, type TrafficSeed } from '../../packages/simulation/driving.ts';
+import { createSnapshot, exportSave, parseSave, type SaveSnapshot } from '../../packages/simulation/save.ts';
 import { CAMERA_DISTANCE, spawnWalker } from '../../packages/simulation/walk.ts';
 import { StreetMap, type Square } from '../../packages/world/area.ts';
 import { loadStreamedSquare } from '../../packages/world/streamed-square.ts';
@@ -249,8 +250,12 @@ test('both verified directions of route 8 bring separate buses through the squar
   const routes = makeScheduledBusRoutes(world.roads, world.playableCells);
   assert.deepEqual(routes.map(({ destination }) => destination), ['Цветной проезд', 'Новосибирск-Главный']);
   assert.ok(routes.every(({ stations }) => stations.length === 3));
+  for (const { path } of routes) for (const distance of [0, path.length]) {
+    assert.ok(busFootprint(path.at(distance)).every(({ x, z }) => !streetMap.covered(x, z)),
+      'the full bus footprint is outside the playable map at each portal');
+  }
   const fleet = createScheduledBusTraffic(routes, (x, z, radius) =>
-    streetMap.covered(x, z) && !streetMap.open(x, z, radius));
+    !streetMap.ambientDrivingOpen(x, z, radius));
   const [x, z] = world.spawn.position;
   const observer = { x, z };
   let nearAtOpen = false;
@@ -265,6 +270,76 @@ test('both verified directions of route 8 bring separate buses through the squar
   }
   assert.ok(nearAtOpen, 'service is visible from the plaza during the opening sequence');
   assert.equal(sawLater.size, 2, 'both directions return through the plaza during the sustained run');
+});
+
+test('scheduled buses keep circulating past the edge with a local observer or in an empty street', () => {
+  const path: TrafficPath = {
+    length: 180, at: (z) => ({ x: 0, z, yaw: 0 }), crossings: [{ distance: 56, stop: 46, phase: 1 }],
+    endsAtBoundary: true,
+  };
+  for (const observer of [undefined, { x: 4, z: 178 }]) {
+    const fleet = createScheduledBusTraffic([{ path, stations: [], initial: [20, 84, 135], destination: '8' }], () => false);
+    let previous = fleet.frames(), exits = 0, restarts = 0, heldOnRed = false, proceeded = false;
+    for (let i = 0; i < 360 / 0.125; i++) {
+      const green = i * 0.125 % 30 >= 10;
+      fleet.step(0.125, [], observer, () => green);
+      const states = fleet.frames();
+      for (const [j, bus] of states.entries()) {
+        const last = previous[j];
+        if (!green && bus.active && Math.abs(bus.pose.z - 46) < 0.02 && bus.speed < 0.02) heldOnRed = true;
+        if (green && i < 120 && bus.active && bus.pose.z > 46.5 && last.pose.z <= 46.5) proceeded = true;
+        if (last.active && !bus.active) {
+          assert.ok(last.pose.z > 177 && last.speed > 2, 'departure keeps rolling through the far edge');
+          exits++;
+        } else if (i > 40 && !last.active && bus.active) {
+          assert.ok(bus.pose.z < 1 && bus.opacity < 0.15);
+          restarts++;
+        }
+        assert.ok(!bus.active || bus.pose.z < path.length || bus.speed > 0, 'no stalled bus at the boundary');
+      }
+      previous = states;
+    }
+    assert.ok(heldOnRed && proceeded, 'the approach uses both signal aspects');
+    assert.ok(exits >= 12 && restarts >= 12, 'the whole simulated fleet continues recycling');
+  }
+});
+
+test('a scheduled bus and the player car exchange contact forces in both directions', () => {
+  const path: TrafficPath = {
+    length: 200, at: (z) => ({ x: 0, z, yaw: 0 }), crossings: [{ distance: 40, stop: 30, phase: 1 }],
+  };
+  const ground = { isBlocked: () => false, isRoad: () => true };
+  const fleet = createScheduledBusTraffic([{ path, stations: [], initial: [29], destination: '8' }], ground.isBlocked);
+  const player = createDriving({ vehicle: { vehicleId: 'player-car', x: 0, z: 8, yaw: 0 }, ...ground });
+  assert.ok(player.enter({ x: 1.5, z: 8 }));
+  let impact = 0, displaced = 30;
+  for (let i = 0; i < 280; i++) {
+    player.step(1 / 60, { throttle: 1, brake: 0, steer: 0 }, fleet.obstacles());
+    impact = Math.max(impact, player.telemetry().impact);
+    fleet.step(1 / 60, player.obstacles(), undefined, () => false);
+    displaced = Math.max(displaced, fleet.frames()[0].pose.z);
+  }
+  assert.ok(impact > 2 && displaced > 30.04, 'the bus has finite mass while stopped on red');
+
+  const incoming = createScheduledBusTraffic([{ path, stations: [], initial: [8], destination: '8' }], ground.isBlocked);
+  const parked = createDriving({ vehicle: { vehicleId: 'parked-car', x: 0, z: 16.8, yaw: 0 }, ...ground });
+  incoming.step(1 / 60, []);
+  for (let i = 0; i < 60; i++) {
+    incoming.step(1 / 60, parked.obstacles(), undefined, () => true);
+    parked.step(1 / 60, { throttle: 0, brake: 0, steer: 0 }, incoming.obstacles());
+  }
+  assert.ok(parked.snapshot().z > 16.9, 'an arriving bus pushes a physical car');
+});
+
+test('a late pedestrian entry receives the scheduled bus contact and enters the fall controller', () => {
+  const path: TrafficPath = { length: 150, at: (z) => ({ x: 0, z, yaw: 0 }), crossings: [] };
+  const fleet = createScheduledBusTraffic([{ path, stations: [], initial: [8], destination: '8' }], () => false);
+  const person = createPedestrianContact();
+  fleet.step(1 / 60, []);
+  person.reset({ x: 0, z: 14.9 });
+  for (let i = 0; i < 45 && !person.fall(); i++) fleet.step(1 / 60, [person.obstacle]);
+  assert.ok(person.fall() && person.fall()!.speed > 2);
+  assert.ok(person.velocity.z > 1, 'the falling capsule retains genuine impact momentum');
 });
 
 test('a late vehicle contact in the city tick pushes the real pedestrian actor and then restores walking input', async () => {
@@ -295,4 +370,121 @@ test('a late vehicle contact in the city tick pushes the real pedestrian actor a
   for (let i = 0; i < 230; i++) city.tick(actor, { ...idle, forward: 1 }, controls, 1 / 60, clearStreet);
   assert.equal(city.activity(actor).pedestrianFall, undefined);
   assert.ok(actor.z - before > 1.1, 'walking resumes after the brief recovery');
+});
+
+test('street controls release a side contact and move buses struck at the public stop', async (t) => {
+  const base = new URL('file:///siberian-kino/world/');
+  const district = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+    fetch: async (input) => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
+  });
+  const map = district.streetMap;
+  const starter = { id: 'starter-car', position: [12, -233] as [number, number], headingDeg: 168.7 };
+  const city = () => createCitySession(district, map, network, starter, district.world.roads);
+  const bus = city().activity(spawnWalker(map)).passenger.busPose!;
+  const idle = { side: 0, forward: 0, turn: 0, run: false };
+  const blocked = (x: number, z: number, radius: number) => !map.open(x, z, radius);
+  const streetTraffic = (parked: readonly DrivePose[] = [], seeds: readonly TrafficSeed[] = []) => {
+    const traffic = createJunctionTraffic(seeds, parked, blocked);
+    return { controller: traffic, trafficStep: traffic.step, trafficObstacles: traffic.obstacles, reseatTraffic: traffic.reseat };
+  };
+  function entered(savedCity: ReturnType<typeof city>, traffic: ReturnType<typeof streetTraffic>,
+    pose: DrivePose, speed: number, passenger?: SaveSnapshot['passenger']) {
+    const actor = Object.assign(spawnWalker(map), pose, { cameraYaw: pose.yaw });
+    const state = createSnapshot({ ...actor, worldRelease: 'world-contact-test', locale: 'en', passenger,
+      driving: { ...pose, occupied: true, speed, vehicleId: starter.id } });
+    const prepared = savedCity.prepare(parseSave(exportSave(state)));
+    assert.ok(prepared, 'the contact setup is a valid portable save on the published map');
+    savedCity.restore(prepared, actor, traffic);
+    return actor;
+  }
+
+  const side = city();
+  const playerPose = { ...busPoint(bus, 0, 34), yaw: bus.yaw };
+  const parked = { ...busPoint(playerPose, 1.82, 0), yaw: playerPose.yaw };
+  for (const direction of [-1, 1]) {
+    const parking = streetTraffic([parked]);
+    const player = entered(side, parking, playerPose, 0);
+    assert.ok(side.surface.ground(player.x, player.z) === 'asphalt');
+    for (let i = 0; i < 150; i++) side.tick(player, idle,
+      { throttle: direction * 0.7, steer: direction * 0.55, brake: 0 }, 1 / 60, parking);
+    const released = side.starterDriving();
+    const escape = Math.hypot(released.x - playerPose.x, released.z - playerPose.z);
+    const command = direction < 0 ? 'reverse and steering' : 'forward and steering';
+    assert.ok(escape > 2, `${command} release the car`);
+    assert.ok(vehicleFootprint(released).every((disc) => parking.trafficObstacles().every((other) =>
+      Math.hypot(disc.x - other.x, disc.z - other.z) >= disc.radius + other.radius - 1e-6)));
+    t.diagnostic(`${command} recovered ${escape.toFixed(2)} m of motion on the real street`);
+  }
+
+  const movingCity = city();
+  const adjacentLane: TrafficPath = { length: 110, crossings: [], at: (distance) =>
+    ({ ...busPoint(playerPose, 2.03, distance - 21), yaw: playerPose.yaw }) };
+  const adjacent = streetTraffic([], [{ path: adjacentLane, distance: 21, cruise: 5.9, speed: 5.7 }]);
+  const alongside = entered(movingCity, adjacent, playerPose, 5.7);
+  const clearance = () => Math.min(...vehicleFootprint(movingCity.starterDriving()).flatMap((disc) =>
+    adjacent.trafficObstacles().map((other) => Math.hypot(disc.x - other.x, disc.z - other.z) - disc.radius - other.radius)));
+  assert.ok(clearance() > 0.07, 'the moving sedans start apart');
+  for (let i = 0; i < 75 && clearance() > 0.015; i++)
+    movingCity.tick(alongside, idle, { throttle: 0.18, steer: -0.7, brake: 0 }, 1 / 60, adjacent);
+  assert.ok(clearance() < 0.015, `the moving sedans reach side contact, gap ${clearance()} m`);
+  const atContact = movingCity.starterDriving();
+  for (let i = 0; i < 84; i++) movingCity.tick(alongside, idle,
+    { throttle: 0.18, steer: i < 40 ? 0.75 : 0, brake: 0 }, 1 / 60, adjacent);
+  const moved = movingCity.starterDriving();
+  const releaseGap = clearance();
+  assert.ok(releaseGap > 0.13, `steering releases the moving sedans by ${releaseGap} m`);
+  assert.ok(Math.hypot(moved.x - atContact.x, moved.z - atContact.z) > 2.5);
+  assert.ok(adjacent.controller.states()[0].speed > 2, 'the other driver continues on the route');
+  t.diagnostic(`steering away from a moving sedan restored ${releaseGap.toFixed(2)} m of clearance`);
+
+  for (const parkedBus of [false, true]) {
+    const drivingCity = city();
+    const traffic = streetTraffic();
+    const rear = { ...busPoint(bus, 0, -11.4), yaw: bus.yaw };
+    const ride = drivingCity.passenger();
+    const passenger = parkedBus ? { ...ride, bus: { ...bus, occupied: false, speed: 0, steer: 0,
+      signal: 0 as const, handover: 1, remainder: 0, driverExit: { ...busStop, yaw: bus.yaw } } } : ride;
+    const player = entered(drivingCity, traffic, rear, 13.8, passenger);
+    let impact = 0, busTravel = 0, busSpeed = 0;
+    for (let i = 0; i < 110; i++) {
+      drivingCity.tick(player, idle, { throttle: impact > 3 ? 0 : 0.6, steer: 0, brake: impact > 3 ? 1 : 0 }, 1 / 60, traffic);
+      impact = Math.max(impact, drivingCity.drivingTelemetry().impact);
+      const view = drivingCity.activity(player).passenger;
+      assert.ok(view.busPose);
+      busTravel = Math.max(busTravel, Math.hypot(view.busPose.x - bus.x, view.busPose.z - bus.z));
+      busSpeed = Math.max(busSpeed, view.busSpeed);
+    }
+    assert.ok(impact > 7, `the sedan hits the ${parkedBus ? 'parked manual' : 'scheduled passenger'} bus`);
+    assert.ok(busTravel > 0.08 && busSpeed > 0.55, `the bus receives motion (${busTravel} m, ${busSpeed} m/s)`);
+    t.diagnostic(`${parkedBus ? 'parked manual' : 'scheduled passenger'} bus shifted ${busTravel.toFixed(3)} m with speed ${busSpeed.toFixed(3)} m/s`);
+  }
+
+  const drivingCity = city();
+  const target = { ...busPoint(bus, 0, 10.4), yaw: bus.yaw };
+  const traffic = streetTraffic([target]);
+  const driver = Object.assign(spawnWalker(map), bus, { cameraYaw: bus.yaw });
+  const saved = createSnapshot({ ...driver, worldRelease: 'world-contact-test', locale: 'en',
+    passenger: { ...drivingCity.passenger(), bus: { ...bus, occupied: true, speed: 6, steer: 0,
+      signal: 0, handover: 1, remainder: 0, driverExit: { ...busStop, yaw: bus.yaw } } } });
+  const prepared = drivingCity.prepare(parseSave(exportSave(saved)));
+  assert.ok(prepared);
+  drivingCity.restore(prepared, driver, traffic);
+  let busImpact = 0, speedAtImpact = 0, carTravel = 0;
+  for (let i = 0; i < 105; i++) {
+    drivingCity.tick(driver, idle, { throttle: busImpact > 2 ? 0 : 0.8, steer: 0, brake: busImpact > 2 ? 1 : 0 }, 1 / 60, traffic);
+    if (busImpact === 0 && drivingCity.drivingTelemetry().impact > 2) {
+      busImpact = drivingCity.drivingTelemetry().impact;
+      speedAtImpact = drivingCity.driving().speed;
+      const snapshot = createSnapshot({ ...driver, worldRelease: 'world-contact-test', locale: 'en',
+        passenger: drivingCity.passenger() });
+      const recoil = snapshot.passenger?.bus?.recoil;
+      assert.ok(recoil, 'a save made during the impact retains the residual motion');
+      assert.deepEqual(parseSave(exportSave(snapshot)).passenger?.bus?.recoil, recoil);
+    }
+    const parkedCar = traffic.controller.parkedStates()[0];
+    carTravel = Math.max(carTravel, Math.hypot(parkedCar.x - target.x, parkedCar.z - target.z));
+  }
+  assert.ok(busImpact > 3 && speedAtImpact > 3, 'the bus retains forward momentum in the collision step');
+  assert.ok(carTravel > 0.22, `the struck parked sedan moves ${carTravel} m`);
+  t.diagnostic(`player bus retained ${speedAtImpact.toFixed(3)} m/s and moved the parked sedan ${carTravel.toFixed(3)} m`);
 });

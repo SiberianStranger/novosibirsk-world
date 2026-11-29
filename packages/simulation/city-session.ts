@@ -1,6 +1,4 @@
-import { insideRing, insideSurface, OPERA_ID, polyBounds, segmentDistance, StreetMap, type Point, type Surface } from '../world/area';
-import { containsGroundBox, curbExtraWidth, landmarkLocal, memorialApron, memorialApronHeight, memorialDais,
-  memorialDaisNosing, memorialPlacement, operaPavement, plazaPavingId, streetLevels } from '../world/street-levels';
+import { insideSurface, polyBounds, roadLookup, StreetMap, type Point, type Surface } from '../world/area';
 import type { DistrictZone, loadStreamedSquare } from '../world/streamed-square';
 import { createDriving, type DriveInput, type DrivingObstacle, type DrivingSurface } from './driving';
 import { createPassenger, type PassengerNetwork } from './passenger';
@@ -9,62 +7,31 @@ import { makeScheduledBusRoutes } from './city-traffic';
 import { createScheduledBusTraffic } from './scheduled-buses';
 import { fallTiming, pedestrianMass, type PedestrianFall } from './pedestrian-contact';
 import type { SaveSnapshot } from './save';
-import type { TrafficCarFrame } from './traffic-car-body';
-import { createTrafficRiding } from './traffic-riding';
-import { angle, jumpHeight, SPRINT_SPEED, step, type Motion, type Walker } from './walk';
+import { starterDeck, type TrafficCarFrame } from './traffic-car-body';
+import { createTrafficRiding, walkerMeetsCarBody } from './traffic-riding';
+import { angle, SPRINT_SPEED, step, walkerFeetHeight, type Motion, type Walker } from './walk';
 
 type District = Awaited<ReturnType<typeof loadStreamedSquare>>;
 type StarterCar = { id: string; position: Point; headingDeg: number };
 export type DrivingRoad = { points: Point[]; width: number };
 type Traffic = {
   trafficStep(dt: number, obstacles: readonly DrivingObstacle[]): void;
+  trafficGreen?(phase: 0 | 1): boolean;
   trafficObstacles(): readonly DrivingObstacle[];
   pedestrianObstacles?(): readonly DrivingObstacle[];
   trafficCars?(): readonly TrafficCarFrame[];
   reseatTraffic(obstacles: readonly DrivingObstacle[]): void;
 };
 
-function roadLookup(edges: readonly DrivingRoad[], margin = 0) {
-  const size = 16;
-  const cells = new Map<string, { a: Point; b: Point; radius: number }[]>();
-  for (const edge of edges) {
-    const radius = edge.width / 2 + margin;
-    for (let i = 1; i < edge.points.length; i++) {
-      const a = edge.points[i - 1], b = edge.points[i];
-      for (let x = Math.floor((Math.min(a[0], b[0]) - radius) / size);
-        x <= Math.floor((Math.max(a[0], b[0]) + radius) / size); x++) {
-        for (let z = Math.floor((Math.min(a[1], b[1]) - radius) / size);
-          z <= Math.floor((Math.max(a[1], b[1]) + radius) / size); z++) {
-          const key = `${x},${z}`;
-          const segments = cells.get(key) ?? [];
-          segments.push({ a, b, radius });
-          cells.set(key, segments);
-        }
-      }
-    }
-  }
-  return (x: number, z: number) => Boolean(cells.get(`${Math.floor(x / size)},${Math.floor(z / size)}`)?.some(
-    ({ a, b, radius }) => segmentDistance(x, z, a, b) <= radius,
-  ));
-}
-
 export function createDrivingGround(map: StreetMap, roads: readonly DrivingRoad[]) {
   const onRoad = roadLookup([...map.data.roads.filter((road) => !road.layer), ...roads], 0.45);
   const onPath = roadLookup(map.data.paths);
-  const roadRibbons = map.data.roads.filter((road) => (road.layer ?? 0) >= 0);
-  const onRoadRibbon = roadLookup(roadRibbons);
-  const onCurb = roadLookup(roadRibbons, curbExtraWidth / 2);
-  const onPathRibbon = roadLookup(map.data.paths.filter((path) => (path.layer ?? 0) >= 0));
-  const hasOpera = map.data.buildings.some((building) => building.id === OPERA_ID);
-  const hasMemorial = map.data.surfaces.some((surface) => surface.kind === 'memorial');
   const size = 32;
-  const cells = new Map<string, { polygon: Surface; loose: boolean; height: number }[]>();
+  const cells = new Map<string, { polygon: Surface; loose: boolean }[]>();
   for (const polygon of map.data.surfaces) {
     const loose = ['park', 'grass', 'wood'].includes(polygon.kind);
     if (!loose && !['parking', 'paving', 'memorial'].includes(polygon.kind)) continue;
-    const height = polygon.id === plazaPavingId ? streetLevels.plaza :
-      streetLevels[polygon.kind as 'park' | 'wood' | 'grass' | 'parking' | 'paving'] ?? streetLevels.base;
-    const entry = { polygon, loose, height };
+    const entry = { polygon, loose };
     const b = polyBounds(polygon.rings[0]);
     for (let x = Math.floor(b.minX / size); x <= Math.floor(b.maxX / size); x++) {
       for (let z = Math.floor(b.minZ / size); z <= Math.floor(b.maxZ / size); z++) {
@@ -88,22 +55,7 @@ export function createDrivingGround(map: StreetMap, roads: readonly DrivingRoad[
       }
       return ground;
     },
-    elevationAt(x: number, z: number) {
-      let height: number = onRoadRibbon(x, z) ? streetLevels.road : onCurb(x, z) ? streetLevels.curb
-        : onPathRibbon(x, z) ? streetLevels.path : streetLevels.base;
-      const entries = cells.get(`${Math.floor(x / size)},${Math.floor(z / size)}`);
-      for (const entry of entries ?? []) {
-        if (entry.height > height && insideSurface(x, z, entry.polygon)) height = entry.height;
-      }
-      if (hasOpera) height = Math.max(height, operaPavement(x, z));
-      if (hasMemorial && Math.abs(x - memorialPlacement.x) < 17 && Math.abs(z - memorialPlacement.z) < 24) {
-        const local = landmarkLocal(memorialPlacement, x, z);
-        if (containsGroundBox(memorialDaisNosing, local.x, local.z)) return memorialPlacement.y + memorialDaisNosing.height;
-        if (containsGroundBox(memorialDais, local.x, local.z)) return memorialPlacement.y + memorialDais.height;
-        if (insideRing(local.x, local.z, memorialApron)) height = Math.max(height, memorialPlacement.y + memorialApronHeight);
-      }
-      return height;
-    },
+    elevationAt: (x: number, z: number) => map.elevation(x, z),
   };
 }
 
@@ -118,7 +70,7 @@ export function createCitySession(
   const surface = district.streetMap;
   const drivingGround = createDrivingGround(surface, roads);
   const scheduledBuses = createScheduledBusTraffic(makeScheduledBusRoutes(district.world.roads, district.world.playableCells),
-    (x, z, radius) => surface.covered(x, z) && !surface.open(x, z, radius));
+    (x, z, radius) => !surface.ambientDrivingOpen(x, z, radius));
   const newDriving = () => createDriving({
     vehicle: {
       vehicleId: starter.id, x: starter.position[0], z: starter.position[1],
@@ -152,12 +104,19 @@ export function createCitySession(
       Math.abs(dx * Math.sin(car.yaw) + dz * Math.cos(car.yaw)) <= 2.55;
   };
   const travelPose = (actor: Walker) => passenger.presentation(actor).vehiclePose ?? actor;
+  const aboveStreet = (actor: Walker) => {
+    const elevation = surface.elevation(actor.x, actor.z);
+    return walkerFeetHeight(actor, elevation) - elevation;
+  };
 
   function prepare(save: SaveSnapshot) {
     const nextDriving = newDriving(), nextPassenger = newPassenger();
     if (!nextDriving.restore(save.driving ?? nextDriving.snapshot()) ||
         !nextPassenger.restore(save.passenger ?? nextPassenger.snapshot())) return null;
     const car = nextDriving.snapshot(), ride = nextPassenger.snapshot(), bus = nextPassenger.busFrame();
+    const parked = { ...nextDriving.frame(), active: true };
+    const deck = save.vehicleDeck && starterDeck(parked, save.x, save.z);
+    if (save.vehicleDeck && (!deck || deck.deck !== save.vehicleDeck)) return null;
     if (bus && bus.occupied && car.occupied) return null;
     if (bus && nextDriving.obstacles().some((disc) =>
       !clearOfVehicles(disc.x, disc.z, disc.radius, nextPassenger.busObstacles()))) return null;
@@ -168,9 +127,11 @@ export function createCitySession(
           Math.abs(angle(active.yaw - save.yaw)) > 0.001) return null;
     } else {
       const map = surfaceAt(save);
-      if (!map.open(save.x, save.z) || (ride.zone !== 'street' && save.jumpElapsed > 0) ||
+      const feet = walkerFeetHeight(save, map.elevation(save.x, save.z));
+      if (!map.walkingOpen(save.x, save.z, deck ? deck.height : feet) || (ride.zone !== 'street' && save.jumpElapsed > 0) ||
           (ride.zone === 'street' && map === surface &&
-          !clearOfVehicles(save.x, save.z, 0.28, [...nextDriving.obstacles(), ...nextPassenger.busObstacles()]))) return null;
+          (!clearOfVehicles(save.x, save.z, 0.28, nextPassenger.busObstacles()) ||
+            !deck && walkerMeetsCarBody(parked, -1, save.x, save.z, feet)))) return null;
       if (ride.mode) {
         const stops = ride.mode === 'bus' ? [network.bus.stops[0]] : network.metro.stops;
         if (ride.mode === 'bus' && bus && Math.hypot(bus.x - save.x, bus.z - save.z) > 6) return null;
@@ -178,16 +139,12 @@ export function createCitySession(
           .some(([x, z]) => Math.hypot(x - save.x, z - save.z) <= 2.701))) return null;
       }
     }
-    return { driving: nextDriving, passenger: nextPassenger };
+    return { driving: nextDriving, passenger: nextPassenger, vehicleDeck: save.vehicleDeck };
   }
 
-  function trafficExclusions(actor: Walker): DrivingObstacle[] {
-    const exclusions = [...driving.obstacles(), ...passenger.busObstacles(), ...scheduledBuses.obstacles()];
-    if (!driving.snapshot().occupied && !passenger.busFrame()?.occupied &&
-        passenger.snapshot().zone === 'street' && surfaceAt(actor) === surface &&
-        !actor.vehicleRide && !actor.dropping && jumpHeight(actor) < 0.78) {
-      const mass = pedestrianMass;
-      exclusions.push({ x: actor.x, z: actor.z, radius: pedestrianFall ? 0.38 : 0.28, pedestrian: true, body: {
+  function playerObstacle(actor: Walker): DrivingObstacle {
+    const mass = pedestrianMass;
+    return { x: actor.x, z: actor.z, radius: pedestrianFall ? 0.38 : 0.28, pedestrian: true, body: {
         get x() { return actor.x; },
         get z() { return actor.z; },
         get velocityX() { return actor.velocityX; },
@@ -204,8 +161,17 @@ export function createCitySession(
           if (incomingSpeed >= 2.8 && (!pedestrianFall || pedestrianFall.age >= fallTiming(pedestrianFall.speed).rise))
             pedestrianFall = { direction: Math.atan2(x, z), age: 0, speed: Math.min(18, incomingSpeed) };
         },
-      } });
-    }
+    } };
+  }
+
+  function vehicleMeetsPlayer(actor: Walker) {
+    return surfaceAt(actor) === surface && !actor.vehicleRide && !actor.dropping && aboveStreet(actor) < 0.78;
+  }
+
+  function trafficExclusions(actor: Walker): DrivingObstacle[] {
+    const exclusions = [...driving.obstacles(), ...passenger.busObstacles(), ...scheduledBuses.obstacles()];
+    if (!driving.snapshot().occupied && !passenger.busFrame()?.occupied &&
+        passenger.snapshot().zone === 'street' && vehicleMeetsPlayer(actor)) exclusions.push(playerObstacle(actor));
     return exclusions;
   }
 
@@ -215,6 +181,7 @@ export function createCitySession(
     pedestrianImpact = pedestrianRecovery = 0;
     pedestrianFall = undefined;
     riding.reset();
+    if (prepared.vehicleDeck) riding.restoreStarter(actor, driving.frame());
     const exclusions = trafficExclusions(actor);
     if (actor.dropping && surfaceAt(actor) === surface)
       exclusions.push({ x: actor.x, z: actor.z, radius: 0.42 });
@@ -274,10 +241,11 @@ export function createCitySession(
     const ride = passenger.snapshot();
     const map = surfaceAt(actor);
     const walking = !controlled.occupied && ride.zone === 'street';
-    const person = walking && !actor.vehicleRide && !actor.dropping && jumpHeight(actor) < 0.78
-      ? [{ x: actor.x, z: actor.z, radius: 0.28 }] : [];
-    scheduledBuses.step(dt, [...roadVehicles, ...driving.obstacles(), ...passenger.busObstacles(), ...person, ...people], actor);
+    const person = walking && vehicleMeetsPlayer(actor) ? [playerObstacle(actor)] : [];
+    scheduledBuses.step(dt, [...roadVehicles, ...driving.obstacles(), ...passenger.busObstacles(), ...person, ...people],
+      actor, traffic.trafficGreen);
     const obstacles = [...roadVehicles, ...scheduledBuses.obstacles()];
+    if (!car.occupied) driving.step(dt, controls, [...obstacles, ...passenger.busObstacles(), ...person, ...people]);
     passenger.step(dt, !controlled.occupied ? motion : undefined, [...obstacles, ...driving.obstacles(), ...person, ...people]);
     let speed = 0;
     if (walking) {
@@ -288,7 +256,7 @@ export function createCitySession(
         if (pedestrianFall.age >= fallTiming(pedestrianFall.speed).end) pedestrianFall = undefined;
       }
       speed = map === surface
-        ? riding.update(actor, input, dt, traffic.trafficCars?.() ?? [], [...driving.obstacles(), ...passenger.busObstacles(), ...obstacles])
+        ? riding.update(actor, input, dt, traffic.trafficCars?.() ?? [], [...passenger.busObstacles(), ...obstacles], driving.frame())
         : step(actor, input, map, dt);
     } else {
       // The same game tick advances jump and recovery, without translating along the street.

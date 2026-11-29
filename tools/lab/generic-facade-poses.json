@@ -1,0 +1,60 @@
+{
+  "width": 960,
+  "height": 640,
+  "poses": [
+    {
+      "id": "krasny-104-front",
+      "x": -471.016,
+      "z": -2959.125,
+      "height": 3.25,
+      "heading": 79.4516,
+      "pitch": -0.6366,
+      "hfov": 62
+    },
+    {
+      "id": "krasny-104-oblique",
+      "x": -473.945,
+      "z": -2974.854,
+      "height": 3.25,
+      "heading": 121.0851,
+      "pitch": -0.4758,
+      "hfov": 62
+    },
+    {
+      "id": "dusi-394-front",
+      "x": 303.556,
+      "z": -3989.668,
+      "height": 3.25,
+      "heading": 144.0844,
+      "pitch": -5.3637,
+      "hfov": 62
+    },
+    {
+      "id": "dusi-394-oblique",
+      "x": 316.514,
+      "z": -3999.053,
+      "height": 3.25,
+      "heading": 185.7179,
+      "pitch": -4.0141,
+      "hfov": 62
+    },
+    {
+      "id": "krasny-road",
+      "x": -478.4,
+      "z": -2931.2,
+      "height": 2.95,
+      "heading": 8.5,
+      "pitch": -1.4,
+      "hfov": 92
+    },
+    {
+      "id": "dusi-road",
+      "x": 328.5,
+      "z": -4006.2,
+      "height": 2.9,
+      "heading": 74,
+      "pitch": -1.8,
+      "hfov": 92
+    }
+  ]
+}

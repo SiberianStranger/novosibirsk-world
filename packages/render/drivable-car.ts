@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { starterCar, type DrivingFrame } from '../simulation/driving';
 import { sedan } from '../simulation/car-ground';
+import { starterCabin, starterCabinWidth, starterRoof, starterRoofWidth, starterShell, starterUpperBevel } from '../simulation/traffic-car-body';
 import { sedanShell } from './sedan-shell';
 
 export function createDrivableCar({ color = 0x576d7a }: { color?: number } = {}) {
@@ -43,18 +44,12 @@ export function createDrivableCar({ color = 0x576d7a }: { color?: number } = {})
     return mesh(geometry, material);
   }
   const { wheelRadius, wheelbase, track } = starterCar;
-  const shell = sedanShell([
-    [-2.15, 0.42], [-2.14, 0.72], [-1.96, 0.87], [-1.47, 0.9], [-1.16, 0.95],
-    [0.92, 0.95], [1.81, 0.86], [2.12, 0.76], [2.17, 0.48],
-  ], sedan.bodyHalfWidth, 0.37, [wheelbase / 2, -wheelbase / 2], wheelRadius, sedan.maxCompression, 0.48);
+  const shell = sedanShell(starterShell, sedan.bodyHalfWidth, 0.37,
+    [wheelbase / 2, -wheelbase / 2], wheelRadius, sedan.maxCompression, 0.48);
   mesh(shell.paint, paint).name = 'Body shell';
   mesh(shell.wells, grille).name = 'Wheel wells';
-  bodyProfile([
-    [-1.54, 0.95], [-1.08, 1.27], [-0.68, 1.44], [0.39, 1.44], [0.67, 1.33], [1.19, 0.94],
-  ], 1.49, 0.035, glass);
-  bodyProfile([
-    [-0.91, 1.4], [-0.65, 1.48], [0.4, 1.48], [0.58, 1.41],
-  ], 1.43, 0.035, paint);
+  bodyProfile(starterCabin, starterCabinWidth, starterUpperBevel, glass);
+  bodyProfile(starterRoof, starterRoofWidth, starterUpperBevel, paint);
   box(1.46, 0.14, 0.07, grille, 0, 0.54, 2.21);
   box(1.54, 0.11, 0.08, grille, 0, 0.48, -2.2);
   box(0.63, 0.09, 0.045, grille, 0, 0.74, 2.215);

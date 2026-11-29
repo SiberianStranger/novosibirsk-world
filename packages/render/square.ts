@@ -2,6 +2,7 @@ import * as T from 'three';
 import { loadStreamedSquare, type DistrictZone } from '../world/streamed-square';
 import { curbExtraWidth, memorialPlacement, operaApproach, operaApproachRing, operaPlacement, plazaPavingId, streetLevels } from '../world/street-levels';
 import { makeDistrictDetail, setDistrictDetailVisibility } from './district-detail';
+import { facadeBands, genericBuildingSurfaces, hiddenGenericBuildingIds } from './generic-buildings';
 import { makePlazaLandscape } from './plaza-landscape';
 import { makeCrownCaps, parkIds, parkPlanting } from './park-canopy';
 import { makePlazaPaving } from './plaza-paving';
@@ -17,7 +18,12 @@ import type { ScheduledBusFrame } from '../simulation/scheduled-buses';
 import { createPedestrianContact, type PedestrianFall } from '../simulation/pedestrian-contact';
 
 type District = Awaited<ReturnType<typeof loadStreamedSquare>>;
-interface CityOptions { district: District; pocket: StreetMap; network: PassengerNetwork }
+interface CityOptions {
+  district: District;
+  pocket: StreetMap;
+  network: PassengerNetwork;
+  onAssets?: (kind: 'textures' | 'models', loaded: number, total: number) => void;
+}
 interface Activity {
   driving: DrivingFrame; car: DrivingFrame; passenger: PassengerPresentation; pocket: boolean; grid: DistrictZone;
   scheduledBuses: readonly ScheduledBusFrame[];
@@ -25,7 +31,8 @@ interface Activity {
 }
 
 import type { SurveyView } from '../world/survey';
-import { JUMP_DURATION, jumpHeight, jumpLimit, WALK_RENDER_BASE, type Walker } from '../simulation/walk';
+import { JUMP_DURATION, walkerFeetHeight, walkerFlightTime, type Walker } from '../simulation/walk';
+import { starterDeck, trafficDeck } from '../simulation/traffic-car-body';
 import { makeOpera, makeMonument } from './landmarks';
 import { makeStreetProps } from './street-props';
 import { centralAvenuePavement, hasCentralLaneMarkings, makeRoadscape } from './roadscape';
@@ -194,46 +201,19 @@ function addBuildings(group: T.Group, world: Square, loader: T.TextureLoader, re
   );
   const roofs = new Batch(new T.MeshLambertMaterial({ color: 0x858982, side: T.DoubleSide }));
   const trim = new Batch(new T.MeshLambertMaterial({ color: 0xbfb8a8, side: T.DoubleSide }));
-  const theatre = world.buildings.find((building) => building.id === OPERA_ID);
-  for (const [index, b] of world.buildings.entries()) {
-    // The OSM footprint also contains distinct building:part records for the
-    // drum and fly tower. The bespoke theatre supplies their façades and roofs.
-    if (
-      replacements.has(b.id) || b.id === OPERA_ID ||
-      (theatre &&
-        b.rings[0].filter((point) => insideSurface(...point, theatre)).length > b.rings[0].length * 0.5)
-    )
-      continue;
-    const h = b.height,
-      low = b.baseHeight;
-    const target = walls[index % walls.length];
-    for (const ring of b.rings)
-      for (let i = 1; i < ring.length; i++) {
-        const [ax, az] = ring[i - 1],
-          [bx, bz] = ring[i];
-        const len = Math.hypot(bx - ax, bz - az);
-        const plinth = (b.kind === 'garage' || index % 5 === 2) && low === 0 ? Math.min(0.82, h) : low;
-        if (plinth > low)
-          brick.quad(
-            [ax, low, az],
-            [bx, low, bz],
-            [bx, plinth, bz],
-            [ax, plinth, az],
-            len / 2.6,
-            (plinth - low) / 2.6,
-          );
-        target.quad(
-          [ax, plinth, az],
-          [bx, plinth, bz],
-          [bx, h, bz],
-          [ax, h, az],
-          Math.max(0.25, Math.round(len / 3.15) / 4),
-          Math.max(0.5, (h - low) / 6.4),
-        );
-        trim.quad([ax, h - 0.35, az], [bx, h - 0.35, bz], [bx, h + 0.16, bz], [ax, h + 0.16, az], 1, 1);
-      }
-    flat(roofs, b.rings, h + 0.17, 4);
+  const hidden=hiddenGenericBuildingIds(world.buildings,replacements);
+  const surfaces=genericBuildingSurfaces(world.buildings,hidden);
+  for(const w of surfaces.walls){
+    const [ax,az]=w.a,[bx,bz]=w.b,dx=bx-ax,dz=bz-az;
+    const x0=ax+w.start*dx,z0=az+w.start*dz,x1=ax+w.end*dx,z1=az+w.end*dz;
+    for(const band of facadeBands(w)){
+      const target=band.kind==='brick'?brick:band.kind==='trim'?trim:walls[w.index%walls.length];
+      const {lo,hi,u0,u1,v0,v1}=band;
+      target.tri([x0,lo,z0],[x1,lo,z1],[x1,hi,z1],[u0,v0],[u1,v0],[u1,v1]);
+      target.tri([x0,lo,z0],[x1,hi,z1],[x0,hi,z0],[u0,v0],[u1,v1],[u0,v1]);
+    }
   }
+  for(const roof of surfaces.roofs) flat(roofs,roof.rings,roof.height,4);
   for (const b of [...walls, roofs, trim, brick]) b.finish(group, true);
 }
 function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
@@ -339,7 +319,7 @@ function trees(group: T.Group, world: Square, map: StreetMap, loader: T.TextureL
   const random = rng(44132),
     chosen: { x: number; z: number; h: number; variant: number; diameter?: number; shade?: number }[] = [...planting.crowns];
   const studied = world.surfaces.filter(s => Object.values(parkIds).includes(s.id));
-  if (planting.crowns.length) group.add(makeCrownCaps(planting.crowns, photo(loader, 'park-crown.webp')));
+  if (planting.crowns.length) group.add(makeCrownCaps(planting.crowns, photo(loader, 'park-branches.webp')));
   for (const tree of leninaStreet(world.roads).trees) {
     if (map.open(tree.x, tree.z, .65)) chosen.push(tree);
   }
@@ -452,6 +432,7 @@ export async function createSquare(
   });
   manager.onLoad = ready;
   manager.onError = (url) => fail(new Error('Texture: ' + url));
+  manager.onProgress = (_url, loaded, total) => options.onAssets?.('textures', loaded, total);
   const sky = photo(loader, 'sky.jpg');
   sky.mapping = T.EquirectangularReflectionMapping;
   scene.background = sky;
@@ -486,10 +467,7 @@ export async function createSquare(
   addBuildings(pocketRoot, options.pocket.data, loader);
   pocketRoot.visible = false;
   scene.add(pocketRoot);
-  const busDriver = await createPedestrian(2);
-  const transport = createPassengerScene(options.network, busDriver.root, (dt, speed) => busDriver.update(dt, speed));
   const car = createDrivableCar();
-  scene.add(transport.root);
   root.add(car.root);
   const parked = (options.district.manifest as typeof options.district.manifest & {
     starterCar: {position: Point; headingDeg: number}
@@ -514,9 +492,20 @@ export async function createSquare(
     });
   const planting = parkPlanting(world);
   const foliage = trees(root, world, map, loader, planting);
-  const props = makeStreetProps(world);
+  const props = makeStreetProps(world, (x, z, radius) => !map.ambientDrivingOpen(x, z, radius));
   root.add(props.root);
-  const [actor, firPack] = await Promise.all([createMaturePedestrian(), preloadFir(), texturesReady]);
+  // Register the full texture batch before yielding to I/O.
+  let modelsLoaded = 0;
+  options.onAssets?.('models', modelsLoaded, 3);
+  const model = <T,>(job: Promise<T>) => job.then((value) => {
+    options.onAssets?.('models', ++modelsLoaded, 3);
+    return value;
+  });
+  const [actor, firPack, busDriver] = await Promise.all([
+    model(createMaturePedestrian()), model(preloadFir()), model(createPedestrian(2)), texturesReady,
+  ]);
+  const transport = createPassengerScene(options.network, busDriver.root, (dt, speed) => busDriver.update(dt, speed));
+  scene.add(transport.root);
   for (const [x,z,height] of planting.firs) {
     const tree = makeFir(firPack, height);
     tree.position.set(x,.08,z); tree.rotation.y=(x+z)*.71;root.add(tree);
@@ -650,17 +639,27 @@ export async function createSquare(
     actor.root.visible = !title && !isDriving;
     blob.visible = !title && !isDriving && !interior && !p.vehicleRide;
     const elevation = activeMap.elevation(p.x, p.z);
-    const airborne = p.vehicleRide?.height ?? jumpHeight(p);
-    const phase = p.jumpElapsed / jumpLimit(p.jumpOrigin, p.dropping);
+    const feet = walkerFeetHeight(p, elevation);
+    const airborne = Math.max(0, feet - elevation);
+    const phase = p.jumpElapsed > 0 ? Math.min(1, p.jumpElapsed / walkerFlightTime(p, elevation)) : 0;
     const animationTime = JUMP_DURATION * (p.dropping ? 0.65 + 0.35 * phase : phase);
-    actor.root.position.set(p.x, WALK_RENDER_BASE + elevation + airborne, p.z);
+    actor.root.position.set(p.x, feet + 0.01, p.z);
     actor.root.rotation.set(0, p.yaw, 0);
     actor.setFall(activity?.pedestrianFall);
     actor.update(dt, speed, animationTime, p.yaw);
-    blob.position.set(p.x, 0.105 + elevation, p.z);
+    if (!title && !interior && !isDriving) {
+      const deck = p.vehicleRide;
+      if (deck?.vehicleId === activity?.car.vehicleId && activity)
+        actor.fitSoles((x, z) => starterDeck(activity.car, x, z)?.height ?? activeMap.elevation(x, z), feet);
+      else if (deck) {
+        const frame = props.cars()[deck.index];
+        if (frame) actor.fitSoles((x, z) => trafficDeck(frame, deck.index, x, z)?.height ?? activeMap.elevation(x, z), feet);
+      } else if (activeMap.nearSteps(p.x, p.z)) actor.fitSoles((x, z) => activeMap.elevation(x, z), elevation);
+    }
+    blob.position.set(p.x, 0.012 + elevation, p.z);
     for (const npc of pedestrians) {
       const { x, z } = npc.contact.position;
-      npc.actor.root.position.set(x, WALK_RENDER_BASE + map.elevation(x, z), z);
+      npc.actor.root.position.set(x, 0.01 + map.elevation(x, z), z);
       npc.actor.root.rotation.y = npc.yaw;
       npc.actor.setFall(!interior && !pocket && Math.hypot(p.x - x, p.z - z) < 95 ? npc.contact.fall() : undefined);
       const { x: vx, z: vz } = npc.contact.velocity;
@@ -686,7 +685,7 @@ export async function createSquare(
       const pose = busAtWheel ? { ...p, cameraDistance: p.cameraDistance + 3.2 } : p;
       const eyeGround = activity?.car.occupied ? activity.car.telemetry.groundHeight : elevation + (busAtWheel ? 0.9 : 0);
       const shot = chase.step({ pose, elevation: eyeGround, airborne, driving: activity?.driving }, dt,
-        (x, z, radius) => activeMap.open(x, z, radius));
+        (x, z, radius) => activeMap.walkingOpen(x, z, Infinity, radius));
       camera.position.set(...shot.eye);
       target.set(...shot.target);
       camera.lookAt(target);
@@ -709,6 +708,7 @@ export async function createSquare(
     draw,
     resetCamera: chase.reset,
     trafficStep,
+    trafficGreen: props.isGreen,
     trafficObstacles:()=>props.getObstacles(),
     trafficCars: props.cars,
     pedestrianObstacles: () => walkerObstacles,

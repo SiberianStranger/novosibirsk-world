@@ -1,4 +1,4 @@
-import { busDoorAccess, busFootprint, busLanding, busSpaceOpen, createBusDriving,
+import { busDoorAccess, busLanding, busSpaceOpen, createBusContact, createBusDriving,
   nearBusDoor, planDriverEgress, readBusDriveState, urbanBus, type BusDriveState, type BusSignal } from './bus-driving';
 import type { DriveInput, DrivingObstacle, DrivingOptions } from './driving';
 
@@ -115,12 +115,27 @@ export function createPassenger(network: PassengerNetwork, ground: BusGround = {
   const busPoseAt = (phase: number) => busAt(easing(limit(phase / network.bus.travelSeconds, 0, 1)));
   const phaseAt = (clock: number) => clock % network.bus.headway - network.bus.dwell;
   const busPhase = () => state.mode === 'bus' ? state.elapsed : phaseAt(busClock);
+  const scheduledPose = busPoseAt(-network.bus.dwell);
+  const scheduledBus = createBusContact(scheduledPose, ground.isBlocked);
+  const busSpeed = () => {
+    const body = manual?.body ?? scheduledBus.body;
+    return Math.hypot(body.velocityX, body.velocityZ);
+  };
+  const busStable = () => busSpeed() < 0.35 && Math.abs((manual?.body ?? scheduledBus.body).yawRate) < 0.2;
+  const offCourse = (nominal: PassengerPose) => {
+    const turn = scheduledPose.yaw - nominal.yaw;
+    return scheduledBus.moving() || Math.hypot(scheduledPose.x - nominal.x, scheduledPose.z - nominal.z) > 1e-6 ||
+      Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) > 1e-6;
+  };
   const liveBus = () => {
     const phase = busPhase();
-    return manual?.frame() ?? (phase <= network.bus.travelSeconds + 5 ? busPoseAt(phase) : null);
+    if (manual) return manual.frame();
+    if (phase > network.bus.travelSeconds + 5) return null;
+    const nominal = busPoseAt(phase);
+    return offCourse(nominal) ? { ...scheduledPose } : nominal;
   };
-  const streetBusStopped = () => manual ? !manual.frame().occupied : busPhase() < 0 ||
-    (busPhase() >= network.bus.travelSeconds && busPhase() <= network.bus.travelSeconds + 5);
+  const streetBusStopped = () => busStable() && (manual ? !manual.frame().occupied : busPhase() < 0 ||
+    (busPhase() >= network.bus.travelSeconds && busPhase() <= network.bus.travelSeconds + 5));
   const onRoad = ground.isRoad ?? (ground.surfaceAt && ((x: number, z: number) => ground.surfaceAt!(x, z) === 'asphalt'));
 
   function streetAction(person?: PassengerPoint): PassengerAction {
@@ -171,7 +186,7 @@ export function createPassenger(network: PassengerNetwork, ground: BusGround = {
       state = { ...initial, clock: state.clock };
     } else if (result === 'exit-bus') {
       const bus = manual!.frame();
-      if (Math.abs(bus.speed) > 0.3 || manual!.snapshot().handover < 1) return cannotExit();
+      if (!busStable() || Math.abs(bus.speed) > 0.3 || manual!.snapshot().handover < 1) return cannotExit();
       const landing = busLanding(bus, -1, urbanBus.passengerDoor, ground.isBlocked, obstacles, onRoad);
       if (!landing) return cannotExit();
       manual!.park();
@@ -193,6 +208,7 @@ export function createPassenger(network: PassengerNetwork, ground: BusGround = {
     } else if (result === 'alight') {
       const arrived = state.zone === 'arrived' ? 1 : 0;
       if (state.mode === 'bus') {
+        if (!busStable()) return cannotExit();
         const pose = liveBus()!;
         if (manual) {
           const landing = busLanding(pose, -1, urbanBus.passengerDoor, ground.isBlocked, obstacles, onRoad);
@@ -218,11 +234,28 @@ export function createPassenger(network: PassengerNetwork, ground: BusGround = {
     state.clock += dt;
     manual?.advanceDriver(dt, obstacles);
     let busDelta = 0;
-    if (!manual && !(state.mode === 'bus' && state.zone === 'arrived')) {
+    if (!manual) {
+      const currentPhase = busPhase();
       const next = phaseAt(busClock + dt);
-      if (next > network.bus.travelSeconds + 5 || busSpaceOpen(busPoseAt(next), ground.isBlocked, obstacles)) {
-        busClock += dt;
-        busDelta = dt;
+      const base = busPoseAt(currentPhase), target = busPoseAt(next);
+      const difference = target.yaw - base.yaw;
+      if (state.mode === 'bus' && state.zone === 'arrived') {
+        scheduledBus.move({ x: 0, z: 0, yaw: 0 }, dt, obstacles, base);
+      } else {
+        let advanced = false;
+        if (next > network.bus.travelSeconds + 5 || next < currentPhase) {
+          advanced = next > network.bus.travelSeconds + 5 || busSpaceOpen(target, ground.isBlocked, obstacles);
+          if (advanced) scheduledBus.reset(target);
+        } else if (!busSpaceOpen(target, ground.isBlocked, obstacles)) {
+          scheduledBus.move({ x: 0, z: 0, yaw: 0 }, dt, obstacles, base);
+        } else {
+          advanced = scheduledBus.move({ x: target.x - base.x, z: target.z - base.z,
+            yaw: Math.atan2(Math.sin(difference), Math.cos(difference)) }, dt, obstacles, base);
+        }
+        if (advanced) {
+          busClock += dt;
+          busDelta = dt;
+        }
       }
     }
     if (state.zone === 'onboard') {
@@ -284,6 +317,7 @@ export function createPassenger(network: PassengerNetwork, ground: BusGround = {
       elapsed: value.elapsed, x: value.x, z: value.z, yaw: value.yaw, stopRequested: value.stopRequested };
     busClock = clock;
     manual = bus ? createBusDriving(bus, ground, network.bus.id) : null;
+    scheduledBus.reset(busPoseAt(busPhase()));
     return true;
   }
 
@@ -306,12 +340,13 @@ export function createPassenger(network: PassengerNetwork, ground: BusGround = {
       progress, travelSeconds: selected.travelSeconds, vehiclePose, busPose,
       busDoorsOpen: streetBusStopped(), busSignal: bus?.signal ?? 0, driverExit: manual?.driverPosition() ?? null,
       driverHandover: bus?.handover ?? 1,
-      busSpeed: bus?.speed ?? 0 };
+      busSpeed: manual || offCourse(busPoseAt(busPhase())) ? busSpeed() : 0 };
   }
 
   function busObstacles(): DrivingObstacle[] {
     const bus = liveBus(), driver = manual?.driverPosition();
-    return [...(bus ? busFootprint(bus) : []), ...(driver ? [{ ...driver, radius: 0.3 }] : [])];
+    return [...(bus ? (manual?.obstacles() ?? scheduledBus.obstacles()) : []),
+      ...(driver ? [{ ...driver, radius: 0.3 }] : [])];
   }
   const driveBus = (dt: number, controls: DriveInput, obstacles: readonly DrivingObstacle[]) => {
     const driver = manual?.driverPosition();
