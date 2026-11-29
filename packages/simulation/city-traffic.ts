@@ -9,11 +9,12 @@ interface LaneRun {
   direction: Point;
   speedLimit: number;
   curb: number;
+  transfer: boolean;
 }
 
 type Road = Way & { junction?: string; access?: string };
 interface OrientedRoad { road: Road; points: Point[]; transfer?: true }
-type LaneVertex = { point: Point; limit: number; curb: number };
+type LaneVertex = { point: Point; limit: number; curb: number; transfer: boolean };
 
 // A negative way ID reverses the point order. A tuple selects an inclusive
 // range when the route joins a mapped way between its end nodes.
@@ -21,7 +22,7 @@ const corridors = [
   { ways: [138097969, 173152690, 173152691, 1026597859, 173152688, 378307480], phase: 1, counts: [8, 8], cruise: 14 },
   { ways: [91833465, 1026597862, 173302579, 264491952], phase: 1, counts: [8, 8], cruise: 14 },
   { ways: [[222857786, 17, 14], [38907481, 22, 11], 25926779, 173152694, 55883939,
-    55883785, 55883787, 392111040, 54263765, 392111039], entryCore: 'way/25926779', phase: 0, counts: [6], cruise: 13.8 },
+    55883785, 55883787, 392111040, 54263765, 392111039], phase: 0, counts: [6], cruise: 13.8 },
   { ways: [[35135152, 1, 0], [91837653, 1, 0], [417185471, 2, 0], [417185497, 0, 2],
     [673316179, 0, 1], [673316184, 0, 4], [1165036389, 1, 0], [1165036390, 2, 0], [23293096, 2, 0],
     -25786660, 54179104, 173152697, -25657620, -138362440, -138362441, -172805396, -172805394, -172805395,
@@ -72,7 +73,7 @@ function routeBoundary(roads: readonly Road[], coverage?: Square['playableCells'
     type Search = { point: Point; previous: Point; cost: number; via?: OrientedRoad; parent?: Search };
     const queue: Search[] = [{ point: endpoint, previous: end.points.at(before ? 1 : -2)!, cost: 0 }];
     const visited = new Set<string>();
-    while (queue.length && visited.size < 2_500) {
+    while (queue.length) {
       queue.sort((a, b) => b.cost - a.cost);
       const step = queue.pop()!;
       if (!covered(step.point)) {
@@ -166,14 +167,14 @@ function buildLane(ways: OrientedRoad[], divided: boolean, laneIndex: number,
   const centerline = ways.flatMap((way, index) =>
     way.points.slice(index ? 1 : 0).map((point) => ({
       point, offset: curbLane && !way.transfer ? way.road.width / 2 * (1 - 1 / lanesAcross(way.road)) :
-        laneOffset(way.road, divided, laneIndex), width: way.road.width, limit: roadSpeed(way.road),
+        laneOffset(way.road, divided, laneIndex), width: way.road.width, limit: roadSpeed(way.road), transfer: !!way.transfer,
     })),
   ).filter(({ point }, index, vertices) => !index || metres(point, vertices[index - 1].point) > 0.02);
-  const lane = centerline.map(({ point, offset, width, limit }, i) => {
+  const lane = centerline.map(({ point, offset, width, limit, transfer }, i) => {
     const a = centerline[Math.max(0, i - 1)].point, b = centerline[Math.min(i + 1, centerline.length - 1)].point;
     const length = metres(a, b) || 1;
     return { point: [point[0] - (b[1] - a[1]) * offset / length,
-      point[1] + (b[0] - a[0]) * offset / length] as Point, limit, curb: width / 2 - offset + 0.6 };
+      point[1] + (b[0] - a[0]) * offset / length] as Point, limit, curb: width / 2 - offset + 0.6, transfer };
   });
   const smooth = lane.flatMap((vertex, i): LaneVertex[] => {
     const { point } = vertex;
@@ -197,12 +198,12 @@ function buildLane(ways: OrientedRoad[], divided: boolean, laneIndex: number,
   points.unshift(extend(first, points[1]));
   points.push(extend(last, points[points.length - 2]));
   let start = 0;
-  const runs = points.slice(1).flatMap(({ point: end, limit }, i): LaneRun[] => {
+  const runs = points.slice(1).flatMap(({ point: end, limit, transfer }, i): LaneRun[] => {
     const { point, curb } = points[i], length = metres(point, end);
     if (length < 0.001) return [];
     const speedLimit = length > 8 ? limit : Math.min(points[i].limit, limit);
     const run: LaneRun = { start, length, point, direction: [(end[0] - point[0]) / length, (end[1] - point[1]) / length],
-      speedLimit, curb };
+      speedLimit, curb, transfer: transfer || points[i].transfer };
     start += length;
     return [run];
   });
@@ -348,8 +349,7 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
       else route.push(next);
     }
   }
-  const lanes = corridors.flatMap((spec, corridor) => {
-    const { ways, phase, counts, cruise } = spec;
+  const lanes = corridors.flatMap(({ ways, phase, counts, cruise }, corridor) => {
     const connected = ways.map((leg) => {
       const id = typeof leg === 'number' ? Math.abs(leg) : leg[0];
       const road = index.get('way/' + id);
@@ -366,12 +366,7 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
     if (route.some((way, i) => i && metres(route[i - 1].points.at(-1)!, way.points[0]) > 0.15)) return [];
     extend(route, true);
     extend(route, false);
-    while (!extendToEdge(route, true)) {
-      if (!('entryCore' in spec) || route[0].road.id === spec.entryCore) return [];
-      // A formerly exterior approach can become an interior dead end after a map expansion.
-      route.shift();
-    }
-    if (!extendToEdge(route, false)) return [];
+    if (!extendToEdge(route, true) || !extendToEdge(route, false)) return [];
     const laneCoverage = coverage ? { size: coverage.size, covered } : undefined;
     return counts.map((count, index) => ({ phase, count, cruise, corridor, index,
       ...buildLane(route, counts.length > 1, index, laneCoverage) }));
@@ -381,6 +376,8 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
     for (const eastWest of lanes.filter(({ phase }) => phase === 0)) {
       for (const a of northSouth.runs) {
         for (const b of eastWest.runs) {
+          // Boundary transfers carry the continuous route without inferring new signal sites.
+          if (a.transfer || b.transfer) continue;
           const intersection = intersect(a, b);
           if (!intersection) continue;
           const [s, t] = intersection;

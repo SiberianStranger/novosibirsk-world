@@ -655,6 +655,7 @@ export async function createSquare(
         const frame = props.cars()[deck.index];
         if (frame) actor.fitSoles((x, z) => trafficDeck(frame, deck.index, x, z)?.height ?? activeMap.elevation(x, z), feet);
       } else if (activeMap.nearSteps(p.x, p.z)) actor.fitSoles((x, z) => activeMap.elevation(x, z), elevation);
+      else if (p.jumpElapsed === 0) actor.fitSoles(() => elevation, elevation);
     }
     blob.position.set(p.x, 0.012 + elevation, p.z);
     for (const npc of pedestrians) {

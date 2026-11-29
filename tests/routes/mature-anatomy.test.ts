@@ -5,7 +5,7 @@ import { AnimationClip, AnimationMixer, Group, MathUtils, Matrix4, Quaternion, S
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createMatureLocomotion, decodeMatureLocomotion } from '../../packages/render/mature-locomotion';
 import { fitSolesToTerrain, soleSamples } from '../../packages/render/sole-support';
-import { JUMP_DURATION, RUN_SPEED, SPRINT_SPEED, WALK_SPEED } from '../../packages/simulation/walk';
+import { JUMP_APEX, JUMP_DURATION, RUN_SPEED, SPRINT_SPEED, WALK_SPEED } from '../../packages/simulation/walk';
 
 const directory = 'apps/web/public/people/mature';
 const packed = JSON.parse(readFileSync(process.env.NSK_ANATOMY_MOTION ?? `${directory}/locomotion.json`, 'utf8'));
@@ -82,7 +82,7 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
       const relativeBasis = neutralCalf.invert().multiply(basis);
       return { hip, knee, ankle, toe, relativeBasis, neutralPitch };
     });
-    let greatestDorsiflexion = 0, deepestKnee = 0, maximumCuff = 0, soleLow = 1;
+    let greatestDorsiflexion = 0, deepestKnee = 0, maximumCuff = 0, soleLow = 1, maximumGroundLift = 0;
     const vertex = new Vector3(), a = new Vector3(), b = new Vector3();
     const previous = new Map<string, Quaternion>();
 
@@ -119,7 +119,8 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
       for (const index of samples) {
         mesh.getVertexPosition(index, vertex).applyMatrix4(mesh.matrixWorld);
         assert.ok(vertex.toArray().every(Number.isFinite), `${label} skinned sole is finite`);
-        soleLow = Math.min(soleLow, vertex.y);
+        if (style === 'blend') assert.ok(vertex.y >= 0.005, `${label} skinned sole crosses the walking surface`);
+        else soleLow = Math.min(soleLow, vertex.y);
       }
       if (!skin) return;
       for (const edge of sampledEdges) {
@@ -153,8 +154,15 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
     previous.clear();
     const play = (frames: number, speed: number, turn = 0, jumping = false) => {
       for (let frame = 0; frame < frames; frame++) {
-        const jump = jumping ? (frame + 1) * tick : 0;
-        animator.update(tick, speed, jump < JUMP_DURATION ? jump : 0, yaw += turn);
+        const elapsed = jumping ? (frame + 1) * tick : 0;
+        const jump = elapsed < JUMP_DURATION ? elapsed : 0;
+        const progress = jump / JUMP_DURATION;
+        root.position.y = 0.01 + 4 * JUMP_APEX * progress * (1 - progress);
+        animator.update(tick, speed, jump, yaw += turn);
+        if (jump === 0) {
+          fitSolesToTerrain(root, mesh, samples, () => 0, 0);
+          maximumGroundLift = Math.max(maximumGroundLift, root.position.y - 0.01);
+        }
         observe('blend', `LOD ${lod} live ${speed}/${turn}/${jump.toFixed(2)}`, frame % 7 === 0);
       }
     };
@@ -177,7 +185,7 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
       mesh.getVertexPosition(index, vertex).applyMatrix4(mesh.matrixWorld);
       assert.ok(vertex.y - vertex.x * 0.15 - vertex.z * 0.08 >= 0.005, `LOD ${lod} shoe follows a sloped walking support`);
     }
-    diagnostics.push(`LOD ${lod}: toe-up ${greatestDorsiflexion.toFixed(1)}°, knee ${deepestKnee.toFixed(1)}°, max cuff ${maximumCuff.toFixed(2)}×`);
+    diagnostics.push(`LOD ${lod}: toe-up ${greatestDorsiflexion.toFixed(1)}°, knee ${deepestKnee.toFixed(1)}°, max cuff ${maximumCuff.toFixed(2)}×, ground correction ${(maximumGroundLift * 1000).toFixed(0)} mm`);
     animator.dispose();
     mesh.geometry.dispose();
     mesh.skeleton.dispose();

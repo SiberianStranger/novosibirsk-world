@@ -4,6 +4,10 @@ Twelve cells add 0.79 km² of the urban strip between the railway and the Ob. Fa
 
 The new OpenStreetMap snapshot agrees with the pinned source records in the overlaps. The 259-cell map retains all 247 previous cell IDs, all 2,909 prior portal pairs, all 18,844 prior directed edges, and the original spawn, starter car, transit exit, eight destination positions and routing fixtures. The same package URLs deliver 110,377 additional startup bytes. Existing building geometry and height fields compare equal by ID. The importer records 383 existing OSM parts with `part: true`. The open river outside mapped bridge lanes and paths stays impassable. [Input hashes and delivery](../../data/derived/p2-world.md)
 
+## Continuous traffic at the expanded boundary
+
+The larger playable mask moved the former Viktor Vashchuk Passage entrance inside the district. The directed road search had reached its former 2,500-state ceiling with more edges still queued. Searching the connected graph reaches an incoming portal near `[1286.65, 10.30]` and keeps the mapped route along Maksima Gorkogo Street. Linking segments carry traffic without adding signal sites. The route test checks that all six lanes start and finish outside the playable mask and that all 43 cars continue to circulate. [Traffic routing](../../packages/simulation/city-traffic.ts) · [Traffic checks](../../tests/routes/driving.test.ts)
+
 ## Footprints and heights
 
 The June 2026 city GeoPackage comparison used EPSG:32644 and selected each 2GIS part when at least half its footprint fell inside the named OSM footprint. The overlap column reports the area shared by the OSM footprint and the selected parts divided by their combined area. The 2GIS heights are nominal part heights. The public map uses the pinned OSM geometries and the estimated heights shown below. [2GIS building data documentation](https://docs.2gis.com/pro/data/built-in/buildings)
