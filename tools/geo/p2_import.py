@@ -13,6 +13,8 @@ from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
+from p2_delivery import RUNTIME_ROADS, compact_pack, surface_roads
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "local/research/p2/expanded-center-2026-11-29.osm"
@@ -20,18 +22,55 @@ P1 = ROOT / "apps/web/public/world/lenin-square.json"
 OUTPUT = ROOT / "apps/web/public/world/p2"
 SOURCE_URL = "https://api.openstreetmap.org/api/0.6/map?bbox=82.9065,55.0214,82.9330,55.0438"
 SOURCE_SHA = "5286014c0b713525efc22f6fc2e6f429ca4dfa2b1642bc19487f228ad6b91f4c"
+EXTENSION_SOURCES = (
+    ("extension-west.osm", "82.8890,55.0208,82.9110,55.0468", "9308ca498a1cb446d4ea5695a56f299c2312e09d8238a8f995cc03a8a4ec83fa"),
+    ("extension-north.osm", "82.9055,55.0417,82.9345,55.0473", "74e56512454078a5cf30247eaabc02575e710a97ddc187a6bc33c8d21eebff03"),
+    ("extension-east.osm", "82.9308,55.0208,82.9440,55.0473", "e8167d1739bc1a5e5812f91c9cb3e2bdf70be9099efd03d063b67d46c154a88c"),
+    ("extension-river-approach.osm", "82.9140,55.0106,82.9490,55.0270", "dceb390ab2fdee04fcbd06f4a147d46dbadb94b6d4e79c1e0501195e4e2b15a5"),
+    ("extension-river-bank.osm", "82.8970,54.9990,82.9520,55.0175", "a66c462eb988f87640aaa436ae44b2fa9b52f0f4bbe37106de0f3fd226cee6dd"),
+    ("extension-north-gagarin.osm", "82.8970,55.0430,82.9365,55.0574", "95e114909f9b28fa2d462a3d3a941ea377f8b9882e288f151c046f500072941d"),
+    ("extension-north-kalinina.osm", "82.8940,55.0548,82.9350,55.0683", "1896f2429d723610f701d50e3d881f1ca9e1993b0addfb9fb54ed9fedb52d068"),
+)
+RELATION_SOURCES = (("extension-ob-water.osm", "https://api.openstreetmap.org/api/0.6/relation/7660/full",
+                     "a811d97f9190e27f9bbf197a717b3d0d97f737b1ebc55734446a1379c26392f7"),)
 ORIGIN = {"easting": 622720, "northing": 6099712}
 SIZE = 256
-BOUNDS = (-768, -1536, 768, 768)
+BOUNDS = (-1792, -4096, 1792, 3072)
+CENTRAL_BOUNDS = (-1792, -1792, 1280, 768)
+PRIOR_BOUNDS = (-768, -1536, 768, 768)
 LEGACY_CIRCUIT_BOUNDS = (-512, -512, 512, 512)
-# These four ways previously left and re-entered the old envelope. Keep their
+# These ways previously left and re-entered the playable envelope. Keep their
 # published piece IDs by joining at a shared mapped vertex outside that envelope.
 LEGACY_WAY_SPLITS = {
     "1068724742": "3779616307",
     "1095313376": "10030989028",
     "330248239": "3372032196",
     "562483801": "5422457325",
+    "109200593": "12109631608",
+    "110206995": "4073278424",
+    "124087669": "1382007164",
+    "313208969": "3191169749",
+    "403787423": "4060987858",
+    "1130692499": "10537418152",
+    "94932946": "2242100717",
+    "1550874967": "14105916981",
+    "52784519": "3977414018",
+    "120123491": "1347628809",
+    "361185221": "3656943238",
+    "102476834": "1183458328",
 }
+APPROACHES = (
+    ("station", "Новосибирск-Главный", "Main railway station", "25643412", "571343901", "1037502286"),
+    ("circus", "Новосибирский государственный цирк", "Novosibirsk State Circus", "25643426", "4986508634", "4455184213"),
+    ("market", "Центральный рынок", "Central Market", "relation/3848544", "2928858468", "2928858411"),
+    ("aura", "Аура", "Aura", "79524744", "1509413369", "1185689642"),
+    ("river-station", "Речной вокзал", "Rechnoy Vokzal metro", "29187178", "903993588", "3178739753"),
+    ("embankment", "Михайловская набережная", "Mikhailovskaya Embankment", "surface:relation/15811809", "9774762261", None),
+)
+NORTH_APPROACHES = (
+    ("gagarinskaya", "Гагаринская", "Gagarinskaya exit 4", "node/368183730", "1495646346", "3998716683"),
+    ("kalinina", "Площадь Калинина", "Kalinina Square", "road:way/309970150", "672744856", "3153230064"),
+)
 ROAD_WIDTH = {
     "primary": 9.6, "secondary": 7, "tertiary": 6, "unclassified": 5.5,
     "residential": 5, "living_street": 4, "service": 3.6,
@@ -43,7 +82,9 @@ PARKING_WAY = "25657567"
 
 
 def write_json(path, data):
-    path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
+    with path.open("w", encoding="utf-8", newline="\n") as file:
+        json.dump(data, file, ensure_ascii=False, separators=(",", ":"))
+        file.write("\n")
 
 
 def tags(element):
@@ -77,14 +118,17 @@ def project(lon, lat):
     return round(e - ORIGIN["easting"], 2), round(ORIGIN["northing"] - n, 2)
 
 
-def read_osm(source):
-    nodes, tagged_nodes, ways, relations = {}, {}, {}, {}
+def read_osm(source, tables=None):
+    nodes, tagged_nodes, ways, relations = tables if tables is not None else ({}, {}, {}, {})
     rows = Counter()
     latest = ""
     iterator = ET.iterparse(source, events=("start", "end"))
     _, root = next(iterator)
     if root.tag != "osm" or "openstreetmap.org/copyright" not in root.get("attribution", ""):
         raise ValueError("Expected an attributed OpenStreetMap API snapshot")
+    def add(table, identifier, row):
+        if table.setdefault(identifier, row) != row:
+            raise ValueError(f"OSM input disagreement for {identifier} in {source.name}")
     for action, el in iterator:
         if action != "end" or el.tag not in {"bounds", "node", "way", "relation"}:
             continue
@@ -93,20 +137,41 @@ def read_osm(source):
         identifier = el.get("id")
         if el.tag == "node":
             point = project(float(el.get("lon")), float(el.get("lat")))
-            nodes[identifier] = point
+            add(nodes, identifier, point)
             if len(el):
-                tagged_nodes[identifier] = tags(el)
+                add(tagged_nodes, identifier, tags(el))
         elif el.tag == "way":
-            ways[identifier] = ([nd.get("ref") for nd in el.findall("nd")], tags(el))
+            add(ways, identifier, ([nd.get("ref") for nd in el.findall("nd")], tags(el)))
         elif el.tag == "relation":
             relation_tags = tags(el)
             if relation_tags.get("type") in {"multipolygon", "restriction"}:
-                relations[identifier] = (
+                add(relations, identifier, (
                     [(m.get("type"), m.get("ref"), m.get("role")) for m in el.findall("member")],
                     relation_tags,
-                )
+                ))
         root.clear()
     return nodes, tagged_nodes, ways, relations, dict(rows), latest
+
+
+def read_snapshot_set(source):
+    tables = ({}, {}, {}, {})
+    latest = ""
+    inputs = []
+    source_set = [(source, SOURCE_URL, SOURCE_SHA)]
+    for name, bbox_text, expected in EXTENSION_SOURCES:
+        source_set.append((source.parent / name, f"https://api.openstreetmap.org/api/0.6/map?bbox={bbox_text}", expected))
+    for name, url, expected in RELATION_SOURCES:
+        source_set.append((source.parent / name, url, expected))
+    for path, url, expected in source_set:
+        with path.open("rb") as file:
+            sha = hashlib.file_digest(file, "sha256").hexdigest()
+        if sha != expected:
+            raise ValueError(f"Expected {path.name} SHA-256 {expected}, got {sha}")
+        *_, counts, timestamp = read_osm(path, tables)
+        latest = max(latest, timestamp)
+        inputs.append({"file": path.name, "url": url, "sha256": sha, "counts": counts})
+    source_sha = hashlib.sha256("\n".join(item["sha256"] for item in inputs).encode("ascii")).hexdigest()
+    return *tables, inputs, source_sha, latest
 
 
 def bbox(points):
@@ -138,6 +203,23 @@ def cell_indexes(bounds):
     min_x, min_z, max_x, max_z = bounds
     return ((ix, iz) for ix in range(min_x // SIZE, max_x // SIZE)
             for iz in range(min_z // SIZE, max_z // SIZE))
+
+
+def cell_file(ix, iz):
+    if iz < CENTRAL_BOUNDS[1] // SIZE:
+        return f"packs/north-{'kalinina' if iz < -12 else 'gagarin'}.json"
+    if iz >= 3 or ix >= 5:
+        return f"packs/river-{'bank' if iz >= 7 else 'approach'}.json"
+    if bounded(((ix + 0.5) * SIZE, (iz + 0.5) * SIZE), PRIOR_BOUNDS):
+        return f"cells/{cell_id((ix, iz))}.json"
+    if ix < PRIOR_BOUNDS[0] // SIZE:
+        return f"packs/west-{'north' if iz < -2 else 'south'}.json"
+    return f"packs/{'east' if ix >= PRIOR_BOUNDS[2] // SIZE else 'north'}.json"
+
+
+def playable_cells():
+    return tuple(sorted({*cell_indexes(CENTRAL_BOUNDS), *cell_indexes((1280,256,1792,768)),
+                         *cell_indexes((256,768,1792,3072)), *cell_indexes((-1024,-4096,768,-1792))}))
 
 
 def polygon_contains(p, ring):
@@ -278,12 +360,36 @@ def clip_line(points, bounds):
     return parts
 
 
+def clip_ring(ring, bounds):
+    result = ring[:-1]
+    for axis, limit, keep_greater in ((0,bounds[0],True),(0,bounds[2],False),
+                                      (1,bounds[1],True),(1,bounds[3],False)):
+        source, result = result, []
+        if not source:
+            break
+
+        def inside(point):
+            return point[axis] >= limit if keep_greater else point[axis] <= limit
+
+        for a,b in pairwise([source[-1],*source]):
+            if inside(a) != inside(b):
+                ratio=(limit-a[axis])/(b[axis]-a[axis])
+                result.append(tuple(round(value,2) for value in along(a,b,ratio)))
+            if inside(b):
+                result.append(b)
+    return [*result,result[0]] if len(result)>=3 else []
+
+
 def osm_geometry(nodes, ways, relations, bounds, way_splits=None):
     result = {key: [] for key in ("buildings", "surfaces", "roads", "paths", "points")}
     omitted = Counter()
     claimed = set()
 
     def append_polygon(identifier, t, outer, holes):
+        river = t.get("water") == "river"
+        if river:
+            outer = clip_ring(outer,bounds)
+            holes = [clipped for hole in holes if (clipped:=clip_ring(hole,bounds))]
         if len(outer) < 4 or abs(ring_area(outer)) < 0.25 or not overlap(bbox(outer), bounds):
             return
         kind = building_type(t)
@@ -291,7 +397,10 @@ def osm_geometry(nodes, ways, relations, bounds, way_splits=None):
         if kind:
             result["buildings"].append(building_record(identifier, kind, t, rings))
         elif surface_type(t):
-            result["surfaces"].append({**record(identifier, surface_type(t), t), "rings": rings})
+            row={**record(identifier, surface_type(t), t), "rings": rings}
+            if river:
+                row["water"]="river"
+            result["surfaces"].append(row)
 
     for identifier, (members, t) in relations.items():
         kind = building_type(t) or surface_type(t)
@@ -338,6 +447,8 @@ def osm_geometry(nodes, ways, relations, bounds, way_splits=None):
             row = record(feature_id+suffix, kind, t)
             row.update(osmId=feature_id, points=part, width=round(width, 2), widthSource=width_source)
             row.update({key: t[key] for key in ("lanes", "lanes:forward", "lanes:backward", "maxspeed", "junction") if key in t})
+            if "bridge" in t and t["bridge"] != "no":
+                row["bridge"] = True
             result["roads" if kind in ROAD_WIDTH else "paths"].append(row)
     return result, dict(omitted)
 
@@ -396,7 +507,10 @@ def add_portals(cells, features):
                     continue
                 transitions = [old, new]
                 if sum(abs(x-y) for x,y in zip(old,new)) > 1:
-                    transitions.insert(1, (old[0],new[1]))
+                    middle = next((side for side in ((old[0],new[1]),(new[0],old[1])) if side in cells),None)
+                    if middle is None:
+                        continue
+                    transitions.insert(1,middle)
                 for left,right in pairwise(transitions):
                     common = "-".join(sorted((cell_id(left), cell_id(right))))
                     last[common] += 1
@@ -418,7 +532,7 @@ def vehicular(t):
     )
 
 
-def road_graph(nodes, tagged_nodes, ways, relations, bounds):
+def road_graph(nodes, tagged_nodes, ways, relations, bounds, coverage=None):
     connections = defaultdict(list)
     edges = {}
     restrictions = defaultdict(list)
@@ -450,6 +564,9 @@ def road_graph(nodes, tagged_nodes, ways, relations, bounds):
         directions = sorted(get_directions(t))
         for offset,(src,dst) in enumerate(pairwise(refs)):
             if src not in nodes or dst not in nodes or not bounded(nodes[src],bounds,1) or not bounded(nodes[dst],bounds,1):
+                continue
+            if coverage is not None and (cell_at(nodes[src]) not in coverage or cell_at(nodes[dst]) not in coverage or
+                    any(cell not in coverage for _,cell,_ in traversed_cells((nodes[src],nodes[dst])))):
                 continue
             if src in closed_gates or dst in closed_gates:
                 continue
@@ -571,6 +688,38 @@ def point_segment_distance(p, a, b):
     return math.dist(p,(a[0]+dx*gain,a[1]+dz*gain))
 
 
+def destination_route(graph, edges, restrictions, complex_restrictions, approaches=APPROACHES):
+    waypoint_nodes = (CORNER_IDS[0], *(approach[-1] for approach in approaches if approach[-1]))
+    ordered = []
+    incoming = None
+    for start, finish in pairwise(waypoint_nodes):
+        leg, incoming = drive_leg(graph, restrictions, start, finish, incoming)
+        ordered.extend(leg)
+    edge_rows = [edges[identifier] for identifier in ordered]
+    if conflict := intersecting_way_restriction(edge_rows, complex_restrictions):
+        raise ValueError(f"Destination route violates via-way restrictions {conflict}")
+    line = [edge_rows[0]["points"][0], *(row["points"][1] for row in edge_rows)]
+    return {"waypointNodeIds": waypoint_nodes, "orderedEdgeIds": ordered, "centerline": line,
+            "cells": [cell_id(cell) for _,cell,_ in traversed_cells(line)],
+            "distanceM": round(sum(edge["length"] for edge in edge_rows),2)}
+
+
+def destination_records(nodes):
+    for key,ru,en,source,foot,road in (*APPROACHES,*NORTH_APPROACHES):
+        row={"id":key,"ru":ru,"en":en,"position":nodes[foot],"footNodeId":f"node/{foot}"}
+        if source.startswith("surface:"):
+            row["surfaceId"]=source.removeprefix("surface:")
+        elif source.startswith("road:"):
+            row["streetId"]=source.removeprefix("road:")
+        elif source.startswith("node/"):
+            row["entranceId"]=source
+        else:
+            row["buildingId"]=source if "/" in source else f"way/{source}"
+        if road:
+            row["roadNodeId"]=road
+        yield row
+
+
 def parking_pose(features, spawn):
     site=next(row for row in features["surfaces"] if row["id"]==f"way/{PARKING_WAY}")
     if site.get("access")!="yes":
@@ -611,32 +760,36 @@ def main():
     parser.add_argument("--source",type=Path,default=SOURCE)
     parser.add_argument("--output",type=Path,default=OUTPUT)
     args=parser.parse_args()
-    with args.source.open("rb") as f:
-        source_sha=hashlib.file_digest(f,"sha256").hexdigest()
-    if source_sha!=SOURCE_SHA:
-        raise ValueError(f"Expected snapshot {SOURCE_SHA}, got {source_sha}")
     p1=json.loads(P1.read_bytes())
     if p1["crs"]!="EPSG:32644" or p1["origin"]!=ORIGIN:
         raise ValueError("P1 origin changed")
-    nodes,tagged_nodes,ways,relations,source_counts,latest=read_osm(args.source)
+    nodes,tagged_nodes,ways,relations,inputs,source_sha,latest=read_snapshot_set(args.source)
     features,omitted=osm_geometry(nodes,ways,relations,BOUNDS,LEGACY_WAY_SPLITS)
     cells={}
-    for ix,iz in cell_indexes(BOUNDS):
+    for ix,iz in playable_cells():
         cells[ix,iz]={"bounds":(ix*SIZE,iz*SIZE,(ix+1)*SIZE,(iz+1)*SIZE),"portals":[],
                       **{name:[] for name in features}}
     for identifier,t in tagged_nodes.items():
         if t.get("natural")=="tree" and cell_at(nodes[identifier]) in cells:
             features["points"].append({"id":f"node/{identifier}","kind":"tree","position":nodes[identifier]})
-    _,edges,restrictions,_,signals=road_graph(nodes,tagged_nodes,ways,relations,BOUNDS)
+    expanded_graph,edges,restrictions,expanded_restrictions,signals=road_graph(nodes,tagged_nodes,ways,relations,BOUNDS,cells)
     graph,circuit_edges,circuit_restrictions,complex_restrictions,_=road_graph(
         nodes,tagged_nodes,ways,relations,LEGACY_CIRCUIT_BOUNDS,
     )
     routes=driving_routes(graph,circuit_edges,circuit_restrictions,complex_restrictions)
+    connectors=destination_route(expanded_graph,edges,restrictions,expanded_restrictions)
+    north_route=destination_route(expanded_graph,edges,restrictions,expanded_restrictions,NORTH_APPROACHES)
+    del graph,circuit_edges,circuit_restrictions,complex_restrictions,expanded_graph,expanded_restrictions
     parking=parking_pose(features,p1["spawn"]["position"])
     for key, rows in features.items():
+        included = []
         for row in rows:
-            for index in memberships(row,key,cells):
+            members=memberships(row,key,cells)
+            for index in members:
                 cells[index][key].append(row)
+            if members:
+                included.append(row)
+        features[key]=included
     pairs=add_portals(cells,features)
     if not bounded(p1["landmarks"]["monument"]["position"],BOUNDS,250):
         raise ValueError("The 250 m memorial radius is not fully covered")
@@ -646,11 +799,15 @@ def main():
     for (ix,iz),cell in cells.items():
         identifier=cell_id((ix,iz))
         neighbors=[cell_id(pt) for pt in ((ix-1,iz),(ix+1,iz),(ix,iz-1),(ix,iz+1)) if pt in cells]
-        url=f"cells/{identifier}.json"
+        url=cell_file(ix,iz)
         counts={key:len(cell[key]) for key in features}
         cell_manifest.append({"id":identifier,"ix":ix,"iz":iz,"bounds":box_record(cell["bounds"]),
                               "url":url,"neighbors":neighbors,"featureCounts":counts,"portalCount":len(cell["portals"])})
-        outputs[url]={"schemaVersion":1,"id":identifier,**cell,"bounds":box_record(cell["bounds"])}
+        payload={"schemaVersion":1,"id":identifier,**cell,"bounds":box_record(cell["bounds"])}
+        if url.startswith("packs/"):
+            outputs.setdefault(url,{"schemaVersion":1,"cells":{}})["cells"][identifier]=payload
+        else:
+            outputs[url]=payload
 
     landmark_tree={
         "core": [{"key":key, **value, "partial":False} for key,value in p1["landmarks"].items()],
@@ -669,22 +826,31 @@ def main():
                         for kind,destinations in rules]
     outputs["driving.json"]={"schemaVersion":1,"trafficSide":"right","widthsAreEstimates":True,"edges":list(edges.values()),
                              "nodes":{node:nodes[node] for node in sorted(set(e["from"] for e in edges.values()) | set(e["to"] for e in edges.values()))},
-                             "restrictions":named_restrictions,"signals":signals,"routes":routes,"starterCar":parking}
+                             "restrictions":named_restrictions,"signals":signals,"routes":routes,"starterCar":parking,
+                             "destinationRoute":connectors,"northRoute":north_route}
+    outputs[RUNTIME_ROADS]=surface_roads(outputs["driving.json"],source_sha)
     manifest={
         "schemaVersion":1,"id":"lenin-square-p2","crs":"EPSG:32644","origin":ORIGIN,
         "bounds":box_record(BOUNDS),"cellSize":SIZE,"spawn":p1["spawn"],"landmarks":p1["landmarks"],
+        "cellCoverage":"connected-mask",
         "ground":{"height":0,"heightSource":"flat-p2-placeholder"},
         "source":{"name":"OpenStreetMap contributors","url":SOURCE_URL,"sha256":source_sha,
                   "latestElementTimestamp":latest,"license":"ODbL-1.0","copyright":"https://www.openstreetmap.org/copyright",
-                  "seasonVerification":"unverified","counts":source_counts},
+                  "seasonVerification":"unverified","inputs":inputs,
+                  "counts":dict(zip(("node","tagged_node","way","supported_relation"), map(len,(nodes,tagged_nodes,ways,relations))))},
         "landmarkTree":landmark_tree,"cells":cell_manifest,"driving":"driving.json","starterCar":parking,
+        "runtimeRoads":RUNTIME_ROADS,
+        "destinations":list(destination_records(nodes)),
         "qaRoutes":{name:{"distanceM":r["distanceM"],"cells":r["cells"],"anchorNodeIds":r["anchorNodeIds"],
                           "streetSequence":r["streetSequence"]} for name,r in routes.items()},
         "featureCounts":{k:len(v) for k,v in features.items()},"omitted":omitted,"portalPairs":pairs,
     }
     outputs["manifest.json"]=manifest
     (args.output/"cells").mkdir(parents=True,exist_ok=True)
+    (args.output/"packs").mkdir(parents=True,exist_ok=True)
     for path,data in outputs.items():
+        if path.startswith("packs/"):
+            data=compact_pack(data["cells"],source_sha)
         write_json(args.output/path,data)
     print(json.dumps({"files":len(outputs),"features":manifest["featureCounts"],"portals":pairs,
                       "routes":manifest["qaRoutes"],"starterCar":parking},ensure_ascii=False,indent=2))

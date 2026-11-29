@@ -40,7 +40,14 @@ const publicFiles = [
   'world/lenin-square.json',
   'world/p2/attribution.md',
   'world/p2/driving.json',
+  'world/p2/driving-surface.json',
   'world/p2/manifest.json',
+  'world/p2/packs/east.json',
+  'world/p2/packs/north.json',
+  'world/p2/packs/river-approach.json',
+  'world/p2/packs/river-bank.json',
+  'world/p2/packs/west-north.json',
+  'world/p2/packs/west-south.json',
   'world/p3/attribution.md',
   'world/p3/manifest.json',
   'world/p3/metro-krasnyi-6.json',
@@ -54,6 +61,11 @@ const [mode, root, manifestPath] = process.argv.slice(2);
 const commit = process.env.GITHUB_SHA;
 assert.ok(mode === 'capture' || mode === 'verify', 'Expected capture or verify');
 assert.match(commit ?? '', /^[a-f0-9]{40}$/);
+const readJson = (name) => JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'));
+const district = readJson('world/p2/manifest.json');
+if (district.cells.some(cell => cell.iz < -7)) {
+  publicFiles.push('world/p2/packs/north-gagarin.json', 'world/p2/packs/north-kalinina.json');
+}
 const files = {};
 
 function inventory(directory, prefix = '') {
@@ -80,15 +92,39 @@ inventory(root);
 for (const name of ['index.html', ...publicFiles]) {
   assert.ok(files[name], `Missing web file: ${name}`);
 }
-const readJson = (name) => JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'));
-const district = readJson('world/p2/manifest.json');
-const expectedCells = publicFiles.filter((name) => name.startsWith('world/p2/cells/'));
-assert.deepEqual(district.cells.map(({ url }) => `world/p2/${url}`).sort(), expectedCells.sort());
-for (const cell of district.cells) {
-  assert.equal(readJson(`world/p2/${cell.url}`).id, cell.id);
+const packages = new Map();
+for (const { id, url } of district.cells) {
+  const ids = packages.get(`world/p2/${url}`) ?? [];
+  ids.push(id);
+  packages.set(`world/p2/${url}`, ids);
+}
+const expectedFiles = publicFiles.filter((name) => /^world\/p2\/(?:cells|packs)\//.test(name));
+assert.deepEqual([...packages.keys()].sort(), expectedFiles.sort());
+for (const [url, ids] of packages) {
+  const payload = readJson(url);
+  if (url.startsWith('world/p2/packs/')) {
+    assert.equal(payload.schemaVersion, 2);
+    assert.equal(payload.sourceSha256, district.source.sha256);
+    assert.deepEqual(Object.keys(payload.cells).sort(), ids.sort());
+    for (const id of ids) {
+      assert.equal(payload.cells[id].id, id);
+      for (const layer of ['buildings', 'surfaces', 'roads', 'paths', 'points']) {
+        assert.ok(payload.cells[id][layer].every(index => Number.isInteger(index) &&
+          index >= 0 && index < payload.features[layer].length), `bad feature reference in ${id}`);
+      }
+    }
+  } else {
+    assert.deepEqual(ids, [payload.id]);
+  }
 }
 assert.equal(district.driving, 'driving.json');
 assert.ok(readJson('world/p2/driving.json').edges.length > 0, 'P2 road graph is empty');
+assert.equal(district.runtimeRoads, 'driving-surface.json');
+const pavement = readJson('world/p2/driving-surface.json');
+assert.equal(pavement.schemaVersion, 1);
+assert.equal(pavement.sourceSha256, district.source.sha256);
+assert.ok(pavement.segments.length > 0 && pavement.segments.every(segment =>
+  segment.length === 5 && segment.every(Number.isFinite) && segment[4] > 0), 'P2 runtime road data is invalid');
 const transit = readJson('world/p3/manifest.json');
 assert.equal(transit.transit, 'transit.json');
 assert.deepEqual(transit.streetPockets.map(({ url }) => url), ['metro-krasnyi-6.json']);

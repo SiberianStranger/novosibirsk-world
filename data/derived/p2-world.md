@@ -1,10 +1,22 @@
 # P2 central blocks
 
-The central Novosibirsk surface covers 1,536 × 2,304 m in 54 cells of 256 × 256 m, about 3.54 km². X ranges from −768 to 768 m and Z from −1,536 to 768 m. The playable area reaches from the central blocks past Central Park and Spartak Stadium to Krasny Prospekt metro exit 6. The P1 spawn and destination anchors share the same coordinate origin, with local X east, Y up and Z south. The terrain plane is a prototype at Y=0.
+The central Novosibirsk surface covers about 15.79 km² in 241 cells of 256 × 256 m. The connected mask has an envelope of X −1,792 to 1,792 m and Z −4,096 to 3,072 m. It reaches the main railway station, State Circus, Central Market, Aura, Rechnoy Vokzal and Mikhailovskaya Embankment, Gagarinskaya and Kalinina Square. The P1 spawn and destination anchors share the same coordinate origin, with local X east, Y up and Z south. The terrain plane is a prototype at Y=0.
 
 ## Reproduce
 
-Use Python 3.11 or newer. The pinned input is the uncompressed response from the 29 November 2026 [OpenStreetMap map request](https://api.openstreetmap.org/api/0.6/map?bbox=82.9065,55.0214,82.9330,55.0438), stored locally as `local/research/p2/expanded-center-2026-11-29.osm`. Its SHA-256 is `5286014c0b713525efc22f6fc2e6f429ca4dfa2b1642bc19487f228ad6b91f4c`. A later response may differ. The importer validates the pinned hash. Use one process under the workstation supervisor.
+Use Python 3.11 or newer. Store these uncompressed OpenStreetMap API responses together in `local/research/p2/`. The importer validates their hashes and requires matching records across all overlaps. A fresh response may contain subsequent edits. The manifest has individual input URLs, SHA-256 and row counts.
+
+| File | SHA-256 | Source |
+| --- | --- | --- |
+| `expanded-center-2026-11-29.osm` | `5286014c0b713525efc22f6fc2e6f429ca4dfa2b1642bc19487f228ad6b91f4c` | [Central area](https://api.openstreetmap.org/api/0.6/map?bbox=82.9065,55.0214,82.9330,55.0438) |
+| `extension-west.osm` | `9308ca498a1cb446d4ea5695a56f299c2312e09d8238a8f995cc03a8a4ec83fa` | [Western area](https://api.openstreetmap.org/api/0.6/map?bbox=82.8890,55.0208,82.9110,55.0468) |
+| `extension-north.osm` | `74e56512454078a5cf30247eaabc02575e710a97ddc187a6bc33c8d21eebff03` | [Northern margin](https://api.openstreetmap.org/api/0.6/map?bbox=82.9055,55.0417,82.9345,55.0473) |
+| `extension-east.osm` | `e8167d1739bc1a5e5812f91c9cb3e2bdf70be9099efd03d063b67d46c154a88c` | [Eastern area](https://api.openstreetmap.org/api/0.6/map?bbox=82.9308,55.0208,82.9440,55.0473) |
+| `extension-river-approach.osm` | `dceb390ab2fdee04fcbd06f4a147d46dbadb94b6d4e79c1e0501195e4e2b15a5` | [River approach](https://api.openstreetmap.org/api/0.6/map?bbox=82.9140,55.0106,82.9490,55.0270) |
+| `extension-river-bank.osm` | `a66c462eb988f87640aaa436ae44b2fa9b52f0f4bbe37106de0f3fd226cee6dd` | [River bank](https://api.openstreetmap.org/api/0.6/map?bbox=82.8970,54.9990,82.9520,55.0175) |
+| `extension-north-gagarin.osm` | `95e114909f9b28fa2d462a3d3a941ea377f8b9882e288f151c046f500072941d` | [Gagarinskaya](https://api.openstreetmap.org/api/0.6/map?bbox=82.8970,55.0430,82.9365,55.0574) |
+| `extension-north-kalinina.osm` | `1896f2429d723610f701d50e3d881f1ca9e1993b0addfb9fb54ed9fedb52d068` | [Kalinina Square](https://api.openstreetmap.org/api/0.6/map?bbox=82.8940,55.0548,82.9350,55.0683) |
+| `extension-ob-water.osm` | `a811d97f9190e27f9bbf197a717b3d0d97f737b1ebc55734446a1379c26392f7` | [Ob water relation and members](https://api.openstreetmap.org/api/0.6/relation/7660/full) |
 
 ```powershell
 python tools/lab/host_budget.py status
@@ -13,17 +25,19 @@ python tools/lab/host_budget.py run small -- python -B -X utf8 tools/geo/p2_impo
 
 The importer requires the existing open P1 JSON to copy its spawn and destinations. It reads XML incrementally, projects the map to EPSG:32644, reconstructs supported multipolygon rings and records omitted incomplete ways and relations. The output is under `apps/web/public/world/p2/`. The raw XML remains local.
 
-The manifest SHA-256 is `731df3bbca4cc9992dd31235102cab121966e1041acb139a2f8f5256991d64ac`. The set contains 1,221 building records, 355 surfaces, 1,074 roads, 995 paths, 34 tree points and 715 portal pairs. All 54 cells contain buildings, roads and paths. The importer skipped two incomplete multipolygons. The JSON files total 3,061,583 bytes. The import used 47.8 MiB of peak job commit on the workstation.
+The manifest SHA-256 is `ea9fe1875c73060442d65c9a79dcf0858e5f96628d393e8e94e043693ac80b9b`. There are 4,355 building records, 1,252 surfaces, 3,587 roads, 3,478 paths, 107 tree points and 2,838 portal pairs. Seven incomplete multipolygons were omitted. JSON files total 11,216,930 bytes, and the runtime startup files account for 5,421,220 bytes. The compact import and companion south repack ran in a guarded job that peaked at 122.9 MiB of commit. [Delivery measurements](../../docs/research/corridor-delivery.md)
 
 ## Runtime contract
 
 - Load `manifest.json` for the world bounds, origin, cell size, source, spawn, stable P1 landmarks, traffic file path and cell index. Compute a cell ID with `floor(x / 256)` and `floor(z / 256)`, including negative values. The upper outer edge is the exclusive limit for indexing.
-- Fetch each entry in `manifest.cells` relative to the manifest. A cell has the P1-compatible arrays `buildings`, `surfaces`, `roads`, `paths` and `points`. Coordinates are local to the common world origin. Full polygons and world-clipped polylines can appear in multiple cells with the same stable feature ID. A renderer and collision index should keep one instance per layer and feature ID while any active cell references it.
+- Fetch the distinct URLs in `manifest.cells` relative to the manifest. The original 54 cells have their own files. The 187 added cells use eight shared packages with schema version 2. Each package contains per-layer feature arrays, and its `cells` object lists their indices for each cell. Coordinates are local to the common world origin. Full polygons and world-clipped polylines can appear in multiple cells with the same stable feature ID. A renderer and collision index should keep one instance per layer and feature ID while any active cell references it.
+- Fetch `manifest.runtimeRoads` during startup for the five-value pavement segments `[ax,az,bx,bz,width]`. The diagnostic graph in `manifest.driving` remains available for route and direction checks.
+- `cellCoverage: "connected-mask"` declares a playable shape described by the cell index. The manifest bounds are the envelope, and movement also checks presence of the cells within that envelope. The Ob river surface is impassable outside mapped bridge lanes and paths.
 - A portal occurs twice, once in each neighbor, with the same ID and position. Its `peer` names the other cell. For a road, `allowsExit` follows the way's mapped direction. Link references use `wayId`. Boundary portals are geometric seam crossings and are separate from junction and right-of-way rules.
 - `landmarkTree.core` contains the three P1 anchors. `landmarkTree.surroundings` lists named mapped buildings and surfaces. Its `partial` flag indicates that any shell vertex lies outside the P2 envelope, so the complete place extends beyond the playable bounds.
 - `driving.json` contains directed public road edges with stable IDs, node adjacency, mapped signal points and access and turn information used in the route test. A directed edge has its centerline in `points` and its approximate right lane in `rightLanePoints`. Lane widths and center offsets are estimates. The lane segments are guides for turn geometry, not surveyed markings. Check traffic and collision before using them in a moving vehicle.
 - `driving.routes` gives replayable centerline and ordered edges for both loops. Test from the named anchors and verify the stated cell sequence. The parked car is on a mapped parking polygon. Its stall pose is estimated and the driveway attachment requires street-level verification.
-- The world retains the earlier P1/P2 origin, spawn, landmark IDs, starter pose, 1,354 historical driving edges and both original road circuits. Clipped roads and paths extend to the new outer edges. Four ways had two published pieces each because they left the old area and then returned. Those pieces keep their IDs and now meet on mapped vertices. Transit route state and the exit 6 landing keep their previous coordinates and identifiers.
+- The world retains the original 54 cell IDs and URLs, all 715 of their portal IDs, the origin, spawn, landmark IDs, starter pose, all 4,649 previous directed road edges and both original road circuits. Sections of 91 road and 69 path records extend beyond the former limits. Split ways retain their published IDs and now meet on mapped vertices. Transit route state and the exit 6 landing keep their previous coordinates and identifiers.
 
 ## Driving checks
 
@@ -36,9 +50,9 @@ Sovetskaya and Ordzhonikidze mark the start and finish of both loops. The other 
 
 The starter car is at `[12,-233]`, heading 168.7°, on public paid street parking `way/25657567`. The position lies 2.50 m inside the site boundary and 4.52 m from the nearest estimated carriageway edge. The 95.29 m from the player spawn is straight-line distance. Opening the street parking and merging from this position need a manual driving check. The alternate site `way/1568918132` was excluded after finding a private gate at the nearby entrance.
 
-Run `python -B -X utf8 tools/geo/p2_verify.py` to check origin and destination compatibility, duplicate records, portal symmetry, road directions, turn closure, parking containment and the exit 6 sidewalk. The test passes for 54 populated cells, 715 portal pairs and 4,649 directed edges. The runner also has a driving scenario for crossing the former north edge of P2. Street access and terrain grade remain estimates.
+Run `python -B -X utf8 tools/geo/p2_verify.py` to check origin and destination compatibility, duplicate records, portal symmetry, road directions, turn closure, parking containment, the exit 6 sidewalk and eight destination approaches. The route through the central destinations and on to Rechnoy Vokzal uses 297 directed edges and crosses 43 distinct cells. The independent north route through Gagarinskaya to Kalinina Square uses 81 directed edges and crosses 16 distinct cells. See the [central route](../../docs/research/destination-corridors.md), [river source checks](../../docs/research/river-station-corridor.md) and [north corridor](../../docs/research/kalinina-corridor.md).
 
-Eighteen named surroundings intersect the new world edge. The manifest supplies their full open bounds and `partial:true`. Globus Theatre and the Thirteenth Tram Square now lie inside the playable bounds.
+The manifest flags named surroundings with `partial:true` if their mapped polygon extends beyond the playable edge. Globus Theatre and the Thirteenth Tram Square lie inside the playable bounds.
 
 ## Independent source comparison
 

@@ -368,10 +368,10 @@ test('a car checks the junction exit, and conflicting green traffic waits for a 
 
 test('P2 traffic makes sustained progress past the chapel and uses only boundary entries and exits', async () => {
   const base = new URL('file:///siberian-kino/world/');
-  const { world } = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+  const { world, streetMap } = await loadStreamedSquare(new URL('p2/manifest.json', base), {
     fetch: async (input) => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
   });
-  const { seeds, signals } = makeCityTraffic(world.roads, world.paths);
+  const { seeds, signals } = makeCityTraffic(world.roads, world.paths, world.playableCells);
   const paths = [...new Set(seeds.map(({ path }) => path))];
   assert.equal(paths.length, 6);
   assert.equal(seeds.length, 43);
@@ -380,11 +380,29 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
   const northbound = paths.filter((path) => path.at(0).z > 450 && path.at(path.length).z < -450);
   assert.equal(northbound.length, 2);
   const [north, neighboringLane] = northbound;
-  const offset = Math.hypot(north.at(180).x - neighboringLane.at(180).x, north.at(180).z - neighboringLane.at(180).z);
+  const section = (path: typeof north, z: number) => {
+    for (let d = 0; d + 10 <= path.length; d += 10) {
+      const a = path.at(d), b = path.at(d + 10);
+      if (a.z >= z && b.z < z) return d + 10 * (z - a.z) / (b.z - a.z);
+    }
+    throw new Error('Mapped northbound lane does not reach the test section');
+  };
+  const northAt = section(north, 500), neighborAt = section(neighboringLane, 500);
+  const offset = Math.abs(north.at(northAt).x - neighboringLane.at(neighborAt).x);
   assert.ok(offset > 3 && offset < 3.5, 'two separate northbound lane centers fit the mapped 3.2m lane widths');
-  const gorkogo = paths.find((path) => path.at(0).x < -500)!;
-  assert.ok(gorkogo.speedLimitAt!(140) * 3.6 <= 33.01, 'tertiary Gorkogo uses the lower urban speed');
-  assert.ok(north.speedLimitAt!(185) * 3.6 > 45, 'the main avenue supports a faster free flow');
+  const gorkogo = world.roads.find(road => road.id === 'way/25926779')!;
+  assert.equal(gorkogo.kind, 'tertiary');
+  const [a, b] = gorkogo.points;
+  const targetX = (a[0] + b[0]) / 2, targetZ = (a[1] + b[1]) / 2;
+  const speedAtGorkogo = paths.flatMap(path => {
+    for (let d = 0; d < path.length; d++) {
+      const { x, z } = path.at(d);
+      if (Math.hypot(x - targetX, z - targetZ) < 4) return [path.speedLimitAt!(d) * 3.6];
+    }
+    return [];
+  });
+  assert.ok(speedAtGorkogo.length && speedAtGorkogo.every(speed => speed <= 33.01), 'tertiary Gorkogo uses the lower urban speed');
+  assert.ok(north.speedLimitAt!(northAt) * 3.6 > 45, 'the main avenue supports a faster free flow');
   const chapelJunction = north.crossings.find(({ distance }) => Math.abs(north.at(distance).z - 218) < 10)!;
   const hold = { ...north.at(chapelJunction.distance + 4), radius: 0.28 };
   const traffic = createJunctionTraffic(seeds);
@@ -397,13 +415,22 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
   };
   const exited = seeds.map(() => false), entered = seeds.map(() => false);
   const pastChapel = new Set<number>();
-  const { minX, maxX, minZ, maxZ } = world.bounds;
-  const outside = ({ x, z }: { x: number; z: number }) => x < minX || x > maxX || z < minZ || z > maxZ;
+  const outside = ({ x, z }: { x: number; z: number }) => !streetMap.covered(x, z);
   let previous = traffic.states();
   let heldOnGreen = false;
   const stop = north.at(chapelJunction.stop!);
   const frame = 1 / 8;
-  for (let i = 0; i < 420 / frame; i++) {
+  const travelSeconds = ({ path, cruise }: (typeof seeds)[number]) => {
+    let seconds = 0;
+    for (let distance = 0; distance < path.length; distance += 10) {
+      const span = Math.min(10, path.length - distance);
+      seconds += span / Math.min(cruise, path.speedLimitAt!(distance + span / 2));
+    }
+    return seconds;
+  };
+  const northCount = seeds.filter(({ path }) => northbound.includes(path)).length;
+  const observationSeconds = 1.5 * Math.max(...seeds.map(travelSeconds)) + 120;
+  for (let i = 0; i < observationSeconds / frame; i++) {
     const blocking = i * frame < 72;
     const walking = pedestrians.map((walker) => pedestrianAt(walker));
     traffic.step(frame, blocking ? [hold, ...walking] : walking);
@@ -444,9 +471,11 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
       }
     }
     previous = states;
+    if (heldOnGreen && pastChapel.size === northCount && exited.every(Boolean) && entered.every(Boolean) &&
+      pedestrians.every(({ legs }) => legs >= 2)) break;
   }
   assert.ok(heldOnGreen, 'the chapel approach waits when its green has a blocked exit');
-  assert.equal(pastChapel.size, seeds.filter(({ path }) => northbound.includes(path)).length);
+  assert.equal(pastChapel.size, northCount);
   assert.ok(exited.every(Boolean) && entered.every(Boolean), 'all traffic routes continue cycling');
   assert.ok(pedestrians.every(({ legs }) => legs >= 2), 'both crosswalks complete trips even at higher traffic density');
 });

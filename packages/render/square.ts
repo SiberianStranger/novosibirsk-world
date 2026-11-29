@@ -241,6 +241,7 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
     garden = new Batch(mat(0xb2c68a, grass)),
     woodland = new Batch(mat(0x94ac76, grass));
   const yard = new Batch(mat(0xf0ede4, paving)),
+    river = new Batch(mat(0x527a91)),
     parked = new Batch(mat(0xa6a6a1, asphalt)),
     street = new Batch(mat(0xbbbcb9, asphalt)),
     curb = new Batch(mat(0xcfc6ad)),
@@ -262,8 +263,8 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
   );
   const sorted = [...world.surfaces].sort(
     (a, b) =>
-      ['park', 'wood', 'grass', 'parking', 'paving', 'memorial'].indexOf(a.kind) -
-      ['park', 'wood', 'grass', 'parking', 'paving', 'memorial'].indexOf(b.kind),
+      ['water', 'park', 'wood', 'grass', 'parking', 'paving', 'memorial'].indexOf(a.kind) -
+      ['water', 'park', 'wood', 'grass', 'parking', 'paving', 'memorial'].indexOf(b.kind),
   );
   for (const s of sorted) {
     if (s.id === plazaPavingId) {
@@ -272,6 +273,7 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
       continue;
     }
     const batches: Record<string, [Batch, number, number]> = {
+      water: [river, -0.043, 3],
       park: [garden, 0.002, 2.2],
       wood: [woodland, 0.012, 2],
       grass: [garden, 0.023, 2.2],
@@ -312,7 +314,7 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
   const lenina = leninaStreet(world.roads);
   for (const apron of lenina.aprons) flat(street, [apron], .052, 3);
   for (const [a,b] of lenina.lines) stripe(paint, a, b, .085, .066);
-  for (const bucket of [core, garden, woodland, yard, parked, street, curb, walk, paint])
+  for (const bucket of [core, river, garden, woodland, yard, parked, street, curb, walk, paint])
     bucket.finish(group);
 }
 function shadeTexture() {

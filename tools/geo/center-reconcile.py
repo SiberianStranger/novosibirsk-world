@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 
 from shapely import from_wkb, make_valid, union_all
 from shapely.geometry import Polygon
+from p2_cells import read_cells
 
 
 TARGETS = [
@@ -20,13 +21,15 @@ TARGETS = [
 MAP_LAYERS = {"UMLRHOUS", "UMLRULIC", "UMLRZVEN", "UMLROSTP", "UMLRMTRE", "Ветки метро"}
 
 
-def compare_buildings(world, gpkg):
+def compare_buildings(world, gpkg, targets=TARGETS):
     manifest = json.loads((world / "manifest.json").read_text(encoding="utf-8"))
     east, north = (manifest["origin"][axis] for axis in ("easting", "northing"))
+    wanted = set(targets)
     buildings = {
         feature["id"]: feature
-        for cell in manifest["cells"]
-        for feature in json.loads((world / cell["url"]).read_text(encoding="utf-8"))["buildings"]
+        for cell in read_cells(world, manifest)
+        for feature in cell["buildings"]
+        if feature["id"] in wanted
     }
     report = {"cells": len(manifest["cells"]), "buildings": {}}
     with gpkg.open("rb") as source:
@@ -35,7 +38,7 @@ def compare_buildings(world, gpkg):
         report["layers"] = db.execute("SELECT table_name, data_type, srs_id FROM gpkg_contents").fetchall()
         if report["layers"] != [("building_parts", "features", 32644)]:
             raise ValueError("Expected a single building_parts layer in EPSG:32644")
-        for identifier in TARGETS:
+        for identifier in targets:
             building = buildings[identifier]
             shell, *holes = [[(east + x, north - z) for x, z in ring] for ring in building["rings"]]
             footprint = make_valid(Polygon(shell, holes))
@@ -96,8 +99,9 @@ def main():
     parser.add_argument("gpkg", type=Path)
     parser.add_argument("--dgdat", type=Path)
     parser.add_argument("--world", type=Path, default=Path("apps/web/public/world/p2"))
+    parser.add_argument("--target", action="append", help="Select a published footprint by its OSM feature ID.")
     args = parser.parse_args()
-    report = compare_buildings(args.world, args.gpkg)
+    report = compare_buildings(args.world, args.gpkg, args.target or TARGETS)
     if args.dgdat:
         report["mapCatalog"] = map_catalog(args.dgdat)
     print(json.dumps(report, ensure_ascii=False, indent=2))

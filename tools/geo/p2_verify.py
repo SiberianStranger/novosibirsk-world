@@ -4,7 +4,8 @@ from collections import defaultdict
 from itertools import pairwise
 import json
 
-from p2_import import BOUNDS, LEGACY_WAY_SPLITS, OUTPUT, P1, box_record, cell_at, cell_id, cell_indexes, polygon_contains, point_segment_distance, project
+from p2_import import BOUNDS, LEGACY_WAY_SPLITS, OUTPUT, P1, box_record, cell_at, cell_id, playable_cells, polygon_contains, point_segment_distance, project
+from p2_cells import read_cells
 
 
 def read(path):
@@ -26,17 +27,19 @@ def verify():
     assert world["origin"]==p1["origin"] and world["crs"]==p1["crs"]
     records={row["id"]:row for row in world["cells"]}
     assert world["bounds"]==box_record(BOUNDS)
-    assert len(world["cells"])==len(records)==54
-    assert set(records)=={cell_id(index) for index in cell_indexes(BOUNDS)}
+    assert len(world["cells"])==len(records)==241
+    assert set(records)=={cell_id(index) for index in playable_cells()}
     mx,mz=world["landmarks"]["monument"]["position"]
     assert all(contains(world["bounds"],p) for p in ((mx-250,mz),(mx+250,mz),(mx,mz-250),(mx,mz+250)))
     parallels=defaultdict(list)
     instances={}
+    cells={cell["id"]:cell for cell in read_cells(OUTPUT,world)}
+    assert cells.keys()==records.keys()
     for identifier,row in records.items():
-        cell=read(OUTPUT/row["url"])
+        cell=cells[identifier]
         assert cell["id"]==identifier and cell["bounds"]==row["bounds"]
         assert len(cell["portals"])==row["portalCount"]
-        assert cell["buildings"] and cell["roads"] and cell["paths"],identifier
+        assert cell["buildings"] or cell["roads"] or cell["paths"] or cell["surfaces"],identifier
         for layer,total in row["featureCounts"].items():
             assert len(cell[layer])==total
             listed=set()
@@ -68,6 +71,10 @@ def verify():
     edges={edge["id"]:edge for edge in drive["edges"]}
     assert len(edges)==len(drive["edges"])
     assert drive["trafficSide"]=="right"
+    pavement=read(OUTPUT/world["runtimeRoads"])
+    assert pavement["schemaVersion"]==1 and pavement["sourceSha256"]==world["source"]["sha256"]
+    geometry={(*min(edge["points"]),*max(edge["points"]),edge["width"]) for edge in edges.values()}
+    assert len(pavement["segments"])==len(geometry) and {tuple(segment) for segment in pavement["segments"]}==geometry
     for edge in edges.values():
         a,b=edge["points"]
         assert a==drive["nodes"][edge["from"]] and b==drive["nodes"][edge["to"]]
@@ -101,10 +108,41 @@ def verify():
     pocket=next(item for item in pocket_manifest["streetPockets"] if item["id"]=="metro-krasnyi-6")
     exit6=transit["metro"]["stops"][1]
     assert exit6["streetSpawn"]==pocket["streetSpawn"] and exit6["position"]==pocket["streetExit"]
-    arrival_cell=read(OUTPUT/records[cell_id(cell_at(exit6["streetSpawn"]))]["url"])
+    arrival_cell=cells[cell_id(cell_at(exit6["streetSpawn"]))]
     assert any(row["id"]=="way/919173345" and row["points"]==[exit6["position"],exit6["streetSpawn"]]
                for row in arrival_cell["paths"])
-    print(f"Verified {len(records)} populated cells, {len(parallels)} portal pairs, {len(edges)} directed edges, both QA routes, parking and the surface path at exit 6.")
+    destinations=world["destinations"]
+    for key,places in (("destinationRoute",destinations[:-2]),("northRoute",destinations[-2:])):
+        approach=drive[key]
+        assert approach["waypointNodeIds"][1:]==[place["roadNodeId"] for place in places if "roadNodeId" in place]
+        chain=[edges[identifier] for identifier in approach["orderedEdgeIds"]]
+        assert len(approach["centerline"])==len(chain)+1
+        assert set(approach["cells"]).issubset(records)
+        passage=iter((chain[0]["from"],*(edge["to"] for edge in chain)))
+        assert all(any(node==waypoint for node in passage) for waypoint in approach["waypointNodeIds"])
+        for a,b in pairwise(chain):
+            assert a["to"]==b["from"] and a["from"]!=b["to"]
+            for rule in restrictions[a["to"],a["wayId"]]:
+                if rule["kind"].startswith("only_"):
+                    assert b["wayId"] in rule["to"],rule
+                elif rule["kind"].startswith("no_") and rule["kind"]!="no_u_turn":
+                    assert b["wayId"] not in rule["to"],rule
+    for place in destinations:
+        cell=cells[cell_id(cell_at(place["position"]))]
+        if "surfaceId" in place:
+            assert ("surfaces",place["surfaceId"]) in instances
+        elif "streetId" in place:
+            assert ("roads",place["streetId"]) in instances
+        elif "buildingId" in place:
+            assert ("buildings",place["buildingId"]) in instances
+        else:
+            assert place["entranceId"].startswith("node/")
+        assert any(place["position"] in path["points"] for path in cell["paths"]),(place["id"],place["position"])
+        assert not any(polygon_contains(place["position"],building["rings"][0]) and not any(
+            polygon_contains(place["position"],hole) for hole in building["rings"][1:])
+            for building in cell["buildings"] if building["baseHeight"]<1.7),place["id"]
+    assert instances["surfaces","relation/7660"]["water"]=="river"
+    print(f"Verified {len(records)} cells, {len(parallels)} portal pairs, {len(edges)} directed edges, legacy circuits, metro exit 6 and {len(destinations)} destination approaches.")
 
 
 if __name__=="__main__":

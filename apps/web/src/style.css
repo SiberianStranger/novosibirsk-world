@@ -413,6 +413,12 @@ footer a {
   flex-wrap: wrap;
   margin-top: 10px;
 }
+.atlas-route {
+  flex-basis: 100%;
+  margin-top: 5px;
+  color: var(--gold);
+  font-size: 12px;
+}
 #stops button {
   padding: 8px 10px;
   font-size: 12px;

@@ -5,6 +5,7 @@ export interface Surface {
   kind: string;
   rings: Point[][];
   name?: string;
+  water?: string;
 }
 export interface Building extends Surface {
   height: number;
@@ -22,6 +23,7 @@ export interface Way {
   oneway?: string;
   lanes?: string;
   maxspeed?: string;
+  bridge?: boolean;
 }
 export interface Destination {
   position: Point;
@@ -40,6 +42,7 @@ export interface Square {
   surfaces: Surface[];
   landmarks: Record<PlaceId, Destination>;
   points: { kind: string; position: Point; id: string }[];
+  playableCells?: { size: number; ids: string[] };
 }
 export const WORLD_RELEASE = 'lenin-square-p1.1';
 export const OPERA_ID = 'way/25642973';
@@ -79,24 +82,43 @@ export function polyBounds(ring: Point[]) {
   }
   return { minX, minZ, maxX, maxZ };
 }
+type Solid = { surface: Surface; box: ReturnType<typeof polyBounds> };
+const collisionBin = 32;
+
 export class StreetMap {
-  private solids: { surface: Surface; box: ReturnType<typeof polyBounds> }[];
+  private solids = new Map<string, Solid[]>();
   private street: Way[];
   private green: Surface[];
   private hardscape: Surface[];
+  private coverage?: { size: number; ids: Set<string> };
+  private rivers: Solid[];
+  private bridges: Way[];
   private memorial?: Surface;
   constructor(public data: Square) {
     const alleys=theatreGardenPaths(data);
     if(alleys.length)this.data={...data,paths:[...data.paths,...alleys]};
-    this.solids = data.buildings
-      .filter((b) => b.baseHeight < 1.7)
-      .map((surface) => ({ surface, box: polyBounds(surface.rings[0]) }));
+    if (data.playableCells) this.coverage = { size: data.playableCells.size, ids: new Set(data.playableCells.ids) };
+    for (const surface of data.buildings) {
+      if (!(surface.baseHeight < 1.7)) continue;
+      const box = polyBounds(surface.rings[0]), solid = { surface, box };
+      for (let ix = Math.floor(box.minX / collisionBin); ix <= Math.floor(box.maxX / collisionBin); ix++) {
+        for (let iz = Math.floor(box.minZ / collisionBin); iz <= Math.floor(box.maxZ / collisionBin); iz++) {
+          const key = `${ix},${iz}`;
+          const entries = this.solids.get(key) ?? [];
+          entries.push(solid);
+          this.solids.set(key, entries);
+        }
+      }
+    }
     this.street = data.roads.filter((w) => !w.layer || w.layer === 0);
     this.memorial = data.surfaces.find((s) => s.kind === 'memorial');
     this.hardscape = data.surfaces.filter((s) => ['parking', 'paving', 'memorial'].includes(s.kind));
     this.green = data.surfaces.filter((s) => ['park', 'grass', 'wood'].includes(s.kind));
+    this.rivers = data.surfaces.filter(surface => surface.kind === 'water' && surface.water === 'river')
+      .map(surface => ({ surface, box: polyBounds(surface.rings[0]) }));
+    this.bridges = [...data.roads, ...data.paths].filter(way => way.bridge);
   }
-  open(x: number, z: number, r = 0.28): boolean {
+  covered(x: number, z: number, r = 0): boolean {
     const b = this.data.bounds;
     if (
       !Number.isFinite(x) ||
@@ -107,6 +129,28 @@ export class StreetMap {
       z > b.maxZ - r
     )
       return false;
+    if (this.coverage) {
+      const { size, ids } = this.coverage;
+      if (!ids.has(`c${Math.floor(x / size)}_${Math.floor(z / size)}`)) return false;
+      for (let ix = Math.floor((x - r) / size); ix <= Math.floor((x + r) / size); ix++) {
+        for (let iz = Math.floor((z - r) / size); iz <= Math.floor((z + r) / size); iz++) {
+          if (ids.has(`c${ix}_${iz}`)) continue;
+          const dx = Math.max(ix * size - x, x - (ix + 1) * size, 0);
+          const dz = Math.max(iz * size - z, z - (iz + 1) * size, 0);
+          if (dx * dx + dz * dz < r * r) return false;
+        }
+      }
+    }
+    return true;
+  }
+  open(x: number, z: number, r = 0.28): boolean {
+    if (!this.covered(x, z, r)) return false;
+    const inRiver = this.rivers.some(({ surface, box }) =>
+      x >= box.minX - r && x <= box.maxX + r && z >= box.minZ - r && z <= box.maxZ + r &&
+      (insideSurface(x, z, surface) || r > 0 && surface.rings.some(ring =>
+        ring.some((point, i) => segmentDistance(x, z, point, ring[(i + 1) % ring.length]) < r))));
+    if (inRiver && !this.bridges.some(way => way.points.slice(1).some((point, i) =>
+      segmentDistance(x, z, way.points[i], point) <= Math.max(0, way.width / 2 - r)))) return false;
     // Inner granite dais. The OSM outline also contains low walkable paving.
     const dx = x - 78.25,
       dz = z + 115.34;
@@ -116,16 +160,16 @@ export class StreetMap {
       dx * Math.sin(0.176) + dz * Math.cos(0.176) < 19.05 + r
     )
       return false;
-    for (const { surface, box } of this.solids) {
-      if (x < box.minX - r || x > box.maxX + r || z < box.minZ - r || z > box.maxZ + r) continue;
-      if (insideSurface(x, z, surface)) return false;
-      if (
-        r > 0 &&
-        surface.rings.some((ring) =>
-          ring.some((p, i) => segmentDistance(x, z, p, ring[(i + 1) % ring.length]) < r),
-        )
-      )
-        return false;
+    const margin = r > 0 ? r : 0;
+    for (let ix = Math.floor((x - margin) / collisionBin); ix <= Math.floor((x + margin) / collisionBin); ix++) {
+      for (let iz = Math.floor((z - margin) / collisionBin); iz <= Math.floor((z + margin) / collisionBin); iz++) {
+        for (const { surface, box } of this.solids.get(`${ix},${iz}`) ?? []) {
+          if (x < box.minX - r || x > box.maxX + r || z < box.minZ - r || z > box.maxZ + r) continue;
+          if (insideSurface(x, z, surface)) return false;
+          if (r > 0 && surface.rings.some(ring =>
+            ring.some((p, i) => segmentDistance(x, z, p, ring[(i + 1) % ring.length]) < r))) return false;
+        }
+      }
     }
     return true;
   }

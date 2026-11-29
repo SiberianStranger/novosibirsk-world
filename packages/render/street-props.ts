@@ -4,7 +4,7 @@ import { makeCityTraffic } from '../simulation/city-traffic';
 import { createJunctionTraffic, type DrivingObstacle, type SignalAspect } from '../simulation/driving';
 import { trafficBodyBase, trafficBodyCabin, trafficBodyRoof, trafficBodyScale, trafficBodyShell,
   trafficCabinBevel, trafficRoofBevel, trafficShellBevel } from '../simulation/traffic-car-body';
-import type { Way } from '../world/area';
+import type { Square, Way } from '../world/area';
 import { confirmedCrossings, walkLine } from '../world/pedestrian-crossings';
 import { leninaStreet } from './lenina-street';
 
@@ -15,6 +15,7 @@ type World = {
   paths: Way[];
   landmarks: { metro: { position: Point } };
   surfaces?: { id?: string; kind: string; rings: Point[][] }[];
+  playableCells?: Square['playableCells'];
 };
 type Pose = { x: number; z: number; yaw: number };
 
@@ -197,7 +198,7 @@ function parkedCars(world: World): Pose[] {
 }
 
 function traffic(root: THREE.Group, world: World) {
-  const { seeds, signals: signalSites } = makeCityTraffic(world.roads, world.paths);
+  const { seeds, signals: signalSites } = makeCityTraffic(world.roads, world.paths, world.playableCells);
   const parked = [...parkedCars(world), ...leninaStreet(world.roads).cars];
   const count = seeds.length + parked.length;
   const simulation = createJunctionTraffic(seeds, parked);

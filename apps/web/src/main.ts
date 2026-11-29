@@ -2,7 +2,7 @@ import './style.css';
 import { DrivingStreetLabel } from './driving-street';
 import { readSurvey } from '../../../packages/world/survey';
 import { StreetMap, WORLD_RELEASE, goal, type Square, type Point } from '../../../packages/world/area';
-import { loadStreamedSquare } from '../../../packages/world/streamed-square';
+import { loadStreamedSquare, type DistrictDestination } from '../../../packages/world/streamed-square';
 import { CAMERA_DISTANCE, spawnWalker, angle, jumpHeight, type Walker } from '../../../packages/simulation/walk';
 import { createCitySession, type DrivingRoad } from '../../../packages/simulation/city-session';
 import type { PassengerNetwork } from '../../../packages/simulation/passenger';
@@ -48,6 +48,7 @@ const t = () => strings[locale],
   audio = new StreetAudio(),
   keys = new Set<string>();
 let city: ReturnType<typeof createCitySession>, actor: Walker, view: Awaited<ReturnType<typeof createSquare>> | undefined;
+let districtDestinations: DistrictDestination[] = [];
 let cached: SaveSnapshot | null = null,
   pending: SaveSnapshot | null = null,
   temporary = false,
@@ -185,7 +186,15 @@ function renderUi() {
   }
   if (phase === 'error') status(l.failure);
   $('stops').replaceChildren();
+  const routes: Readonly<Partial<Record<string, string>>> = l.atlasRoutes;
   for (const [i, marker] of mapMarkers().entries()) {
+    const route = routes[marker.id];
+    if (route) {
+      const group = document.createElement('strong');
+      group.className = 'atlas-route';
+      group.textContent = route;
+      $('stops').append(group);
+    }
     const button = document.createElement('button');
     button.textContent = i + 1 + '  ' + marker.label;
     button.classList.toggle('selected', selected === marker.id);
@@ -224,6 +233,8 @@ function mapMarkers(): MapMarker[] {
     { id: 'bus', label: l.busStop, point: network.bus.stops[0].boarding ?? network.bus.stops[0].position },
     { id: 'bus-destination', label: l.transitStops['Кинотеатр Маяковского'],
       point: network.bus.stops[1].boarding ?? network.bus.stops[1].position },
+    { id: 'krasnyi', label: l.krasnyiExit, point: network.metro.stops[1].position },
+    ...districtDestinations.map((place) => ({ id: place.id, label: place[locale], point: place.position })),
   ];
 }
 function refreshMap() {
@@ -781,7 +792,8 @@ async function boot() {
     const [network, pocketData, roads] = await Promise.all([
       read<PassengerNetwork & { schemaVersion: number }>(new URL(transit.transit, transitUrl)),
       read<Square>(new URL(pocketEntry.url, transitUrl)),
-      read<{ schemaVersion: number; edges: DrivingRoad[] }>(new URL(district.manifest.driving, districtUrl)),
+      district.runtimeRoads ? Promise.resolve({ schemaVersion: 1, edges: district.runtimeRoads }) :
+        read<{ schemaVersion: number; edges: DrivingRoad[] }>(new URL(district.manifest.driving, districtUrl)),
     ]);
     if (network.schemaVersion !== 1 || pocketData.schemaVersion !== 1 || roads.schemaVersion !== 1)
       throw new Error('World activity schema');
@@ -792,6 +804,7 @@ async function boot() {
         !Number.isFinite(starter.headingDeg)) throw new Error('Starter vehicle pose');
     const pocket = new StreetMap(pocketData);
     city = createCitySession(district, pocket, network, starter, roads.edges);
+    districtDestinations = district.manifest.destinations ?? [];
     actor = spawnWalker(district.streetMap);
     const survey = readSurvey(new URLSearchParams(location.search), district.world.bounds);
     const [scene, slot] = await Promise.all([
