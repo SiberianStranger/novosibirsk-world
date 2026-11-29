@@ -338,6 +338,7 @@ export interface TrafficPath {
   length: number;
   at(distance: number): DrivePose;
   crossings: TrafficCrossing[];
+  merge?: { id: number; stop: number; clear: number };
   endsAtBoundary?: boolean;
   speedLimitAt?(distance: number): number;
 }
@@ -380,6 +381,8 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
     return { ...seed, speed: clamp(seed.speed ?? 0, 0, seed.cruise), returnAt: 0, active: true, ...pose, laneYaw: pose.yaw, ...rest };
   });
   const localObstacles: (readonly DrivingObstacle[])[] = cars.map(() => []);
+  const merging = cars.flatMap((car, index) => car.path.merge ? [{ car, index, zone: car.path.merge }] : []);
+  const mergeOwners = new Map<number, number>();
   const bodies = cars.map((car, index): DrivingContactBody => ({
     get x() { return car.x; },
     get z() { return car.z; },
@@ -444,6 +447,21 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
     while (remainder + 1e-10 >= trafficQuantum) {
       remainder = Math.max(0, remainder - trafficQuantum);
       elapsed += trafficQuantum;
+      for (const { car, index, zone } of merging) {
+        if (mergeOwners.get(zone.id) === index && (!car.active || car.distance >= zone.clear || car.distance < zone.stop - 35))
+          mergeOwners.delete(zone.id);
+      }
+      for (const { car, index, zone } of merging) {
+        if (!car.active || car.distance < zone.stop - 28 || car.distance >= zone.clear) continue;
+        const previous = mergeOwners.get(zone.id);
+        if (previous === undefined) {
+          mergeOwners.set(zone.id, index);
+        } else {
+          const other = cars[previous];
+          const otherProgress = other.distance - other.path.merge!.stop;
+          if (otherProgress <= 0 && car.distance - zone.stop > otherProgress) mergeOwners.set(zone.id, index);
+        }
+      }
       let parkingMoved = false;
       parkedContacts.forEach((contact, index) => {
         if (!contact.moving()) return;
@@ -547,6 +565,9 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
           }
           if (blocked) stop = Math.min(stop, line - distance);
         }
+        const merge = path.merge;
+        if (merge && distance <= merge.stop && mergeOwners.get(merge.id) !== index)
+          stop = Math.min(stop, merge.stop - distance);
         let target = Math.min(car.cruise, following, pedestrianTarget, Math.sqrt(2 * 3.25 * stop));
         if (path.speedLimitAt) for (const ahead of speedLookahead) {
           const cap = path.speedLimitAt(distance + ahead);

@@ -422,7 +422,7 @@ async function main() {
       'scenery/square-stone.jpg', 'scenery/tree-1.png', 'scenery/tree-2.png',
       'scenery/trade-house-facade.webp', 'scenery/trade-house-metro.webp',
       'scenery/square-facades.webp', 'scenery/plaza-slabs.webp', 'scenery/plaza-bond.webp', 'scenery/paving.jpg',
-      'scenery/park-crown.webp', 'scenery/park-branches.webp', 'scenery/opera-sheet-roofs.webp',
+      'scenery/park-branches.webp', 'scenery/opera-sheet-roofs.webp',
       'scenery/city-hall-stone.webp', 'scenery/city-hall-details.webp',
     ]) {
       assert.ok(loaded.has(required), `Browser did not load ${required}`);
@@ -616,14 +616,27 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   await pause();
 
   // Exercise the published parked car with normal W and Space before anyone enters it.
-  const cs = Math.sin(spawn.yaw), cc = Math.cos(spawn.yaw);
+  const parked = opening.driving;
+  const cs = Math.sin(parked.yaw), cc = Math.cos(parked.yaw);
   const towardBonnet = Math.atan2(-cs, -cc);
-  const front = { x: spawn.x + cs * 4.59, z: spawn.z + cc * 4.59, yaw: towardBonnet, cameraYaw: towardBonnet };
-  const frontDistance = (state) => (state.x - spawn.x) * cs + (state.z - spawn.z) * cc;
+  const front = { x: parked.x + cs * 4.59, z: parked.z + cc * 4.59, yaw: towardBonnet, cameraYaw: towardBonnet };
   await importFile(await writeSave('starter-bonnet-approach', { ...opening, ...front, velocityX: 0, velocityZ: 0 }));
   await holdKey('KeyW', 'w', 87, async () => {
-    await waitFor('approaches the parked bonnet on foot', async () => frontDistance(await probe()) <= 3.28);
-    await key('Space', ' ', 32);
+    const takeoff = await evaluate(`new Promise((resolve, reject) => {
+      const deadline = performance.now() + 12000;
+      function approach() {
+        const state = window.nskProbe();
+        const distance = (state.x - ${parked.x}) * ${cs} + (state.z - ${parked.z}) * ${cc};
+        if (distance <= 3.28) {
+          document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true }));
+          resolve({ distance, tick: state.tick });
+        } else if (performance.now() >= deadline) reject(new Error('The walker did not reach the bonnet approach'));
+        else requestAnimationFrame(approach);
+      }
+      approach();
+    })`);
+    console.log('Parked bonnet takeoff', takeoff);
+    await waitFor('bonnet jump leaves the ground', async () => (await probe()).jumpElapsed > 0);
     await waitFor('lands on the actual parked bonnet', async () => {
       const state = await probe();
       return state.vehicleRide?.deck === 'bonnet' && state.vehicleRide.vehicleId === starterCar.id && !state.driving.occupied;

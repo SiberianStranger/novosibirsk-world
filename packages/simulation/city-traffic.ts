@@ -371,6 +371,13 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
     return counts.map((count, index) => ({ phase, count, cruise, corridor, index,
       ...buildLane(route, counts.length > 1, index, laneCoverage) }));
   });
+  // Residential one-way ways 29276716 and 1078422677 share the north portal bend.
+  for (const { path, corridor } of lanes) {
+    if (corridor > 1) continue;
+    const { station, gap } = stationAlong(path, [-657.39, -3402.29]);
+    if (gap < 5 && station > 47 && station + 38 < path.length)
+      path.merge = { id: 0, stop: station - 47, clear: station + 38 };
+  }
   const junctions: { point: Point; lanes: Map<(typeof lanes)[number], { first: number; last: number }> }[] = [];
   for (const northSouth of lanes.filter(({ phase }) => phase === 1)) {
     for (const eastWest of lanes.filter(({ phase }) => phase === 0)) {
