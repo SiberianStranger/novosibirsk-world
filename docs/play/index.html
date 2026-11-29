@@ -6,8 +6,8 @@
     <link rel="icon" href="data:," />
     <meta name="theme-color" content="#171b19" />
     <title>Novosibirsk 1:1 — Siberian Kino</title>
-    <script type="module" crossorigin src="./assets/index-CfIcRtgp.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-DqKBZlXg.css">
+    <script type="module" crossorigin src="./assets/index-CZaN1ndr.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-B5TprsUb.css">
   </head>
   <body>
     <canvas id="world" aria-label="Трёхмерная игровая сцена" tabindex="0"></canvas>
@@ -30,9 +30,26 @@
         <p id="intro"></p>
         <div class="actions">
           <button id="start" class="primary" disabled></button><button id="save" hidden></button>
-          <button id="load"></button><button id="back" hidden></button>
+          <button id="load"></button><button id="settings" hidden></button><button id="restart" hidden></button>
         </div>
         <p id="status" role="status" aria-live="polite"></p>
+        <div id="game-settings" hidden>
+          <div id="sound-settings" class="sound-settings">
+            <label for="sound-volume" id="sound-volume-label"></label>
+            <input id="sound-volume" type="range" min="0" max="100" step="1" value="100" />
+            <output id="sound-level" for="sound-volume"></output>
+            <span id="sound-status" role="status"></span>
+          </div>
+          <div class="sound-settings">
+            <label for="map-transparency" id="map-transparency-label"></label>
+            <input id="map-transparency" type="range" min="0" max="80" step="5" value="25" />
+            <output id="map-transparency-value" for="map-transparency"></output>
+          </div>
+        </div>
+        <div id="restart-card" hidden>
+          <p id="restart-prompt"></p>
+          <div class="actions"><button id="restart-cancel"></button><button id="restart-confirm"></button></div>
+        </div>
         <div id="import-card" hidden>
           <p id="preview"></p>
           <div class="actions">
@@ -43,16 +60,22 @@
       </div>
     </main>
     <section id="hud" hidden aria-label="HUD">
+      <div id="speedometer" hidden>
+        <div class="dial-marks"></div><i id="speed-needle"></i>
+        <div class="speed-readout"><strong id="speed-value">0</strong><small id="speed-unit"></small><span id="gear-value"></span></div>
+      </div>
       <div class="location">
         <span class="line"></span>
         <div>
-          <small id="district"></small>
-          <h2 id="location-name"></h2>
+          <div id="location-title" hidden>
+            <small id="district"></small>
+            <h2 id="location-name"></h2>
+          </div>
           <small id="sprint-status" hidden></small>
           <p id="mobility-status" hidden></p>
         </div>
       </div>
-      <button id="map-button" aria-haspopup="dialog">
+      <button id="map-button" aria-controls="atlas">
         <canvas id="minimap" width="244" height="164"></canvas><span id="map-caption"></span>
       </button>
       <div class="target" id="target" hidden>
@@ -66,7 +89,7 @@
         <div id="stick"><i></i></div>
         <div class="touch-actions" id="walk-controls">
           <button id="jump"></button>
-          <button id="jog"></button>
+          <button id="walk-slow"></button>
           <button id="sprint"></button>
         </div>
         <div class="touch-actions" id="drive-controls" hidden>
@@ -76,7 +99,7 @@
         </div>
       </div>
     </section>
-    <section id="atlas" role="dialog" aria-modal="true" hidden>
+    <section id="atlas" role="region" aria-labelledby="atlas-title" hidden>
       <div class="map-heading">
         <div>
           <small id="atlas-eyebrow"></small>

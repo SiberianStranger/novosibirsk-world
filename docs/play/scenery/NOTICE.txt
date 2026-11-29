@@ -70,3 +70,8 @@ Imdestroy — ГосбанкIMG_0575.jpg — https://commons.wikimedia.org/wiki/
 К.Артём.1 — Oblpotrebsoyuz_Building,_Novosibirsk_001.jpg — https://commons.wikimedia.org/wiki/File:Oblpotrebsoyuz_Building,_Novosibirsk_001.jpg
 К.Артём.1 — Здание_госучреждений,_Новосибирск_001.jpg — https://commons.wikimedia.org/wiki/File:%D0%97%D0%B4%D0%B0%D0%BD%D0%B8%D0%B5_%D0%B3%D0%BE%D1%81%D1%83%D1%87%D1%80%D0%B5%D0%B6%D0%B4%D0%B5%D0%BD%D0%B8%D0%B9,_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA_001.jpg
 Vyacheslav Bukharov — Krasny_Avenue_34,_Novosibirsk_(May_2025).jpg — https://commons.wikimedia.org/wiki/File:Krasny_Avenue_34,_Novosibirsk_(May_2025).jpg
+
+Park upper crowns (park-crown.webp): paramecij, CC0 1.0, vegetation_tree_branch_10.png, vegetation_tree_branch_17.png and vegetation_tree_branch_30.png. SiberianStranger arranged and toned the branch photographs into a crown alpha mask. https://opengameart.org/content/paramecijs-vegetation-base-texture-pack
+Opera lower metal pitches (opera-sheet-roofs.webp): original procedural sheet seams, oxidation pattern and grain by SiberianStranger, Apache 2.0. No satellite pixels are included.
+
+University sign (university-sign.webp): original front-facing artwork by SiberianStranger, Apache 2.0. Letter shapes rendered with DejaVu Sans Bold (https://dejavu-fonts.github.io/). The supplied image contains raster pixels only. Reference photographs: https://commons.wikimedia.org/wiki/File:Krasny_Avenue_38,_Novosibirsk_02.jpg and https://commons.wikimedia.org/wiki/File:Здание_госучреждений,_Новосибирск_001.jpg. The earlier university crop in square-facades.webp is not sampled for the active building sign.
