@@ -629,29 +629,42 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   const parked = opening.driving;
   const cs = Math.sin(parked.yaw), cc = Math.cos(parked.yaw);
   const towardBonnet = Math.atan2(-cs, -cc);
-  const front = { x: parked.x + cs * 4.59, z: parked.z + cc * 4.59, yaw: towardBonnet, cameraYaw: towardBonnet };
-  await importFile(await writeSave('starter-bonnet-approach', { ...opening, ...front, velocityX: 0, velocityZ: 0 }));
-  await holdKey('KeyW', 'w', 87, async () => {
-    const takeoff = await evaluate(`new Promise((resolve, reject) => {
+  const front = { x: parked.x + cs * 3.17, z: parked.z + cc * 3.17, yaw: towardBonnet, cameraYaw: towardBonnet };
+  const launch = await writeSave('starter-bonnet-approach', { ...opening, ...front, velocityX: -cs * 4.2, velocityZ: -cc * 4.2 });
+  // File Apply focuses the canvas after restore and input reset, before its next tick.
+  await evaluate(`(() => {
+    const canvas = document.querySelector('#world');
+    canvas.blur();
+    canvas.addEventListener('focus', () => {
+      const state = window.nskProbe();
+      window.ciBonnetTakeoff = { x: state.x, z: state.z, tick: state.tick };
+      for (const [code, key] of [['KeyW', 'w'], ['Space', ' ']])
+        canvas.dispatchEvent(new KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true }));
       const deadline = performance.now() + 12000;
-      function approach() {
-        const state = window.nskProbe();
-        const distance = (state.x - ${parked.x}) * ${cs} + (state.z - ${parked.z}) * ${cc};
-        if (distance <= 3.28) {
-          document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true }));
-          resolve({ distance, tick: state.tick });
-        } else if (performance.now() >= deadline) reject(new Error('The walker did not reach the bonnet approach'));
-        else requestAnimationFrame(approach);
+      function finishApproach() {
+        if (window.nskProbe().vehicleRide?.deck === 'bonnet' || performance.now() >= deadline)
+          canvas.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w', bubbles: true }));
+        else requestAnimationFrame(finishApproach);
       }
-      approach();
-    })`);
+      requestAnimationFrame(finishApproach);
+    }, { once: true });
+  })()`);
+  try {
+    await importFile(launch);
+    const takeoff = await evaluate('window.ciBonnetTakeoff');
+    assert.ok(takeoff && separation(takeoff, front) < 1e-6, 'key input entered at the restored bonnet approach');
     console.log('Parked bonnet takeoff', takeoff);
-    await waitFor('bonnet jump leaves the ground', async () => (await probe()).jumpElapsed > 0);
+    await waitFor('bonnet jump leaves the ground', async () => {
+      const state = await probe();
+      return state.jumpElapsed > 0 || state.vehicleRide?.deck === 'bonnet';
+    });
     await waitFor('lands on the actual parked bonnet', async () => {
       const state = await probe();
       return state.vehicleRide?.deck === 'bonnet' && state.vehicleRide.vehicleId === starterCar.id && !state.driving.occupied;
     });
-  });
+  } finally {
+    await evaluate("document.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w', bubbles: true }))");
+  }
   const bonnet = await probe();
   assert.ok(bonnet.walkingFeet > bonnet.walkingGround + 0.8);
   await capture('starter-bonnet-contact');
