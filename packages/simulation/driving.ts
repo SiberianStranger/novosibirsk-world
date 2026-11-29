@@ -297,7 +297,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
 
   function step(dt: number, external: readonly DrivingObstacle[] = []) {
     if (!Number.isFinite(dt) || dt <= 0) return;
-    const fixed = [...external.map((disc) => ({ ...disc, radius: disc.radius + (disc.yieldMargin ?? 0) })), ...parkedFootprints];
+    const fixed = [...external, ...parkedFootprints];
     remainder += Math.min(dt, 0.25);
     while (remainder + 1e-10 >= trafficQuantum) {
       remainder = Math.max(0, remainder - trafficQuantum);
@@ -322,8 +322,24 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
           if (i !== index && other.active && Math.abs(other.x - origin.x) < range && Math.abs(other.z - origin.z) < range)
             nearby.push(...footprints[i]);
         }
-        const isClear = (pose: DrivePose) => !nearby.length ||
-          vehicleFootprint(pose).every((disc) => !nearby.some((obstacle) => overlaps(disc, obstacle)));
+        const player = nearby.filter((obstacle) => (obstacle.yieldMargin ?? 0) > 0);
+        const playerClearance = (footprint: readonly DrivingObstacle[]) => {
+          let clearance = Infinity;
+          for (const disc of footprint) for (const obstacle of player) {
+            const distance = Math.hypot(disc.x - obstacle.x, disc.z - obstacle.z);
+            clearance = Math.min(clearance, distance - disc.radius - obstacle.radius - obstacle.yieldMargin!);
+          }
+          return clearance;
+        };
+        // If the player enters the margin, let the ambient car leave by moving away.
+        // Physical overlap is still checked separately for every candidate pose.
+        const requiredClearance = car.active ? Math.min(0, playerClearance(footprints[index])) : 0;
+        const isClear = (pose: DrivePose) => {
+          if (!nearby.length) return true;
+          const footprint = vehicleFootprint(pose);
+          return footprint.every((disc) => !nearby.some((obstacle) => overlaps(disc, obstacle))) &&
+            playerClearance(footprint) + 1e-6 >= requiredClearance;
+        };
         if (!car.active) {
           if (isClear(origin) && isClear(path.at(Math.min(4, path.length)))) {
             Object.assign(car, origin, { distance: 0, active: true });
