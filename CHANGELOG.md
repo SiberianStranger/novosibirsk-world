@@ -6,6 +6,7 @@
 - Expanded the grid to 120 cells while retaining the former 54 cell IDs and URLs, legacy save anchors and the original road circuits. The new cells arrive in four shared packages.
 - Added 58 connected cells toward Rechnoy Vokzal metro and Mikhailovskaya Embankment. The atlas shows the playable perimeter and the Ob River has mapped water and bridge collision.
 - Added 63 connected cells up Krasny Prospekt to Gagarinskaya and Kalinina Square, with a 3.37 km directed road reference and verified exterior approaches.
+- Reduced startup map downloads for the north and south variants by sharing feature records within each package and moving the full directed road graph out of the startup queue.
 
 ## 0.3.0 — In development
 

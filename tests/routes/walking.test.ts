@@ -337,7 +337,8 @@ test("city restore preserves transit saves and the surface extends across its fo
   };
   const network = JSON.parse(read("p3/transit.json")) as PassengerNetwork;
   const pocket = new StreetMap(JSON.parse(read("p3/metro-krasnyi-6.json")) as Square);
-  const city = createCitySession(district, pocket, network, starterCar, edges);
+  assert.ok(district.runtimeRoads && district.runtimeRoads.length < edges.length);
+  const city = createCitySession(district, pocket, network, starterCar, district.runtimeRoads);
   const actor = spawnWalker(district.streetMap);
   const traffic = { trafficStep() {}, trafficObstacles: () => [], reseatTraffic() {} };
   const car = city.driving();

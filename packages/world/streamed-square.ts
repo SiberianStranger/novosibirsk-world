@@ -4,6 +4,7 @@ const layers = ['buildings', 'surfaces', 'roads', 'paths', 'points'] as const;
 export type FeatureLayer = typeof layers[number];
 type Bounds = Square['bounds'];
 type Counts = Record<FeatureLayer, number>;
+type RuntimeRoad = { points: Point[]; width: number };
 type Portal = { id: string; kind: 'road' | 'path'; position: Point; wayId: string; peer: string; allowsExit: boolean };
 type CellIndex = { id: string; ix: number; iz: number; bounds: Bounds; url: string; neighbors: string[]; featureCounts: Counts; portalCount: number };
 type Cell = Pick<Square, FeatureLayer> & { id: string; bounds: Bounds; schemaVersion: number; portals: Portal[] };
@@ -17,6 +18,7 @@ export type StreamedManifest = Pick<Square, 'id' | 'schemaVersion' | 'bounds' | 
   featureCounts: Counts;
   portalPairs: number;
   driving: string;
+  runtimeRoads?: 'driving-surface.json';
   cellCoverage?: 'connected-mask';
   destinations?: DistrictDestination[];
   source: { sha256: string; latestElementTimestamp: string; seasonVerification: string };
@@ -33,7 +35,9 @@ export type DistrictZone = {
 
 type LoaderOptions = { signal?: AbortSignal; fetch?: typeof fetch };
 type Metrics = { fetchedCells: number; fetchedPackages: number; peakInFlight: number; portalPairs: number; duplicateReferences: number; features: Counts; epoch: string };
-type CellPack = { schemaVersion: number; cells: Record<string, Cell> };
+type PackedCell = Omit<Cell, FeatureLayer> & Record<FeatureLayer, number[]>;
+type CellPack = { schemaVersion: 1; cells: Record<string, Cell> } |
+  { schemaVersion: 2; sourceSha256: string; cells: Record<string, PackedCell>; features: Pick<Square, FeatureLayer> };
 
 const featureId = /^(node|way|relation)\/[1-9]\d*(?::[1-9]\d*)?$/;
 const point = (v: unknown): v is Point =>
@@ -77,6 +81,7 @@ function inspectManifest(m: StreamedManifest) {
     }
   }
   const expected = (maxX - minX) * (maxZ - minZ);
+  ensure(m.runtimeRoads === undefined || m.runtimeRoads === 'driving-surface.json', 'bad runtime road reference');
   ensure(m.driving === 'driving.json' && Array.isArray(m.cells) &&
     (m.cellCoverage === 'connected-mask' ? m.cells.length > 0 && m.cells.length <= expected : m.cells.length === expected),
     'missing cells or driving reference');
@@ -128,6 +133,38 @@ function checkRecord(layer: FeatureLayer, value: Square[FeatureLayer][number]) {
         Number.isFinite(value.baseHeight), 'bad building height ' + value.id);
     }
   }
+}
+
+function packageCells(pack: CellPack, rows: CellIndex[], epoch: string, url: string): Record<string, Cell> {
+  ensure(pack && (pack.schemaVersion === 1 || pack.schemaVersion === 2) &&
+    pack.cells && Object.keys(pack.cells).length === rows.length, 'invalid cell pack ' + url);
+  if (pack.schemaVersion === 1) return pack.cells;
+  ensure(pack.sourceSha256 === epoch && pack.features, 'wrong source epoch for ' + url);
+  const unpack = <K extends FeatureLayer>(cell: PackedCell, layer: K): Square[K] => {
+    const references = cell[layer], records = pack.features[layer];
+    ensure(Array.isArray(references) && Array.isArray(records), 'invalid layer references in ' + cell.id);
+    return references.map(index => {
+      ensure(Number.isInteger(index) && index >= 0 && index < records.length, 'bad feature reference in ' + cell.id);
+      return records[index];
+    }) as Square[K];
+  };
+  return Object.fromEntries(rows.map(({ id }) => {
+    const cell = pack.cells[id];
+    ensure(cell, 'missing cell ' + id + ' in ' + url);
+    return [id, { ...cell, buildings: unpack(cell, 'buildings'), surfaces: unpack(cell, 'surfaces'),
+      roads: unpack(cell, 'roads'), paths: unpack(cell, 'paths'), points: unpack(cell, 'points') }];
+  }));
+}
+
+function inspectRuntimeRoads(payload: { schemaVersion: number; sourceSha256: string; segments: number[][] }, epoch: string): RuntimeRoad[] {
+  ensure(payload?.schemaVersion === 1 && payload.sourceSha256 === epoch && Array.isArray(payload.segments),
+    'invalid runtime road data');
+  return payload.segments.map(segment => {
+    ensure(Array.isArray(segment) && segment.length === 5 && segment.every(Number.isFinite) && segment[4] > 0,
+      'invalid runtime road segment');
+    const [ax, az, bx, bz, width] = segment;
+    return { points: [[ax, az], [bx, bz]], width };
+  });
 }
 
 function onBorder(a: Bounds, b: Bounds, [x, z]: Point) {
@@ -210,10 +247,12 @@ export async function loadStreamedSquare(manifestUrl: URL, options: LoaderOption
     rows.push(row);
     packages.set(row.url, rows);
   }
-  const queue = [...packages];
+  const queue: [string, CellIndex[]?][] = [...packages];
+  if (manifest.runtimeRoads) queue.unshift([manifest.runtimeRoads]);
   const metrics: Metrics = { fetchedCells: 0, fetchedPackages: 0, peakInFlight: 0, portalPairs: 0, duplicateReferences: 0,
     features: { buildings: 0, surfaces: 0, roads: 0, paths: 0, points: 0 }, epoch: manifest.source.sha256 };
   const cells = new Map<string, Cell>();
+  let runtimeRoads: RuntimeRoad[] | undefined;
   let cursor = 0;
   let inFlight = 0;
   const worker = async () => {
@@ -222,12 +261,14 @@ export async function loadStreamedSquare(manifestUrl: URL, options: LoaderOption
       metrics.peakInFlight = Math.max(metrics.peakInFlight, ++inFlight);
       try {
         const source = new URL(url, manifestUrl);
+        if (!rows) {
+          runtimeRoads = inspectRuntimeRoads(await read(source), manifest.source.sha256);
+          continue;
+        }
         let payload: Record<string, Cell>;
         if (url.startsWith('packs/')) {
           const pack = await read<CellPack>(source);
-          ensure(pack?.schemaVersion === 1 && pack.cells && Object.keys(pack.cells).length === rows.length,
-            'invalid cell pack ' + url);
-          payload = pack.cells;
+          payload = packageCells(pack, rows, manifest.source.sha256, url);
         } else {
           payload = { [rows[0].id]: await read<Cell>(source) };
         }
@@ -258,20 +299,19 @@ export async function loadStreamedSquare(manifestUrl: URL, options: LoaderOption
   if (manifest.cellCoverage === 'connected-mask') world.playableCells = { size: manifest.cellSize, ids: [...index.keys()] };
   const memberships = new Map<string, CellIndex[]>();
   for (const layer of layers) {
-    const records = new Map<string, string>();
+    const records = new Map<string, Square[FeatureLayer][number]>();
     for (const row of index.values()) {
       for (const feature of cells.get(row.id)![layer]) {
         const key = layer + ':' + feature.id;
-        const payload = JSON.stringify(feature);
         const refs = memberships.get(key) ?? [];
         refs.push(row);
         memberships.set(key, refs);
         const existing = records.get(feature.id);
         if (existing !== undefined) {
-          ensure(existing === payload, 'conflicting shared feature ' + key);
+          ensure(existing === feature || JSON.stringify(existing) === JSON.stringify(feature), 'conflicting shared feature ' + key);
           metrics.duplicateReferences++;
         } else {
-          records.set(feature.id, payload);
+          records.set(feature.id, feature);
           (world[layer] as Square[FeatureLayer][number][]).push(feature);
         }
       }
@@ -308,6 +348,6 @@ export async function loadStreamedSquare(manifestUrl: URL, options: LoaderOption
     previous = active;
     return { center, active, preload, visible: [...active, ...preload], entered, exited };
   };
-  return { manifest, world, streetMap: new StreetMap(world), cells: cells as ReadonlyMap<string, Cell>, metrics, owner, update,
+  return { manifest, world, streetMap: new StreetMap(world), cells: cells as ReadonlyMap<string, Cell>, runtimeRoads, metrics, owner, update,
     featureCells: (layer: FeatureLayer, id: string) => (memberships.get(layer + ':' + id) ?? []).map(row => row.id) };
 }

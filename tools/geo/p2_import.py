@@ -13,6 +13,8 @@ from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
+from p2_delivery import RUNTIME_ROADS, compact_pack, surface_roads
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "local/research/p2/expanded-center-2026-11-29.osm"
@@ -826,6 +828,7 @@ def main():
                              "nodes":{node:nodes[node] for node in sorted(set(e["from"] for e in edges.values()) | set(e["to"] for e in edges.values()))},
                              "restrictions":named_restrictions,"signals":signals,"routes":routes,"starterCar":parking,
                              "destinationRoute":connectors,"northRoute":north_route}
+    outputs[RUNTIME_ROADS]=surface_roads(outputs["driving.json"],source_sha)
     manifest={
         "schemaVersion":1,"id":"lenin-square-p2","crs":"EPSG:32644","origin":ORIGIN,
         "bounds":box_record(BOUNDS),"cellSize":SIZE,"spawn":p1["spawn"],"landmarks":p1["landmarks"],
@@ -836,6 +839,7 @@ def main():
                   "seasonVerification":"unverified","inputs":inputs,
                   "counts":dict(zip(("node","tagged_node","way","supported_relation"), map(len,(nodes,tagged_nodes,ways,relations))))},
         "landmarkTree":landmark_tree,"cells":cell_manifest,"driving":"driving.json","starterCar":parking,
+        "runtimeRoads":RUNTIME_ROADS,
         "destinations":list(destination_records(nodes)),
         "qaRoutes":{name:{"distanceM":r["distanceM"],"cells":r["cells"],"anchorNodeIds":r["anchorNodeIds"],
                           "streetSequence":r["streetSequence"]} for name,r in routes.items()},
@@ -845,6 +849,8 @@ def main():
     (args.output/"cells").mkdir(parents=True,exist_ok=True)
     (args.output/"packs").mkdir(parents=True,exist_ok=True)
     for path,data in outputs.items():
+        if path.startswith("packs/"):
+            data=compact_pack(data["cells"],source_sha)
         write_json(args.output/path,data)
     print(json.dumps({"files":len(outputs),"features":manifest["featureCounts"],"portals":pairs,
                       "routes":manifest["qaRoutes"],"starterCar":parking},ensure_ascii=False,indent=2))

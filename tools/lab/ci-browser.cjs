@@ -261,11 +261,12 @@ async function main() {
       else if (scenario === 'p3') await checkPassenger(session);
       else await checkMetro(session);
       for (const required of scenario === 'p2'
-        ? ['world/p2/manifest.json', 'world/p2/driving.json', 'world/p2/cells/c0_-1.json',
+        ? ['world/p2/manifest.json', 'world/p2/driving-surface.json', 'world/p2/cells/c0_-1.json',
           'world/p2/cells/c0_-2.json', 'world/p2/cells/c-1_-3.json']
         : ['world/p3/manifest.json', 'world/p3/transit.json', 'world/p2/cells/c-1_-5.json']) {
         assert.ok(loaded.has(required), `Browser did not load ${required}`);
       }
+      assert.ok(!loaded.has('world/p2/driving.json'), 'Game boot fetched the diagnostic road graph');
       assert.deepEqual(issues, []);
       return;
     }

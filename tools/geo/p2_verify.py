@@ -71,6 +71,10 @@ def verify():
     edges={edge["id"]:edge for edge in drive["edges"]}
     assert len(edges)==len(drive["edges"])
     assert drive["trafficSide"]=="right"
+    pavement=read(OUTPUT/world["runtimeRoads"])
+    assert pavement["schemaVersion"]==1 and pavement["sourceSha256"]==world["source"]["sha256"]
+    geometry={(*min(edge["points"]),*max(edge["points"]),edge["width"]) for edge in edges.values()}
+    assert len(pavement["segments"])==len(geometry) and {tuple(segment) for segment in pavement["segments"]}==geometry
     for edge in edges.values():
         a,b=edge["points"]
         assert a==drive["nodes"][edge["from"]] and b==drive["nodes"][edge["to"]]

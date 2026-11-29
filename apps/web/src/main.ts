@@ -755,7 +755,8 @@ async function boot() {
     const [network, pocketData, roads] = await Promise.all([
       read<PassengerNetwork & { schemaVersion: number }>(new URL(transit.transit, transitUrl)),
       read<Square>(new URL(pocketEntry.url, transitUrl)),
-      read<{ schemaVersion: number; edges: DrivingRoad[] }>(new URL(district.manifest.driving, districtUrl)),
+      district.runtimeRoads ? Promise.resolve({ schemaVersion: 1, edges: district.runtimeRoads }) :
+        read<{ schemaVersion: number; edges: DrivingRoad[] }>(new URL(district.manifest.driving, districtUrl)),
     ]);
     if (network.schemaVersion !== 1 || pocketData.schemaVersion !== 1 || roads.schemaVersion !== 1)
       throw new Error('World activity schema');

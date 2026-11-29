@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeCityTraffic } from '../simulation/city-traffic';
 import { createJunctionTraffic, type DrivingObstacle } from '../simulation/driving';
-import type { Way } from '../world/area';
+import type { Square, Way } from '../world/area';
 import { leninaStreet } from './lenina-street';
 
 type Point = [number, number];
@@ -12,6 +12,7 @@ type World = {
   paths: Road[];
   landmarks: { metro: { position: Point } };
   surfaces?: { id?: string; kind: string; rings: Point[][] }[];
+  playableCells?: Square['playableCells'];
 };
 type Pose = { x: number; z: number; yaw: number };
 

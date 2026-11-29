@@ -107,7 +107,7 @@ const graph = JSON.parse(graphText) as DrivingGraph;
 const graphSha256 = createHash('sha256').update(graphText).digest('hex');
 const laneIndex = new Map(graph.edges.map((edge) => [edge.id, edge]));
 const map = streamed.streetMap;
-const ground = createDrivingGround(map, graph.edges);
+const ground = createDrivingGround(map, streamed.runtimeRoads ?? graph.edges);
 const rangeFrom = (s: DrivePoint, p: Point) => Math.hypot(s.x - p[0], s.z - p[1]);
 const flatOverlap = (a: DrivingObstacle, b: DrivingObstacle) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2 < (a.radius + b.radius) ** 2;
 

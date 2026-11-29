@@ -1,5 +1,9 @@
 # Передача P1 / P2
 
+## Unreleased compact delivery
+
+The final client accepts the original cell packages and the compact format. Both corridor variants loaded in the actual TypeScript fixture and had identical decoded cells and road graphs before and after repacking. The north startup JSON is 5.42 MB, and the south startup JSON is 4.10 MB. TypeScript, Vite, both build inventories and all 39 fixed-step tests passed. See [startup measurements](../../docs/research/corridor-delivery.md). The two original geographic checkpoints are followed by the shared client, type and package updates in this worktree.
+
 ## Unreleased north corridor
 
 The independent worktree now covers the Gagarinskaya exit 4 approach and Kalinina Square. The 241-cell map retains the whole 178-cell south revision and its destination route. The separate north route covers 3,369.97 m. The fixed-step suite passed 39/39, including both northern sidewalks, a portable save at each marker and driving across the former north edge. June building heights and open photo references are documented in the [north corridor report](../../docs/research/kalinina-corridor.md). An April height archive has not been located.
