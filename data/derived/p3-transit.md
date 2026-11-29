@@ -13,6 +13,16 @@ The municipal register lists Dom Lenina immediately before the Mayakovsky cinema
 
 The mapped centreline is 312.05 m between the stops, along ways 173302579 and 264491952. The OSM stop position marks a route point on the road. The game bus door and lane offsets are estimates. Both passenger platforms are inside P2.
 
+### Boarding and driving the street bus
+
+The route uses one exterior bus. At a stop, approach its right middle door to board as a passenger, or its left front door to take over the driver's seat. A handover requires a clear door approach and room for the other driver to step out, pass in front of the stationary bus, and reach the curb. The bus holds position until that crossing is complete. The right door opens when the bus is parked. The original scheduled passenger trip still runs from Dom Lenina to the Mayakovsky cinema and holds for vehicles that obstruct its path.
+
+The manual bus is 10.4 m long and 2.48 m wide, with a 5.97 m wheelbase that follows the existing mesh axles. The model uses an operating mass of 11.2 t, a 160 kW engine, a peak low-speed traction force of 19 kN, and an 80 km/h asphalt governor. Brakes, steering and lower grip act on a separate bus motion model. These are representative urban-bus settings. The comparable CityRitm 10 DLE is 10.08 m long, has a 153 kW engine and lists curb and gross masses of 9.95 and 15 t. The fleet allocation on route 8 is unverified. [Manufacturer specifications](https://www.volgabus.ru/models/sitiritm-10-dle/)
+
+Signals flash on the corresponding side of the same exterior bus. To get out of the driver's position, stop close enough to a clear curb on the right. The parked bus stays in place and can be reboarded from the right as a passenger or driven again from its left door. From the parked cabin, approaching the front left seat also restores control. The bus remains player-managed after a handover.
+
+Version 2 saves accept an optional bus record inside passenger state. The record carries the bus pose, speed, steering, indicator, driver handover, and the driver's final position. The starter car keeps its independent checkpoint. Existing passenger and metro checkpoints use the same load path. The route tests exercise blocked egress, a paused scheduled bus, restart from a moving bus checkpoint, and a right-door exit on the streamed P2 map. [Simulation tests](../../tests/routes/passenger.test.ts)
+
 ## Metro towards Zayeltsovskaya
 
 OSM relation 7733914 shows Krasnyi Prospekt as the next station after Ploshchad Lenina in this direction. The projected track stop for Ploshchad Lenina is `[36.99,-117.35]` and that for Krasnyi Prospekt is `[-198.72,-1380.13]`. The mapped section of way 27070583 is 1,284.59 m in plan. Tunnel grade and depth are unmeasured. The station center `[-201.43,-1365.43]` is a separate map reference. [Operator map](https://nsk-metro.ru/map), [OSM rail route](https://www.openstreetmap.org/relation/7733914), [OSM station group](https://www.openstreetmap.org/relation/7591092).

@@ -1,7 +1,12 @@
+import { busDoorAccess, busFootprint, busLanding, busSpaceOpen, createBusDriving,
+  nearBusDoor, planDriverEgress, readBusDriveState, urbanBus, type BusDriveState, type BusSignal } from './bus-driving';
+import type { DriveInput, DrivingObstacle, DrivingOptions } from './driving';
+
 export type TransitPoint = [number, number];
 export type TransitMode = 'bus' | 'metro';
 export type PassengerZone = 'street' | 'passage' | 'platform' | 'onboard' | 'arrived';
-export type PassengerAction = 'none' | 'enter-metro' | 'exit-street' | 'wait' | 'board' | 'request-stop' | 'alight';
+export type PassengerAction = 'none' | 'enter-metro' | 'exit-street' | 'wait' | 'board' | 'request-stop' | 'alight' |
+  'drive-bus' | 'exit-bus' | 'cannot-exit-bus';
 type PassengerStop = { label: string; position: TransitPoint; boarding?: TransitPoint; streetSpawn?: TransitPoint };
 export interface PassengerTrip {
   id: string;
@@ -25,6 +30,8 @@ export interface PassengerSnapshot {
   z: number;
   yaw: number;
   stopRequested: boolean;
+  busClock?: number;
+  bus?: BusDriveState;
 }
 export interface PassengerMotion { side: number; forward: number }
 export interface PassengerPoint { x: number; z: number }
@@ -43,6 +50,10 @@ export interface PassengerPresentation {
   vehiclePose: PassengerPose | null;
   busPose: PassengerPose | null;
   busDoorsOpen: boolean;
+  busSignal: BusSignal;
+  driverExit: (PassengerPose & { height: number }) | null;
+  driverHandover: number;
+  busSpeed: number;
 }
 
 const initial: PassengerSnapshot = {
@@ -83,29 +94,54 @@ function pathSampler(points: TransitPoint[]) {
   };
 }
 
-export function createPassenger(network: PassengerNetwork) {
+type BusGround = Omit<DrivingOptions, 'vehicle'>;
+
+export function createPassenger(network: PassengerNetwork, ground: BusGround = { isBlocked: () => false }) {
   const busAt = pathSampler(network.bus.path);
   const metroAt = pathSampler(network.metro.path);
   let state: PassengerSnapshot = { ...initial };
-  const snapshot = () => ({ ...state });
+  let busClock = 0;
+  let manual: ReturnType<typeof createBusDriving> | null = null;
+  const snapshot = (): PassengerSnapshot => ({ ...state,
+    ...(busClock === state.clock ? {} : { busClock }), ...(manual ? { bus: manual.snapshot() } : {}) });
   const trip = () => network[state.mode ?? 'bus'];
-  const cycle = (mode: TransitMode) => state.clock % network[mode].headway;
+  const cycle = (mode: TransitMode) => (mode === 'bus' ? busClock : state.clock) % network[mode].headway;
   const waiting = (mode: TransitMode) => cycle(mode) < network[mode].dwell ? 0 : network[mode].headway - cycle(mode);
   const boardable = () => Math.hypot(state.x - boardingGate.x, state.z - boardingGate.z) <= 1.55;
   const curb = (stop: PassengerTrip['stops'][number]) => stop.boarding ?? stop.position;
   const nearEntrance = (person: PassengerPoint | undefined, stop: PassengerStop) => near(person, stop.position, 2.7) ||
     Boolean(stop.streetSpawn && near(person, stop.streetSpawn, 2.7));
+  const easing = (t: number) => t - Math.sin(2 * Math.PI * t) / (2 * Math.PI);
+  const busPoseAt = (phase: number) => busAt(easing(limit(phase / network.bus.travelSeconds, 0, 1)));
+  const phaseAt = (clock: number) => clock % network.bus.headway - network.bus.dwell;
+  const busPhase = () => state.mode === 'bus' ? state.elapsed : phaseAt(busClock);
+  const liveBus = () => {
+    const phase = busPhase();
+    return manual?.frame() ?? (phase <= network.bus.travelSeconds + 5 ? busPoseAt(phase) : null);
+  };
+  const streetBusStopped = () => manual ? !manual.frame().occupied : busPhase() < 0 ||
+    (busPhase() >= network.bus.travelSeconds && busPhase() <= network.bus.travelSeconds + 5);
+  const onRoad = ground.isRoad ?? (ground.surfaceAt && ((x: number, z: number) => ground.surfaceAt!(x, z) === 'asphalt'));
 
   function streetAction(person?: PassengerPoint): PassengerAction {
+    if (manual?.frame().occupied) return 'exit-bus';
     if (network.metro.stops.some((stop) => nearEntrance(person, stop))) return 'enter-metro';
-    if (near(person, curb(network.bus.stops[0]), 2.7)) return waiting('bus') ? 'wait' : 'board';
+    const bus = liveBus();
+    if (bus && streetBusStopped()) {
+      if (nearBusDoor(person, bus, 1)) return 'drive-bus';
+      if ((manual || busPhase() < 0) && nearBusDoor(person, bus, -1)) return 'board';
+    }
+    if (!manual && near(person, curb(network.bus.stops[0]), 2.7) && waiting('bus')) return 'wait';
     return 'none';
   }
   function prompt(person?: PassengerPoint): PassengerAction {
     if (state.zone === 'street') return streetAction(person);
     if (state.zone === 'passage' && state.z <= 1.45) return 'exit-street';
     if (state.zone === 'platform' && state.station === 0 && boardable()) return waiting('metro') ? 'wait' : 'board';
-    if (Math.abs(state.z) <= 1.42 && (state.zone === 'arrived' || (state.zone === 'onboard' && state.elapsed < 0))) return 'alight';
+    const parkedBus = state.mode === 'bus' && manual && !manual.frame().occupied;
+    if (parkedBus && state.x > 0.18 && state.z >= 2.85) return 'drive-bus';
+    if (Math.abs(state.z) <= 1.42 && (parkedBus || state.zone === 'arrived' ||
+        (state.zone === 'onboard' && state.elapsed < 0))) return 'alight';
     if (state.zone === 'onboard' && state.mode === 'bus' && !state.stopRequested) return 'request-stop';
     return 'none';
   }
@@ -116,35 +152,81 @@ export function createPassenger(network: PassengerNetwork) {
     return { x, z };
   }
 
-  function interact(person?: PassengerPoint): { result: PassengerAction; position?: PassengerPoint; snapshot: PassengerSnapshot } {
+  function interact(person?: PassengerPoint, obstacles: readonly DrivingObstacle[] = []):
+    { result: PassengerAction; position?: PassengerPoint; snapshot: PassengerSnapshot } {
     const result = prompt(person);
     let position: PassengerPoint | undefined;
-    if (result === 'enter-metro') {
+    const cannotExit = () => ({ result: 'cannot-exit-bus' as const, snapshot: snapshot() });
+    if (result === 'drive-bus') {
+      const pose = liveBus()!;
+      if (state.zone === 'street' && (!person || !busDoorAccess(person, pose, 1, ground.isBlocked, obstacles)))
+        return { result: 'none', snapshot: snapshot() };
+      if (manual) manual.occupy();
+      else {
+        const driverExit = planDriverEgress(pose, ground.isBlocked, obstacles, onRoad);
+        if (!driverExit) return { result: 'none', snapshot: snapshot() };
+        manual = createBusDriving({ ...pose, speed: 0, steer: 0, remainder: 0, signal: 0, occupied: true,
+          driverExit, handover: 0 }, ground, network.bus.id);
+      }
+      state = { ...initial, clock: state.clock };
+    } else if (result === 'exit-bus') {
+      const bus = manual!.frame();
+      if (Math.abs(bus.speed) > 0.3 || manual!.snapshot().handover < 1) return cannotExit();
+      const landing = busLanding(bus, -1, urbanBus.passengerDoor, ground.isBlocked, obstacles, onRoad);
+      if (!landing) return cannotExit();
+      manual!.park();
+      position = landing;
+    } else if (result === 'enter-metro') {
       state = { ...initial, clock: state.clock, zone: 'passage', mode: 'metro', routeId: network.metro.id, z: 0.42,
         station: nearEntrance(person, network.metro.stops[1]) ? 1 : 0 };
     } else if (result === 'exit-street') {
       position = street(network.metro.stops[state.station]);
     } else if (result === 'board') {
       const mode = state.zone === 'street' ? 'bus' : 'metro';
+      if (mode === 'bus' && (!person || !busDoorAccess(person, liveBus()!, -1, ground.isBlocked, obstacles)))
+        return { result: 'none', snapshot: snapshot() };
+      const phase = mode === 'bus' ? busPhase() : cycle(mode) - network[mode].dwell;
       state = { ...initial, clock: state.clock, zone: 'onboard', mode, routeId: network[mode].id,
-        elapsed: cycle(mode) - network[mode].dwell, z: -0.65 };
+        elapsed: manual && mode === 'bus' ? 0 : phase, z: -0.65 };
     } else if (result === 'request-stop') {
       state.stopRequested = true;
     } else if (result === 'alight') {
       const arrived = state.zone === 'arrived' ? 1 : 0;
-      if (state.mode === 'bus') position = street(network.bus.stops[arrived]);
+      if (state.mode === 'bus') {
+        const pose = liveBus()!;
+        if (manual) {
+          const landing = busLanding(pose, -1, urbanBus.passengerDoor, ground.isBlocked, obstacles, onRoad);
+          if (!landing) return cannotExit();
+          state = { ...initial, clock: state.clock };
+          position = landing;
+        } else {
+          const curbPoint = curb(network.bus.stops[arrived]);
+          const landing = { x: curbPoint[0], z: curbPoint[1] };
+          if (!busDoorAccess(landing, pose, -1, ground.isBlocked, obstacles)) return cannotExit();
+          position = street(network.bus.stops[arrived]);
+        }
+      }
       else state = { ...initial, clock: state.clock, zone: 'platform', mode: 'metro', routeId: network.metro.id,
         station: arrived, x: boardingGate.x, z: boardingGate.z, yaw: Math.PI };
     }
     return { result, position, snapshot: snapshot() };
   }
 
-  function step(dt: number, motion?: PassengerMotion) {
+  function step(dt: number, motion?: PassengerMotion, obstacles: readonly DrivingObstacle[] = []) {
     if (!Number.isFinite(dt) || dt <= 0) return snapshot();
     dt = Math.min(dt, 0.25);
     state.clock += dt;
+    manual?.advanceDriver(dt, obstacles);
+    let busDelta = 0;
+    if (!manual && !(state.mode === 'bus' && state.zone === 'arrived')) {
+      const next = phaseAt(busClock + dt);
+      if (next > network.bus.travelSeconds + 5 || busSpaceOpen(busPoseAt(next), ground.isBlocked, obstacles)) {
+        busClock += dt;
+        busDelta = dt;
+      }
+    }
     if (state.zone === 'onboard') {
-      state.elapsed = Math.min(trip().travelSeconds, state.elapsed + dt);
+      state.elapsed = Math.min(trip().travelSeconds, state.elapsed + (state.mode === 'bus' ? busDelta : dt));
       if (state.elapsed >= trip().travelSeconds - 1e-9) {
         state.elapsed = trip().travelSeconds;
         state.zone = 'arrived';
@@ -174,6 +256,12 @@ export function createPassenger(network: PassengerNetwork) {
     if (!value || !['street', 'passage', 'platform', 'onboard', 'arrived'].includes(value.zone) ||
         (value.station !== 0 && value.station !== 1) || typeof value.stopRequested !== 'boolean' ||
         ![value.x, value.z, value.yaw, value.clock, value.elapsed].every(Number.isFinite) || value.clock < 0) return false;
+    const bus = value.bus === undefined ? undefined : readBusDriveState(value.bus);
+    const clock = value.busClock ?? value.clock;
+    if ((value.bus !== undefined && !bus) || !Number.isFinite(clock) || clock < 0 || clock > value.clock + 1e-6 ||
+        (bus && (!busSpaceOpen(bus, ground.isBlocked, []) ||
+          ground.isBlocked(bus.driverExit.x, bus.driverExit.z, 0.28) ||
+          (bus.occupied && value.zone !== 'street')))) return false;
     if (value.zone === 'street') {
       if (value.mode !== null || value.routeId !== null || value.station !== 0 || value.elapsed !== 0 || value.stopRequested)
         return false;
@@ -194,6 +282,8 @@ export function createPassenger(network: PassengerNetwork) {
     }
     state = { zone: value.zone, mode: value.mode, routeId: value.routeId, station: value.station, clock: value.clock,
       elapsed: value.elapsed, x: value.x, z: value.z, yaw: value.yaw, stopRequested: value.stopRequested };
+    busClock = clock;
+    manual = bus ? createBusDriving(bus, ground, network.bus.id) : null;
     return true;
   }
 
@@ -205,19 +295,30 @@ export function createPassenger(network: PassengerNetwork) {
     const stop = state.zone === 'street' && nearEntrance(person, network.metro.stops[1]) ? selected.stops[1]
       : selected.stops[state.station];
     const progress = limit(state.elapsed / selected.travelSeconds, 0, 1);
-    const easing = (t: number) => t - Math.sin(2 * Math.PI * t) / (2 * Math.PI);
-    const busPhase = cycle('bus') - network.bus.dwell;
-    const busProgress = state.mode === 'bus' ? progress : limit(busPhase / network.bus.travelSeconds, 0, 1);
-    const busPose = state.mode === 'bus' || busPhase <= network.bus.travelSeconds + 5
-      ? busAt(easing(busProgress)) : null;
+    const bus = manual?.snapshot();
+    const busPose = liveBus();
     const vehiclePose = scene === 'metro' ? metroAt(easing(progress)) : scene === 'bus' ? busPose : null;
     return { state: snapshot(), scene, action, waitSeconds: action === 'wait' ? Math.ceil(waiting(state.mode ?? 'bus')) : 0,
       direction: selected.direction, route: selected.route, stop: stop.label,
       doorsOpen: (state.zone === 'platform' && state.station === 0 && !waiting('metro')) ||
-        state.zone === 'arrived' || (state.zone === 'onboard' && state.elapsed < 0),
+        state.zone === 'arrived' || (state.zone === 'onboard' &&
+          (state.elapsed < 0 || state.mode === 'bus' && Boolean(bus && !bus.occupied))),
       progress, travelSeconds: selected.travelSeconds, vehiclePose, busPose,
-      busDoorsOpen: busPhase < 0 || (busPhase >= network.bus.travelSeconds && busPhase <= network.bus.travelSeconds + 5) };
+      busDoorsOpen: streetBusStopped(), busSignal: bus?.signal ?? 0, driverExit: manual?.driverPosition() ?? null,
+      driverHandover: bus?.handover ?? 1,
+      busSpeed: bus?.speed ?? 0 };
   }
 
-  return { snapshot, step, interact, restore, presentation };
+  function busObstacles(): DrivingObstacle[] {
+    const bus = liveBus(), driver = manual?.driverPosition();
+    return [...(bus ? busFootprint(bus) : []), ...(driver ? [{ ...driver, radius: 0.3 }] : [])];
+  }
+  const driveBus = (dt: number, controls: DriveInput, obstacles: readonly DrivingObstacle[]) => {
+    const driver = manual?.driverPosition();
+    return manual?.step(dt, controls, driver ? [...obstacles, { ...driver, radius: 0.3 }] : obstacles);
+  };
+
+  return { snapshot, step, interact, restore, presentation, busObstacles, driveBus,
+    busFrame: () => manual?.frame(),
+    setBusSignal: (direction: BusSignal) => manual?.signal(direction) };
 }

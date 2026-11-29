@@ -1,0 +1,136 @@
+"""Bounded panorama route fixtures. Set NSK_TEST_PANORAMA_BROWSER=1 for Chrome."""
+
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+from tools.geo import panorama_archive as archive
+
+
+def fixture_state(url):
+    parts = urlsplit(url)
+    _, point = parts.path.rsplit("/", 1)
+    heading = int(parse_qs(parts.query).get("heading", ["0"])[0])
+    origin = f"{parts.scheme}://{parts.netloc}"
+    frames = [f"{origin}/{point}?heading={angle}" for angle in (0, 90, 180, 270)]
+    adjacent = {"a": ["b", "outside"], "b": ["a"], "outside": []}
+    return {"panoramaId": point, "date": "2026-07-18", "license": "CC0", "attribution": "Test scene",
+            "lat": {"a": 55.0301, "b": 55.0302, "outside": 55.2}[point], "lon": 82.9208,
+            "heading": heading, "pitch": 0, "horizontalFov": 92, "verticalFov": 60, "projection": "perspective",
+            "frames": frames, "neighbors": [f"{origin}/{p}?heading=0" for p in adjacent[point]], "url": url}
+
+
+class PanoramaHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        try:
+            state = fixture_state("http://" + self.headers["Host"] + self.path)
+        except KeyError:
+            self.send_error(404)
+            return
+        data = {"panorama-id": state["panoramaId"], "date": state["date"], "license": state["license"],
+                "attribution": state["attribution"], "lat": state["lat"], "lon": state["lon"],
+                "heading": state["heading"], "pitch": state["pitch"], "horizontal-fov": state["horizontalFov"],
+                "vertical-fov": state["verticalFov"], "projection": state["projection"]}
+        attributes = " ".join(f'data-{key}="{value}"' for key, value in data.items())
+        links = "".join(f'<a data-panorama-{kind} href="{url}">{kind} {i}</a> '
+                        for kind, key in (("frame", "frames"), ("neighbor", "neighbors"))
+                        for i, url in enumerate(state[key]))
+        hue = (state["heading"] + 23 * ord(state["panoramaId"][0])) % 360
+        body = (f'<!doctype html><meta charset="UTF-8"><main data-panorama-view data-panorama-ready="true" {attributes} '
+                f'style="background:hsl({hue} 65% 60%);padding:3em;height:600px">'
+                f'<h1>Point {state["panoramaId"]}</h1><h2>{state["heading"]}° · Test scene · CC0</h2>'
+                f' <nav>{links}</nav></main>').encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=UTF-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+class MockViewer:
+    def __init__(self, *args):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        pass
+
+    def read(self, url, capture=False):
+        state = fixture_state(url)
+        if capture:
+            data = b"\xff\xd8\xffmock-frame" + url.encode()
+            state["image"] = archive.base64.b64encode(data).decode()
+        return state
+
+
+class PanoramaTests(unittest.TestCase):
+    def route(self, root, url):
+        output = root / "archive"
+        stop = threading.Event()
+        messages = []
+        area = archive.Area(55.0301, 82.9208, 100)
+        archive_job = archive.archive_job
+        args = (archive.MODES["browser"], url, output, area, 8)
+        self.assertIn("Предел точек", archive_job(*args, 1, stop, messages.append))
+        self.assertEqual("Готово", archive_job(*args, 4, stop, messages.append))
+        rows = [json.loads(line) for line in (output / "manifest.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(8, len(rows))
+        self.assertEqual(8, len({row["sha256"] for row in rows}))
+        self.assertEqual({"a", "b"}, {row["provider_pano_id"] for row in rows})
+        self.assertTrue(all((output / row["image"]).stat().st_size == row["bytes"] > 0 for row in rows))
+        self.assertGreaterEqual(sum("360° из 360°" in message for message in messages), 3)
+        self.assertTrue(any("за пределами" in message for message in messages))
+        self.assertTrue(any("уже в архиве" in message for message in messages))
+        return rows
+
+    def test_durable_route(self):
+        (archive.ROOT / "local").mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=archive.ROOT / "local") as scratch, patch.object(archive, "Viewer", MockViewer):
+            self.route(Path(scratch), "http://127.0.0.1:8765/a?heading=0")
+
+    def test_cap_and_stop(self):
+        (archive.ROOT / "local").mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=archive.ROOT / "local") as scratch, patch.object(archive, "Viewer", MockViewer):
+            with closing(archive.Archive(Path(scratch), 1)) as output:
+                stop = threading.Event()
+                area = archive.Area(55.0301, 82.9208, 100)
+                args = ("http://127.0.0.1:8765/a?heading=0", output, area, 5, stop, lambda _: None)
+                with self.assertRaises(archive.ArchiveLimit):
+                    archive.browser_archive(*args)
+                stop.set()
+                with self.assertRaises(archive.Paused):
+                    archive.browser_archive(*args)
+                self.assertEqual(0, output.total_bytes())
+
+    @unittest.skipUnless(os.environ.get("NSK_TEST_PANORAMA_BROWSER") == "1", "opt-in guarded Chrome check")
+    def test_loopback_chrome(self):
+        (archive.ROOT / "local").mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=archive.ROOT / "local") as scratch, ThreadingHTTPServer(
+                ("127.0.0.1", 0), PanoramaHandler) as server:
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                root = Path(scratch)
+                with patch.object(archive, "BROWSER_PROFILE", root / "chrome"):
+                    rows = self.route(root, f"http://127.0.0.1:{server.server_port}/a?heading=0")
+                self.assertTrue(all(row["bytes"] > 2000 for row in rows))
+                self.assertTrue(all((root / "archive" / row["image"]).read_bytes().endswith(b"\xff\xd9") for row in rows))
+            finally:
+                server.shutdown()
+                worker.join()
+
+
+if __name__ == "__main__":
+    unittest.main()

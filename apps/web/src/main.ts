@@ -1,4 +1,5 @@
 import './style.css';
+import { DrivingStreetLabel } from './driving-street';
 import { readSurvey } from '../../../packages/world/survey';
 import { StreetMap, WORLD_RELEASE, goal, type Square, type Point } from '../../../packages/world/area';
 import { loadStreamedSquare } from '../../../packages/world/streamed-square';
@@ -251,6 +252,7 @@ function refreshMap() {
     feedback(t().reached + '. ' + target.label);
   }
 }
+const streetLabel = new DrivingStreetLabel();
 function refreshMovement() {
   const l = t(), activity = city.activity(actor);
   const { driving, passenger } = activity;
@@ -264,10 +266,26 @@ function refreshMovement() {
   label('reverse', l.reverse);
   label('brake', l.brake);
   show('walk-controls', !driving.occupied && passenger.scene === 'street');
-  label('location-name', activity.pocket || (passenger.scene === 'station' && passenger.state.station === 1)
+  const roadName = driving.occupied ? streetLabel.update(city.surfaceAt(actor).data.roads, actor.x, actor.z, performance.now()) : '';
+  if (!driving.occupied) streetLabel.reset();
+  const location = roadName || (activity.pocket || (passenger.scene === 'station' && passenger.state.station === 1)
     ? l.krasnyi : l.location);
+  if ($('location-name').textContent !== location) {
+    label('location-name', location);
+    if (driving.occupied && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+      $('location-name').animate([{ opacity: 0 }, { opacity: 1 }], 350);
+  }
+  show('speedometer', driving.occupied);
+  if (driving.occupied) {
+    const kmh = Math.round(3.6 * Math.hypot(driving.speed, driving.dynamics?.lateralSpeed ?? 0));
+    label('speed-value', String(kmh));
+    label('speed-unit', l.kmh);
+    const gear = driving.telemetry.gear;
+    label('gear-value', gear < 0 ? 'R' : gear === 0 ? 'N' : String(gear));
+    $('speed-needle').style.transform = 'rotate(' + (-135 + Math.min(kmh, 200) * 1.35) + 'deg)';
+  }
   const labels = l.passengerActions;
-  const action = driving.occupied ? l.exitCar
+  const action = driving.occupied ? (passenger.action === 'exit-bus' ? labels['exit-bus'] : l.exitCar)
     : passenger.action !== 'none' ? labels[passenger.action]
     : passenger.scene === 'street' && city.carNear(actor) ? l.enterCar : '';
   const waiting = passenger.action === 'wait' ? `${action} ${passenger.waitSeconds} ${l.second}` : action;
@@ -289,7 +307,7 @@ function refreshMovement() {
       passenger.state.stopRequested ? l.stopRequested : '', guidance].filter(Boolean).join(' · ')
     : '';
   const display = driving.occupied
-    ? `${Math.round(Math.abs(driving.speed) * 3.6)} ${l.kmh} · ${coarse ? l.car : l.driveGuide}`
+    ? (coarse ? l.car : l.driveGuide) + (passenger.action === 'exit-bus' ? (locale === 'ru' ? '   Z/X — поворотники' : '   Z/X — indicators') : '')
     : transit;
   show('mobility-status', !!display);
   label('mobility-status', display);
@@ -308,7 +326,7 @@ function wheelFactor(e: WheelEvent) {
 }
 function snap() {
   return createSnapshot({
-    ...actor, locale, worldRelease: WORLD_RELEASE, driving: city.driving(), passenger: city.passenger(),
+    ...actor, locale, worldRelease: WORLD_RELEASE, driving: city.starterDriving(), passenger: city.passenger(),
   });
 }
 function saveLocal() {
@@ -392,6 +410,8 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
     cameraPitch: s.cameraPitch,
     cameraDistance: s.cameraDistance,
     jumpElapsed: s.jumpElapsed,
+    ...(s.jumpOrigin === undefined ? {} : { jumpOrigin: s.jumpOrigin }),
+    ...(s.dropping ? { dropping: true as const } : {}),
     sprintRemaining: s.sprintRemaining,
     sprintRecovery: s.sprintRecovery,
     tick: s.tick,
@@ -532,6 +552,9 @@ document.addEventListener('keydown', (e) => {
     else openOverlay('atlas');
     return;
   }
+  if (phase === 'walk' && !overlay && !e.repeat && (e.code === 'KeyZ' || e.code === 'KeyX')) {
+    city.setBusSignal(e.code === 'KeyZ' ? -1 : 1);
+  }
   if (phase === 'walk' && !overlay && e.code === 'KeyE') {
     e.preventDefault();
     if (!e.repeat) interactQueued = true;
@@ -671,6 +694,7 @@ function frame(time: number) {
       if (interactQueued) {
         interactQueued = false;
         const outcome = city.interact(actor, view);
+        if (outcome === 'cannot-exit-bus') feedback(t().passengerActions['cannot-exit-bus']);
         if (outcome === 'cannot-exit-car') feedback(t().cannotExitCar);
         if (outcome !== 'none' && outcome !== 'wait' && outcome !== 'cannot-exit-car') {
           groundAt = -1;
@@ -780,6 +804,12 @@ async function boot() {
     if (survey) {
       document.body.classList.add('survey');
       const renderSurvey = () => scene.draw(actor, 0, 0, true);
+      // Reuse one renderer, one texture cache and one read-only survey session.
+      Object.defineProperty(window,'nskSetSurveyPose',{value:(fields:Record<string,string>)=>{
+        const next=readSurvey(new URLSearchParams({...fields,survey:'1'}),district.world.bounds);
+        Object.assign(survey,next);
+        renderSurvey();
+      }});
       renderSurvey();
       window.addEventListener('resize', renderSurvey);
       document.documentElement.dataset.survey = 'ready';

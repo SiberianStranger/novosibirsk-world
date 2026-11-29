@@ -456,7 +456,34 @@ def chrome_executable():
                 return candidate
     if found := shutil.which("chrome"):
         return Path(found)
-    raise ValueError("Google Chrome was not found in its standard installation locations.")
+    raise ValueError("Google Chrome не найден в стандартных папках установки.")
+
+
+def chrome_startup_error(output, returncode):
+    records = []
+    for line in output.splitlines():
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(record, dict) and record.get("label") == "satellite-browser":
+            records.append(record)
+    record = records[-1] if records else {}
+    action = record.get("action")
+    if action == "busy":
+        return "Chrome пока не открыт. Дождитесь завершения другой защищённой задачи и повторите."
+    if action == "refused":
+        return (
+            "Chrome пока не открыт. Для запуска нужно 3 ГиБ свободной ОЗУ и 6 ГиБ резерва выделяемой памяти. "
+            f"Сейчас доступно {record['available_mib']} МиБ ОЗУ и {record['commit_free_mib']} МиБ резерва."
+        )
+    if action == "stopped_at_reserve":
+        return "Chrome остановлен после запуска, чтобы сохранить резерв памяти."
+    if action == "owner_exited":
+        return "Chrome остановлен после завершения процесса, который его открыл."
+    if returncode is None:
+        return "Chrome не подключился за 25 секунд."
+    return f"Chrome завершился до подключения. Код завершения {returncode}."
 
 
 class DevTools:
@@ -509,15 +536,18 @@ class SurveyChrome:
 
     def local_url(self, target_id=None):
         if not self.profile:
-            raise ValueError("Open the dedicated Chrome survey window first.")
-        port, browser = (Path(self.profile.name) / "DevToolsActivePort").read_text(encoding="ascii").splitlines()[:2]
+            raise ValueError("Сначала откройте кадр в отдельном окне Chrome.")
+        fields = (Path(self.profile.name) / "DevToolsActivePort").read_text(encoding="ascii").splitlines()
+        if len(fields) < 2:
+            raise ValueError("Chrome ещё не закончил запуск.")
+        port, browser = fields[:2]
         if not port.isdecimal() or not browser.startswith("/devtools/browser/"):
-            raise ValueError("The dedicated Chrome session did not report valid connection details.")
+            raise ValueError("Chrome вернул неверный адрес подключения.")
         return f"ws://127.0.0.1:{port}" + (browser if target_id is None else "/devtools/page/" + target_id)
 
     def launch(self, frame, stop):
         if os.name != "nt":
-            raise ValueError("The dedicated Yandex Chrome workflow runs on Windows.")
+            raise ValueError("Отдельное окно Chrome для Яндекс Карт доступно в Windows.")
         if self.process and self.process.poll() is not None:
             self.close()
         if not self.profile:
@@ -525,50 +555,74 @@ class SurveyChrome:
             directory = ROOT / "local/research/satellite-survey/profiles"
             directory.mkdir(parents=True, exist_ok=True)
             self.profile = TemporaryDirectory(prefix="chrome-", dir=directory)
-            self.process = subprocess.Popen([
-                sys.executable, "-B", "-X", "utf8", str(ROOT / "tools/lab/host_budget.py"), "run", "satellite-browser", "--",
-                str(chrome), "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0",
-                "--remote-debugging-address=127.0.0.1", f"--user-data-dir={self.profile.name}",
-                f"--window-size={min(frame.width + 245, 1920)},{min(frame.height + 150, 1080)}", "about:blank",
-            ], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
-            deadline = time.monotonic() + 20
-            while not (Path(self.profile.name) / "DevToolsActivePort").is_file():
-                if self.process.poll() is not None:
-                    raise ValueError("Chrome did not start. Check the workstation admission status and host-budget log.")
-                if stop.wait(0.3):
-                    raise ValueError("Chrome launch paused.")
-                if time.monotonic() >= deadline:
-                    raise ValueError("Chrome did not become ready in 20 seconds.")
+            report = Path(self.profile.name) / "startup.log"
+            try:
+                with report.open("wb") as output:
+                    self.process = subprocess.Popen([
+                        sys.executable, "-I", "-S", "-X", "utf8", str(ROOT / "tools/lab/host_budget.py"),
+                        "run", "satellite-browser", "--", str(chrome), "--new-window", "--no-first-run",
+                        "--no-default-browser-check", "--remote-debugging-port=0",
+                        "--remote-debugging-address=127.0.0.1", f"--user-data-dir={self.profile.name}",
+                        f"--window-size={min(frame.width + 245, 1920)},{min(frame.height + 150, 1080)}", "about:blank",
+                    ], cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
+                deadline = time.monotonic() + 25
+                while True:
+                    code = self.process.poll()
+                    if code is not None or time.monotonic() >= deadline:
+                        detail = report.read_text(encoding="utf-8", errors="replace")
+                        raise ValueError(chrome_startup_error(detail, code))
+                    try:
+                        self.local_url()
+                        break
+                    except (OSError, ValueError):
+                        if stop.wait(0.2):
+                            raise ValueError("Запуск Chrome остановлен.")
+            except (OSError, ValueError, subprocess.SubprocessError):
+                self.cancel_startup()
+                raise
         with closing(DevTools(self.local_url())) as browser:
-            target = browser.request("Target.createTarget", url=frame.yandex_url, background=False)["targetId"]
-            previous, self.page = self.page, target
-            if previous:
-                browser.request("Target.closeTarget", targetId=previous)
+            targets = browser.request("Target.getTargets").get("targetInfos", [])
+            current = next((item["targetId"] for item in targets if item["type"] == "page"
+                            and (item["targetId"] == self.page or item["url"] == "about:blank")), None)
+            if current:
+                with closing(DevTools(self.local_url(current))) as page:
+                    page.request("Page.navigate", url=frame.yandex_url)
+                browser.request("Target.activateTarget", targetId=current)
+                self.page = current
+            else:
+                self.page = browser.request("Target.createTarget", url=frame.yandex_url, background=False)["targetId"]
+
+    def cancel_startup(self):
+        if self.process and self.process.poll() is None:
+            # Only the private supervisor from this attempt, whose job owns the child tree.
+            self.process.terminate()
+            self.process.wait(timeout=5)
+        self.close()
 
     def capture(self, frame):
         if not self.page:
-            raise ValueError("Open this frame in the dedicated Chrome window first.")
+            raise ValueError("Сначала откройте этот кадр в Chrome.")
         with closing(DevTools(self.local_url(self.page))) as page:
             def read_map():
                 return page.request("Runtime.evaluate", expression=MAP_STATE, returnByValue=True).get("result", {}).get("value")
             view = read_map()
             if not view or not view.get("ready") or not view.get("rect") or not view.get("center"):
-                raise ValueError("Return to the map in the survey tab and wait for the map viewport.")
+                raise ValueError("Вернитесь на вкладку карты в Chrome и дождитесь её загрузки.")
             if float(view["zoom"] or 0) != ZOOM or view["layer"] != "sat":
-                raise ValueError("Select Satellite in Yandex Maps and keep zoom at 20, then retry.")
+                raise ValueError("В Яндекс Картах выберите слой «Спутник» и сохраните масштаб 20.")
             center = list(map(float, view["center"].split(",")))
             x, y = forward(*center)
             target_x, target_y = forward(*frame.center)
             if math.hypot(x - target_x, y - target_y) > 2:
-                raise ValueError("The map center changed. Reopen this frame before saving it.")
+                raise ValueError("Центр карты сместился. Откройте кадр заново.")
             ox, oy, width, height = view["rect"]
             viewport_w, viewport_h = view["viewport"]
             if not (0 <= ox <= viewport_w - width + 1 and 0 <= oy <= viewport_h - height + 1
                     and width >= frame.width and height >= frame.height):
-                raise ValueError("The visible map is smaller than the planned frame. Enlarge Chrome or reduce the planned size.")
+                raise ValueError("Видимая карта меньше кадра. Увеличьте окно Chrome или уменьшите размер кадра в настройках.")
             screenshot = page.request("Page.captureScreenshot", format="png", fromSurface=True, captureBeyondViewport=False)["data"]
             if read_map() != view:
-                raise ValueError("The map changed during capture. Inspect the frame and retry.")
+                raise ValueError("Карта изменилась во время съёмки. Дождитесь загрузки и повторите.")
         if len(screenshot) > (MAX_FRAME * 4 + 2) // 3 + 4:
             raise ValueError("The captured PNG is larger than the archive's per-frame limit.")
         body = base64.b64decode(screenshot, validate=True)
@@ -593,7 +647,7 @@ class SurveyChrome:
             try:
                 self.process.wait(3)
             except subprocess.TimeoutExpired:
-                raise ValueError("Close the dedicated Chrome window to finish removing its temporary profile.") from None
+                raise ValueError("Закройте отдельное окно Chrome, чтобы удалить его временный профиль.") from None
         if self.profile:
             self.profile.cleanup()
         self.profile, self.process, self.page = None, None, None

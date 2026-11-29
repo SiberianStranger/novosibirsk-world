@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+The player can jump onto the bonnet of a slow-moving traffic car and hop from there to its roof. The car carries the player until they jump off or lose their footing under hard acceleration, braking, a skid or higher speed. Saving on a moving car preserves the position and height for a fall when the save is loaded. [Vehicle riding](docs/research/traffic-riding.md)
+
 ## 0.3.0 — Downtown streets and vehicle handling
 
 Released November 29, 2026. [Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows release](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.3.0).

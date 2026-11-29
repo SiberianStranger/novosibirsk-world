@@ -1,0 +1,200 @@
+import { clamp, createCarGround, createDrivingTelemetry, initialDynamics } from './car-physics';
+import type { DriveInput, DrivePoint, DrivePose, DrivingFrame, DrivingObstacle, DrivingOptions } from './driving';
+
+export type BusSignal = -1 | 0 | 1;
+export interface BusDriveState extends DrivePose {
+  speed: number;
+  steer: number;
+  remainder: number;
+  signal: BusSignal;
+  occupied: boolean;
+  driverExit: DrivePose;
+  handover: number;
+}
+
+export const urbanBus = {
+  length: 10.4, width: 2.48, wheelbase: 5.97, mass: 11200, powerKw: 160,
+  maxSpeed: 80 / 3.6, reverseSpeed: 3.3, steerLimit: 0.57,
+  driverDoor: 3.45, passengerDoor: 0,
+} as const;
+const quantum = 1 / 120;
+const radius = 1.22;
+const bodyOffsets = [-3.96, -1.98, 0, 1.98, 3.96];
+const driverPace = 1.5;
+const angle = (value: number) => Math.atan2(Math.sin(value), Math.cos(value));
+
+export function busPoint(pose: DrivePose, lateral: number, forward: number) {
+  const s = Math.sin(pose.yaw), c = Math.cos(pose.yaw);
+  return { x: pose.x + c * lateral + s * forward, z: pose.z - s * lateral + c * forward };
+}
+
+export const busFootprint = (pose: DrivePose): DrivingObstacle[] =>
+  bodyOffsets.map((offset) => ({ ...busPoint(pose, 0, offset), radius, yieldMargin: 0.75 }));
+
+export function busSpaceOpen(pose: DrivePose, isBlocked: DrivingOptions['isBlocked'], obstacles: readonly DrivingObstacle[]) {
+  return busFootprint(pose).every((disc) => busDoorClear(disc, isBlocked, obstacles));
+}
+
+function busDoorClear(point: DrivingObstacle, isBlocked: DrivingOptions['isBlocked'], obstacles: readonly DrivingObstacle[]) {
+  return !isBlocked(point.x, point.z, point.radius) && !obstacles.some((body) =>
+    (point.x - body.x) ** 2 + (point.z - body.z) ** 2 < (point.radius + body.radius) ** 2);
+}
+
+export function nearBusDoor(person: DrivePoint | undefined, pose: DrivePose, side: -1 | 1) {
+  const door = busPoint(pose, side * 1.95, side > 0 ? urbanBus.driverDoor : urbanBus.passengerDoor);
+  return Boolean(person && Math.hypot(person.x - door.x, person.z - door.z) <= 1.3 &&
+    (Math.cos(pose.yaw) * (person.x - pose.x) - Math.sin(pose.yaw) * (person.z - pose.z)) * side >= 1.34);
+}
+
+export function busDoorAccess(person: DrivePoint, pose: DrivePose, side: -1 | 1,
+  isBlocked: DrivingOptions['isBlocked'], obstacles: readonly DrivingObstacle[]) {
+  const door = busPoint(pose, side * 1.5, side > 0 ? urbanBus.driverDoor : urbanBus.passengerDoor);
+  return [0.25, 0.5, 0.75, 1].every((t) => busDoorClear({
+    x: person.x + (door.x - person.x) * t, z: person.z + (door.z - person.z) * t, radius: 0.28,
+  }, isBlocked, obstacles));
+}
+
+export function busLanding(pose: DrivePose, side: -1 | 1, forward: number,
+  isBlocked: DrivingOptions['isBlocked'], obstacles: readonly DrivingObstacle[], road?: (x: number, z: number) => boolean) {
+  for (const lateral of [1.58, 1.8, 2.08, 2.38, 2.75, 3.15, 3.55, 3.95, 4.35, 4.75]) {
+    const point = busPoint(pose, side * lateral, forward);
+    if (!busDoorClear({ ...point, radius: 0.3 }, isBlocked, obstacles)) return null;
+    if (lateral >= 1.8 && !road?.(point.x, point.z)) return point;
+  }
+  return null;
+}
+
+function driverWalk(pose: DrivePose, exit: DrivePose) {
+  const path = [
+    { ...busPoint(pose, 0.58, urbanBus.driverDoor), height: 1.03 },
+    { ...busPoint(pose, 1.43, urbanBus.driverDoor), height: 0.45 },
+    { ...busPoint(pose, 1.82, urbanBus.driverDoor + 0.24), height: 0.09 },
+    { ...busPoint(pose, 1.82, urbanBus.length / 2 + 0.85), height: 0.09 },
+    { ...exit, height: 0.09 },
+  ];
+  let length = 0;
+  const legs = path.slice(1).map((end, i) => {
+    const from = path[i], dx = end.x - from.x, dz = end.z - from.z;
+    const distance = Math.hypot(dx, dz);
+    const start = length;
+    length += distance;
+    return { from, end, start, distance, yaw: Math.atan2(dx, dz) };
+  });
+  return {
+    length,
+    at(distance: number) {
+      const leg = legs.find((leg) => distance < leg.start + leg.distance) ?? legs.at(-1)!;
+      const t = clamp((distance - leg.start) / leg.distance, 0, 1);
+      return { x: leg.from.x + (leg.end.x - leg.from.x) * t, z: leg.from.z + (leg.end.z - leg.from.z) * t,
+        height: leg.from.height + (leg.end.height - leg.from.height) * t, yaw: leg.yaw };
+    },
+  };
+}
+
+export function planDriverEgress(pose: DrivePose, isBlocked: DrivingOptions['isBlocked'],
+  obstacles: readonly DrivingObstacle[], road?: (x: number, z: number) => boolean) {
+  const landing = busLanding(pose, -1, urbanBus.length / 2 + 0.85, isBlocked, obstacles, road);
+  if (!landing) return null;
+  const exit = { ...landing, yaw: pose.yaw };
+  const route = driverWalk(pose, exit);
+  for (let d = 0; d <= route.length; d += 0.24) {
+    if (!busDoorClear({ ...route.at(d), radius: 0.3 }, isBlocked, obstacles)) return null;
+  }
+  return exit;
+}
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+const between = (value: unknown, min: number, max: number): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+
+export function readBusDriveState(value: unknown): BusDriveState | null {
+  const bus = record(value), driverExit = record(bus?.driverExit);
+  if (!bus || !driverExit) return null;
+  const { x, z, yaw, speed, steer, remainder, signal, occupied } = bus;
+  const handover = bus.handover === undefined ? 1 : bus.handover;
+  if (!between(x, -1e6, 1e6) || !between(z, -1e6, 1e6) || !between(yaw, -Math.PI, Math.PI) ||
+      !between(driverExit.x, -1e6, 1e6) || !between(driverExit.z, -1e6, 1e6) || !between(driverExit.yaw, -Math.PI, Math.PI) ||
+      !between(speed, -urbanBus.reverseSpeed, urbanBus.maxSpeed) || !between(steer, -urbanBus.steerLimit, urbanBus.steerLimit) ||
+      !between(remainder, 0, quantum) || remainder >= quantum ||
+      !between(handover, 0, 1) || (handover < 1 && (!occupied || speed !== 0 || remainder !== 0)) ||
+      (signal !== -1 && signal !== 0 && signal !== 1) || typeof occupied !== 'boolean' ||
+      (!occupied && (speed !== 0 || signal !== 0 || remainder !== 0))) return null;
+  return { x, z, yaw, speed, steer, remainder, signal, occupied, handover,
+    driverExit: { x: driverExit.x, z: driverExit.z, yaw: driverExit.yaw } };
+}
+
+export function createBusDriving(value: BusDriveState, options: Omit<DrivingOptions, 'vehicle'>, vehicleId: string) {
+  const state = { ...value, driverExit: { ...value.driverExit } };
+  const driverRoute = driverWalk(state, state.driverExit);
+  const ground = createCarGround(options);
+  const dynamics = initialDynamics();
+  const telemetry = createDrivingTelemetry({ ...state, dynamics }, ground);
+  function frame(): DrivingFrame {
+    const { x, z, yaw, speed, occupied, steer } = state;
+    const gear = speed < -0.05 ? -1 : speed > 0.05 ? Math.min(5, 1 + Math.floor(speed / 4.3)) : 0;
+    const rpm = gear ? clamp(720 + (Math.abs(speed) - Math.max(0, gear - 1) * 4.3) * 265, 720, 2350) : 690;
+    Object.assign(telemetry, { gear, rpm, steeringAngle: steer, surface: ground.surfaceAt(x, z) });
+    return { x, z, yaw, speed, occupied, vehicleId, telemetry };
+  }
+  function step(dt: number, input: DriveInput, obstacles: readonly DrivingObstacle[]) {
+    if (!state.occupied || state.handover < 1 || !Number.isFinite(dt) || dt <= 0) return frame();
+    const throttle = clamp(input.throttle, -1, 1);
+    const steer = clamp(input.steer, -1, 1);
+    const brake = Math.max(clamp(input.brake, 0, 1), clamp(input.handbrake ?? 0, 0, 1));
+    Object.assign(telemetry, { throttle, brake, impact: 0, powerKw: 0 });
+    state.remainder += Math.min(dt, 0.25);
+    while (state.remainder + 1e-10 >= quantum) {
+      state.remainder = Math.max(0, state.remainder - quantum);
+      const road = ground.surfaceAt(state.x, state.z);
+      const speed = Math.abs(state.speed);
+      const opposite = state.speed * throttle < -0.02;
+      const limit = throttle < 0 ? urbanBus.reverseSpeed : road === 'asphalt' ? urbanBus.maxSpeed : 8;
+      const load = brake === 0 && !opposite ? Math.abs(throttle) * clamp((limit - speed) / 0.7, 0, 1) : 0;
+      const tractivePower = urbanBus.powerKw * 1000 * 0.88;
+      const engine = load * Math.min(19000, tractivePower / Math.max(1, speed));
+      const resistance = urbanBus.mass * 9.81 * (road === 'asphalt' ? 0.010 : road === 'paving' ? 0.019 : 0.048)
+        + 3.0 * speed ** 2;
+      const stopping = Math.max(brake, opposite ? 0.55 : 0) * (road === 'loose' ? 3.7 : 5.6);
+      const driveAcceleration = load > 0 ? Math.max(0, engine - resistance) / urbanBus.mass : 0;
+      const slowdown = stopping + resistance / urbanBus.mass;
+      const nextSpeed = driveAcceleration > 0
+        ? clamp(state.speed + Math.sign(throttle) * driveAcceleration * quantum, -urbanBus.reverseSpeed, urbanBus.maxSpeed)
+        : Math.sign(state.speed) * Math.max(0, speed - slowdown * quantum);
+      const steeringLimit = Math.min(urbanBus.steerLimit / (1 + speed * 0.10),
+        Math.atan2(3.5 * urbanBus.wheelbase, Math.max(1, speed ** 2)));
+      const target = steer * steeringLimit;
+      state.steer += clamp(target - state.steer, -0.82 * quantum, 0.82 * quantum);
+      const yawDelta = -nextSpeed * Math.tan(state.steer) * quantum / urbanBus.wheelbase;
+      const rear = busPoint(state, 0, -urbanBus.wheelbase / 2);
+      const rearMoved = busPoint({ ...rear, yaw: state.yaw + yawDelta / 2 }, 0, nextSpeed * quantum);
+      const yaw = angle(state.yaw + yawDelta);
+      const candidate = { ...busPoint({ ...rearMoved, yaw }, 0, urbanBus.wheelbase / 2), yaw };
+      if (nextSpeed && !busSpaceOpen(candidate, options.isBlocked, obstacles)) {
+        telemetry.impact = Math.max(telemetry.impact, speed);
+        state.speed = 0;
+        continue;
+      }
+      Object.assign(state, candidate, { speed: nextSpeed });
+      telemetry.engineLoad = load;
+      telemetry.powerKw = Math.min(urbanBus.powerKw, engine * speed / 880);
+    }
+    return frame();
+  }
+  return {
+    step, frame,
+    snapshot: (): BusDriveState => ({ ...state, driverExit: { ...state.driverExit } }),
+    driverPosition: () => state.handover < 1 ? driverRoute.at(state.handover * driverRoute.length)
+      : { ...state.driverExit, height: 0.09 },
+    advanceDriver(dt: number, obstacles: readonly DrivingObstacle[]) {
+      if (state.handover >= 1) return;
+      const progress = Math.min(1, state.handover + dt * driverPace / driverRoute.length);
+      const next = driverRoute.at(progress * driverRoute.length);
+      if (busDoorClear({ ...next, radius: 0.3 }, options.isBlocked, obstacles)) state.handover = progress;
+    },
+    signal: (direction: BusSignal) => { if (state.occupied) state.signal = state.signal === direction ? 0 : direction; },
+    occupy: () => { state.occupied = true; },
+    park: () => { Object.assign(state, { speed: 0, occupied: false, signal: 0, remainder: 0 }); },
+  };
+}

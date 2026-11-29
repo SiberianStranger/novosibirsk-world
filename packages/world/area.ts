@@ -1,3 +1,4 @@
+import { theatreGardenPaths } from './theatre-paths';
 export type Point = [number, number];
 export interface Surface {
   id: string;
@@ -85,6 +86,8 @@ export class StreetMap {
   private hardscape: Surface[];
   private memorial?: Surface;
   constructor(public data: Square) {
+    const alleys=theatreGardenPaths(data);
+    if(alleys.length)this.data={...data,paths:[...data.paths,...alleys]};
     this.solids = data.buildings
       .filter((b) => b.baseHeight < 1.7)
       .map((surface) => ({ surface, box: polyBounds(surface.rings[0]) }));

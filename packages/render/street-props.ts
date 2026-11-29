@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeCityTraffic } from '../simulation/city-traffic';
 import { createJunctionTraffic, type DrivingObstacle, type SignalAspect } from '../simulation/driving';
+import { trafficBodyBase, trafficBodyCabin, trafficBodyRoof, trafficBodyScale, trafficBodyShell,
+  trafficCabinBevel, trafficRoofBevel, trafficShellBevel } from '../simulation/traffic-car-body';
 import type { Way } from '../world/area';
 import { confirmedCrossings, walkLine } from '../world/pedestrian-crossings';
 import { leninaStreet } from './lenina-street';
@@ -199,18 +201,12 @@ function traffic(root: THREE.Group, world: World) {
   const parked = [...parkedCars(world), ...leninaStreet(world.roads).cars];
   const count = seeds.length + parked.length;
   const simulation = createJunctionTraffic(seeds, parked);
-  if (!count) return { step: simulation.step, getObstacles: simulation.obstacles, reseat: simulation.reseat, isGreen: simulation.isGreen };
+  if (!count) return { step: simulation.step, getObstacles: simulation.obstacles, cars: simulation.states, reseat: simulation.reseat, isGreen: simulation.isGreen };
   const signals = addSignals(root, signalSites, confirmedCrossings(world));
 
-  const lowerShell = outline([
-    [-2.23, 0.4], [-2.2, 0.75], [-1.9, 0.87], [-1.24, 0.91], [1.23, 0.94], [1.9, 0.85], [2.2, 0.7], [2.2, 0.41],
-  ], 1.62, 0.06).translate(0, 0, -0.81).rotateY(-Math.PI / 2);
-  const cabin = outline([
-    [-1.57, 0.88], [-0.91, 1.37], [-0.64, 1.44], [0.53, 1.44], [0.74, 1.36], [1.18, 0.91],
-  ], 1.39, 0.035).translate(0, 0, -0.695).rotateY(-Math.PI / 2);
-  const roof = outline([
-    [-0.83, 1.395], [-0.62, 1.468], [0.52, 1.468], [0.68, 1.405],
-  ], 1.37, 0.026).translate(0, 0, -0.685).rotateY(-Math.PI / 2);
+  const lowerShell = outline(trafficBodyShell, 1.62, trafficShellBevel).translate(0, 0, -0.81).rotateY(-Math.PI / 2);
+  const cabin = outline(trafficBodyCabin, 1.39, trafficCabinBevel).translate(0, 0, -0.695).rotateY(-Math.PI / 2);
+  const roof = outline(trafficBodyRoof, 1.37, trafficRoofBevel).translate(0, 0, -0.685).rotateY(-Math.PI / 2);
   const tires = joined([-0.81, 0.81].flatMap((x) => [-1.44, 1.38].map((z) =>
     new THREE.CylinderGeometry(0.31, 0.31, 0.23, 12).rotateZ(Math.PI / 2).translate(x, 0.32, z),
   )));
@@ -231,10 +227,10 @@ function traffic(root: THREE.Group, world: World) {
   for (let i = 0; i < count; i++) paint.setColorAt(i, new THREE.Color(palette[i % palette.length]));
   const frame = new THREE.Object3D();
   function place(pose: Pose, i: number, active = true) {
-    frame.position.set(pose.x, 0.041, pose.z);
+    frame.position.set(pose.x, trafficBodyBase, pose.z);
     frame.rotation.y = pose.yaw;
     // Modest body dimension changes give hatchback, sedan and wagon proportions.
-    frame.scale.set(1 + (i % 3) * 0.035, 0.94 + (i % 3) * 0.065, 0.88 + (i % 3) * 0.095);
+    frame.scale.set(...trafficBodyScale(i));
     if (!active) frame.scale.setScalar(0);
     frame.updateMatrix();
     pieces.forEach((piece) => piece.setMatrixAt(i, frame.matrix));
@@ -256,7 +252,7 @@ function traffic(root: THREE.Group, world: World) {
 
   parked.forEach((pose, i) => place(pose, seeds.length + i));
   sync();
-  return { step, getObstacles: simulation.obstacles, reseat, isGreen: simulation.isGreen };
+  return { step, getObstacles: simulation.obstacles, cars: simulation.states, reseat, isGreen: simulation.isGreen };
 }
 
 function addSignals(root: THREE.Group, signals: ReturnType<typeof makeCityTraffic>['signals'],

@@ -569,3 +569,18 @@ footer a {
 #credits-list{width:100%;height:min(50vh,360px);border:0;border-radius:2px}
 
 body.survey > :not(#world) { display: none !important; }
+
+#speedometer {
+  position: absolute; top: 82px; right: clamp(16px, 4vw, 60px);
+  width: clamp(90px, 10vw, 138px); aspect-ratio: 1; border-radius: 50%;
+  background: rgba(22, 28, 28, .87); color: #fff; border: 2px solid #a3aaa1;
+  box-shadow: 0 2px 8px #0006;
+}
+.dial-marks { position: absolute; inset: 5%; border-radius: 50%;
+  background: repeating-conic-gradient(from 225deg, #deded0 0 1.5deg, transparent 1.5deg 13.5deg);
+  mask: radial-gradient(transparent 59%, black 60%, black 69%, transparent 70%); }
+#speed-needle { position: absolute; top: 8%; left: calc(50% - 1px); height: 42%; width: 2px;
+  background: #ffd76d; transform-origin: bottom; transform: rotate(-135deg); transition: transform .13s linear; }
+.speed-readout { position: absolute; top: 43%; inset-inline: 0; text-align: center; line-height: 1; }
+.speed-readout strong { display: block; font-size: clamp(22px, 2.8vw, 38px); font-variant-numeric: tabular-nums; }
+.speed-readout small, .speed-readout span { display: inline-block; margin: 4px 2px; font-size: 11px; }

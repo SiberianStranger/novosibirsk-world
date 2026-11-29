@@ -1,7 +1,8 @@
-import { CAMERA_DISTANCE, JUMP_DURATION, SPRINT_DURATION, SPRINT_RECOVERY, SPRINT_SPEED } from "./walk";
+import { CAMERA_DISTANCE, jumpLimit, SPRINT_DURATION, SPRINT_RECOVERY, SPRINT_SPEED, type Walker } from "./walk";
 import { readDrivingDynamics, starterCar } from "./car-physics";
 import type { DrivingSnapshot } from "./driving";
 import type { PassengerSnapshot } from "./passenger";
+import { readBusDriveState } from "./bus-driving";
 
 export const SAVE_FORMAT = "novosibirsk-world.save";
 export const SAVE_SCHEMA_VERSION = 2;
@@ -21,6 +22,8 @@ export interface SaveState {
   cameraPitch: number;
   cameraDistance: number;
   jumpElapsed: number;
+  jumpOrigin?: number;
+  dropping?: true;
   sprintRemaining: number;
   sprintRecovery: number;
   tick: number;
@@ -135,14 +138,21 @@ function passengerSnapshot(value: unknown): PassengerSnapshot | null {
   if ((mode !== null && mode !== "bus" && mode !== "metro") || (station !== 0 && station !== 1) ||
       typeof stopRequested !== "boolean")
     throw new SaveError("data", "Invalid passenger mode, station or request.");
+  const clock = inRange(record.clock, 0, Number.MAX_SAFE_INTEGER, "passenger.clock");
+  const busClock = record.busClock === undefined ? undefined : inRange(record.busClock, 0, clock + 1e-6, "passenger.busClock");
+  const bus = record.bus === undefined ? undefined : readBusDriveState(record.bus);
+  if (bus === null || bus?.occupied && zone !== "street")
+    throw new SaveError("data", "Invalid bus state.");
   return {
     zone, mode, station, stopRequested,
     routeId: record.routeId === null ? null : activityId(record.routeId, "passenger.routeId"),
-    clock: inRange(record.clock, 0, Number.MAX_SAFE_INTEGER, "passenger.clock"),
+    clock,
     elapsed: boundedNumber(record.elapsed, Number.MAX_SAFE_INTEGER, "passenger.elapsed"),
     x: boundedNumber(record.x, WORLD_COORDINATE_LIMIT, "passenger.x"),
     z: boundedNumber(record.z, WORLD_COORDINATE_LIMIT, "passenger.z"),
     yaw: boundedNumber(record.yaw, Math.PI, "passenger.yaw"),
+    ...(busClock !== undefined ? { busClock } : {}),
+    ...(bus ? { bus } : {}),
   };
 }
 
@@ -188,18 +198,28 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
   const hasVelocity = !legacy && (record.velocityX !== undefined || record.velocityZ !== undefined);
   const velocityX = hasVelocity ? boundedNumber(record.velocityX, SPRINT_SPEED + 1e-9, "velocityX") : 0;
   const velocityZ = hasVelocity ? boundedNumber(record.velocityZ, SPRINT_SPEED + 1e-9, "velocityZ") : 0;
-  const jumpElapsed = legacy ? 0 : inRange(record.jumpElapsed, 0, JUMP_DURATION, "jumpElapsed");
+  const jumpOrigin = legacy || record.jumpOrigin === undefined ? undefined : inRange(record.jumpOrigin, 0.01, 2, "jumpOrigin");
+  const dropping = !legacy && record.dropping === true;
+  const flightTime = jumpLimit(jumpOrigin, dropping);
+  const jumpElapsed = legacy ? 0 : inRange(record.jumpElapsed, 0, flightTime, "jumpElapsed");
   const sprintRemaining = legacy ? 0 : inRange(record.sprintRemaining, 0, SPRINT_DURATION, "sprintRemaining");
   const sprintRecovery = legacy ? 0 : inRange(record.sprintRecovery, 0, SPRINT_RECOVERY, "sprintRecovery");
-  if (jumpElapsed === JUMP_DURATION || (sprintRemaining > 0 && sprintRecovery > 0))
+  if (jumpElapsed >= flightTime || (jumpOrigin !== undefined && jumpElapsed === 0) ||
+      (!legacy && record.dropping !== undefined && (!dropping || jumpOrigin === undefined)) ||
+      (sprintRemaining > 0 && sprintRecovery > 0))
     throw new SaveError("data", "Invalid movement state.");
   const driving = legacy ? null : drivingSnapshot(record.driving);
   const passenger = legacy ? null : passengerSnapshot(record.passenger);
   const speed = Math.hypot(velocityX, velocityZ);
-  if (speed > SPRINT_SPEED + 1e-9 || (speed > 0 && (driving?.occupied || (passenger && passenger.zone !== "street"))))
+  if (speed > SPRINT_SPEED + 1e-9 ||
+      (speed > 0 && (driving?.occupied || passenger?.bus?.occupied || (passenger && passenger.zone !== "street"))))
     throw new SaveError("data", "Invalid walking velocity.");
   if (driving?.occupied && passenger && passenger.zone !== "street")
     throw new SaveError("data", "Conflicting vehicle and passenger states.");
+  if (passenger?.bus?.occupied && driving?.occupied)
+    throw new SaveError("data", "Conflicting bus and movement states.");
+  if (jumpElapsed > 0 && (driving?.occupied || passenger?.bus?.occupied || (passenger && passenger.zone !== "street")))
+    throw new SaveError("data", "Conflicting activity and airborne states.");
 
   return {
     format: SAVE_FORMAT,
@@ -217,6 +237,8 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
     cameraPitch: boundedNumber(record.cameraPitch, Math.PI / 2, "cameraPitch"),
     cameraDistance,
     jumpElapsed,
+    ...(jumpOrigin === undefined ? {} : { jumpOrigin }),
+    ...(dropping ? { dropping: true } : {}),
     sprintRemaining,
     sprintRecovery,
     driving,
@@ -225,18 +247,23 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
   };
 }
 
-export function createSnapshot(state: SaveState): SaveSnapshot {
+export function createSnapshot(state: SaveState & Pick<Walker, "vehicleRide">): SaveSnapshot {
+  // Ambient cars have no durable identity across sessions. A saved rider
+  // resumes at the same height as a fall while traffic clears that position.
+  const ride = state.vehicleRide;
   return validatedSnapshot({
     worldRelease: state.worldRelease,
     x: state.x,
     z: state.z,
-    velocityX: state.velocityX,
-    velocityZ: state.velocityZ,
+    velocityX: ride ? 0 : state.velocityX,
+    velocityZ: ride ? 0 : state.velocityZ,
     yaw: normalizeYaw(state.yaw),
     cameraYaw: normalizeYaw(state.cameraYaw),
     cameraPitch: state.cameraPitch,
     cameraDistance: state.cameraDistance,
-    jumpElapsed: state.jumpElapsed,
+    jumpElapsed: ride ? 1e-8 : state.jumpElapsed,
+    jumpOrigin: ride?.height ?? state.jumpOrigin,
+    dropping: ride ? true : state.dropping,
     sprintRemaining: state.sprintRemaining,
     sprintRecovery: state.sprintRecovery,
     driving: state.driving,

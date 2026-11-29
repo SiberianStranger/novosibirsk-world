@@ -66,7 +66,6 @@ function gardenProps(world: Square) {
   const park = world.surfaces.find(s => s.id === IDs.garden);
   if (!park) return undefined;
   const parts = new DetailBatch();
-  const bark = mat(0x514637), leaf = [mat(0x3a613c), mat(0x537347), mat(0x63794b)];
   const granite = mat(0xac9a91), water = mat(0x639c9c, 0.24, 0.16), metal = mat(0x393b37, 0.67, 0.19);
   const wood = mat(0x9e724c);
   parts.add(granite, extrude([cascade], 0.54), [0, 0, 0]);
@@ -87,17 +86,6 @@ function gardenProps(world: Square) {
     !world.buildings.some(b => insideSurface(x, z, b)) &&
     !world.points.some(p => Math.hypot(x - p.position[0], z - p.position[1]) < 5) &&
     !ways.some(w => w.points.slice(1).some((p, i) => segmentDistance(x, z, w.points[i], p) < w.width / 2 + gap));
-  for (let row = 0; row < 12; row++) {
-    for (let column = 0; column < 12; column++) {
-      const x = bounds.minX + 13 + column * 20.4 + Math.sin(row * 3 + column * 5) * 4.5;
-      const z = bounds.minZ + 13 + row * 21 + Math.cos(row * 7 - column * 3) * 4.3;
-      if (!clear(x, z, 3.3)) continue;
-      const j = (row + column * 2) % 3, h = 5.2 + j * 1.05;
-      parts.add(bark, new THREE.CylinderGeometry(0.11, 0.23, h, 6), [x, h / 2, z]);
-      parts.add(leaf[j], new THREE.IcosahedronGeometry(1, 1).scale(2.15 + j * 0.25, 2.2 + j * 0.35, 2.35), [x, h - 0.6, z]);
-      parts.add(leaf[(j + 1) % 3], new THREE.IcosahedronGeometry(1, 0).scale(1.5, 1.75, 1.65), [x + 0.7, h + 0.5, z - 0.5]);
-    }
-  }
   const benches: Point[] = [];
   for (const w of ways.filter(way => way.kind === 'footway')) {
     const a = w.points[0], b = w.points[1];

@@ -2,8 +2,11 @@ import { insideSurface, polyBounds, segmentDistance, StreetMap, type Point, type
 import type { DistrictZone, loadStreamedSquare } from '../world/streamed-square';
 import { createDriving, type DriveInput, type DrivingObstacle, type DrivingSurface } from './driving';
 import { createPassenger, type PassengerNetwork } from './passenger';
+import type { BusSignal } from './bus-driving';
 import type { SaveSnapshot } from './save';
-import { angle, step, type Motion, type Walker } from './walk';
+import type { TrafficCarFrame } from './traffic-car-body';
+import { createTrafficRiding } from './traffic-riding';
+import { angle, jumpHeight, step, type Motion, type Walker } from './walk';
 
 type District = Awaited<ReturnType<typeof loadStreamedSquare>>;
 type StarterCar = { id: string; position: Point; headingDeg: number };
@@ -11,6 +14,7 @@ export type DrivingRoad = { points: Point[]; width: number };
 type Traffic = {
   trafficStep(dt: number, obstacles: readonly DrivingObstacle[]): void;
   trafficObstacles(): readonly DrivingObstacle[];
+  trafficCars?(): readonly TrafficCarFrame[];
   reseatTraffic(obstacles: readonly DrivingObstacle[]): void;
 };
 
@@ -92,13 +96,12 @@ export function createCitySession(
     isBlocked: (x, z, radius) => !surface.open(x, z, radius),
     ...drivingGround,
   });
-  let driving = newDriving(), passenger = createPassenger(network);
-  let walkingObstacles: readonly DrivingObstacle[] = [];
+  const newPassenger = () => createPassenger(network, {
+    ...drivingGround, isBlocked: (x, z, radius) => !surface.open(x, z, radius),
+  });
+  let driving = newDriving(), passenger = newPassenger();
+  const riding = createTrafficRiding(surface);
   let grid: DistrictZone = district.update(district.world.spawn.position);
-  // Keep the street's height and surface rules while adding moving collision discs.
-  const walkSurface: StreetMap = Object.create(surface);
-  walkSurface.open = (x, z, radius = 0.28) =>
-    surface.open(x, z, radius) && clearOfVehicles(x, z, radius, walkingObstacles);
 
   const surfaceAt = ({ x, z }: { x: number; z: number }) => {
     const districtBounds = district.world.bounds;
@@ -116,22 +119,27 @@ export function createCitySession(
   const travelPose = (actor: Walker) => passenger.presentation(actor).vehiclePose ?? actor;
 
   function prepare(save: SaveSnapshot) {
-    const nextDriving = newDriving(), nextPassenger = createPassenger(network);
+    const nextDriving = newDriving(), nextPassenger = newPassenger();
     if (!nextDriving.restore(save.driving ?? nextDriving.snapshot()) ||
         !nextPassenger.restore(save.passenger ?? nextPassenger.snapshot())) return null;
-    const car = nextDriving.snapshot(), ride = nextPassenger.snapshot();
-    if (car.occupied) {
+    const car = nextDriving.snapshot(), ride = nextPassenger.snapshot(), bus = nextPassenger.busFrame();
+    if (bus && bus.occupied && car.occupied) return null;
+    if (bus && nextDriving.obstacles().some((disc) =>
+      !clearOfVehicles(disc.x, disc.z, disc.radius, nextPassenger.busObstacles()))) return null;
+    const active = bus?.occupied ? bus : car;
+    if (active.occupied) {
       if (ride.zone !== 'street' || save.jumpElapsed > 0 ||
-          Math.hypot(car.x - save.x, car.z - save.z) > 0.001 ||
-          Math.abs(angle(car.yaw - save.yaw)) > 0.001) return null;
+          Math.hypot(active.x - save.x, active.z - save.z) > 0.001 ||
+          Math.abs(angle(active.yaw - save.yaw)) > 0.001) return null;
     } else {
       const map = surfaceAt(save);
       if (!map.open(save.x, save.z) || (ride.zone !== 'street' && save.jumpElapsed > 0) ||
           (ride.zone === 'street' && map === surface &&
-          !clearOfVehicles(save.x, save.z, 0.28, nextDriving.obstacles()))) return null;
+          !clearOfVehicles(save.x, save.z, 0.28, [...nextDriving.obstacles(), ...nextPassenger.busObstacles()]))) return null;
       if (ride.mode) {
         const stops = ride.mode === 'bus' ? [network.bus.stops[0]] : network.metro.stops;
-        if (!stops.some((stop) => [stop.boarding ?? stop.position, stop.streetSpawn ?? stop.position]
+        if (ride.mode === 'bus' && bus && Math.hypot(bus.x - save.x, bus.z - save.z) > 6) return null;
+        if (!(ride.mode === 'bus' && bus) && !stops.some((stop) => [stop.boarding ?? stop.position, stop.streetSpawn ?? stop.position]
           .some(([x, z]) => Math.hypot(x - save.x, z - save.z) <= 2.701))) return null;
       }
     }
@@ -139,15 +147,21 @@ export function createCitySession(
   }
 
   function trafficExclusions(actor: Walker): DrivingObstacle[] {
-    const exclusions = driving.obstacles();
-    if (!driving.snapshot().occupied && passenger.snapshot().zone === 'street' && surfaceAt(actor) === surface)
+    const exclusions = [...driving.obstacles(), ...passenger.busObstacles()];
+    if (!driving.snapshot().occupied && !passenger.busFrame()?.occupied &&
+        passenger.snapshot().zone === 'street' && surfaceAt(actor) === surface &&
+        !actor.vehicleRide && !actor.dropping && jumpHeight(actor) < 0.78)
       exclusions.push({ x: actor.x, z: actor.z, radius: 0.28 });
     return exclusions;
   }
 
   function restore(prepared: NonNullable<ReturnType<typeof prepare>>, actor: Walker, traffic: Traffic) {
     ({ driving, passenger } = prepared);
-    traffic.reseatTraffic(trafficExclusions(actor));
+    riding.reset();
+    const exclusions = trafficExclusions(actor);
+    if (actor.dropping && surfaceAt(actor) === surface)
+      exclusions.push({ x: actor.x, z: actor.z, radius: 0.42 });
+    traffic.reseatTraffic(exclusions);
     const position = travelPose(actor);
     grid = district.update([position.x, position.z]);
   }
@@ -155,14 +169,23 @@ export function createCitySession(
   function interact(actor: Walker, traffic: Traffic) {
     const car = driving.snapshot();
     if (car.occupied) {
-      const landing = driving.exit(traffic.trafficObstacles());
+      const landing = driving.exit([...traffic.trafficObstacles(), ...passenger.busObstacles()]);
       if (!landing) return 'cannot-exit-car';
       Object.assign(actor, landing);
       return 'exited-car';
     }
     const oldRide = passenger.snapshot();
-    if (oldRide.zone === 'street' && actor.jumpElapsed > 0) return 'none';
-    const ride = passenger.interact(actor);
+    if (oldRide.zone === 'street' && (actor.jumpElapsed > 0 || actor.vehicleRide || actor.dropping)) return 'none';
+    const ride = passenger.interact(actor, [...traffic.trafficObstacles(), ...driving.obstacles()]);
+    if (ride.result === 'drive-bus') {
+      const bus = passenger.busFrame()!;
+      actor.x = bus.x;
+      actor.z = bus.z;
+      actor.yaw = actor.cameraYaw = bus.yaw;
+      actor.velocityX = actor.velocityZ = 0;
+      actor.jumpElapsed = 0;
+      return ride.result;
+    }
     if (ride.result === 'none' && oldRide.zone === 'street' && driving.enter(actor)) {
       actor.x = car.x;
       actor.z = car.z;
@@ -187,26 +210,30 @@ export function createCitySession(
   function tick(actor: Walker, motion: Motion, controls: DriveInput, dt: number, traffic: Traffic) {
     traffic.trafficStep(dt, trafficExclusions(actor));
     const obstacles = traffic.trafficObstacles();
-    const car = driving.snapshot();
+    const car = driving.snapshot(), bus = passenger.busFrame(), controlled = bus?.occupied ? bus : car;
     const ride = passenger.snapshot();
     const map = surfaceAt(actor);
-    const walking = !car.occupied && ride.zone === 'street';
-    passenger.step(dt, !car.occupied ? motion : undefined);
+    const walking = !controlled.occupied && ride.zone === 'street';
+    const person = walking && !actor.vehicleRide && !actor.dropping && jumpHeight(actor) < 0.78
+      ? [{ x: actor.x, z: actor.z, radius: 0.28 }] : [];
+    passenger.step(dt, !controlled.occupied ? motion : undefined, [...obstacles, ...driving.obstacles(), ...person]);
     let speed = 0;
     if (walking) {
-      walkingObstacles = [...driving.obstacles(), ...obstacles];
-      speed = step(actor, motion, map === surface ? walkSurface : map, dt);
+      speed = map === surface
+        ? riding.update(actor, motion, dt, traffic.trafficCars?.() ?? [], [...driving.obstacles(), ...passenger.busObstacles(), ...obstacles])
+        : step(actor, motion, map, dt);
     } else {
       // The same game tick advances jump and recovery, without translating along the street.
       actor.velocityX = actor.velocityZ = 0;
       step(actor, { side: 0, forward: 0, turn: motion.turn, run: false }, map, dt);
-      if (car.occupied) {
-        const moved = driving.step(dt, controls, obstacles);
+      if (controlled.occupied) {
+        const moved = bus?.occupied ? passenger.driveBus(dt, controls, [...obstacles, ...driving.obstacles()])!
+          : driving.step(dt, controls, [...obstacles, ...passenger.busObstacles()]);
         actor.x = moved.x;
         actor.z = moved.z;
         actor.yaw = moved.yaw;
-        actor.cameraYaw = angle(actor.cameraYaw + angle(moved.yaw - car.yaw));
-        speed = Math.hypot(moved.speed, moved.dynamics.lateralSpeed);
+        actor.cameraYaw = angle(actor.cameraYaw + angle(moved.yaw - controlled.yaw));
+        speed = Math.hypot(moved.speed, moved.dynamics?.lateralSpeed ?? 0);
       } else {
         const moved = passenger.snapshot();
         speed = Math.hypot(moved.x - ride.x, moved.z - ride.z) / dt;
@@ -219,13 +246,23 @@ export function createCitySession(
 
   return {
     network, surface, pocket, surfaceAt, carNear, prepare, restore, interact, tick,
-    driving: () => driving.snapshot(),
-    drivingTelemetry: () => driving.telemetry(),
+    starterDriving: () => driving.snapshot(),
+    driving: () => {
+      const bus = passenger.busFrame();
+      return bus?.occupied ? bus : driving.snapshot();
+    },
+    drivingTelemetry: () => {
+      const bus = passenger.busFrame();
+      return bus?.occupied ? bus.telemetry : driving.telemetry();
+    },
     passenger: () => passenger.snapshot(),
+    setBusSignal: (direction: BusSignal) => passenger.setBusSignal(direction),
     activity: (actor: Walker) => {
       const car = driving.frame();
+      const bus = passenger.busFrame();
+      const controlled = bus?.occupied ? bus : car;
       return {
-        driving: car, passenger: passenger.presentation(car.occupied ? undefined : actor),
+        driving: controlled, car, passenger: passenger.presentation(controlled.occupied && !bus?.occupied ? undefined : actor),
         pocket: surfaceAt(actor) === pocket, grid,
       };
     },

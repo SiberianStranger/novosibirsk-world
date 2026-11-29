@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { AnimationClip, Box3, Raycaster, Texture, Vector3 } from "three";
 import { makePlazaPaving, plazaPavingId } from "../../packages/render/plaza-paving";
+import { parkPlanting } from "../../packages/render/park-canopy";
+import { readSurvey } from "../../packages/world/survey";
 import type { TextureLoader } from "three";
 import { makeSquarePerimeter } from "../../packages/render/square-perimeter";
 import { leninaStreet } from "../../packages/render/lenina-street";
@@ -12,9 +14,12 @@ import { jumpHeight, RUN_SPEED, SPRINT_DURATION, SPRINT_RECOVERY, SPRINT_SPEED, 
 import { createSnapshot, exportSave, parseSave } from "../../packages/simulation/save";
 import { paintMap } from "../../apps/web/src/atlas";
 import { createCitySession, type DrivingRoad } from "../../packages/simulation/city-session";
+import { createJunctionTraffic } from "../../packages/simulation/driving";
+import { toTrafficLocal, trafficBodyTop, trafficDeck } from "../../packages/simulation/traffic-car-body";
+import { createTrafficRiding, unstableTrafficRide } from "../../packages/simulation/traffic-riding";
 import type { PassengerNetwork } from "../../packages/simulation/passenger";
 import { loadStreamedSquare } from "../../packages/world/streamed-square";
-import { goal, insideSurface, OPERA_ID, StreetMap, type Point, type Square } from "../../packages/world/area";
+import { goal, insideSurface, OPERA_ID, segmentDistance, StreetMap, type Point, type Square } from "../../packages/world/area";
 
 const world = JSON.parse(readFileSync("apps/web/public/world/lenin-square.json", "utf8")) as Square;
 const map = new StreetMap(world);
@@ -251,6 +256,92 @@ test("an airborne sprint cannot cross the NOVAT wall", () => {
   assert.ok(!map.open(actor.x + 0.01, actor.z), "the wall still blocks the capsule immediately ahead");
 });
 
+test("normal jumps reach the bonnet and roof of a moving traffic car and braking throws the rider clear", () => {
+  let leftBlocked = false;
+  const track = Object.assign(Object.create(map) as StreetMap, {
+    open: (x: number) => !leftBlocked || x > -1.05,
+    elevation: () => 0,
+  });
+  let speedLimit = 5;
+  const traffic = createJunctionTraffic([{
+    path: { length: 400, at: z => ({ x: 0, z, yaw: 0 }), crossings: [], speedLimitAt: () => speedLimit },
+    distance: 40, cruise: 5,
+  }]);
+  for (let frame = 0; frame < 200; frame++) traffic.step(dt);
+  const actor = spawnWalker(track);
+  const start = traffic.states()[0];
+  Object.assign(actor, { x: -2.1, z: start.z + start.speed * (0.53 + 8 * dt) + 1.45, yaw: Math.PI / 2, cameraYaw: Math.PI / 2 });
+  const riding = createTrafficRiding(track);
+  const tick = (motion: Motion) => {
+    const person = actor.vehicleRide || actor.dropping || jumpHeight(actor) >= 0.78 ? [] : [{ x: actor.x, z: actor.z, radius: 0.28 }];
+    traffic.step(dt, person);
+    riding.update(actor, motion, dt, traffic.states(), traffic.obstacles());
+  };
+  for (let frame = 0; frame < 8; frame++) tick({ ...still, forward: 1, run: true });
+  for (let frame = 0; frame < 45 && !actor.vehicleRide; frame++) tick({ ...still, forward: 1, run: true, jump: frame === 0 });
+  assert.equal(actor.vehicleRide?.deck, "bonnet");
+  const bonnet = traffic.states()[0], local = toTrafficLocal(bonnet, actor.x, actor.z);
+  assert.ok(bonnet.speed > 3, "the car is already moving at the first contact");
+  for (let frame = 0; frame < 24; frame++) tick(still);
+  const carried = traffic.states()[0];
+  assert.ok(carried.z - bonnet.z > 1.5);
+  assert.deepEqual(toTrafficLocal(carried, actor.x, actor.z), local);
+  assert.equal(actor.vehicleRide?.height, trafficDeck(carried, 0, actor.x, actor.z)!.height - 0.09);
+
+  const saved = parseSave(exportSave(createSnapshot({ ...actor, locale: "ru", worldRelease: "p1-test-world" })));
+  assert.equal(saved.dropping, true);
+  assert.equal(saved.jumpOrigin, actor.vehicleRide?.height);
+  assert.equal(Object.hasOwn(saved, "vehicleRide"), false);
+
+  actor.cameraYaw = Math.PI;
+  tick({ ...still, forward: 1, jump: true });
+  assert.equal(actor.vehicleRide, undefined);
+  for (let frame = 0; frame < 60 && !actor.vehicleRide; frame++) tick({ ...still, forward: 1 });
+  assert.equal(actor.vehicleRide?.deck, "roof");
+  assert.ok(actor.vehicleRide!.height > 1.25);
+  assert.ok(actor.x < 0, "the nearest shoulder is on the left");
+  leftBlocked = true;
+  speedLimit = 1;
+  tick(still);
+  assert.equal(actor.vehicleRide, undefined);
+  assert.equal(actor.dropping, true);
+  for (let frame = 0; frame < 60 && actor.jumpElapsed > 0; frame++) tick(still);
+  assert.equal(jumpHeight(actor), 0);
+  assert.equal(actor.dropping, undefined);
+  assert.ok(actor.x > 1.1, "the rider falls towards the clear shoulder");
+  assert.equal(trafficBodyTop(traffic.states()[0], 0, actor.x, actor.z, 0.28), 0);
+});
+
+test("a ground-level jump cannot go through the side or windshield of a traffic car", () => {
+  const track = Object.assign(Object.create(map) as StreetMap, { open: () => true, elevation: () => 0 });
+  const traffic = createJunctionTraffic([{
+    path: { length: 400, at: z => ({ x: 0, z, yaw: 0 }), crossings: [] }, distance: 40, cruise: 0,
+  }]);
+  const actor = spawnWalker(track);
+  Object.assign(actor, { x: -1.5, z: 40, yaw: Math.PI / 2, cameraYaw: Math.PI / 2 });
+  const riding = createTrafficRiding(track);
+  for (let frame = 0; frame < 60; frame++) {
+    riding.update(actor, { ...still, forward: 1, run: true, jump: frame === 0 }, dt, traffic.states(), traffic.obstacles());
+    assert.equal(actor.vehicleRide, undefined);
+    const top = trafficBodyTop(traffic.states()[0], 0, actor.x, actor.z, 0.28);
+    assert.ok(top <= 0.09 + jumpHeight(actor), "the descending capsule does not pass into the shell");
+  }
+  assert.equal(jumpHeight(actor), 0);
+  assert.ok(actor.x > -1.4 && actor.x < -1.03, "the capsule approaches the rendered body and stops at its edge");
+});
+
+test("traffic-car footing tolerates ordinary acceleration and breaks under speed, load or lateral slip", () => {
+  const before = { x: 0, z: 0, yaw: 0, speed: 5, active: true };
+  const next = { ...before, z: 5 * dt };
+  assert.equal(unstableTrafficRide(before, { ...next, speed: before.speed + 1.8 * dt }, dt), false);
+  assert.equal(unstableTrafficRide(before, { ...next, speed: before.speed + 3.5 * dt }, dt), true);
+  assert.equal(unstableTrafficRide(before, { ...next, speed: before.speed - 4.2 * dt }, dt), true);
+  assert.equal(unstableTrafficRide(before, { ...next, x: 1.05 * dt }, dt), true);
+  assert.equal(unstableTrafficRide(before, { ...next, yaw: 0.012 }, dt), true);
+  const fast = { ...before, speed: 8.3 };
+  assert.equal(unstableTrafficRide(fast, { ...fast, z: fast.speed * dt }, dt), true);
+});
+
 test("the player rig plays captured gaits and grounds the mesh during walk and landing", async () => {
   const file = readFileSync("apps/web/public/people/mature/street-lod2.glb");
   const captures = decodeMatureLocomotion(JSON.parse(readFileSync("apps/web/public/people/mature/locomotion.json", "utf8")));
@@ -412,4 +503,31 @@ test("Gosbank steps down around its open yard and Lenina parking clears the traf
   const curb = leninaStreet(cell.roads);
   assert.ok(curb.cars.length >= 25 && curb.trees.length >= 7);
   for (const p of [...curb.cars, ...curb.trees]) assert.ok(!cell.buildings.some(b => insideSurface(p.x, p.z, b)));
+});
+
+test("the theatre alleys meet mapped walks under the canopy and all trunks clear them", () => {
+  const map = new StreetMap(world);
+  const alleys = map.data.paths.filter(p => p.id.startsWith("study/theatre-alley-"));
+  assert.equal(alleys.length, 4);
+  const planting = parkPlanting(map.data);
+  assert.equal(planting.firs.filter(([x,z]) => x>=60 && x<=77 && z>=-176 && z<=-153).length, 6);
+  for (const alley of alleys) {
+    for (const end of [alley.points[0], alley.points.at(-1)!]) {
+      const dist = Math.min(...world.paths.flatMap(p => p.points.slice(1).map((q,i) => segmentDistance(...end,p.points[i],q))));
+      assert.ok(dist < .02, alley.id + ' ends ' + dist + ' m from a mapped path');
+    }
+    for (let i=1; i<alley.points.length; i++) {
+      const a=alley.points[i-1],b=alley.points[i];
+      assert.equal(map.ground((a[0]+b[0])/2,(a[1]+b[1])/2),'paving');
+      assert.ok(planting.crowns.every(p => segmentDistance(p.x,p.z,a,b) >= alley.width/2+.84));
+    }
+  }
+  assert.equal(new StreetMap(map.data).data.paths.length,map.data.paths.length);
+});
+
+test("a north-up survey can look vertically down using a known ground span", () => {
+  const params=new URLSearchParams('survey=1&x=112&z=-192.33&height=220&heading=357.9&pitch=-90&hfov=60&span=158.7');
+  const view=readSurvey(params,world.bounds)!;
+  assert.equal(view.pitch,-90); assert.equal(view.span,158.7);
+  params.set('span','-1');assert.throws(()=>readSurvey(params,world.bounds));
 });

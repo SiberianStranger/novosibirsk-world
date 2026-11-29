@@ -18,6 +18,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/geo"))
 import satellite_survey as survey
+from satellite_basemap import TileCache, map_lonlat, map_point, visible_tiles
 from satellite_zone_map import drawn_polygon
 
 
@@ -41,6 +42,51 @@ class OfflineProvider:
 
 
 class SatelliteSurveyTests(unittest.TestCase):
+    def test_basemap_displays_city_and_distant_view_in_web_mercator(self):
+        bank = (82.9193, 55.0297)
+        berdsk = (83.1002, 54.7582)
+        for source in (bank, berdsk):
+            with self.subTest(source=source):
+                for actual, expected in zip(map_lonlat(*map_point(*source)), source):
+                    self.assertAlmostEqual(actual, expected, places=8)
+        views = []
+        for source, zoom in [(bank, 18), (bank, 11), (berdsk, 13)]:
+            x, y = (coordinate * 2 ** (zoom - 20) for coordinate in map_point(*source))
+            tiles = visible_tiles(zoom, x - 300, y - 200, 600, 400)
+            self.assertIn((zoom, int(x // 256), int(y // 256)), tiles)
+            self.assertLessEqual(len(tiles), 12)
+            views.append(tiles)
+        self.assertFalse(set(views[0]) & set(views[1]))
+        self.assertFalse(set(views[0]) & set(views[2]))
+
+    def test_basemap_cache_reuses_tile_and_sends_app_identification(self):
+        class TileResponse(io.BytesIO):
+            headers = {"Cache-Control": "max-age=3600", "ETag": '"test"'}
+
+        target = ROOT / "local/screenshots"
+        target.mkdir(parents=True, exist_ok=True)
+        body = fixture_png(256, 256)
+        with TemporaryDirectory(prefix="survey-map-test-", dir=target) as temporary:
+            path = Path(temporary) / "osm.sqlite3"
+            with patch("satellite_basemap.urlopen", return_value=TileResponse(body)) as download:
+                with closing(TileCache(path)) as cache:
+                    self.assertEqual(cache.load((11, 1495, 646)), body)
+                with closing(TileCache(path)) as cache:
+                    self.assertEqual(cache.load((11, 1495, 646)), body)
+                self.assertEqual(download.call_count, 1)
+                request = download.call_args.args[0]
+                self.assertEqual(request.get_header("User-agent"), survey.APP_USER_AGENT)
+                self.assertTrue(request.full_url.startswith("https://tile.openstreetmap.org/11/"))
+
+    def test_chrome_admission_and_startup_report_distinct_operator_actions(self):
+        record = dict(label="satellite-browser", available_mib=1320, commit_free_mib=7950)
+        busy = survey.chrome_startup_error(json.dumps({**record, "action": "busy"}), 75)
+        memory = survey.chrome_startup_error(json.dumps({**record, "action": "refused"}), 75)
+        self.assertIn("другой защищённой", busy)
+        self.assertIn("1320 МиБ ОЗУ", memory)
+        self.assertIn("код завершения 17", survey.chrome_startup_error("", 17).lower())
+        self.assertIn("25 секунд", survey.chrome_startup_error("", None))
+
     def test_ellipsoidal_projection_and_candidate_grid(self):
         source = (82.9208, 55.0301)
         x, y = survey.forward(*source)
@@ -121,7 +167,7 @@ class SatelliteSurveyTests(unittest.TestCase):
             self.assertEqual(metadata["map_window_px"], [0, 0, 640, 480])
             self.assertEqual(metadata["provider"], "Yandex Maps")
             state["layer"] = "sat,skl"
-            with self.assertRaisesRegex(ValueError, "Select Satellite"):
+            with self.assertRaisesRegex(ValueError, "Спутник"):
                 chrome.capture(frame)
 
     def test_bank_preset_and_direct_polygon_drawing(self):
@@ -131,7 +177,7 @@ class SatelliteSurveyTests(unittest.TestCase):
         polygon = drawn_polygon(points)
         self.assertEqual(polygon[0][0][0], polygon[0][0][-1])
         self.assertTrue(survey.Plan(polygon).count)
-        with self.assertRaisesRegex(ValueError, "cross"):
+        with self.assertRaisesRegex(ValueError, "пересекаются"):
             drawn_polygon([(100, 100), (200, 200), (100, 200), (200, 100)])
 
     def test_aggregate_cap_counts_temporary_files_and_retirement_protects_other_zones(self):

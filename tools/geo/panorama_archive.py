@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import base64
+from collections import deque
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import hashlib
+import io
 from html import unescape
 from html.parser import HTMLParser
 import json
@@ -18,6 +22,7 @@ import queue
 import re
 import shutil
 import sqlite3
+import subprocess
 import threading
 import time
 import webbrowser
@@ -28,6 +33,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUTPUT = ROOT / "local/screenshots/panorama-archive"
+BROWSER_SCRIPT = Path(__file__).with_name("panorama-browser.cjs")
+BROWSER_PROFILE = ROOT / "local/qa/panorama-archive-chrome"
 MIB = 1024 * 1024
 CHUNK = 64 * 1024
 MAX_IMAGE_BYTES = 32 * MIB
@@ -53,7 +60,7 @@ class Area:
 
     def __post_init__(self):
         if not (-90 <= self.lat <= 90 and -180 <= self.lon <= 180 and 1 <= self.radius_m <= 50_000):
-            raise ValueError("Enter valid latitude and longitude and a radius of 1–50,000 metres.")
+            raise ValueError("Проверьте широту, долготу и радиус от 1 до 50 000 м.")
 
     def distance(self, lat, lon):
         north, east = math.radians(lat - self.lat), math.radians(lon - self.lon)
@@ -67,7 +74,7 @@ def stop_if_requested(stop):
 
 
 def number(value):
-    result = float(value)
+    result = float(value.replace(",", ".") if isinstance(value, str) else value)
     if not math.isfinite(result):
         raise ValueError("Coordinates and angles must be finite.")
     return result
@@ -167,13 +174,16 @@ def inspect_capture(path):
             direction = pair(current.get("direction"))
             if direction:
                 url_params["panorama[direction]"] = ",".join(map(str, direction))
+            span = pair(current.get("span"))
+            if span:
+                url_params["panorama[span]"] = ",".join(map(str, span))
             if pano_id:
                 url_params["panorama[id]"] = pano_id
             versions = current.get("historicalPanoramas")
             rows.append({"id": "saved-yandex:" + sha + f":{len(rows)}", "provider": "Yandex Maps",
                          "kind": "saved-view-metadata", "title": "Yandex Maps saved panorama view",
                          "lat": lat, "lon": lon, "direction_deg": direction,
-                         "field_of_view_deg": pair(current.get("span")), "aerial": current.get("isAir") is True,
+                         "field_of_view_deg": span, "aerial": current.get("isAir") is True,
                          "historical_entries": len(versions) if isinstance(versions, (dict, list)) else None,
                          "provider_pano_id": pano_id, "capture_html_sha256": sha, "capture_sidecars": sidecars,
                          "source_url": "https://yandex.ru/maps/65/novosibirsk/?" + urlencode(url_params)})
@@ -291,6 +301,166 @@ def local_jobs(path):
         yield row, lambda f=file: f.open("rb")
 
 
+def browser_command(url, mode):
+    node = shutil.which("node")
+    if not node:
+        raise ValueError("Для съёмки установите Node.js и Chrome.")
+    return [node, str(BROWSER_SCRIPT), url, str(BROWSER_PROFILE), mode]
+
+
+class Viewer:
+    def __init__(self, url):
+        self.url = url
+
+    def __enter__(self):
+        self.process = subprocess.Popen(browser_command(self.url, "capture"), stdin=subprocess.PIPE,
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return self
+
+    def __exit__(self, *exc):
+        self.process.stdin.close()
+        try:
+            self.process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            self.process.terminate()
+            self.process.wait(timeout=8)
+        finally:
+            self.process.stdout.close()
+
+    def read(self, url, capture=False):
+        self.process.stdin.write(json.dumps({"url": url, "capture": capture}) + "\n")
+        self.process.stdin.flush()
+        while True:
+            line = self.process.stdout.readline(4 * MIB)
+            try:
+                result = json.loads(line)
+            except ValueError:
+                detail = line.strip()
+                if detail.startswith(("Playwright is missing", "Не удалось запустить")):
+                    raise ValueError(detail) from None
+                raise ValueError("Chrome не ответил. Проверьте лимит памяти и закройте отдельное окно Chrome.") from None
+            if result.get("label") == "panorama" and "action" in result:
+                action = result["action"]
+                if action in ("started", "running"):
+                    continue
+                if action in ("refused", "stopped_at_reserve"):
+                    raise ValueError("Запуск Chrome остановлен по лимиту памяти.")
+                if action == "busy":
+                    raise ValueError("Дождитесь завершения другой ресурсоёмкой задачи и повторите запуск.")
+                raise ValueError("Задача Chrome остановлена. Проверьте журнал памяти.")
+            if result.get("error"):
+                raise ValueError(result["error"])
+            return result
+
+
+def browser_pose(view):
+    required = ("panoramaId", "date", "license", "attribution")
+    if any(not isinstance(view.get(field), str) or not view[field].strip() for field in required):
+        raise ValueError("На странице не указаны идентификатор, дата, лицензия или автор кадра.")
+    if view.get("projection") != "perspective":
+        raise ValueError("Для кадра нужна перспективная проекция.")
+    lat, lon = number(view.get("lat")), number(view.get("lon"))
+    bearing, pitch = number(view.get("heading")), number(view.get("pitch"))
+    horizontal = number(view.get("horizontalFov"))
+    vertical = number(view.get("verticalFov"))
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180 and 0 <= bearing < 360 and -90 <= pitch <= 90
+            and 0 < horizontal < 180 and 0 < vertical < 180):
+        raise ValueError("Проверьте координаты, направление и углы обзора на странице.")
+    return lat, lon, bearing, pitch, horizontal, vertical
+
+
+def horizontal_coverage(intervals):
+    ranges = []
+    for heading, fov in intervals:
+        start = (heading - fov / 2) % 360
+        end = start + fov
+        ranges.append((start, min(end, 360)))
+        if end > 360:
+            ranges.append((0, end - 360))
+    covered, previous = 0, 0
+    for start, end in sorted(ranges):
+        covered += max(0, end - max(start, previous))
+        previous = max(previous, end)
+    return round(covered, 3)
+
+
+def browser_archive(source, archive, area, limit, stop, report):
+    nodes = deque([source])
+    visited, links_seen = set(), {source}
+    scanned = total_frames = incomplete = 0
+    links_truncated = False
+    origin = urlsplit(source).netloc
+    with Viewer(source) as viewer:
+        while nodes and scanned < limit:
+            stop_if_requested(stop)
+            node_url = nodes.popleft()
+            node = viewer.read(node_url)
+            lat, lon, *_ = browser_pose(node)
+            identity = (node["panoramaId"], node["date"])
+            if identity in visited:
+                continue
+            visited.add(identity)
+            if (distance := area.distance(lat, lon)) > area.radius_m:
+                report(f"Точка за пределами радиуса · {distance:.0f} м")
+                continue
+            scanned += 1
+            links_truncated |= len(node["neighbors"]) > 24
+            for link in node["neighbors"][:24]:
+                if link not in links_seen and len(links_seen) < limit * 24 + 1:
+                    links_seen.add(link)
+                    nodes.append(link)
+            coverage, directions = [], set()
+            for index, frame_url in enumerate(dict.fromkeys([node["url"], *node["frames"]][:24]), 1):
+                stop_if_requested(stop)
+                frame = node if frame_url == node["url"] else viewer.read(frame_url)
+                pose = browser_pose(frame)
+                if (frame["panoramaId"], frame["date"], *pose[:2]) != (*identity, lat, lon):
+                    raise ValueError("Ссылка на направление открыла другую точку.")
+                _, _, heading, pitch, hfov, vfov = pose
+                direction = (heading, pitch, hfov, vfov)
+                if direction in directions:
+                    continue
+                directions.add(direction)
+                key = json.dumps([origin, *identity, *direction], ensure_ascii=False)
+                row = {"id": "browser:" + hashlib.sha256(key.encode()).hexdigest(),
+                       "provider": origin, "provider_pano_id": identity[0],
+                       "kind": "directional browser frame", "projection": "perspective",
+                       "lat": lat, "lon": lon, "date": identity[1], "direction_deg": [heading, pitch],
+                       "field_of_view_deg": [hfov, vfov], "distance_m": round(distance, 2),
+                       "source_url": frame["url"], "license": frame["license"], "author": frame["attribution"],
+                       "viewport": [1100, 720]}
+                already = archive.contains(row["id"])
+                if not already:
+                    if archive.total_bytes() >= archive.maximum_bytes:
+                        raise ArchiveLimit("Достигнут лимит папки с кадрами.")
+                    ready = viewer.read(frame["url"], capture=True)
+                    if (ready["panoramaId"], ready["date"], browser_pose(ready)) != (*identity, pose):
+                        raise ValueError("Положение камеры изменилось до сохранения кадра.")
+                    encoded = ready.get("image")
+                    if not encoded:
+                        raise ValueError("Chrome не вернул изображение.")
+                    row["view_bounds_css_px"] = ready.get("bounds")
+                    row["captured_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                    image = base64.b64decode(encoded, validate=True)
+                    archive.save(row, lambda: io.BytesIO(image), stop)
+                total_frames += 1
+                if abs(pitch) < 0.01:
+                    coverage.append((heading, hfov))
+                report(f"{scanned}/{limit} · кадр {index} · {heading:g}° · " +
+                       ("уже в архиве" if already else "сохранён"))
+            degrees = horizontal_coverage(coverage)
+            incomplete += degrees < 359.99
+            report(f"Точка {scanned} · охват по горизонту {degrees:g}° из 360°")
+    if not total_frames:
+        return "Нет кадров"
+    if incomplete:
+        return "Частично · остались пропуски по направлениям"
+    if nodes or links_truncated:
+        return "Предел точек · обход можно продолжить с большим лимитом"
+    return "Готово"
+
+
 def commons_url(url):
     parts = urlsplit(url)
     if parts.scheme != "https" or parts.netloc not in {"commons.wikimedia.org", "upload.wikimedia.org"}:
@@ -338,7 +508,7 @@ class Commons:
             raise ValueError("Wikimedia radius must be 10,000 metres or less.")
         found = self.query(list="geosearch", gscoord=f"{area.lat}|{area.lon}", gsradius=area.radius_m,
                            gslimit=limit, gsnamespace=6, gsprimary="all").get("query", {}).get("geosearch", [])
-        progress(f"Wikimedia returned {len(found)} nearby candidates, with a scan limit of {limit}.")
+        progress(f"В Wikimedia найдено файлов поблизости · {len(found)} из {limit}.")
         if title:
             found = [item for item in found if item["title"] == title]
             if not found:
@@ -379,7 +549,7 @@ def archive_job(mode, source, output, area, maximum_mib, limit, stop, progress):
     if mode not in MODES.values():
         raise ValueError("Choose a supported archive source.")
     if not 1 <= maximum_mib <= 102_400 or not 1 <= limit <= 500:
-        raise ValueError("Enter a storage limit of 1–102,400 MiB and a candidate limit of 1–500.")
+        raise ValueError("Укажите лимит от 1 до 102 400 МиБ и от 1 до 500 точек.")
     output.mkdir(parents=True, exist_ok=True)
     logger = logging.getLogger("panorama-archive")
     handler = RotatingFileHandler(output / "archive.log", maxBytes=MIB, backupCount=2, encoding="utf-8")
@@ -394,49 +564,65 @@ def archive_job(mode, source, output, area, maximum_mib, limit, stop, progress):
 
     try:
         with closing(Archive(output, maximum_mib * MIB)) as archive:
-            report(f"Started {mode} within {area.radius_m} m of {area.lat:.6f}, {area.lon:.6f}.")
-            if mode == "Saved Yandex page":
+            report(f"{mode} · радиус {area.radius_m} м · {area.lat:.6f}, {area.lon:.6f}")
+            if mode == MODES["browser"]:
+                try:
+                    state = browser_archive(source, archive, area, limit, stop, report)
+                except Paused:
+                    state = "Приостановлено"
+                except ArchiveLimit as error:
+                    state = f"Лимит · {error}"
+                finally:
+                    archive.export()
+                report(f"{state} · {archive.total_bytes() / MIB:.2f} МиБ изображений в архиве")
+                return state
+            if mode == MODES["capture"]:
                 results = inspect_capture(source)
-                report(f"Found {len(results)} saved panorama views. This source indexes pose and provenance.")
+                report(f"Записей в HTML · {len(results)}. Сохраняются координаты и ссылка.")
                 jobs = ((row, None) for row in results)
-            elif mode == "Local manifest":
+            elif mode == MODES["local"]:
                 jobs = local_jobs(source)
             else:
                 jobs = Commons(stop).jobs(area, limit, report, source)
             selected = 0
+            images = 0
             try:
                 for row, opener in jobs:
                     stop_if_requested(stop)
                     distance = area.distance(row["lat"], row["lon"])
                     if distance > area.radius_m:
-                        report(f"Outside radius · {row.get('title', row['id'])} · {distance:.0f} m")
+                        report(f"За пределами радиуса · {row.get('title', row['id'])} · {distance:.0f} м")
                         continue
                     if selected >= limit:
-                        report(f"Reached the current limit of {limit} matching records.")
+                        report(f"Достигнут предел записей · {limit}.")
                         break
                     selected += 1
                     row["distance_m"] = round(distance, 2)
                     result = archive.save(row, opener, stop)
-                    report(f"{selected}/{limit} · {result} · {row.get('title', row['id'])} · {distance:.0f} m")
+                    images += opener is not None
+                    action = {"archived": "сохранено", "already archived": "уже в архиве",
+                              "indexed metadata": "метаданные сохранены"}[result]
+                    report(f"{selected}/{limit} · {action} · {row.get('title', row['id'])} · {distance:.0f} м")
             except Paused:
-                state = "Paused"
+                state = "Приостановлено"
             except ArchiveLimit as error:
-                state = f"Limit · {error}"
+                state = f"Лимит · {error}"
             else:
-                state = "Finished"
+                state = "Готово" if images else "Только метаданные" if selected else "Нет кадров"
             finally:
                 archive.export()
-            report(f"{state} · {archive.count()} archive records · {archive.total_bytes() / MIB:.2f} MiB of images.")
+            report(f"{state} · {archive.count()} записей в архиве · {archive.total_bytes() / MIB:.2f} МиБ изображений")
             return state
     except (ValueError, OSError, KeyError, TypeError, sqlite3.Error) as error:
-        report(f"Error · {error}")
+        report(f"Ошибка · {error}")
         raise
     finally:
         logger.removeHandler(handler)
         handler.close()
 
 
-MODES = {"capture": "Saved Yandex page", "local": "Local manifest", "commons": "Wikimedia Commons"}
+MODES = {"browser": "Съёмка в Chrome", "commons": "Wikimedia Commons",
+         "capture": "Яндекс · HTML и ссылки", "local": "Импорт по списку"}
 
 
 def default_capture():
@@ -449,8 +635,8 @@ def graphical_app():
     from tkinter import filedialog, messagebox, ttk
 
     window = tk.Tk()
-    window.title("Panorama Archive")
-    window.geometry("760x575")
+    window.title("Архив панорам")
+    window.geometry("745x500")
     window.minsize(680, 470)
     frame = ttk.Frame(window, padding=16)
     frame.grid(sticky="nsew")
@@ -459,19 +645,21 @@ def graphical_app():
     frame.columnconfigure(1, weight=1)
     frame.rowconfigure(11, weight=1)
     capture = default_capture()
-    selected = tk.StringVar(value=MODES["capture"] if capture else MODES["local"])
-    path = tk.StringVar(value=str(capture) if capture else "")
+    selected = tk.StringVar(value=MODES["browser"])
+    path = tk.StringVar()
+    browser_url = ""
     output = tk.StringVar(value=str(DEFAULT_OUTPUT))
     lat, lon = tk.StringVar(value="55.0301"), tk.StringVar(value="82.9208")
-    radius, budget, limit = tk.StringVar(value="1500"), tk.StringVar(value="512"), tk.StringVar(value="100")
-    status = tk.StringVar(value="Ready")
+    radius, budget, limit = tk.StringVar(value="1500"), tk.StringVar(value="512"), tk.StringVar(value="5")
+    status = tk.StringVar(value="Укажите адрес источника с разрешением на сохранение кадров.")
     events = queue.SimpleQueue()
     stop = threading.Event()
     worker = None
+    login = None
     closing_window = False
 
     def browse_file():
-        filter_type = ("Saved web page", "*.html *.htm") if selected.get() == MODES["capture"] else ("Local manifest", "*.json")
+        filter_type = ("Сохранённая страница", "*.html *.htm") if selected.get() == MODES["capture"] else ("Список файлов", "*.json")
         if filename := filedialog.askopenfilename(filetypes=[filter_type], parent=window):
             path.set(filename)
 
@@ -480,16 +668,23 @@ def graphical_app():
             output.set(directory)
 
     def choose_mode(_event=None):
-        active = selected.get() != MODES["commons"]
-        source_entry.configure(state="normal" if active else "disabled")
-        source_button.configure(state="normal" if active else "disabled")
-        if selected.get() == MODES["capture"] and capture and Path(path.get()).suffix.lower() != ".html":
-            path.set(str(capture))
-        elif selected.get() == MODES["local"] and Path(path.get()).suffix.lower() in {".html", ".htm"}:
-            path.set("")
+        nonlocal browser_url
+        current = selected.get()
+        if path.get().startswith(("https://", "http://")):
+            browser_url = path.get()
+        source_entry.configure(state="normal" if current != MODES["commons"] else "disabled")
+        source_button.configure(state="normal" if current in (MODES["capture"], MODES["local"]) else "disabled")
+        login_button.configure(state="normal" if current == MODES["browser"] else "disabled")
+        path.set(browser_url if current == MODES["browser"] else str(capture) if current == MODES["capture"] and capture else "")
+        status.set({
+            MODES["browser"]: "Укажите адрес источника с разрешением на сохранение кадров.",
+            MODES["commons"]: "Файлы с открытой лицензией в заданном радиусе.",
+            MODES["capture"]: "Из HTML сохраняются координаты и ссылка. Снимки доступны в окне Яндекс Карт.",
+            MODES["local"]: "Выберите список файлов с данными об авторах и лицензиях.",
+        }[current])
 
-    ttk.Label(frame, text="Panorama Archive", font=("Segoe UI", 18, "bold")).grid(row=0, columnspan=3, sticky="w", pady=(0, 12))
-    ttk.Label(frame, text="Source").grid(row=1, column=0, sticky="w", padx=(0, 12))
+    ttk.Label(frame, text="Архив панорам", font=("Segoe UI", 18, "bold")).grid(row=0, columnspan=3, sticky="w", pady=(0, 8))
+    ttk.Label(frame, text="Источник").grid(row=1, column=0, sticky="w", padx=(0, 12))
     source_mode = ttk.Combobox(frame, values=list(MODES.values()), state="readonly", textvariable=selected)
     source_mode.grid(row=1, column=1, sticky="ew", pady=3)
     source_mode.bind("<<ComboboxSelected>>", choose_mode)
@@ -498,25 +693,25 @@ def graphical_app():
         ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", padx=(0, 12))
         entry = ttk.Entry(frame, textvariable=variable)
         entry.grid(row=row, column=1, sticky="ew", pady=3)
-        button = ttk.Button(frame, text="Browse…", command=browse)
+        button = ttk.Button(frame, text="Выбрать…", command=browse)
         button.grid(row=row, column=2, padx=(8, 0))
         return entry, button
 
-    source_entry, source_button = file_row(2, "Input file", path, browse_file)
-    file_row(3, "Archive folder", output, browse_output)
+    source_entry, source_button = file_row(2, "Адрес или файл", path, browse_file)
+    file_row(3, "Папка архива", output, browse_output)
     geometry = ttk.Frame(frame)
     geometry.grid(row=4, columnspan=3, sticky="ew", pady=8)
     for column, (label, variable, width) in enumerate((
-        ("Latitude", lat, 12), ("Longitude", lon, 12), ("Radius (m)", radius, 8),
-        ("Image limit (MiB)", budget, 8), ("Candidate limit", limit, 8),
+        ("Широта", lat, 12), ("Долгота", lon, 12), ("Радиус, м", radius, 8),
+        ("Объём, МиБ", budget, 8), ("Число точек", limit, 8),
     )):
         ttk.Label(geometry, text=label).grid(row=0, column=column, sticky="w", padx=(0, 13))
         ttk.Entry(geometry, width=width, textvariable=variable).grid(row=1, column=column, sticky="w", padx=(0, 13))
-    ttk.Label(frame, text="Use the same archive folder when resuming. Completed records are skipped.").grid(row=5, columnspan=3, sticky="w")
+    ttk.Label(frame, text="Для продолжения выберите ту же папку. Готовые кадры пропускаются.").grid(row=5, columnspan=3, sticky="w")
     bar = ttk.Progressbar(frame, mode="determinate", maximum=100)
     bar.grid(row=7, columnspan=3, sticky="ew", pady=(12, 4))
     ttk.Label(frame, textvariable=status, wraplength=690).grid(row=8, columnspan=3, sticky="w", pady=(0, 8))
-    log = tk.Text(frame, height=11, wrap="word", state="disabled", font=("Consolas", 10))
+    log = tk.Text(frame, height=8, wrap="word", state="disabled", font=("Consolas", 10))
     log.grid(row=11, columnspan=2, sticky="nsew")
     scrollbar = ttk.Scrollbar(frame, orient="vertical", command=log.yview)
     scrollbar.grid(row=11, column=2, sticky="ns")
@@ -528,19 +723,27 @@ def graphical_app():
             area = Area(number(lat.get()), number(lon.get()), int(radius.get()))
             maximum_mib, candidates = int(budget.get()), int(limit.get())
             mode = selected.get()
-            source = Path(path.get()).expanduser() if mode != MODES["commons"] and path.get().strip() else None
-            if mode != MODES["commons"] and (source is None or not source.is_file()):
-                raise ValueError("Choose an existing input file.")
+            if login and login.poll() is None:
+                raise ValueError("Перед запуском закройте отдельное окно Chrome.")
+            source = None
+            if mode == MODES["browser"]:
+                source = path.get().strip()
+                if urlsplit(source).scheme not in ("https", "http"):
+                    raise ValueError("Введите адрес страницы просмотра.")
+            elif mode != MODES["commons"]:
+                source = Path(path.get()).expanduser()
+                if not source.is_file():
+                    raise ValueError("Выберите существующий файл.")
             if not output.get().strip():
-                raise ValueError("Choose an archive folder.")
+                raise ValueError("Выберите папку архива.")
             directory = Path(output.get()).expanduser().resolve()
         except (ValueError, OSError) as error:
-            messagebox.showerror("Panorama Archive", str(error), parent=window)
+            messagebox.showerror("Архив панорам", str(error), parent=window)
             return
         stop.clear()
         start_button.configure(state="disabled")
         pause_button.configure(state="normal")
-        status.set("Starting…")
+        status.set("Запуск…")
         bar.configure(value=0)
 
         def run():
@@ -548,7 +751,7 @@ def graphical_app():
                 archive_job(mode, source, directory, area, maximum_mib, candidates, stop,
                             lambda message: events.put(("message", message)))
             except (ValueError, OSError, KeyError, TypeError, sqlite3.Error) as error:
-                events.put(("message", f"Could not finish · {error}"))
+                events.put(("message", f"Ошибка · {error}"))
             finally:
                 events.put(("done", None))
 
@@ -558,7 +761,7 @@ def graphical_app():
     def request_pause():
         stop.set()
         pause_button.configure(state="disabled")
-        status.set("Pausing after the current read…")
+        status.set("Остановка после текущего кадра…")
 
     def close_window():
         nonlocal closing_window
@@ -581,7 +784,7 @@ def graphical_app():
             status.set(text)
             if match := re.match(r"(\d+)/(\d+) ·", text):
                 bar.configure(value=100 * int(match[1]) / int(match[2]))
-            elif text.startswith("Finished ·"):
+            elif text.startswith("Готово ·"):
                 bar.configure(value=100)
             log.configure(state="normal")
             log.insert("end", text + "\n")
@@ -599,13 +802,43 @@ def graphical_app():
             else:
                 webbrowser.open(directory.as_uri())
 
+    def open_viewer(reference=False):
+        nonlocal login
+        try:
+            if (worker and worker.is_alive()) or (login and login.poll() is None):
+                raise ValueError("Сначала завершите текущую работу Chrome.")
+            if reference:
+                found = inspect_capture(capture) if capture else []
+                url = found[0]["source_url"] if found else "https://yandex.ru/maps/65/novosibirsk/?l=stv"
+            else:
+                url = path.get().strip()
+                if urlsplit(url).scheme not in ("https", "http"):
+                    raise ValueError("Введите адрес страницы просмотра.")
+            command = browser_command(url, "reference" if reference else "setup")
+            login = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+            def login_status():
+                if login.poll() is None:
+                    window.after(600, login_status)
+                    return
+                error = login.stderr.read().strip()
+                login.stderr.close()
+                status.set(error or ("Окно просмотра закрыто." if reference else "Окно входа закрыто. Можно начать съёмку."))
+            window.after(600, login_status)
+            status.set("Открываю отдельное окно Chrome…")
+        except (ValueError, OSError) as error:
+            messagebox.showerror("Архив панорам", str(error), parent=window)
+
     controls = ttk.Frame(frame)
     controls.grid(row=12, columnspan=3, sticky="w", pady=(10, 0))
-    start_button = ttk.Button(controls, text="Start / Resume", command=launch)
-    pause_button = ttk.Button(controls, text="Pause", command=request_pause, state="disabled")
+    start_button = ttk.Button(controls, text="Начать / продолжить", command=launch)
+    pause_button = ttk.Button(controls, text="Остановить", command=request_pause, state="disabled")
+    login_button = ttk.Button(controls, text="Войти в Chrome", command=open_viewer)
     start_button.pack(side="left", padx=(0, 8))
     pause_button.pack(side="left", padx=(0, 8))
-    ttk.Button(controls, text="Open archive folder", command=open_archive).pack(side="left")
+    login_button.pack(side="left", padx=(0, 8))
+    ttk.Button(controls, text="Яндекс Карты", command=lambda: open_viewer(True)).pack(side="left", padx=(0, 8))
+    ttk.Button(controls, text="Папка архива", command=open_archive).pack(side="left")
+    choose_mode()
     window.protocol("WM_DELETE_WINDOW", close_window)
     window.after(120, read_events)
     window.mainloop()
@@ -615,24 +848,32 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=MODES, help="Run headless. Without --mode, open the desktop app.")
     parser.add_argument("--input", type=Path, help="Saved HTML page or local manifest JSON.")
+    parser.add_argument("--url", help="Starting page of a rights-cleared browser viewer.")
+    parser.add_argument("--browser-setup", action="store_true", help="Open the isolated profile for manual sign-in.")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--lat", type=float, default=55.0301)
     parser.add_argument("--lon", type=float, default=82.9208)
     parser.add_argument("--radius", type=int, default=1500)
     parser.add_argument("--max-mib", type=int, default=512)
-    parser.add_argument("--limit", type=int, default=100)
+    parser.add_argument("--limit", type=int, default=5)
     parser.add_argument("--commons-title", help="Collect one exact Wikimedia file title returned by the geographic search.")
     args = parser.parse_args()
     if not args.mode:
         graphical_app()
         return
+    if args.mode == "browser" and not args.url:
+        parser.error("--mode browser requires --url.")
+    if args.browser_setup:
+        if args.mode != "browser":
+            parser.error("--browser-setup requires --mode browser.")
+        return subprocess.call(browser_command(args.url, "setup"))
     if args.mode == "capture" and args.input is None:
         args.input = default_capture()
-    if args.mode != "commons" and not args.input:
+    if args.mode in ("capture", "local") and not args.input:
         parser.error("Choose a saved capture or local manifest using --input.")
     if args.commons_title and args.mode != "commons":
         parser.error("--commons-title requires --mode commons.")
-    source = args.commons_title if args.mode == "commons" else args.input
+    source = args.url if args.mode == "browser" else args.commons_title if args.mode == "commons" else args.input
     try:
         state = archive_job(MODES[args.mode], source, args.output, Area(args.lat, args.lon, args.radius),
                             args.max_mib, args.limit, threading.Event(), print)
@@ -642,7 +883,7 @@ def main():
     except (ValueError, OSError, KeyError, TypeError, sqlite3.Error) as error:
         print(error)
         return 1
-    return 0 if state == "Finished" else 2
+    return 0 if state == "Готово" else 2
 
 
 if __name__ == "__main__":

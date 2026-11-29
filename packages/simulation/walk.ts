@@ -7,7 +7,9 @@ export const JUMP_DURATION = 0.72;
 export const WALK_SPEED = 1.52;
 export const RUN_SPEED = 4.2;
 export const SPRINT_SPEED = 7.4;
-const JUMP_APEX = 0.64;
+export const JUMP_APEX = 1.06;
+export const WALK_RENDER_BASE = 0.09;
+const jumpCurvature = 4 * JUMP_APEX / JUMP_DURATION ** 2;
 const SPRINT_TAPER = 0.45;
 
 export interface Walker {
@@ -20,6 +22,9 @@ export interface Walker {
   cameraPitch: number;
   cameraDistance: number;
   jumpElapsed: number;
+  jumpOrigin?: number;
+  dropping?: true;
+  vehicleRide?: { index: number; deck: 'bonnet' | 'roof'; height: number };
   sprintRemaining: number;
   sprintRecovery: number;
   tick: number;
@@ -54,17 +59,31 @@ export function spawnWalker(map: StreetMap): Walker {
 export function angle(a: number) {
   return Math.atan2(Math.sin(a), Math.cos(a));
 }
-export function jumpHeight(p: Pick<Walker, 'jumpElapsed'>): number {
-  const phase = p.jumpElapsed / JUMP_DURATION;
-  return 4 * JUMP_APEX * phase * (1 - phase);
+type Flight = Pick<Walker, 'jumpElapsed' | 'jumpOrigin' | 'dropping'>;
+
+export function jumpLimit(origin = 0, dropping = false): number {
+  const travel = origin / jumpCurvature;
+  if (dropping) return Math.sqrt(travel);
+  return JUMP_DURATION / 2 + Math.sqrt((JUMP_DURATION / 2) ** 2 + travel);
 }
 
-export function step(p: Walker, input: Motion, map: StreetMap, dt: number): number {
+export function jumpHeight(p: Flight): number {
+  const time = p.jumpElapsed;
+  return Math.max(0, (p.jumpOrigin ?? 0) + jumpCurvature * time * ((p.dropping ? 0 : JUMP_DURATION) - time));
+}
+
+export function clearFlight(p: Walker) {
+  p.jumpElapsed = 0;
+  delete p.jumpOrigin;
+  delete p.dropping;
+}
+
+export function advanceWalker(p: Walker, input: Motion, dt: number) {
   p.tick++;
   p.cameraYaw = angle(p.cameraYaw - input.turn * dt * 1.7);
   if (p.jumpElapsed > 0 || input.jump) {
     p.jumpElapsed += dt;
-    if (p.jumpElapsed >= JUMP_DURATION) p.jumpElapsed = 0;
+    if (p.jumpElapsed >= jumpLimit(p.jumpOrigin, p.dropping)) clearFlight(p);
   }
   if (input.sprint && p.sprintRemaining === 0 && p.sprintRecovery === 0)
     p.sprintRemaining = SPRINT_DURATION;
@@ -79,10 +98,14 @@ export function step(p: Walker, input: Motion, map: StreetMap, dt: number): numb
     p.sprintRecovery = Math.max(0, p.sprintRecovery - dt);
     if (p.sprintRecovery < 1e-9) p.sprintRecovery = 0;
   }
+}
+
+export function step(p: Walker, input: Motion, map: Pick<StreetMap, 'open'>, dt: number): number {
+  advanceWalker(p, input, dt);
   const mag = Math.hypot(input.side, input.forward);
   const baseSpeed = input.run ? RUN_SPEED : WALK_SPEED;
   const burst = Math.min(1, p.sprintRemaining / SPRINT_TAPER);
-  const speed = sprinting ? baseSpeed + (SPRINT_SPEED - baseSpeed) * burst : baseSpeed;
+  const speed = baseSpeed + (SPRINT_SPEED - baseSpeed) * burst;
   const strength = mag < 0.025 ? 0 : speed / Math.max(1, mag);
   const sin = Math.sin(p.cameraYaw), cos = Math.cos(p.cameraYaw);
   const vx = (sin * input.forward - cos * input.side) * strength;

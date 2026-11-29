@@ -1,4 +1,14 @@
+# Release handoff
+
+The public browser and Windows 0.3.0 release passed both driving circuits, passenger routes, Chromium controls, and an anonymous download and offline launch of the Windows ZIP. See knowledge/releases.md. The ongoing integration adds moving-car jumps, bus passenger and driver doors, street labels and dashboard, park paths, canopy and Opera roof materials. Keep the published archives under their original tags. Additional geographic coverage is staged separately on map/central-station.
+
+The Chrome extension was used for live sightline checks at the main station and Kalinina. Track each camera separately, with year, position, heading, pitch and field of view. Reference images and archive data are private. See local evidence in C:/!Claude/NovosibirskCentralExtension/local/screenshots/northern-station-owner-views. Satellite Survey now has a compact Russian GUI, Russian instructions and map-guided selection with a 1 GB per-zone cap. The standard panorama importer alone cannot capture a sphere. Verify source-specific traversal and record actual image counts.
+
 # Game delivery handoff
+
+## In development after 0.3.0
+
+The working tree adds a 1.06 m ground jump and allows a running jump onto a slow ambient car's bonnet, then onto the roof. The player follows the car's local frame until jumping off or losing footing. A saved contact with an ambient car restores as a fall from the same position and height. The route regression uses the production ambient traffic solver. [Behaviour and checks](../../docs/research/traffic-riding.md)
 
 ## Published 0.3.0
 

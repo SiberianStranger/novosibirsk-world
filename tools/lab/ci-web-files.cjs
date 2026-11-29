@@ -22,6 +22,8 @@ const publicFiles = [
   'scenery/grass.jpg',
   'scenery/nsk-brick.webp',
   'scenery/paving.jpg',
+  'scenery/park-crown.webp',
+  'scenery/opera-sheet-roofs.webp',
   'scenery/plaza-bond.webp',
   'scenery/plaza-slabs.webp',
   'scenery/sky.jpg',

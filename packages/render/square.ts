@@ -2,6 +2,7 @@ import * as T from 'three';
 import { loadStreamedSquare, type DistrictZone } from '../world/streamed-square';
 import { makeDistrictDetail, setDistrictDetailVisibility } from './district-detail';
 import { makePlazaLandscape } from './plaza-landscape';
+import { makeCrownCaps, parkIds, parkPlanting } from './park-canopy';
 import { makePlazaPaving, plazaPavingId } from './plaza-paving';
 import { leninaStreet } from './lenina-street';
 import { preloadFir, makeFir } from './conifers';
@@ -15,11 +16,11 @@ import type { PassengerPresentation, PassengerNetwork } from '../simulation/pass
 type District = Awaited<ReturnType<typeof loadStreamedSquare>>;
 interface CityOptions { district: District; pocket: StreetMap; network: PassengerNetwork }
 interface Activity {
-  driving: DrivingFrame; passenger: PassengerPresentation; pocket: boolean; grid: DistrictZone;
+  driving: DrivingFrame; car: DrivingFrame; passenger: PassengerPresentation; pocket: boolean; grid: DistrictZone;
 }
 
 import type { SurveyView } from '../world/survey';
-import { jumpHeight, type Walker } from '../simulation/walk';
+import { JUMP_DURATION, jumpHeight, jumpLimit, WALK_RENDER_BASE, type Walker } from '../simulation/walk';
 import { makeOpera, makeMonument } from './landmarks';
 import { makeStreetProps } from './street-props';
 import { centralAvenuePavement, hasCentralLaneMarkings, makeRoadscape } from './roadscape';
@@ -326,9 +327,11 @@ function shadeTexture() {
   ctx.fillRect(0, 0, 128, 128);
   return new T.CanvasTexture(c);
 }
-function trees(group: T.Group, world: Square, map: StreetMap, loader: T.TextureLoader) {
+function trees(group: T.Group, world: Square, map: StreetMap, loader: T.TextureLoader, planting: ReturnType<typeof parkPlanting>) {
   const random = rng(44132),
-    chosen: { x: number; z: number; h: number; variant: number }[] = [];
+    chosen: { x: number; z: number; h: number; variant: number; diameter?: number; shade?: number }[] = [...planting.crowns];
+  const studied = world.surfaces.filter(s => Object.values(parkIds).includes(s.id));
+  if (planting.crowns.length) group.add(makeCrownCaps(planting.crowns, photo(loader, 'park-crown.webp')));
   for (const tree of leninaStreet(world.roads).trees) {
     if (map.open(tree.x, tree.z, .65)) chosen.push(tree);
   }
@@ -345,6 +348,7 @@ function trees(group: T.Group, world: Square, map: StreetMap, loader: T.TextureL
       p.points.some((v, i) => i > 0 && distanceTo(x, z, p.points[i - 1], v) < p.width * 0.5 + 2),
     );
   for (const s of wood) {
+    if (studied.includes(s)) continue;
     const b = polyBounds(s.rings[0]),
       spacing = s.kind === 'wood' ? 8 : s.kind === 'grass' ? 14 : 20;
     for (let x = b.minX + 2; x < b.maxX; x += spacing)
@@ -356,6 +360,7 @@ function trees(group: T.Group, world: Square, map: StreetMap, loader: T.TextureL
           world.surfaces.some((other) => other.kind === 'wood' && insideSurface(px, pz, other))
         )
           continue;
+        if (studied.some(site => insideSurface(px, pz, site)) || planting.firs.some(f => Math.hypot(px - f[0], pz - f[1]) < 4)) continue;
         if (!insideSurface(px, pz, s) || !map.open(px, pz, 1.2) || noTrees(px, pz)) continue;
         if (chosen.some((q) => (px - q.x) ** 2 + (pz - q.z) ** 2 < 21)) continue;
         chosen.push({ x: px, z: pz, h: 7 + random() * 7, variant: random() > 0.53 ? 1 : 0 });
@@ -392,7 +397,7 @@ function trees(group: T.Group, world: Square, map: StreetMap, loader: T.TextureL
     const mesh = new T.InstancedMesh(plane, mat, pts.length);
     mesh.frustumCulled = false;
     group.add(mesh);
-    pts.forEach((p, i) => mesh.setColorAt(i, new T.Color().setScalar(0.82 + random() * 0.18)));
+    pts.forEach((p, i) => mesh.setColorAt(i, new T.Color().setScalar(p.shade ?? (0.82 + random() * 0.18))));
     let prev = Infinity;
     return (yaw: number) => {
       if (Math.abs(prev - yaw) < 0.018) return;
@@ -400,7 +405,7 @@ function trees(group: T.Group, world: Square, map: StreetMap, loader: T.TextureL
       pts.forEach((p, i) => {
         dummy.position.set(p.x, 0.08, p.z);
         dummy.rotation.set(0, yaw, 0);
-        dummy.scale.set(p.h * 0.91, p.h, 1);
+        dummy.scale.set(p.diameter ? p.diameter * 1.16 : p.h * .91, p.h, 1);
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
       });
@@ -473,7 +478,8 @@ export async function createSquare(
   addBuildings(pocketRoot, options.pocket.data, loader);
   pocketRoot.visible = false;
   scene.add(pocketRoot);
-  const transport = createPassengerScene(options.network);
+  const busDriver = await createPedestrian(2);
+  const transport = createPassengerScene(options.network, busDriver.root, (dt, speed) => busDriver.update(dt, speed));
   const car = createDrivableCar();
   scene.add(transport.root);
   root.add(car.root);
@@ -483,7 +489,7 @@ export async function createSquare(
   const [parkedX, parkedZ] = parked.position;
   car.root.position.set(parkedX, map.elevation(parkedX, parkedZ), parkedZ);
   car.root.rotation.y = Math.PI - parked.headingDeg * Math.PI / 180;
-  const opera = makeOpera();
+  const opera = makeOpera(photo(loader, 'opera-sheet-roofs.webp'));
   opera.position.set(288.6633, 0.08, -155.0322);
   opera.rotation.y = 0.154;
   root.add(opera);
@@ -498,18 +504,12 @@ export async function createSquare(
         o.castShadow = true;
       }
     });
-  const foliage = trees(root, world, map, loader);
+  const planting = parkPlanting(world);
+  const foliage = trees(root, world, map, loader, planting);
   const props = makeStreetProps(world);
   root.add(props.root);
   const [actor, firPack] = await Promise.all([createMaturePedestrian(), preloadFir(), texturesReady]);
-  // Small conifer groups on the two street-side lawns, verified against the overhead view.
-  // Placement of individual stems is approximate; the open central walk stays clear.
-  const firSites: [number,number,number][] = [
-    [48,-171,6.1], [53,-180,5.2], [52,-188,6.5], [55,-194,5.1],
-    [71,-76,6.4], [76,-67,5.8], [72,-61,6.0], [80,-52,5.4]
-  ];
-  for (const [x,z,height] of firSites) {
-    if (map.ground(x,z)!=='grass' || !map.open(x,z,1.6)) continue;
+  for (const [x,z,height] of planting.firs) {
     const tree = makeFir(firPack, height);
     tree.position.set(x,.08,z); tree.rotation.y=(x+z)*.71;root.add(tree);
   }
@@ -584,6 +584,7 @@ export async function createSquare(
     }
   }
   const chase = createChaseCamera();
+  const surveyOrtho = survey ? new T.OrthographicCamera(-1,1,1,-1,.05,3000) : null;
   const target = new T.Vector3();
   const outdoorFog = scene.fog;
   const underground = new T.Color(0x202728);
@@ -604,10 +605,10 @@ export async function createSquare(
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25, 1440 / Math.max(1, w)));
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      if (survey)
-        camera.fov = T.MathUtils.radToDeg(
-          2 * Math.atan(Math.tan(T.MathUtils.degToRad(survey.hfov) / 2) / camera.aspect),
-        );
+      camera.updateProjectionMatrix();
+    }
+    if (survey) {
+      camera.fov=T.MathUtils.radToDeg(2*Math.atan(Math.tan(T.MathUtils.degToRad(survey.hfov)/2)/camera.aspect));
       camera.updateProjectionMatrix();
     }
     const ride = activity?.passenger;
@@ -618,22 +619,24 @@ export async function createSquare(
     root.visible = !interior && !pocket;
     pocketRoot.visible = !interior && pocket;
     if(activity){
-      car.update(activity.driving, dt, map.elevation(activity.driving.x, activity.driving.z));
-      transport.update(activity.passenger);
+      car.update(activity.car, dt, map.elevation(activity.car.x, activity.car.z));
+      transport.update(activity.passenger, dt);
       setDistrictDetailVisibility(detail,activity.grid,options.district.featureCells);
     } else {
       transport.root.visible=false;
     }
     if(ride)transport.root.visible=true;
     scene.background = interior ? underground : sky;
-    scene.fog = interior ? null : outdoorFog;
+    scene.fog = interior || survey?.span ? null : outdoorFog;
     actor.root.visible = !title && !isDriving;
-    blob.visible = !title && !isDriving && !interior;
+    blob.visible = !title && !isDriving && !interior && !p.vehicleRide;
     const elevation = activeMap.elevation(p.x, p.z);
-    const airborne = jumpHeight(p);
-    actor.root.position.set(p.x, 0.09 + elevation + airborne, p.z);
+    const airborne = p.vehicleRide?.height ?? jumpHeight(p);
+    const phase = p.jumpElapsed / jumpLimit(p.jumpOrigin, p.dropping);
+    const animationTime = JUMP_DURATION * (p.dropping ? 0.65 + 0.35 * phase : phase);
+    actor.root.position.set(p.x, WALK_RENDER_BASE + elevation + airborne, p.z);
     actor.root.rotation.set(0, p.yaw, 0);
-    actor.update(dt, speed, p.jumpElapsed, p.yaw);
+    actor.update(dt, speed, animationTime, p.yaw);
     blob.position.set(p.x, 0.105 + elevation, p.z);
     for (const npc of walkers) {
       const { x, z, yaw } = walkerPosition(npc);
@@ -647,10 +650,7 @@ export async function createSquare(
       const heading = T.MathUtils.degToRad(survey.heading),
         pitch = T.MathUtils.degToRad(survey.pitch);
       camera.position.set(survey.x, survey.height, survey.z);
-      target
-        .set(Math.sin(heading) * Math.cos(pitch), Math.sin(pitch), -Math.cos(heading) * Math.cos(pitch))
-        .add(camera.position);
-      camera.lookAt(target);
+      camera.rotation.set(pitch, -heading, 0, 'YXZ');
     } else if (passengerView) {
       chase.reset();
       actor.root.position.copy(passengerView.actor);actor.root.rotation.set(0,passengerView.yaw,0);
@@ -660,7 +660,9 @@ export async function createSquare(
       camera.position.set(12, 5.6, -146);
       camera.lookAt(173, 9.7, -169);
     } else {
-      const shot = chase.step({ pose: p, elevation, airborne, driving: activity?.driving }, dt,
+      const busAtWheel = activity?.driving.occupied && activity.driving.vehicleId === options.network.bus.id;
+      const pose = busAtWheel ? { ...p, cameraDistance: p.cameraDistance + 3.2 } : p;
+      const shot = chase.step({ pose, elevation: elevation + (busAtWheel ? 0.9 : 0), airborne, driving: activity?.driving }, dt,
         (x, z, radius) => activeMap.open(x, z, radius));
       camera.position.set(...shot.eye);
       target.set(...shot.target);
@@ -672,13 +674,20 @@ export async function createSquare(
     );
     foliage.forEach((fn) => fn(survey ? -T.MathUtils.degToRad(survey.heading) : yaw));
     actor.setDistance(camera.position.distanceTo(actor.root.position));
-    renderer.render(scene, camera);
+    if (survey?.span && surveyOrtho) {
+      surveyOrtho.left=-survey.span/2;surveyOrtho.right=survey.span/2;
+      surveyOrtho.top=survey.span/(2*camera.aspect);surveyOrtho.bottom=-surveyOrtho.top;
+      surveyOrtho.position.copy(camera.position);surveyOrtho.quaternion.copy(camera.quaternion);
+      surveyOrtho.updateProjectionMatrix();
+      renderer.render(scene,surveyOrtho);
+    } else renderer.render(scene, camera);
   }
   return {
     draw,
     resetCamera: chase.reset,
     trafficStep,
     trafficObstacles:()=>props.getObstacles(),
+    trafficCars: props.cars,
     reseatTraffic:(obstacles:readonly DrivingObstacle[])=>props.reseat(obstacles),
     stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
     camera,

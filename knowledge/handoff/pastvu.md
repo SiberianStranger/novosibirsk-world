@@ -28,3 +28,19 @@ The latest stop marker was preserved in `local/research/`. SQLite passed `quick_
 The first batch saved four cards in ascending distance, reaching 1,987 saved, 18,568 pending and an exclusive complete radius of 575.4146 m. Sizes and SHA-256 hashes matched for all four new JPEGs. Their card, comment and history responses parsed successfully. The archive occupied about 294 MB. Admission was granted with 1,193 MiB of available RAM and 11,067 MiB of system commit headroom, and the worker peaked at 26.5 MiB of its 128 MiB limit. The shared slot was released for 25 seconds after the batch. Classifiers can read the manifest independently and write to their assigned label files.
 
 The pump deferred twice while another task held the shared slot. The second batch finished at 13:49:13 Moscow time, reaching 1,991 saved and 18,564 pending with an exclusive complete radius of 577.4128 m. The compiler then acquired the slot during the scheduled yield.
+
+## November 29 recovery at 15:40 Moscow time
+
+The previous pump stopped at 14:43 after its 60-second batch timeout. Its last completed report showed 2,243 saved cards, and three more had committed before the timeout. No previous writer or supervisor was present at recovery. A read-only manifest check passed and confirmed 2,246 saved and 18,309 pending. The archive occupied 341,403,464 bytes and the stop marker was absent.
+
+Pump PID 24468 restarted at 15:40:36 under PowerShell PID 29952. The first guard PID was 22596 and writer PID 28364. Admission recorded 2,125 MiB of available RAM and 8,664 MiB of system commit headroom. The first batch finished at 15:40:58 with 2,250 saved, 18,305 pending, an exclusive complete radius of 711.9612 m and 341,877,625 bytes under the unchanged 3,000,000,000-byte archive ceiling. Peak job commit was 26.6 MiB. All four new JPEGs matched their SQLite sizes and SHA-256 values, and their source card, comment and history JSON parsed.
+
+Classification shards Luna0, Luna1 and Luna2 had 648, 460 and 624 labels respectively. Each file parsed with unique CIDs assigned by `cid % 3`. Read-only classification can proceed independently. Guarded contact sheet generation and label commits share the same Windows slot with the download batches. The pump releases that slot for 25 seconds after `batch_finished`. Keep all imagery and working contact sheets local.
+
+## November 29 timeout recovery at 17:24 Moscow time
+
+The 15:40 pump stopped on a batch timeout at 16:56:42. At 17:24, SQLite passed `quick_check` and held 2,611 saved cards. The report from the last completed batch was one card behind. No prior writer was running. Pump PID 32344 started at 17:24:44 under owner PID 23984 and deferred twice for another job before receiving the shared slot.
+
+The updated pump releases the guarded job on timeout, reads the committed manifest and waits 30, 60 or 120 seconds before retrying the ordered pending queue. A fourth consecutive timeout ends the run. A successful batch resets that counter. Server stops such as HTTP 429 still end the loop. Three Windows tests simulated a partial SQLite commit and restart, exhaustion of the retry limit, and a terminal worker exit.
+
+The first two live batches finished at 17:25:39 and 17:26:26. The archive reached 2,619 saved and 17,936 pending, with complete coverage strictly below 815.7573 m and 403,469,558 bytes charged to the 3 GB ceiling. Independent checks confirmed all eight JPEG hashes and byte counts, parsed the three source responses for each card and passed SQLite `quick_check`. The two jobs peaked at 26.7 and 26.6 MiB under the 128 MiB cap. A compiler used the scheduled yield between them.

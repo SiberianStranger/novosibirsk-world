@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { insideSurface, segmentDistance, type Point, type Square } from '../world/area';
+import { type Point, type Square } from '../world/area';
 
 // Approximate world coordinates from the local ground-controlled satellite QA.
 // The contiguous arrays are subdivided in render code to leave the existing paths open.
@@ -31,7 +31,6 @@ export function makePlazaLandscape(world: Square): THREE.Group {
   if (!park) return root;
 
   const cement = new THREE.MeshStandardMaterial({ color: 0xaaa196, roughness: .94 });
-  const footpath = new THREE.MeshStandardMaterial({ color: 0xc9c0ad, roughness: .97 });
   const grass = new THREE.MeshStandardMaterial({ color: 0x547147, roughness: 1 });
   const red = new THREE.MeshStandardMaterial({ color: 0x875b40, roughness: 1 });
   const flower = new THREE.MeshStandardMaterial({ color: 0xb58831, roughness: .96 });
@@ -96,19 +95,6 @@ export function makePlazaLandscape(world: Square): THREE.Group {
         box(iron,leg,.28,.18,.39,.43,yaw);
       }
     }
-  }
-
-  // Only place gaps in the mapped path layer. These visible fragments are intentionally disconnected
-  // under the tree canopies unless a world path already describes the continuation.
-  for (const fragment of [measured.northDiagonalWest, measured.northDiagonalEast,
-    measured.southDiagonalWest, measured.southDiagonalEast]) {
-    const [a,b] = fragment;
-    const m = mix(a,b,.5);
-    if (!insideSurface(...m,park) || world.paths.some(w =>
-      w.points.slice(1).some((q,i) => segmentDistance(...m,w.points[i],q) < w.width/2+1.4))) continue;
-    const length = Math.hypot(b[0]-a[0],b[1]-a[1]);
-    const yaw = Math.atan2(a[1]-b[1],b[0]-a[0]);
-    box(footpath,m,.061,length,.035,1.16,yaw);
   }
 
   for (const [material, items] of batches) {

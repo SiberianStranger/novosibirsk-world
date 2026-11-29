@@ -14,20 +14,21 @@ from satellite_survey import (
     DEFAULT_OUTPUT, DEFAULT_ZONE, MAX_FRAME, REGIONS, ZONE_CAP, LicensedChrome, LicensedWms, Plan, SurveyArchive, SurveyChrome,
     box_polygon, frame_metadata, log_for, original_image, read_polygons, save_zone, survey_batch, zone_directory, zone_names, zone_polygons,
 )
-from satellite_zone_map import ZoneMap
+from satellite_zone_map import ZoneMap, size_window
 
 
 REGION_CHOICES = {
-    "Lenin Square and Opera House": "center",
-    "City and named corridors": "all",
-    "Novosibirsk municipal boundary": "city",
-    "Ob and Tolmachevo approach": "airport",
-    "Northern bypass and Pashino": "north",
-    "Krasnoobsk, Akademgorodok and Berdsk": "south",
-    "Koltsovo and approach": "koltsovo",
-    "Custom bounds": "bbox",
-    "GeoJSON file": "geojson",
+    "Площадь Ленина и Оперный театр": "center",
+    "Город и транспортные коридоры": "all",
+    "Новосибирск в границах города": "city",
+    "Обь и Толмачёво": "airport",
+    "Северный обход и Пашино": "north",
+    "Краснообск, Академгородок и Бердск": "south",
+    "Кольцово и окрестности": "koltsovo",
+    "По координатам": "bbox",
+    "Файл GeoJSON": "geojson",
 }
+DEFAULT_ZONE_LABEL = "Госбанк и Деловой дом"
 
 
 def source_area(workspace, name, custom):
@@ -66,7 +67,7 @@ class SurveyWindow:
         self.tk_image = None
         self.close_on_done = False
         self.actions = []
-        self.region = tk.StringVar(value=initial_zone)
+        self.region = tk.StringVar(value=DEFAULT_ZONE_LABEL if initial_zone == DEFAULT_ZONE else initial_zone)
         self.custom = tk.StringVar(value="82.9176,55.0267,82.9282,55.0344")
         self.directory = tk.StringVar(value=str(workspace))
         self.width, self.height, self.overlap = [tk.StringVar(value=str(value)) for value in view]
@@ -74,9 +75,11 @@ class SurveyWindow:
         self.endpoint, self.layer, self.credit = (tk.StringVar() for _ in range(3))
         self.wms_crs = tk.StringVar(value="EPSG:3395")
         self.browser_license = tk.BooleanVar()
-        self.status = tk.StringVar(value="Draw a zone or select the State Bank block.")
-        self.position = tk.StringVar(value="No selected frame")
+        self.status = tk.StringVar(value="Выберите зону и откройте первый кадр.")
+        self.position = tk.StringVar(value="Кадр не выбран")
         self.estimate_text = tk.StringVar()
+        self.history = []
+        self.log = self.settings_window = self.zone_map = None
         self.layout()
         self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.window.after(100, self.consume)
@@ -89,143 +92,214 @@ class SurveyWindow:
 
     def layout(self):
         win = self.window
-        win.title("Satellite Survey · z20")
-        win.geometry("1100x740")
-        win.minsize(880, 640)
+        win.title("Спутниковая съёмка")
+        size_window(win, 835, 555, 630, 465)
         win.columnconfigure(0, weight=1)
         win.rowconfigure(0, weight=1)
-        panel = ttk.Frame(win, padding=16)
+        panel = ttk.Frame(win, padding=14)
         panel.grid(sticky="nsew")
         panel.columnconfigure(0, weight=1)
         panel.columnconfigure(1, weight=1)
-        panel.rowconfigure(4, weight=1)
-        ttk.Label(panel, text="Satellite Survey", font=("Segoe UI", 19, "bold")).grid(row=0, columnspan=2, sticky="w", pady=(0, 10))
+        panel.rowconfigure(2, weight=1)
 
-        fields = ttk.LabelFrame(panel, text="Survey area and archive", padding=10)
-        fields.grid(row=1, column=0, sticky="nsew", padx=(0, 9))
-        fields.columnconfigure(1, weight=1)
-        ttk.Label(fields, text="Zone or preset").grid(row=0, column=0, sticky="w")
-        self.region_control = ttk.Combobox(fields, state="readonly", textvariable=self.region, postcommand=self.refresh_names)
-        self.region_control.grid(row=0, column=1, columnspan=2, sticky="ew", pady=3)
+        ttk.Label(panel, text="Спутниковая съёмка", font=("Segoe UI", 16, "bold")).grid(row=0, column=0, sticky="w")
+        self.action(panel, "Настройки…", self.settings, 0, 1).grid(sticky="e")
+        zone = ttk.Frame(panel)
+        zone.grid(row=1, columnspan=2, sticky="ew", pady=(10, 8))
+        zone.columnconfigure(1, weight=1)
+        ttk.Label(zone, text="Зона").grid(row=0, column=0, sticky="w", padx=(0, 8))
+        self.region_control = ttk.Combobox(zone, state="readonly", textvariable=self.region, postcommand=self.refresh_names)
+        self.region_control.grid(row=0, column=1, sticky="ew", padx=(0, 8))
+        self.region_control.bind("<<ComboboxSelected>>", self.changed_zone)
         self.refresh_names()
-        ttk.Label(fields, text="Bounds or GeoJSON").grid(row=1, column=0, sticky="w", padx=(0, 8))
-        ttk.Entry(fields, textvariable=self.custom).grid(row=1, column=1, sticky="ew", pady=3)
-        ttk.Button(fields, text="Browse…", command=self.pick_geojson).grid(row=1, column=2, padx=(5, 0))
-        ttk.Label(fields, text="Survey workspace").grid(row=2, column=0, sticky="w", padx=(0, 8))
-        ttk.Entry(fields, textvariable=self.directory).grid(row=2, column=1, sticky="ew", pady=3)
-        ttk.Button(fields, text="Browse…", command=self.pick_directory).grid(row=2, column=2, padx=(5, 0))
-        sizes = ttk.Frame(fields)
-        sizes.grid(row=3, columnspan=3, sticky="w", pady=5)
-        for i, (label, var) in enumerate(zip(("Width (px)", "Height (px)", "Overlap (%)", "Zone cap (bytes)", "Batch limit"),
-                                           (self.width, self.height, self.overlap, self.budget, self.batch))):
-            ttk.Label(sizes, text=label).grid(row=0, column=i, sticky="w", padx=(0, 10))
-            ttk.Entry(sizes, width=13 if i == 3 else 8, textvariable=var).grid(row=1, column=i, sticky="w", padx=(0, 10))
-        self.action(fields, "Estimate", self.estimate, 4, 0)
-        self.action(fields, "Draw on map…", self.draw_on_map, 4, 1)
-        self.action(fields, "Save as zone…", self.save_area, 4, 2)
-        ttk.Label(fields, textvariable=self.estimate_text, wraplength=465).grid(row=5, columnspan=3, sticky="w")
+        self.action(zone, "Выбрать на карте…", self.draw_on_map, 0, 2)
+        self.action(zone, "Оценить", self.estimate, 0, 3)
+        ttk.Label(zone, textvariable=self.estimate_text, wraplength=610).grid(row=1, columnspan=4, sticky="w", pady=(3, 0))
 
-        imagery = ttk.LabelFrame(panel, text="Source", padding=10)
-        imagery.grid(row=2, column=0, sticky="nsew", padx=(0, 9), pady=(8, 0))
-        for i in range(3):
-            imagery.columnconfigure(i, weight=1)
-        self.action(imagery, "Open next Yandex frame", self.open_frame, 0, 0, 2)
-        self.action(imagery, "Read visible frame", self.capture, 0, 2)
-        self.action(imagery, "Import local frame…", self.import_image, 1, 0, 2)
-        self.action(imagery, "Save preview", self.save, 1, 2)
-        ttk.Label(imagery, text="Licensed WMS 1.1.1 endpoint").grid(row=2, columnspan=3, sticky="w", pady=(8, 0))
-        ttk.Entry(imagery, textvariable=self.endpoint, show="•").grid(row=3, columnspan=3, sticky="ew", pady=3)
-        ttk.Label(imagery, text="Layer").grid(row=4, column=0, sticky="w")
-        ttk.Entry(imagery, textvariable=self.layer).grid(row=4, column=1, sticky="ew", pady=3)
-        ttk.Combobox(imagery, values=("EPSG:3395", "EPSG:3857", "EPSG:4326"), state="readonly",
-                     textvariable=self.wms_crs, width=11).grid(row=4, column=2, sticky="ew", padx=(6, 0))
-        ttk.Label(imagery, text="Attribution / license").grid(row=5, column=0, sticky="w")
-        ttk.Entry(imagery, textvariable=self.credit).grid(row=5, column=1, columnspan=2, sticky="ew", pady=3)
-        self.action(imagery, "Start / Resume WMS batch", self.wms, 6, 0, 3)
-        ttk.Checkbutton(imagery, text="My license permits automated browser collection",
-                        variable=self.browser_license).grid(row=7, columnspan=3, sticky="w", pady=(8, 0))
-        self.action(imagery, "Start / Resume authorized Chrome batch", self.browser_batch, 8, 0, 3)
+        capture = ttk.LabelFrame(panel, text="Съёмка", padding=10)
+        capture.grid(row=2, column=0, sticky="nsew", padx=(0, 10))
+        capture.columnconfigure(0, weight=1)
+        for row, text, command in (
+            (0, "1. Открыть кадр в Chrome", self.open_frame),
+            (2, "2. Проверить кадр", self.capture),
+            (3, "3. Сохранить кадр", self.save),
+            (5, "Загрузить PNG или JPEG…", self.import_image),
+        ):
+            self.action(capture, text, command, row, 0)
+        ttk.Label(capture, text="В Chrome дождитесь снимка и выберите слой «Спутник».",
+                  wraplength=245, justify="left").grid(row=1, sticky="w", pady=(2, 8))
+        ttk.Separator(capture).grid(row=4, sticky="ew", pady=6)
 
-        show = ttk.LabelFrame(panel, text="Frame review", padding=10)
-        show.grid(row=1, column=1, rowspan=2, sticky="nsew")
+        show = ttk.LabelFrame(panel, text="Предпросмотр", padding=10)
+        show.grid(row=2, column=1, sticky="nsew")
         show.columnconfigure(0, weight=1)
         show.rowconfigure(1, weight=1)
-        ttk.Label(show, textvariable=self.position, wraplength=400).grid(row=0, sticky="w")
-        self.thumbnail = ttk.Label(show, text="Read or import a frame to review it here.", anchor="center")
+        ttk.Label(show, textvariable=self.position, wraplength=350).grid(row=0, sticky="w")
+        self.thumbnail = ttk.Label(show, text="Здесь появится снимок", anchor="center")
         self.thumbnail.grid(row=1, sticky="nsew")
-        ttk.Label(show, text="Check the satellite layer, full render and credits before saving.", wraplength=400).grid(row=2, sticky="w")
 
         controls = ttk.Frame(panel)
-        controls.grid(row=3, columnspan=2, sticky="ew", pady=(10, 4))
-        self.action(controls, "Export footprints", self.export, 0, 0)
-        self.action(controls, "Open archive folder", self.open_folder, 0, 1)
-        self.action(controls, "Close survey Chrome", self.close_chrome, 0, 2)
-        self.action(controls, "Retire a zone…", self.retire, 1, 0, 3)
-        self.pause_button = ttk.Button(controls, text="Pause / stop", command=self.pause, state="disabled")
-        self.pause_button.grid(row=0, column=3, padx=6)
-        self.bar = ttk.Progressbar(controls, maximum=100, length=130)
-        self.bar.grid(row=0, column=4, padx=6)
-        ttk.Label(controls, textvariable=self.status, wraplength=360).grid(row=0, column=5, sticky="w", padx=5)
-        self.log = tk.Text(panel, height=8, wrap="word", state="disabled", font=("Consolas", 10))
-        self.log.grid(row=4, columnspan=2, sticky="nsew")
+        controls.grid(row=3, columnspan=2, sticky="ew", pady=(8, 0))
+        controls.columnconfigure(0, weight=1)
+        ttk.Label(controls, textvariable=self.status, wraplength=520, justify="left").grid(row=0, column=0, rowspan=2, sticky="w")
+        self.pause_button = ttk.Button(controls, text="Остановить", command=self.pause, state="disabled")
+        self.pause_button.grid(row=0, column=1, sticky="e")
+        self.bar = ttk.Progressbar(controls, maximum=100, length=100)
+        self.bar.grid(row=1, column=1, sticky="e", pady=(4, 0))
+
+    def settings(self):
+        if self.settings_window is not None:
+            self.settings_window.lift()
+            return
+        win = self.settings_window = tk.Toplevel(self.window)
+        win.title("Настройки съёмки")
+        win.transient(self.window)
+        size_window(win, 690, 550, 590, 470)
+        win.columnconfigure(0, weight=1)
+        win.rowconfigure(0, weight=1)
+        book = ttk.Notebook(win)
+        book.grid(sticky="nsew", padx=10, pady=10)
+        settings = ttk.Frame(book, padding=10)
+        providers = ttk.Frame(book, padding=10)
+        log_panel = ttk.Frame(book, padding=8)
+        book.add(settings, text="Зона и архив")
+        book.add(providers, text="Пакетная съёмка")
+        book.add(log_panel, text="Журнал")
+        settings.columnconfigure(1, weight=1)
+
+        ttk.Label(settings, text="Папка съёмки").grid(row=0, column=0, sticky="w")
+        ttk.Entry(settings, textvariable=self.directory).grid(row=0, column=1, sticky="ew", padx=6, pady=4)
+        ttk.Button(settings, text="Выбрать…", command=self.pick_directory).grid(row=0, column=2, sticky="ew")
+        ttk.Label(settings, text="Границы или GeoJSON").grid(row=1, column=0, sticky="w")
+        ttk.Entry(settings, textvariable=self.custom).grid(row=1, column=1, sticky="ew", padx=6, pady=4)
+        ttk.Button(settings, text="Файл…", command=self.pick_geojson).grid(row=1, column=2, sticky="ew")
+        ttk.Label(settings, text="Для координат выберите «По координатам» в списке зон.").grid(
+            row=2, columnspan=3, sticky="w", pady=(0, 6))
+        sizes = ttk.Frame(settings)
+        sizes.grid(row=3, columnspan=3, sticky="w")
+        for i, (label, var) in enumerate(zip(("Ширина, пикс.", "Высота, пикс.", "Перекрытие, %", "Лимит зоны, байт", "Кадров в пакете"),
+                                           (self.width, self.height, self.overlap, self.budget, self.batch))):
+            ttk.Label(sizes, text=label).grid(row=0, column=i, sticky="w", padx=(0, 8))
+            ttk.Entry(sizes, width=13 if i == 3 else 9, textvariable=var).grid(row=1, column=i, sticky="w", padx=(0, 8))
+        actions = ttk.Frame(settings)
+        actions.grid(row=4, columnspan=3, sticky="ew", pady=12)
+        settings_actions = []
+        for index, (label, command) in enumerate((
+            ("Сохранить как зону…", self.save_area), ("Папка зоны", self.open_folder),
+            ("Выгрузить границы кадров", self.export), ("Закрыть Chrome", self.close_chrome),
+            ("Завершить работу с зоной…", self.retire),
+        )):
+            button = self.action(actions, label, command, index // 2, index % 2)
+            settings_actions.append(button)
+
+        providers.columnconfigure(1, weight=1)
+        for row, (label, var) in enumerate((("Адрес WMS 1.1.1", self.endpoint), ("Слой", self.layer),
+                                           ("Источник и разрешение", self.credit))):
+            ttk.Label(providers, text=label).grid(row=row, column=0, sticky="w", padx=(0, 8))
+            ttk.Entry(providers, textvariable=var, show="•" if row == 0 else "").grid(row=row, column=1, sticky="ew", pady=4)
+        ttk.Label(providers, text="Система координат WMS").grid(row=3, column=0, sticky="w")
+        ttk.Combobox(providers, values=("EPSG:3395", "EPSG:3857", "EPSG:4326"), state="readonly",
+                     textvariable=self.wms_crs).grid(row=3, column=1, sticky="w", pady=4)
+        settings_actions.append(self.action(providers, "Начать или продолжить WMS", self.wms, 4, 0, 2))
+        ttk.Checkbutton(providers, text="Разрешение покрывает автоматическую съёмку через браузер",
+                        variable=self.browser_license).grid(row=5, columnspan=2, sticky="w", pady=(10, 2))
+        settings_actions.append(self.action(providers, "Начать или продолжить съёмку в Chrome", self.browser_batch, 6, 0, 2))
+
+        log_panel.columnconfigure(0, weight=1)
+        log_panel.rowconfigure(0, weight=1)
+        self.log = tk.Text(log_panel, height=9, wrap="word", font=("Consolas", 10))
+        self.log.grid(sticky="nsew")
+        self.log.insert("end", "\n".join(self.history) + "\n")
+        self.log.configure(state="disabled")
+        self.log.see("end")
+
+        def close_settings():
+            for button in settings_actions:
+                self.actions.remove(button)
+            self.settings_window, self.log = None, None
+            win.destroy()
+        win.protocol("WM_DELETE_WINDOW", close_settings)
+        win.bind("<Escape>", lambda _event: close_settings())
+
 
     def pick_geojson(self):
         if path := filedialog.askopenfilename(parent=self.window, filetypes=[("GeoJSON", "*.geojson *.json")]):
-            self.region.set("GeoJSON file")
+            self.region.set("Файл GeoJSON")
             self.custom.set(path)
+            self.changed_zone()
 
     def pick_directory(self):
         if folder := filedialog.askdirectory(parent=self.window):
             self.directory.set(folder)
             self.refresh_names()
+            self.changed_zone()
 
     def workspace(self):
         if not self.directory.get().strip():
-            raise ValueError("Choose a survey workspace.")
+            raise ValueError("Выберите папку съёмки.")
         return Path(self.directory.get()).expanduser().resolve()
+
+    def active_zone(self):
+        name = self.region.get()
+        return DEFAULT_ZONE if name == DEFAULT_ZONE_LABEL else name
+
+    def changed_zone(self, _event=None):
+        self.current = self.preview = self.tk_image = None
+        self.thumbnail.configure(image="", text="Здесь появится снимок")
+        self.position.set("Кадр не выбран")
+        self.estimate_text.set("")
+        self.status.set("Откройте кадр или оцените объём съёмки.")
 
     def refresh_names(self):
         try:
             names = zone_names(self.workspace())
         except (ValueError, OSError):
             names = [DEFAULT_ZONE]
-        self.region_control.configure(values=[*names, *(name for name in REGION_CHOICES if name not in names)])
+        choices = [DEFAULT_ZONE_LABEL if name == DEFAULT_ZONE else name for name in names]
+        self.region_control.configure(values=[*choices, *(name for name in REGION_CHOICES if name not in choices)])
 
     def new_zone(self, name, polygons):
-        if name in REGION_CHOICES:
-            raise ValueError("Choose a distinct name for this zone.")
+        if name in REGION_CHOICES or name == DEFAULT_ZONE_LABEL:
+            raise ValueError("Укажите другое название зоны.")
         save_zone(self.workspace(), name, polygons)
-        self.region.set(name)
+        self.region.set(DEFAULT_ZONE_LABEL if name == DEFAULT_ZONE else name)
         self.refresh_names()
-        self.current, self.preview = None, None
-        self.note(f"Saved zone · {name}")
+        self.changed_zone()
+        self.note(f"Зона сохранена: {name}")
         self.estimate()
 
     def draw_on_map(self):
         try:
-            reference = zone_polygons(self.workspace(), DEFAULT_ZONE)
-            ZoneMap(self.window, reference, self.new_zone)
+            if self.zone_map and self.zone_map.window.winfo_exists():
+                self.zone_map.window.lift()
+                return
+            workspace = self.workspace()
+            try:
+                reference = source_area(workspace, self.active_zone(), self.custom.get())
+            except (ValueError, OSError, TypeError, KeyError):
+                reference = zone_polygons(workspace, DEFAULT_ZONE)
+            self.zone_map = ZoneMap(self.window, reference, self.new_zone, workspace)
         except (ValueError, OSError) as error:
             self.note(str(error))
 
     def save_area(self):
-        name = simpledialog.askstring("Save zone", "Zone name", parent=self.window)
+        name = simpledialog.askstring("Сохранить зону", "Название зоны", parent=self.window)
         if name:
             try:
-                self.new_zone(name.strip(), source_area(self.workspace(), self.region.get(), self.custom.get()))
+                self.new_zone(name.strip(), source_area(self.workspace(), self.active_zone(), self.custom.get()))
             except (ValueError, OSError) as error:
                 self.note(str(error))
 
     def plan_values(self):
-        return self.workspace(), self.region.get(), self.custom.get(), self.width.get(), self.height.get(), self.overlap.get()
+        return self.workspace(), self.active_zone(), self.custom.get(), self.width.get(), self.height.get(), self.overlap.get()
 
     def storage(self):
-        workspace, name = self.workspace(), self.region.get()
+        workspace, name = self.workspace(), self.active_zone()
         if name in REGION_CHOICES:
-            raise ValueError("Save this area under a zone name before capturing frames.")
+            raise ValueError("Перед съёмкой сохраните участок под новым названием. Это можно сделать в настройках.")
         limit = int(self.budget.get())
         if not 256 * 1024 <= limit <= ZONE_CAP:
-            raise ValueError("The aggregate zone cap cannot exceed 1,000,000,000 bytes.")
+            raise ValueError("Задайте лимит зоны от 256 КиБ до 1 ГБ.")
         directory = zone_directory(workspace, name)
         if not (directory / "zone.geojson").exists():
             save_zone(workspace, name, zone_polygons(workspace, name))
@@ -233,6 +307,10 @@ class SurveyWindow:
 
     def note(self, text):
         self.status.set(text)
+        self.history.append(text)
+        del self.history[:-300]
+        if self.log is None:
+            return
         self.log.configure(state="normal")
         self.log.insert("end", text + "\n")
         if int(self.log.index("end-1c").split(".")[0]) > 500:
@@ -241,13 +319,16 @@ class SurveyWindow:
         self.log.configure(state="disabled")
 
     def start(self, task, finished, logged_root=None):
+        if self.worker is not None:
+            return
         self.stop.clear()
         self.final_action = finished
         self.bar.configure(value=0)
-        self.status.set("Working…")
+        self.status.set("Выполняется…")
         for button in self.actions:
             button.configure(state="disabled")
         self.pause_button.configure(state="normal")
+        self.region_control.configure(state="disabled")
 
         def work():
             logger = handler = None
@@ -263,7 +344,7 @@ class SurveyWindow:
                 result = task(report)
                 self.events.put(("result", result))
             except (ValueError, OSError, KeyError, TypeError, RuntimeError, sqlite3.Error) as error:
-                text = "Error · " + " ".join(str(error).splitlines())
+                text = "Ошибка. " + " ".join(str(error).splitlines())
                 if logger:
                     logger.info(text)
                 self.events.put(("log", (text, None)))
@@ -284,11 +365,15 @@ class SurveyWindow:
                 if percent is not None:
                     self.bar.configure(value=percent)
             elif kind == "result" and self.final_action:
-                self.final_action(data)
+                try:
+                    self.final_action(data)
+                except (OSError, ValueError, KeyError) as error:
+                    self.note(f"Ошибка. {error}")
             elif kind == "done":
                 self.worker = None
                 self.final_action = None
                 self.pause_button.configure(state="disabled")
+                self.region_control.configure(state="readonly")
                 for button in self.actions:
                     button.configure(state="normal")
                 if self.close_on_done:
@@ -299,19 +384,19 @@ class SurveyWindow:
 
     def pause(self):
         self.stop.set()
-        self.status.set("Stopping after the current read…")
+        self.status.set("Остановка после текущей операции…")
         self.pause_button.configure(state="disabled")
 
     def estimate(self):
         try:
             values = self.plan_values()
-        except ValueError as error:
+        except (ValueError, OSError) as error:
             self.note(str(error))
             return
 
         def work(report):
             plan = plan_from(values)
-            text = f"{plan.count:,} frames · {plan.count / 2048:,.2f}–{plan.count / 512:,.2f} GiB estimated · cap 1 GB"
+            text = f"Кадров: {plan.count:,}. Оценка: {plan.count / 2048:,.2f}–{plan.count / 512:,.2f} ГиБ. Лимит зоны: 1 ГБ."
             report(text, 100)
             return text
 
@@ -331,7 +416,7 @@ class SurveyWindow:
     def open_frame(self):
         try:
             storage, values = self.storage(), self.plan_values()
-        except ValueError as error:
+        except (ValueError, OSError) as error:
             self.note(str(error))
             return
         self.current, self.preview = None, None
@@ -339,10 +424,10 @@ class SurveyWindow:
         def work(report):
             frame = self.first_frame(values, storage, "yandex")
             if not frame:
-                report("Paused." if self.stop.is_set() else "All planned Yandex frames are already recorded.")
+                report("Съёмка остановлена." if self.stop.is_set() else "Все кадры Яндекс Карт для этой зоны уже сохранены.")
                 return
             self.chrome.launch(frame, self.stop)
-            report("Dedicated Chrome opened. Sign in there if needed, then inspect Satellite before reading the frame.")
+            report("Chrome открыт. Дождитесь снимка, проверьте слой «Спутник» и нажмите «Проверить кадр».")
             return storage, frame
 
         def done(result):
@@ -350,43 +435,43 @@ class SurveyWindow:
                 self.current = result
                 _, frame = result
                 lon, lat = frame.center
-                self.position.set(f"Yandex Maps · {lat:.7f}, {lon:.7f} · z20")
+                self.position.set(f"Яндекс Карты, {lat:.7f}, {lon:.7f}, масштаб 20")
 
         self.start(work, done, storage[0])
 
     def capture(self):
         if self.current is None:
-            self.note("Open a Yandex frame first.")
+            self.note("Сначала откройте кадр в Chrome.")
             return
         storage, frame = self.current
 
         def work(report):
             body, note = self.chrome.capture(frame)
             if self.stop.is_set():
-                report("Paused before review.")
+                report("Проверка кадра остановлена.")
                 return
-            report("Frame ready. Check that imagery and attribution are visible, then save the preview.", 100)
+            report("Проверьте снимок и подпись источника, затем сохраните кадр.", 100)
             return storage, "yandex:" + frame.token, body, note
 
         self.start(work, self.show_preview, storage[0])
 
     def import_image(self):
-        filename = filedialog.askopenfilename(parent=self.window, filetypes=[("Original screenshot", "*.png *.jpg *.jpeg")])
+        filename = filedialog.askopenfilename(parent=self.window, filetypes=[("Снимок PNG или JPEG", "*.png *.jpg *.jpeg")])
         if not filename:
             return
         try:
             storage, values = self.storage(), self.plan_values()
-        except ValueError as error:
+        except (ValueError, OSError) as error:
             self.note(str(error))
             return
 
         def work(report):
             frame = self.first_frame(values, storage, "local")
             if not frame:
-                report("Paused." if self.stop.is_set() else "All planned local frames are already recorded.")
+                report("Съёмка остановлена." if self.stop.is_set() else "Все местные кадры для этой зоны уже сохранены.")
                 return
             body = read_original(Path(filename))
-            report("Verify this original belongs to the displayed planned location before saving.", 100)
+            report("Сверьте снимок с указанным местом, затем сохраните кадр.", 100)
             return storage, "local:" + frame.token, body, {**frame_metadata(frame.pixel_bounds),
                 "provider": "Local file", "center_lonlat": frame.center, "camera_basis": "operator assigned planned footprint",
                 "attribution": "As shown in the unmodified original; supplied by the operator"}
@@ -403,22 +488,24 @@ class SurveyWindow:
     def show_frame(self, data, metadata):
         from PIL import Image, ImageTk
         with Image.open(io.BytesIO(data)) as image:
-            image.thumbnail((420, 320))
+            image.thumbnail((max(140, self.thumbnail.winfo_width() - 6),
+                             max(100, self.thumbnail.winfo_height() - 6)))
             self.tk_image = ImageTk.PhotoImage(image)
         self.thumbnail.configure(image=self.tk_image, text="")
         lon, lat = metadata["center_lonlat"]
-        self.position.set(f"{metadata['provider']} · {lat:.7f}, {lon:.7f} · z20")
+        source = {"Yandex Maps": "Яндекс Карты", "Local file": "Файл", "Licensed WMS": "WMS"}
+        self.position.set(f"{source.get(metadata['provider'], metadata['provider'])}, {lat:.7f}, {lon:.7f}")
 
     def save(self):
         if self.preview is None:
-            self.note("Read or import a frame before saving.")
+            self.note("Сначала проверьте кадр или загрузите снимок из файла.")
             return
         storage, identity, data, metadata = self.preview
 
         def work(report):
             with closing(SurveyArchive(*storage)) as archive:
-                state, _ = archive.store(identity, data, metadata)
-                report(f"Frame {state} · {archive.usage():,} bytes in the zone.", 100)
+                archive.store(identity, data, metadata)
+                report(f"Кадр сохранён. Зона занимает {archive.usage():,} байт.", 100)
 
         def done(_result):
             self.preview = None
@@ -430,24 +517,25 @@ class SurveyWindow:
         try:
             storage, values, limit = self.storage(), self.plan_values(), int(self.batch.get())
             provider = make_provider()
-        except ValueError as error:
+        except (ValueError, OSError) as error:
             self.note(str(error))
             return
 
         def work(report):
             plan = plan_from(values)
-            report(f"{name} · {plan.count:,} planned frames · up to {limit} new frames this batch.")
+            report(f"{name}. В плане {plan.count:,} кадров. В этом пакете до {limit} новых.")
             with closing(SurveyArchive(*storage)) as archive:
                 last = None
 
                 def saved_frame(saved, state, frame, path):
                     nonlocal last
                     last = path, archive.recorded(provider.identity(frame))
-                    report(f"{saved}/{limit} · {state} · {frame.token}", 100 * saved / limit)
+                    report(f"Сохранено {saved} из {limit}. Кадр {frame.token}.", 100 * saved / limit)
 
                 count = survey_batch(provider, archive, plan, limit, self.stop,
                                      saved_frame)
-                report(f"{'Paused' if self.stop.is_set() else 'Batch complete'} · {count} new records · {archive.usage():,} bytes in the zone.",
+                status = "Съёмка остановлена." if self.stop.is_set() else "Пакет готов."
+                report(f"{status} Добавлено {count} кадров. Зона занимает {archive.usage():,} байт.",
                        None if self.stop.is_set() else 100)
                 return last
 
@@ -460,63 +548,66 @@ class SurveyWindow:
         self.start(work, done, storage[0])
 
     def wms(self):
-        self.batch(lambda: LicensedWms(self.endpoint.get(), self.layer.get(), self.credit.get(), self.wms_crs.get()), "Licensed WMS")
+        self.batch(lambda: LicensedWms(self.endpoint.get(), self.layer.get(), self.credit.get(), self.wms_crs.get()), "Съёмка WMS")
 
     def browser_batch(self):
         if not self.browser_license.get():
-            self.note("Use a browser license that permits automated collection. Individual references can be saved above.")
+            self.note("Для пакетной съёмки в Chrome подтвердите разрешение поставщика снимков.")
             return
         if not self.chrome.page:
-            self.note("Open the first survey frame in dedicated Chrome and sign in if needed before starting the batch.")
+            self.note("Сначала откройте первый кадр в Chrome и войдите в сервис, если он попросит.")
             return
-        self.batch(lambda: LicensedChrome(self.chrome, self.credit.get()), "Authorized Chrome")
+        self.batch(lambda: LicensedChrome(self.chrome, self.credit.get()), "Съёмка через Chrome")
 
     def export(self):
         try:
             storage = self.storage()
-        except ValueError as error:
+        except (ValueError, OSError) as error:
             self.note(str(error))
             return
 
         def work(report):
             with closing(SurveyArchive(*storage)) as archive:
                 path = archive.export()
-                report(f"Exported {path.name}.", 100)
+                report(f"Границы кадров сохранены в {path.name}.", 100)
 
         self.start(work, None, storage[0])
 
     def open_folder(self):
         try:
-            directory = zone_directory(self.workspace(), self.region.get())
+            workspace = self.workspace()
+            directory = zone_directory(workspace, self.active_zone())
         except ValueError as error:
             self.note(str(error))
             return
         if directory.is_dir() and os.name == "nt":
             os.startfile(directory)
+        else:
+            self.note("Папка зоны появится после её сохранения.")
 
     def retire(self):
-        name = self.region.get()
+        name = self.active_zone()
         try:
             directory = zone_directory(self.workspace(), name)
             if not (directory / "zone.geojson").is_file() or not (directory / "survey.sqlite3").is_file():
-                raise ValueError("Select a zone with frames already recorded.")
+                raise ValueError("Выберите зону с сохранёнными кадрами.")
         except ValueError as error:
             self.note(str(error))
             return
-        if not messagebox.askyesno("Retire survey zone", f"Remove the stored original images from {name}?\n\nThe footprints, index and retirement report will be kept.", parent=self.window):
+        if not messagebox.askyesno("Завершить работу с зоной", f"Удалить исходные снимки зоны «{name}»?\n\nГраницы кадров, указатель и отчёт сохранятся.", parent=self.window):
             return
 
         def work(report):
             with closing(SurveyArchive(directory)) as archive:
                 target = archive.retire()
-                report(f"Retired {name} · kept {target.name} and camera-footprints.geojson.", 100)
+                report(f"Работа с зоной «{name}» завершена. Границы кадров и {target.name} сохранены.", 100)
 
         self.start(work, None, directory)
 
     def close_chrome(self):
         def work(report):
             self.chrome.close()
-            report("Dedicated Chrome closed. Its temporary profile was removed.")
+            report("Окно Chrome закрыто, временный профиль удалён.")
 
         self.start(work, None)
 
@@ -528,8 +619,10 @@ class SurveyWindow:
         try:
             self.chrome.close()
         except (ValueError, OSError) as error:
-            messagebox.showerror("Satellite Survey", str(error), parent=self.window)
+            messagebox.showerror("Спутниковая съёмка", str(error), parent=self.window)
             return
+        if self.zone_map and self.zone_map.window.winfo_exists():
+            self.zone_map.close()
         self.window.destroy()
 
 
@@ -538,7 +631,7 @@ def gui(workspace=DEFAULT_OUTPUT, initial_zone=DEFAULT_ZONE, view=(880, 500, 15)
         import PIL.ImageTk
         import websocket
     except ImportError:
-        raise SystemExit("Install the dependencies with python -m pip install -r tools/geo/requirements-satellite-survey.txt") from None
+        raise SystemExit("Установите зависимости командой python -m pip install -r tools/geo/requirements-satellite-survey.txt") from None
     window = tk.Tk()
     SurveyWindow(window, workspace, initial_zone, view)
     window.mainloop()

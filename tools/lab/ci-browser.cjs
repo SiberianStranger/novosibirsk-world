@@ -334,6 +334,7 @@ async function main() {
       'scenery/square-stone.jpg', 'scenery/tree-1.png', 'scenery/tree-2.png',
       'scenery/trade-house-facade.webp', 'scenery/trade-house-metro.webp',
       'scenery/square-facades.webp', 'scenery/plaza-slabs.webp', 'scenery/plaza-bond.webp', 'scenery/paving.jpg',
+      'scenery/park-crown.webp', 'scenery/opera-sheet-roofs.webp',
     ]) {
       assert.ok(loaded.has(required), `Browser did not load ${required}`);
     }

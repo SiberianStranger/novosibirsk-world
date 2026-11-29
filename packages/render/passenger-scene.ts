@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { stationFloor, type PassengerNetwork, type PassengerPresentation } from '../simulation/passenger';
+import { urbanBus } from '../simulation/bus-driving';
 
 const interiorOffset = -128;
 const matte = (color: number, emissiveIntensity = 0) => new THREE.MeshStandardMaterial({
@@ -162,6 +163,9 @@ function streetBus(network: PassengerNetwork) {
   const group = new THREE.Group();
   const body = matte(0xd1d3c6), skirt = matte(0x416168), window = matte(0x2b3b46);
   const tires = matte(0x272729), headlight = matte(0xbad9d3, 0.3);
+  const doorway = matte(0x242a2b, 0.12);
+  const indicator = [matte(0xab742e, 0.11), matte(0xab742e, 0.11)];
+  const wheels: THREE.Mesh[] = [];
   box(group, skirt, 0, 0.65, 0, 2.48, 0.61, 10.4);
   box(group, body, 0, 1.53, 0, 2.25, 1.36, 10.4);
   box(group, body, 0, 2.87, 0, 2.46, 0.26, 10.38);
@@ -172,23 +176,33 @@ function streetBus(network: PassengerNetwork) {
       const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.31, 18).rotateZ(Math.PI / 2), tires);
       wheel.position.set(side * 1.15, 0.51, z);
       group.add(wheel);
+      wheels.push(wheel);
     }
     box(group, headlight, side * 0.86, 0.77, 5.22, 0.48, 0.14, 0.06);
+    for (const end of [-1, 1]) box(group, indicator[side > 0 ? 0 : 1], side * 1.02, 0.99, end * 5.22, 0.31, 0.13, 0.06);
   }
   box(group, window, 0, 2.28, 5.19, 2.26, 0.93, 0.08);
   box(group, window, 0, 2.22, -5.19, 2.18, 0.79, 0.08);
   sign(group, network.bus.route, 0, 2.79, 5.23, 2.17, 0.24);
   const door = new THREE.Group();
+  box(group, doorway, -1.249, 1.6, 0, 0.018, 1.92, 1.3);
   door.position.set(-1.22, 0, 0);
   box(door, skirt, 0, 1.22, 0, 0.085, 1.43, 1.37);
   box(door, window, 0, 2.13, 0, 0.086, 0.91, 1.37);
   box(door, body, -0.044, 1.73, 0, 0.025, 1.99, 0.045);
   group.add(door);
-  batchStatic(group);
-  return { group, door };
+  const driverDoor = new THREE.Group();
+  box(group, doorway, 1.249, 1.6, urbanBus.driverDoor, 0.018, 1.92, 0.75);
+  driverDoor.position.set(1.23, 0, urbanBus.driverDoor);
+  box(driverDoor, skirt, 0, 1.21, 0, 0.074, 1.45, 0.82);
+  box(driverDoor, window, 0.01, 2.16, 0, 0.076, 0.86, 0.77);
+  box(driverDoor, body, 0.05, 1.42, 0.23, 0.019, 0.05, 0.14);
+  group.add(driverDoor);
+  batchStatic(group, wheels);
+  return { group, door, driverDoor, indicator, wheels };
 }
 
-export function createPassengerScene(network: PassengerNetwork) {
+export function createPassengerScene(network: PassengerNetwork, driver?: THREE.Object3D, animateDriver?: (dt: number, speed: number) => void) {
   const root = new THREE.Group();
   root.name = 'P3 passenger service';
   const interiors = new THREE.Group();
@@ -210,14 +224,16 @@ export function createPassengerScene(network: PassengerNetwork) {
   sign(streetStops, 'М · 6', exitX, 2.34, exitZ + 0.2, 0.98, 0.45, '#286143');
   sign(streetStops, network.metro.stops[1].label, exitX, 1.97, exitZ + 0.2, 2.35, 0.3);
   root.add(roadBus.group, streetStops);
+  if (driver) { driver.visible = false; root.add(driver); }
   interiors.add(platforms.group, metro.group, bus.group);
   const platformTrain = cabin(false, network.metro.direction);
   platformTrain.group.position.set(5.98, stationFloor(20), 25.8);
   platformTrain.group.rotation.y = Math.PI;
   platforms.group.add(platformTrain.group);
 
-  function update(presentation: PassengerPresentation) {
+  function update(presentation: PassengerPresentation, dt = 0) {
     const { scene, state, busPose, doorsOpen } = presentation;
+    const wasOnStreet = roadBus.group.visible;
     platforms.group.visible = scene === 'station';
     platforms.boards.forEach((board, i) => { board.visible = i === state.station; });
     bus.group.visible = scene === 'bus';
@@ -225,7 +241,26 @@ export function createPassengerScene(network: PassengerNetwork) {
     roadBus.group.visible = scene === 'street' && busPose !== null;
     streetStops.visible = scene === 'street';
     roadBus.door.position.z = presentation.busDoorsOpen ? -0.9 : 0;
+    roadBus.driverDoor.rotation.y = presentation.driverHandover < 0.32
+      ? 0.95 * Math.sin(Math.PI * presentation.driverHandover / 0.32) : 0;
+    const blink = Math.floor(state.clock / 0.42) % 2 === 0;
+    for (const [i, material] of roadBus.indicator.entries())
+      material.emissiveIntensity = blink && presentation.busSignal === (i === 0 ? -1 : 1) ? 2.1 : 0.11;
+    if (driver) {
+      driver.visible = scene === 'street' && presentation.driverExit !== null;
+      if (presentation.driverExit) {
+        const { x, z, yaw, height } = presentation.driverExit;
+        const pace = driver.visible && presentation.driverHandover > 0 ? Math.min(1.7,
+          Math.hypot(driver.position.x - x, driver.position.z - z) / Math.max(dt, 1 / 120)) : 0;
+        driver.position.set(x, height, z);
+        driver.rotation.y = yaw;
+        animateDriver?.(dt, pace);
+      }
+    }
     if (busPose) {
+      const travel = Math.hypot(busPose.x - roadBus.group.position.x, busPose.z - roadBus.group.position.z);
+      if (wasOnStreet && roadBus.group.visible && travel < 6)
+        for (const wheel of roadBus.wheels) wheel.rotation.x += travel / 0.5 * (presentation.busSpeed < 0 ? -1 : 1);
       roadBus.group.position.set(busPose.x, 0.05, busPose.z);
       roadBus.group.rotation.y = busPose.yaw;
     }

@@ -103,7 +103,11 @@ function operaRoof() {
       const fold = Math.min(1, Math.max(0, joint / 0.105))
       const section = Math.floor(tile) % tilesPerRow[row]
       const variation = 5 * Math.sin(section * 7.91 + row * 5.22)
-      const zinc = Math.round(136 + 13 * (1 - shoulder) + 14 * Math.min(1, v) + variation - 45 * (1 - fold))
+      const radius = Math.hypot(dx, dy)
+      const hub = Math.min(Math.abs(radius - .064), Math.abs(radius - .091)) < .0026
+      const serviceSeam = dx > .068 && Math.abs(dy) < .0020
+      const zinc = Math.round(153 + 11 * (1 - shoulder) + 12 * Math.min(1, v) + variation -
+        34 * (1 - fold) - (hub ? 28 : 0) - (serviceSeam ? 29 : 0))
       const p = 4 * (y * size + x)
       pixels[p] = zinc; pixels[p + 1] = zinc + 5; pixels[p + 2] = zinc + 9; pixels[p + 3] = 255
     }
@@ -124,7 +128,7 @@ function operaRoof() {
 }
 
 /** Public exterior. Local metres, with the square in the -X direction. */
-export function makeOpera(): THREE.Group {
+export function makeOpera(sheetMap?: THREE.Texture): THREE.Group {
   const parts = new Sculpture()
   const plaster = surface('Warm mineral plaster', 0xcebea2, 0.87)
   const stone = surface('Light architectural stone', 0xe1d4bc, 0.76)
@@ -225,6 +229,32 @@ export function makeOpera(): THREE.Group {
   roofline.rotateX(-Math.PI / 2)
   roofline.setIndex(Array.from({ length: roofline.getAttribute('position').count }, (_, i) => i))
   parts.add(roofline, stone, [0, 14.7, 0])
+
+  // All low roofs sample the same metric sheet pattern in theatre-local X/Z.
+  const sheets = surface('Silver sheet roofs and oxidized lower pitches', sheetMap ? 0xffffff : 0xa8a6a0, .78, .22)
+  if (sheetMap) sheets.map = sheetMap
+  function top(geo: THREE.BufferGeometry, x: number, y: number, z: number) {
+    const pos = geo.getAttribute('position'), uv = geo.getAttribute('uv')
+    for (let i=0;i<pos.count;i++) uv.setXY(i,(pos.getX(i)+x+90)/180,1-(pos.getZ(i)+z+72)/144)
+    parts.add(geo,sheets,[x,y,z])
+  }
+  const rectangle = (w:number,d:number) => new THREE.PlaneGeometry(w,d).rotateX(-Math.PI/2)
+  top(new THREE.ShapeGeometry(outline).rotateX(-Math.PI/2),0,15.363,0)
+  top(new THREE.RingGeometry(31.6,37.83,96).rotateX(-Math.PI/2),-2,18.645,0)
+  top(new THREE.RingGeometry(29.96,31.85,96).rotateX(-Math.PI/2),-2,22.805,0)
+  for(const dir of [-1,1]){
+    const pitch=rectangle(42.6,16.18)
+    const pos=pitch.getAttribute('position')
+    for(let i=0;i<pos.count;i++)pos.setY(i,.43-dir*pos.getZ(i)*.051)
+    pitch.computeVertexNormals()
+    top(pitch,-57.8,18.56,1.24+dir*8.03)
+  }
+  top(rectangle(7.93,54.7),-83.60,18.90,1.24)
+  top(rectangle(31.5,35.0),43,40.93,-1.2)
+  for(const z of [-5.6,-1.2,3.2]) {
+    parts.ring(roof,[42.4,41.56,z],1.47,1.77,1.14,12)
+    parts.ring(stone,[42.4,42.19,z],1.28,1.54,.16,12)
+  }
 
   drum(parts, finishes)
   const dome = operaRoof()

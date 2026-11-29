@@ -1,0 +1,167 @@
+{
+  "width": 1116,
+  "height": 855,
+  "poses": [
+    {
+      "id": "north-garden",
+      "x": 111.94,
+      "z": -192.33,
+      "height": 220,
+      "heading": 357.9,
+      "pitch": -90,
+      "hfov": 60,
+      "span": 158.7,
+      "markers": [
+        {
+          "label": "West diagonal outer end",
+          "world": [
+            86.2,
+            0,
+            -181.3
+          ],
+          "pixel": [
+            374,
+            498
+          ]
+        },
+        {
+          "label": "West diagonal inner end",
+          "world": [
+            119.7,
+            0,
+            -178.2
+          ],
+          "pixel": [
+            609,
+            529
+          ]
+        },
+        {
+          "label": "East diagonal outer end",
+          "world": [
+            155.1,
+            0,
+            -158.6
+          ],
+          "pixel": [
+            853,
+            677
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roof-overhead",
+      "x": 292.2,
+      "z": -153.6,
+      "height": 195,
+      "heading": 357,
+      "pitch": -90,
+      "hfov": 58,
+      "span": 201.0,
+      "markers": [
+        {
+          "label": "Dome axis",
+          "world": [
+            286.7,
+            37,
+            -154.7
+          ],
+          "pixel": [
+            669,
+            489
+          ]
+        },
+        {
+          "label": "West foyer",
+          "world": [
+            231.5,
+            19,
+            -146
+          ]
+        }
+      ],
+      "width": 1414,
+      "pixels-high": 996
+    },
+    {
+      "id": "historic-aerial",
+      "width": 825,
+      "pixels-high": 550,
+      "x": 243.05,
+      "z": -57.74,
+      "height": 39.89,
+      "heading": 294.97,
+      "pitch": -6.38,
+      "hfov": 46.32,
+      "markers": [
+        {
+          "label": "Bank south roof",
+          "world": [
+            -58.11,
+            22.5,
+            -110.7
+          ],
+          "pixel": [
+            153,
+            227
+          ]
+        },
+        {
+          "label": "Bank north corner",
+          "world": [
+            -68.97,
+            0,
+            -166.76
+          ],
+          "pixel": [
+            317,
+            283
+          ]
+        },
+        {
+          "label": "Monument terrace",
+          "world": [
+            78.25,
+            0.5,
+            -115.34
+          ],
+          "pixel": [
+            318,
+            383
+          ]
+        }
+      ]
+    },
+    {
+      "id": "opera-exit",
+      "x": 202.2,
+      "z": -140.78,
+      "height": 1.75,
+      "heading": 0,
+      "pitch": 0,
+      "hfov": 94,
+      "sweep": 90
+    },
+    {
+      "id": "museum-garden",
+      "x": -38,
+      "z": 44,
+      "height": 1.75,
+      "heading": 80,
+      "pitch": 4,
+      "hfov": 103,
+      "sweep": 90
+    },
+    {
+      "id": "pervomaysky-overhead",
+      "x": -80,
+      "z": 95,
+      "height": 260,
+      "heading": 0,
+      "pitch": -90,
+      "hfov": 60,
+      "span": 320
+    }
+  ]
+}

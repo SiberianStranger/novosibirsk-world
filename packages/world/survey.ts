@@ -7,6 +7,7 @@ export interface SurveyView {
   heading: number;
   pitch: number;
   hfov: number;
+  span?: number;
 }
 // This camera is opt-in, never writes a save and cannot move the player.
 export function readSurvey(search: URLSearchParams, bounds: Square['bounds']): SurveyView | null {
@@ -22,9 +23,10 @@ export function readSurvey(search: URLSearchParams, bounds: Square['bounds']): S
   return {
     x: field('x', bounds.minX, bounds.maxX),
     z: field('z', bounds.minZ, bounds.maxZ),
-    height: field('height', 0.3, 60),
+    height: field('height', 0.05, 1200),
     heading: field('heading', 0, 360),
-    pitch: field('pitch', -85, 85),
+    pitch: field('pitch', -90, 90),
     hfov: field('hfov', 10, 150),
+    span: search.has('span') ? field('span', 1, 2500) : undefined,
   };
 }

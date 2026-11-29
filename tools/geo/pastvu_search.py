@@ -23,11 +23,30 @@ ALIASES = {
     "theatre": ["театр", "театральный", "театр музыкальной комедии", "красный факел", "оперный театр"],
     "mayor": ["мэрия", "городская дума", "городское управление", "городской совет", "исполком"],
     "philharmonic": ["филармония", "государственная филармония", "концертный зал", "музыкальное общество"],
+    "station": ["железнодорожный вокзал", "жд вокзал", "новосибирск-главный", "станция новосибирск", "вокзальное здание"],
+    "station_area": ["вокзальная магистраль", "вокзальная площадь"],
+    "circus": ["цирк", "городской цирк", "новосибирский цирк", "здание цирка", "новосибирский государственный цирк"],
 }
 
 
 def clean(value: object) -> str:
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]*>", " ", str(value or "")))).strip()
+
+
+def contains_term(term: str, value: str) -> bool:
+    # Match at a word start while allowing Russian inflection, but reject
+    # interior fragments such as "цирк" inside "полуциркульных".
+    return re.search(r"(?<![0-9a-zа-яё])" + re.escape(term.casefold()), value.casefold()) is not None
+
+
+def evidence_excerpt(value: str, terms: list[str], width: int = 220) -> str:
+    start = next((m.start() for term in terms
+                  if (m := re.search(r"(?<![0-9a-zа-яё])" + re.escape(term.casefold()), value.casefold()))), 0)
+    if len(value) <= width:
+        return value
+    left = max(0, start - width // 3)
+    right = min(len(value), left + width)
+    return ("…" if left else "") + value[left:right] + ("…" if right < len(value) else "")
 
 
 def load_labels() -> dict[int, dict]:
@@ -63,8 +82,7 @@ def search(terms: list[str]) -> list[dict]:
         hits = []
         score = 0
         for term in terms:
-            term_lower = term.casefold()
-            matched = [name for name, value in fields.items() if term_lower in value.casefold()]
+            matched = [name for name, value in fields.items() if contains_term(term, value)]
             if matched:
                 hits.append({"term": term, "fields": matched})
                 score += max({"title": 100, "visual_subject": 85, "description": 70,
@@ -95,7 +113,7 @@ def main() -> int:
     results = search(terms)
     print(f"terms={terms!r}; matching_cards={len(results)}; showing={min(args.limit, len(results))}")
     for item in results[:max(0, args.limit)]:
-        evidence = "; ".join(f"{key}: {value[:220]}" for key, value in item["evidence"].items())
+        evidence = "; ".join(f"{key}: {evidence_excerpt(value, terms)}" for key, value in item["evidence"].items())
         print(f"CID {item['cid']} | {item['year']} | confidence={item['confidence']} | {item['title']} | score={item['score']}")
         print(f"  evidence: {evidence}")
         if item["visual_label"]:

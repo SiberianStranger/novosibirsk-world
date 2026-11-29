@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import time
@@ -18,6 +19,8 @@ WORKER = Path(__file__).with_name('pastvu_archive.py')
 LOG = PROJECT / 'local/research/pastvu-pump.jsonl'
 BATCH_REMAINING = 'batch limit reached; pending queue remains'
 BETWEEN_BATCHES_SECONDS = 25
+BATCH_TIMEOUT_SECONDS = 60
+TIMEOUT_RETRY_DELAYS_SECONDS = (30, 60, 120)
 
 
 def event(action, **details):
@@ -34,6 +37,16 @@ def report():
             'complete_coordinate_radius_exclusive_m', 'farthest_saved_m', 'archive_bytes_before_report_update')}
 
 
+def checkpoint():
+    uri = (ARCHIVE / 'manifest.sqlite').as_uri() + '?mode=ro'
+    connection = sqlite3.connect(uri, uri=True, timeout=5)
+    try:
+        counts = dict(connection.execute('SELECT state, COUNT(*) FROM asset GROUP BY state'))
+    finally:
+        connection.close()
+    return {'saved': counts.get('ok', 0), 'pending': counts.get('pending', 0)}
+
+
 def pump(args, owners):
     import _winapi
 
@@ -42,6 +55,7 @@ def pump(args, owners):
 
     completed = 0
     backoff = 10
+    consecutive_timeouts = 0
     env = dict(os.environ)
     deps = str(PROJECT / 'local/research/pastvu-deps')
     env['PYTHONPATH'] = os.pathsep.join(filter(None, (deps, env.get('PYTHONPATH'))))
@@ -58,10 +72,11 @@ def pump(args, owners):
             time.sleep(min(0.5, max(0, deadline - time.monotonic())))
 
     event('started', batch_count=args.batch_count, max_batches=args.max_batches, cap_mib=128,
-          worker_timeout_seconds=60, between_batches_seconds=BETWEEN_BATCHES_SECONDS)
+          worker_timeout_seconds=BATCH_TIMEOUT_SECONDS, between_batches_seconds=BETWEEN_BATCHES_SECONDS,
+          timeout_retry_delays_seconds=TIMEOUT_RETRY_DELAYS_SECONDS)
     while keep_running():
         child = subprocess.Popen(argv, cwd=PROJECT, env=env)
-        deadline = time.monotonic() + 60
+        deadline = time.monotonic() + BATCH_TIMEOUT_SECONDS
         try:
             while child.poll() is None and owner_alive() and time.monotonic() < deadline:
                 time.sleep(0.25)
@@ -70,27 +85,42 @@ def pump(args, owners):
             if still_running:
                 child.terminate()
                 child.wait(timeout=5)
-        if still_running:
-            action = 'batch_timeout' if owner_alive() else 'owner_exited'
-            event(action, guard=child.pid)
-            return 2 if action == 'batch_timeout' else 0
         if not owner_alive():
             event('owner_exited', guard=child.pid)
             return 0
+        if still_running:
+            if (ARCHIVE / '.stop').exists():
+                event('operator_stop', guard=child.pid)
+                return 0
+            try:
+                saved = checkpoint()
+            except sqlite3.Error as exc:
+                event('checkpoint_failed', guard=child.pid, error=str(exc))
+                return 2
+            if consecutive_timeouts == len(TIMEOUT_RETRY_DELAYS_SECONDS):
+                event('batch_timeout_limit', guard=child.pid, **saved)
+                return 2
+            delay = TIMEOUT_RETRY_DELAYS_SECONDS[consecutive_timeouts]
+            consecutive_timeouts += 1
+            event('batch_timeout_retry', guard=child.pid, delay_seconds=delay,
+                  consecutive_timeouts=consecutive_timeouts, **saved)
+            pause(delay)
+            continue
         if child.returncode == 75:
             event('guard_deferred', guard=child.pid, delay_seconds=backoff)
             pause(backoff)
             backoff = min(backoff + 10, 30)
             continue
-        summary = report()
         if child.returncode != 0:
             if (ARCHIVE / '.stop').exists():
-                event('operator_stop', guard=child.pid, **summary)
+                event('operator_stop', guard=child.pid)
                 return 0
             event('worker_stopped', guard=child.pid, exit_code=child.returncode,
-                  **(summary if child.returncode == 2 else {}))
+                  **(report() if child.returncode == 2 else {}))
             return child.returncode
+        summary = report()
         completed += 1
+        consecutive_timeouts = 0
         event('batch_finished', batches=completed, guard=child.pid, **summary)
         if summary['reason'] != BATCH_REMAINING:
             return 0

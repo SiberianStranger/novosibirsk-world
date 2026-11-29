@@ -40,6 +40,9 @@ export const strings = {
     doorsClosed: 'Двери закрыты',
     stopRequested: 'Остановка запрошена',
     passengerActions: {
+      'drive-bus': 'Сесть за руль автобуса',
+      'exit-bus': 'Выйти из автобуса',
+      'cannot-exit-bus': 'Остановитесь у свободного тротуара',
       'enter-metro': 'Войти в метро',
       'exit-street': 'Выйти на улицу',
       wait: 'До прибытия',
@@ -125,6 +128,9 @@ export const strings = {
     doorsClosed: 'Doors closed',
     stopRequested: 'Stop requested',
     passengerActions: {
+      'drive-bus': 'Take the driver’s seat',
+      'exit-bus': 'Leave the bus',
+      'cannot-exit-bus': 'Stop alongside a clear pavement',
       'enter-metro': 'Enter the metro',
       'exit-street': 'Exit to the street',
       wait: 'Arrives in',

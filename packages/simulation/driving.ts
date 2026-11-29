@@ -10,6 +10,8 @@ export interface DrivePoint { x: number; z: number }
 export interface DrivePose extends DrivePoint { yaw: number }
 export interface DrivingObstacle extends DrivePoint {
   radius: number;
+  /** Ambient car slot, shared by its discs and rendered instance. */
+  trafficIndex?: number;
   /** Extra following clearance for ambient drivers approaching this moving body. */
   yieldMargin?: number;
 }
@@ -273,7 +275,9 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
   const speedLookahead = [0, 5, 12, 22];
   const parkedFootprints = parked.flatMap(vehicleFootprint);
   const cars = seeds.map((seed) => ({ ...seed, speed: 0, returnAt: 0, active: true, ...seed.path.at(seed.distance) }));
-  const footprints = cars.map(vehicleFootprint);
+  const trafficFootprint = (pose: DrivePose, trafficIndex: number) =>
+    vehicleFootprint(pose).map(disc => ({ ...disc, trafficIndex }));
+  const footprints = cars.map(trafficFootprint);
   const stopLine = (crossing: TrafficCrossing) => crossing.stop ?? crossing.distance - 5;
   let elapsed = 0;
   let remainder = 0;
@@ -286,7 +290,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
       for (let offset = 5; offset < car.path.length; offset += 5) {
         const distance = (car.distance + offset) % car.path.length;
         const pose = car.path.at(distance);
-        const footprint = vehicleFootprint(pose);
+        const footprint = trafficFootprint(pose, index);
         if (footprint.some((disc) => other.some((obstacle) => overlaps(disc, obstacle)))) continue;
         Object.assign(car, pose, { distance, speed: 0 });
         footprints[index] = footprint;
@@ -343,7 +347,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         if (!car.active) {
           if (isClear(origin) && isClear(path.at(Math.min(4, path.length)))) {
             Object.assign(car, origin, { distance: 0, active: true });
-            footprints[index] = vehicleFootprint(car);
+            footprints[index] = trafficFootprint(car, index);
           }
           return;
         }
@@ -394,7 +398,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
           return;
         }
         Object.assign(car, pose, { distance: nextDistance, speed });
-        footprints[index] = vehicleFootprint(pose);
+        footprints[index] = trafficFootprint(pose, index);
       });
     }
   }
