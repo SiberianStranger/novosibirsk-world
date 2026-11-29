@@ -219,7 +219,8 @@ def cell_file(ix, iz):
 
 def playable_cells():
     return tuple(sorted({*cell_indexes(CENTRAL_BOUNDS), *cell_indexes((1280,256,1792,768)),
-                         *cell_indexes((256,768,1792,3072)), *cell_indexes((-1024,-4096,768,-1792))}))
+                         *cell_indexes((256,768,1792,3072)), *cell_indexes((-256,768,256,1536)),
+                         *cell_indexes((-1024,-4096,768,-1792))}))
 
 
 def polygon_contains(p, ring):

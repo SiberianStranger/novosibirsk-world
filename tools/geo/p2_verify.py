@@ -27,7 +27,7 @@ def verify():
     assert world["origin"]==p1["origin"] and world["crs"]==p1["crs"]
     records={row["id"]:row for row in world["cells"]}
     assert world["bounds"]==box_record(BOUNDS)
-    assert len(world["cells"])==len(records)==241
+    assert len(world["cells"])==len(records)==247
     assert set(records)=={cell_id(index) for index in playable_cells()}
     mx,mz=world["landmarks"]["monument"]["position"]
     assert all(contains(world["bounds"],p) for p in ((mx-250,mz),(mx+250,mz),(mx,mz-250),(mx,mz+250)))
@@ -81,6 +81,12 @@ def verify():
         if a!=edge["rightLanePoints"][0]:
             q=edge["rightLanePoints"][0]
             assert (b[0]-a[0])*(q[1]-a[1])-(b[1]-a[1])*(q[0]-a[0])>0
+    krasny = [edges[f"264491952/{index}/1"] for index in range(16,26)]
+    krasny.extend(edges[f"130618745/{index}/1"] for index in range(2))
+    assert all(a["to"]==b["from"] for a,b in pairwise(krasny))
+    assert cell_at(krasny[0]["points"][0])==(0,2) and cell_at(krasny[-1]["points"][-1])==(1,5)
+    for identifier,peer,kind in (("way/264491952","c0_2","road"),("way/414666600","c0_2","path")):
+        assert any(p["wayId"]==identifier and p["peer"]==peer and p["kind"]==kind for p in cells["c0_3"]["portals"])
     restrictions=defaultdict(list)
     for row in drive["restrictions"]:
         restrictions[row["via"],row["from"]].append(row)
