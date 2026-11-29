@@ -23,6 +23,7 @@ import { strings } from './strings';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('world'),
   file = $<HTMLInputElement>('file');
+const labEnabled = new URLSearchParams(location.search).has('lab');
 type Phase = 'loading' | 'title' | 'walk' | 'pause' | 'error';
 let phase: Phase = 'loading',
   overlay: 'atlas' | 'credits' | null = null;
@@ -54,6 +55,7 @@ const t = () => strings[locale],
   audio = new StreetAudio(renderAudioUi),
   keys = new Set<string>();
 let city: ReturnType<typeof createCitySession>, actor: Walker, view: Awaited<ReturnType<typeof createSquare>> | undefined;
+let labRestoredDriving: SaveSnapshot['driving'];
 let districtDestinations: DistrictDestination[] = [];
 let cached: SaveSnapshot | null = null,
   pending: SaveSnapshot | null = null,
@@ -495,6 +497,7 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
   if (view) {
     city.restore(prepared, actor, view);
     view.resetCamera();
+    if (labEnabled) labRestoredDriving = city.driving();
   }
   cached = s;
   groundAt = -1;
@@ -967,13 +970,14 @@ async function boot() {
     renderUi();
     requestAnimationFrame(frame);
     // Read-only observations are available only for the explicit QA launch.
-    if (new URL(location.href).searchParams.has('lab')) {
+    if (labEnabled) {
       Object.defineProperty(window, 'nskProbe', {
         value: () => ({
           phase, overlay, locale, ...actor, ...view?.stats(), selected,
           jumpHeight: jumpHeight(actor), speed: lastSpeed, atlasZoom, minimapZoom, mapTransparency,
           cameraPosition: view?.camera.position.toArray(),
           driving: city.driving(), vehicleTelemetry: city.drivingTelemetry(),
+          restoredDriving: labRestoredDriving,
           passenger: city.passenger(), grid: city.activity(actor).grid,
         }),
         configurable: true,

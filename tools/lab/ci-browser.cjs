@@ -546,7 +546,11 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   // Import the actual exported car checkpoint into a profile with no local slot.
   await reset();
   await importFile(occupied.filename);
-  assert.deepEqual((await probe()).driving, occupied.snapshot.driving);
+  const restored = await probe();
+  assert.deepEqual(restored.restoredDriving, occupied.snapshot.driving);
+  const { dynamics: liveDynamics, ...livePose } = restored.driving;
+  const { dynamics: savedDynamics, ...savedPose } = occupied.snapshot.driving;
+  assert.deepEqual(livePose, savedPose);
   await key('KeyE', 'e', 69);
   await waitFor('starter car vacated after E', async () => !(await probe()).driving.occupied);
   assert.ok(separation(await probe(), (await probe()).driving) > 1.0);
