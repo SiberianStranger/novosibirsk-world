@@ -234,6 +234,8 @@ async function main() {
       return { filename, snapshot: JSON.parse(await fs.readFile(filename, 'utf8')) };
     }
     async function selectFile(filename) {
+      // Match the load button's reset so taking the same file again fires change.
+      await evaluate("document.querySelector('#file').value = ''");
       const { root } = await send('DOM.getDocument');
       const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#file' });
       await send('DOM.setFileInputFiles', { nodeId, files: [filename] });
