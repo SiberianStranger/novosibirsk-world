@@ -10,7 +10,7 @@ const { browserAudio, installAudioProbe } = require('./browser-audio.cjs');
 const basename = '/novosibirsk-world/play/';
 const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
-assert.ok(['walking', 'p2', 'p3', 'metro'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['walking', 'p2', 'p3', 'metro', 'survey'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -253,6 +253,11 @@ async function main() {
     }
     const position = ({ x, z, yaw, locale }) => ({ x, z, yaw, locale });
 
+    if (scenario === 'survey') {
+      await checkSurvey(send, evaluate, url);
+      assert.deepEqual(issues, []);
+      return;
+    }
     const target = scenario === 'walking' ? url : url + '?lab=1';
     if (scenario === 'p2') await send('Page.addScriptToEvaluateOnNewDocument', {
       source: `(${installAudioProbe.toString()})();`,
@@ -361,22 +366,6 @@ async function main() {
     }
     assert.deepEqual(issues, []);
     console.log('Passed normal launch, walking, map, pause, file export, autosave, rejected input, and clean import');
-    await send('Page.navigate',{url:url+'?survey=1&x=112&z=-192.33&height=220&heading=358&pitch=-90&hfov=60&span=158.7'});
-    await waitFor('survey surface',()=>evaluate("document.documentElement.dataset.survey==='ready'", 60000), 60000);
-    const surveyFrames=new Set();
-    for(const pose of [
-      {x:112,z:-192.33,height:220,heading:358,pitch:-90,hfov:60,span:158.7},
-      {x:292.2,z:-153.6,height:195,heading:357,pitch:-90,hfov:58,span:201},
-      {x:202.2,z:-140.78,height:1.75,heading:270,pitch:0,hfov:94},
-    ]){
-      await evaluate('window.nskSetSurveyPose('+JSON.stringify(pose)+')');
-      const frame=await send('Page.captureScreenshot',{format:'png'});
-      assert.ok(frame.data.length>5000,'Empty survey frame');
-      surveyFrames.add(require('node:crypto').createHash('sha256').update(frame.data,'base64').digest('hex'));
-    }
-    assert.equal(surveyFrames.size,3,'Moving the survey camera must change the rendered frame');
-    assert.deepEqual(issues,[]);
-    console.log('Rendered three distinct survey views in one WebGL scene');
   } catch (error) {
     if (issues.length) console.error('Game errors:', issues);
     if (diagnostics) console.error(diagnostics);
@@ -386,6 +375,24 @@ async function main() {
     browser.kill();
     server.close();
   }
+}
+
+async function checkSurvey(send, evaluate, url) {
+  await send('Page.navigate', { url: url + '?survey=1&x=112&z=-192.33&height=220&heading=358&pitch=-90&hfov=60&span=158.7' });
+  await waitFor('survey surface', () => evaluate("document.documentElement?.dataset.survey === 'ready'", 60000), 60000);
+  const surveyFrames = new Set();
+  for (const pose of [
+    { x:112, z:-192.33, height:220, heading:358, pitch:-90, hfov:60, span:158.7 },
+    { x:292.2, z:-153.6, height:195, heading:357, pitch:-90, hfov:58, span:201 },
+    { x:202.2, z:-140.78, height:1.75, heading:270, pitch:0, hfov:94 },
+  ]) {
+    await evaluate('window.nskSetSurveyPose(' + JSON.stringify(pose) + ')', 60000);
+    const frame = await send('Page.captureScreenshot', { format: 'png' }, 60000);
+    assert.ok(frame.data.length > 5000, 'Empty survey frame');
+    surveyFrames.add(require('node:crypto').createHash('sha256').update(frame.data, 'base64').digest('hex'));
+  }
+  assert.equal(surveyFrames.size, 3, 'Moving the survey camera must change the rendered frame');
+  console.log('Rendered three distinct survey views in one WebGL scene');
 }
 
 async function checkControls({ evaluate, key, holdKey, mouse, menu, initial: spawn }) {
