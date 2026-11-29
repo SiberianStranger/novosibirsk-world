@@ -1,14 +1,16 @@
 # Changelog
 
-## 0.3.0 — In development
+## 0.3.0 — Downtown streets and vehicle handling
 
-The development map covers 3.54 km² across 54 downtown cells. It extends the playable streets toward Kamenskaya Street and connects Exit 6 of Krasny Prospekt to the main map. The City Trading House has a dedicated model with photo-derived facade and metro entrance textures. [Map provenance](data/derived/p2-world.md) · [City Trading House asset notes](assets/source/trade-house.md).
+Released November 29, 2026. [Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows release](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.3.0).
+
+The map covers 3.54 km² across 54 downtown cells. It extends the playable streets toward Kamenskaya Street and connects Exit 6 of Krasny Prospekt to the main map. The City Trading House has a dedicated model with photo-derived facade and metro entrance textures. [Map provenance](data/derived/p2-world.md) · [City Trading House asset notes](assets/source/trade-house.md).
 
 The playable character now uses the mature pedestrian model with dedicated run, sprint, jump, and landing animations. Movement adds gradual acceleration and a recoverable sprint, and saves can restore horizontal momentum while airborne. Street audio distinguishes footsteps on pavement, grass, and asphalt, and adds vehicle sounds tied to engine load, shifting, braking, tire slip, and impacts.
 
-Traffic follows four through routes, keeps speed-dependent separation, and checks the road ahead before entering an intersection. Vehicle and pedestrian simulations share the same tick. Regression checks cover movement and save restoration, both driving loops, and traffic passing the chapel after a blockage clears. [Traffic analysis](docs/research/center-traffic.md) · [Release acceptance criteria](ROADMAP.md#acceptance-criteria-for-030).
+Traffic follows four through routes across six lanes. Drivers maintain speed-dependent separation and check the junction exit before entering. Pedestrians wait for a compatible signal at two mapped crossings. Regression checks cover movement and save restoration, both driving loops, and traffic passing the chapel after a blockage clears. [Traffic analysis](docs/research/center-traffic.md) · [Release acceptance criteria](ROADMAP.md#acceptance-criteria-for-030).
 
-Vehicle handling adapts Jolt Physics wheel slip, tire impulses, automatic shifting, clutch timing, and torque-curve lookup for the game’s two-dimensional driving simulation. [Source and license](ATTRIBUTION.md).
+Vehicle handling uses adapted Jolt Physics calculations for wheel slip, tire impulses, automatic shifting, clutch timing, and engine torque. The model follows suspension travel, and the camera eases through turns, braking, and reverse. Shift activates the handbrake. [Vehicle research](docs/research/car-dynamics.md) · [Source and license](ATTRIBUTION.md).
 
 ## 0.2.1 — Language persistence
 

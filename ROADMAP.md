@@ -1,12 +1,12 @@
 # Siberian Kino roadmap
 
-Version 0.2.1 covers a 1,024 × 1,024 m central district and a separate area around Exit 6 of Krasny Prospekt metro station. Both initial passenger routes operate in one direction. The full game is planned at 1:1 scale with a wider territory and a four-season cycle.
+Version 0.3.0 covers 3.54 km² of downtown and includes Exit 6 of Krasny Prospekt metro station in the continuous map. Both initial passenger routes operate in one direction. The full game is planned at 1:1 scale with a wider territory and a four-season cycle.
 
 | Stage | Available today | Further work and verification |
 | --- | --- | --- |
 | P0. Foundation and specification | Fourteen chapters, a catalog of 100 landmarks, data sources, and acceptance criteria | Revisit the decisions and verification plan whenever scope changes |
 | P1. Lenin Square | Start at the monument, walk to the Opera House and the metro, switch between two languages, and transfer saves between clients | Continue measuring geometry and checking street-level views on a target laptop |
-| P2. City blocks | Sixteen cells, a drivable car with boarding and exit, visible traffic, and traffic signals | Two complete road loops passed in simulation. A browser test crosses a cell boundary. Extend measurements to more integrated GPUs |
+| P2. City blocks | Fifty-four cells, a drivable car with boarding and exit, six traveled lanes, and traffic signals | Two complete road loops passed in simulation. A browser test crosses cell boundaries. Extend measurements to more integrated GPUs |
 | P3. First passenger journeys | Bus No. 8 from the Lenin House to the Mayakovsky Cinema, and the metro from Lenin Square to Krasny Prospekt with a street exit | Refine interiors, timetables, and return services. Transferring a save mid-journey was checked in Chromium for both journeys |
 | P4. Metropolitan corridors | Planned geographic expansion | Connect the central district to Tolmachevo, Krasnoobsk, Akademgorodok, Berdsk, Koltsovo, Pashino, and the northern bypass. Check route continuity and the cost per square kilometer |
 | P5. Full territory and annual cycle | Planned | Verify the agreed territory and both shores of the reservoir, 100 models, all confirmed passenger options, and the transition through all four seasons |
@@ -14,7 +14,7 @@ Version 0.2.1 covers a 1,024 × 1,024 m central district and a separate area aro
 
 ## Acceptance criteria for 0.3.0
 
-The development map expands downtown to 54 cells covering 3.54 km² and connects the metro exit to the continuous street surface. The checks below cover the new extent, updated art, and player and vehicle behavior.
+The current map covers 54 downtown cells and connects the metro exit to the continuous street surface. The checks below cover the new extent, updated art, and player and vehicle behavior.
 
 | Area | Verification |
 | --- | --- |

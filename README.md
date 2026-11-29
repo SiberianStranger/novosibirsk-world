@@ -1,13 +1,13 @@
 # Novosibirsk 1:1 — Siberian Kino
 
-[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Download for Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.2.1)
+[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Download for Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.3.0)
 
-Siberian Kino is a third-person city game set in Novosibirsk. You start at the monument on Lenin Square. Walk, run, or drive through a 1,024 × 1,024 m district built at 1:1 scale. The map shows parking, bus stops, and metro entrances. Ride bus No. 8 from the Lenin House to the Mayakovsky Cinema, or take the metro from Lenin Square to Krasny Prospekt and emerge onto a separate street area at Exit 6.
+Siberian Kino is a third-person city game set in Novosibirsk. You start at the monument on Lenin Square. Walk, run, or drive through 3.54 km² of downtown at 1:1 scale. The map shows parking, bus stops, and metro entrances. Ride bus No. 8 from the Lenin House to the Mayakovsky Cinema, or take the metro from Lenin Square to Krasny Prospekt and return to the continuous street map at Exit 6.
 
 | Control | Action |
 | --- | --- |
 | WASD | Move or drive |
-| Shift | Run |
+| Shift | Run or use the handbrake while driving |
 | R | Sprint briefly |
 | Space | Jump or brake while driving |
 | Mouse wheel | Adjust camera distance or map zoom |
@@ -15,7 +15,7 @@ Siberian Kino is a third-person city game set in Novosibirsk. You start at the m
 | M | Open the map |
 | Esc | Pause, download a save, or restore a save from a file |
 
-The game offers Russian and English. Version 0.2.1 is the current Windows release and remembers your language preference. Version 0.3.0 is in development. The [roadmap](ROADMAP.md) tracks district expansion and the four-season cycle, and the [changelog](CHANGELOG.md) records shipped changes.
+Version 0.3.0 is available in Russian and English. The Windows ZIP includes WebView2 and can run offline after extraction. The [roadmap](ROADMAP.md) tracks district expansion and the four-season cycle. The [changelog](CHANGELOG.md) records shipped changes.
 
 ## Run locally
 

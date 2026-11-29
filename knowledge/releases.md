@@ -1,9 +1,10 @@
-# История Windows-сборок
+# Windows release ledger
 
-Каждая опубликованная версия получает собственный неизменяемый тег, ZIP и SHA-256. Новые сборки не перезаписывают ранее сохранённые пакеты.
+Each published version has its own immutable source tag, ZIP and SHA-256.
 
-| Версия | Архив | Состояние |
+| Version | ZIP and SHA-256 | Status |
 | --- | --- | --- |
-| P1, 28 ноября | Siberian-Kino-p1-windows-x64.zip, 490 702 624 байта, SHA-256 07841f779ba1dc843df2faae6a10328fc9b65b52a9d11a392a025b1cb6c716ed | Оригинальная тестовая сборка сохранена на машине владельца в local/desktop/releases/Siberian-Kino-p1-07841f77-windows-x64.zip. Это та версия, на которой получен первый отзыв. |
-| v0.2.0 | [Исходники](https://github.com/SiberianStranger/novosibirsk-world/tree/v0.2.0) | Первая публикация кварталов в браузере. Проверка языка при перезагрузке прервала выпуск для Windows. |
-| v0.2.1 | [Страница выпуска](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.2.1) | Исправление языка и повторная проверка Windows ZIP. |
+| P1, November 28 | `Siberian-Kino-p1-windows-x64.zip`, 490,702,624 bytes, `07841f779ba1dc843df2faae6a10328fc9b65b52a9d11a392a025b1cb6c716ed` | Original playtest build. The owner retains a local copy under `local/desktop/releases`. |
+| v0.2.0 | [Source tag](https://github.com/SiberianStranger/novosibirsk-world/tree/v0.2.0) | Browser release. The Windows draft was superseded by v0.2.1. |
+| v0.2.1 | [Windows ZIP](https://github.com/SiberianStranger/novosibirsk-world/releases/download/v0.2.1/Siberian-Kino-v0.2.1-windows-x64.zip), 492,077,918 bytes, `f6fc896ccb7f215ef9ede1907ffba70b36f0a4bda26554ca3a5a2a5faff1cf1a` | Published November 29, 2026. [Release and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.2.1). |
+| v0.3.0 | [Windows ZIP](https://github.com/SiberianStranger/novosibirsk-world/releases/download/v0.3.0/Siberian-Kino-v0.3.0-windows-x64.zip), 492,823,725 bytes, `3e547f0e57b363104af171f0b1cd2218a87badb0c44dffbe8a351da95f5eadd0` | Published November 29, 2026. [Release and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.3.0) · [Windows startup verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46273637978). |
