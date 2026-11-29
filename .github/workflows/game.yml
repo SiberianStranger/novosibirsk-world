@@ -23,6 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -38,7 +39,7 @@ jobs:
       - name: Verify built files and create commit manifest
         run: |
           mkdir "$RUNNER_TEMP/tested-web"
-          node tools/lab/ci-web-files.cjs capture docs/play "$RUNNER_TEMP/tested-web/web-manifest.json"
+          GITHUB_SHA="$(git rev-parse HEAD)" node tools/lab/ci-web-files.cjs capture docs/play "$RUNNER_TEMP/tested-web/web-manifest.json"
       - name: Play the built game over HTTP
         run: node tools/lab/ci-browser.cjs docs/play
       - name: Drive across a streamed P2 cell
@@ -78,6 +79,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.sha }}
           persist-credentials: false
       - name: Require a draft release and a tag at the checked commit
         env:
@@ -90,7 +92,7 @@ jobs:
           $rows = @(git ls-remote --exit-code origin $ref "$ref^{}")
           if ($LASTEXITCODE -ne 0) { throw 'Release tag was not found.' }
           $commit = ($rows[-1] -split "\s+")[0]
-          if ($commit -cne $env:GITHUB_SHA) { throw 'Release tag points at a different commit.' }
+          if ($commit -cne (git rev-parse HEAD)) { throw 'Release tag points at a different commit.' }
           $draft = gh release view $env:RELEASE_TAG --json isDraft --jq '.isDraft'
           if ($LASTEXITCODE -ne 0 -or $draft -cne 'true') { throw 'Create a draft release for this tag.' }
       - uses: actions/setup-node@v6
@@ -106,6 +108,7 @@ jobs:
           path: ${{ runner.temp }}/portable-input
       - name: Package and verify the tested web files
         run: |
+          $env:GITHUB_SHA = git rev-parse HEAD
           $inputPath = Join-Path $env:RUNNER_TEMP 'portable-input'
           $manifest = Join-Path $inputPath 'web-manifest.json'
           $web = Join-Path $inputPath 'play'
@@ -132,18 +135,25 @@ jobs:
           if ($webEntry -cne '/index.html') { throw 'Unexpected portable web entry.' }
           node tools/lab/ci-web-files.cjs verify $content $manifest
           if ($LASTEXITCODE -ne 0) { throw 'Portable ZIP differs from the tested web artifact.' }
+      - name: Load the desktop test driver from the workflow revision
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: qa-driver
+          sparse-checkout: tools/lab
+          persist-credentials: false
       - name: Run the portable Windows game offline
         timeout-minutes: 5
         run: |
           $archive = "local/desktop/Siberian-Kino-$env:RELEASE_TAG-windows-x64.zip"
-          ./tools/lab/ci-desktop.ps1 -Archive $archive
+          ./qa-driver/tools/lab/ci-desktop.ps1 -Archive $archive
       - name: Attach verified ZIP and SHA-256 to draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ref = "refs/tags/$env:RELEASE_TAG"
           $rows = @(git ls-remote --exit-code origin $ref "$ref^{}")
-          if ($LASTEXITCODE -ne 0 -or ($rows[-1] -split "\s+")[0] -cne $env:GITHUB_SHA) {
+          if ($LASTEXITCODE -ne 0 -or ($rows[-1] -split "\s+")[0] -cne (git rev-parse HEAD)) {
             throw 'Release tag changed during the build.'
           }
           $release = gh release view $env:RELEASE_TAG --json isDraft,assets | ConvertFrom-Json

@@ -21,13 +21,20 @@ async function waitFor(label, condition) {
 
 try {
   const target = await waitFor('the packaged WebView2 game', async () => {
-    const pages = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1500) })
-      .then((response) => response.json()).catch(() => []);
-    lastObservation = pages.map((page) => page.url);
-    return pages.find((page) => page.type === 'page' && page.url === `${origin}/index.html`);
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1500) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const pages = await response.json();
+      lastObservation = pages.map(({ type, url }) => ({ type, url }));
+      return pages.find((page) => page.url === `${origin}/index.html` && page.webSocketDebuggerUrl);
+    } catch (error) {
+      lastObservation = { endpoint: port, error: String(error), cause: String(error.cause) };
+    }
   });
   const debuggerUrl = new URL(target.webSocketDebuggerUrl);
-  assert.equal(debuggerUrl.origin, `ws://127.0.0.1:${port}`);
+  assert.equal(debuggerUrl.protocol, 'ws:');
+  assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(debuggerUrl.hostname));
+  assert.equal(debuggerUrl.port, port);
   socket = new WebSocket(debuggerUrl);
   await new Promise((resolve, reject) => {
     socket.addEventListener('open', resolve, { once: true });
@@ -84,7 +91,7 @@ try {
   await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await waitFor('pause with a visible save button', () => evaluate(`window.nskProbe().phase === 'pause' && !document.querySelector('#save').hidden`));
 
-  const worldSource = await readFile(new URL('../../packages/world/area.ts', import.meta.url), 'utf8');
+  const worldSource = await readFile(join(process.cwd(), 'packages/world/area.ts'), 'utf8');
   const worldRelease = worldSource.match(/export const WORLD_RELEASE = '([^']+)'/)?.[1];
   assert.ok(worldRelease, 'Could not find the checked-out world release');
   const fixture = join(work, 'desktop-check.nsk-save.json');
