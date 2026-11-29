@@ -1,5 +1,9 @@
 # Release handoff
 
+## Regional map candidate
+
+The isolated `map/metro-region` branch generates the metropolitan and Ob reservoir geometry while retaining the released P2/P3 assets. The full local result is in `C:/!Claude/NovosibirskRegion/local/region/world`. It contains 1,300 tiles with 4,542.786 km² of coverage. Its manifest SHA-256 is `0250b745860865efdd447e04351ccb77f9f870673e065203b95da4fd375a27db`. The verifier completed for every tile, all 100 northern bypass source ways and the legacy city grid. The terrain inventory contains all regional geometry tile addresses. The client can use the manifest to load package neighborhoods around the current position. Browser and Windows driving acceptance use the normal client after regional runtime integration. The separate 2GIS checks retain their local source files. [Regional source and verification](../../docs/research/region-map.md)
+
 ## Published 0.4.1
 
 Source tag `v0.4.1` resolves to `ee09632fa07c6a2b994717c18e8cc0675f8e1aa5`. The map covers 259 connected cells and 16.97 km². The new connector completes the Krasny Prospekt route from the centre past Alexander Nevsky Cathedral and adds the parallel Fabrichnaya Street approach past the river port to Gorodskoye Nachalo Park. GitHub passed the map check, all 80 unit tests, both complete GIS circuits and six Chromium scenarios. The checks cover reciprocal collisions, repeated bus and car departures, two crosswalks, stairs, a bonnet jump and file restore, road and footstep audio, high-speed atlas movement, survey pixels, and loading from a cold or warm browser with recovery from a failed request. [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46313036546).

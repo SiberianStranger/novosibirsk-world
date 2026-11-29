@@ -9,7 +9,7 @@ import json
 import math
 from pathlib import Path
 
-from p2_import import ORIGIN, box_record
+from p2_import import ORIGIN, box_record, point_segment_distance
 
 LAYERS = ("buildings", "surfaces", "roads", "paths", "points", "rail")
 
@@ -41,6 +41,7 @@ def verify(world, legacy_path):
     linked_sides, total = {}, Counter()
     bypass_ways = set(coverage["northBypass"]["sourceWayIds"])
     delivered_bypass = set()
+    located_anchors = {anchor["tileId"]: anchor for anchor in manifest["anchors"] if "osmId" in anchor}
     for identifier, row in tiles.items():
         ix, iz = row["ix"], row["iz"]
         assert identifier == f"r{ix}_{iz}" and row["url"] == f"tiles/{identifier}.json"
@@ -76,6 +77,10 @@ def verify(world, legacy_path):
                         assert item["height"] > item["baseHeight"] >= 0 and item["heightSource"]
                 else:
                     assert contains(row["bounds"], item["position"]) and point_ok(item["position"])
+        if anchor := located_anchors.get(identifier):
+            candidates = [way for way in tile["roads"] if way["osmId"] == anchor["osmId"]]
+            assert candidates and min(point_segment_distance(anchor["position"], a, b) for way in candidates
+                                      for a, b in zip(way["points"], way["points"][1:])) < 0.1, anchor["id"]
     seam_count = Counter()
     for (ix, iz, jx, jz), side in linked_sides.items():
         if (ix, iz) not in grid or (jx, jz) not in grid:

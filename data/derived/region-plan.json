@@ -22,7 +22,7 @@
     {"id":"ob","name":"Ob","lonLat":[82.716,54.994]},
     {"id":"tolmachevo","name":"Tolmachevo Airport","lonLat":[82.666,55.009]},
     {"id":"bypass-west","name":"Northern bypass west approach at Prokudskoye","lonLat":[82.4595,55.0100]},
-    {"id":"bypass-ob","name":"Northern bypass Ob crossing","lonLat":[82.764,55.13]},
+    {"id":"bypass-ob","name":"Northern bypass Ob crossing","lonLat":[82.877691,55.1875737],"osmId":"way/26446929"},
     {"id":"bypass-east","name":"Northern bypass east approach at Sokur","lonLat":[83.3183,55.2092]},
     {"id":"pashino","name":"Pashino","lonLat":[83.077,55.165]},
     {"id":"kolyvan","name":"Kolyvan","lonLat":[82.738,55.305]},
