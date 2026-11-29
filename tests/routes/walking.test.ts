@@ -427,13 +427,13 @@ test("both map arrows follow body yaw and remain anchored during zoom", () => {
   }
 });
 
-test("city restore preserves transit saves and the surface extends across its former north edge", async () => {
+test("city restore preserves transit saves and crosses former district edges", async () => {
   const root = new URL("file:///siberian-kino/world/");
   const read = (path: string) => readFileSync("apps/web/public/world/" + path, "utf8");
   const district = await loadStreamedSquare(new URL("p2/manifest.json", root), {
     fetch: async (input) => new Response(read(new URL(String(input)).pathname.slice(root.pathname.length))),
   });
-  assert.equal(district.metrics.fetchedCells, 247);
+  assert.equal(district.metrics.fetchedCells, 259);
   assert.equal(district.metrics.fetchedPackages, 62);
   assert.ok(district.metrics.peakInFlight <= 4);
   const { starterCar, edges } = JSON.parse(read("p2/driving.json")) as {
@@ -484,7 +484,10 @@ test("city restore preserves transit saves and the surface extends across its fo
   assert.equal(city.activity(actor).grid.center, "c-1_-5");
 
   const destinations = district.manifest.destinations!;
-  assert.deepEqual(destinations.map(place => place.id), ["station", "circus", "market", "aura", "river-station", "embankment", "gagarinskaya", "kalinina"]);
+  assert.deepEqual(destinations.map(place => place.id), [
+    "station", "circus", "market", "aura", "river-station", "embankment", "gagarinskaya", "kalinina",
+    "nevsky-cathedral", "gorodskoye-nachalo",
+  ]);
   for (const place of destinations) {
     const [x, z] = place.position;
     const pose = parseSave(exportSave({ ...initial, x, z }));
@@ -520,6 +523,7 @@ test("city restore preserves transit saves and the surface extends across its fo
     ["252715809/0/1", 1, 761, (p: Walker) => p.z >= 770, "c3_3"],
     ["264491952/17/1", 1, 764, (p: Walker) => p.z >= 782, "c0_3"],
     ["130618745/1/1", 1, 1269, (p: Walker) => p.z >= 1292, "c1_5"],
+    ["94933023/7/1", 1, 766, (p: Walker) => p.z >= 785, "c-4_3"],
     ["157842837/5/1", 1, -1785, (p: Walker) => p.z <= -1794, "c-2_-8"],
   ] as const) {
     const [a, b] = edges.find(edge => edge.id === edgeId)!.rightLanePoints;

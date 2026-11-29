@@ -30,6 +30,7 @@ EXTENSION_SOURCES = (
     ("extension-river-bank.osm", "82.8970,54.9990,82.9520,55.0175", "a66c462eb988f87640aaa436ae44b2fa9b52f0f4bbe37106de0f3fd226cee6dd"),
     ("extension-north-gagarin.osm", "82.8970,55.0430,82.9365,55.0574", "95e114909f9b28fa2d462a3d3a941ea377f8b9882e288f151c046f500072941d"),
     ("extension-north-kalinina.osm", "82.8940,55.0548,82.9350,55.0683", "1896f2429d723610f701d50e3d881f1ca9e1993b0addfb9fb54ed9fedb52d068"),
+    ("extension-ob-right-bank.osm", "82.8970,55.0093,82.9248,55.0236", "7652078836837b8ded2841dd71014dd30198df83a8e403d9eac68ab790c1c060"),
 )
 RELATION_SOURCES = (("extension-ob-water.osm", "https://api.openstreetmap.org/api/0.6/relation/7660/full",
                      "a811d97f9190e27f9bbf197a717b3d0d97f737b1ebc55734446a1379c26392f7"),)
@@ -70,6 +71,10 @@ APPROACHES = (
 NORTH_APPROACHES = (
     ("gagarinskaya", "Гагаринская", "Gagarinskaya exit 4", "node/368183730", "1495646346", "3998716683"),
     ("kalinina", "Площадь Калинина", "Kalinina Square", "road:way/309970150", "672744856", "3153230064"),
+)
+BANK_APPROACHES = (
+    ("nevsky-cathedral", "Собор Александра Невского", "Alexander Nevsky Cathedral", "29412252", "1081976022", None),
+    ("gorodskoye-nachalo", "Парк «Городское начало»", "Gorodskoye Nachalo Park", "surface:way/309692903", "3150258979", None),
 )
 ROAD_WIDTH = {
     "primary": 9.6, "secondary": 7, "tertiary": 6, "unclassified": 5.5,
@@ -218,9 +223,15 @@ def cell_file(ix, iz):
 
 
 def playable_cells():
-    return tuple(sorted({*cell_indexes(CENTRAL_BOUNDS), *cell_indexes((1280,256,1792,768)),
-                         *cell_indexes((256,768,1792,3072)), *cell_indexes((-256,768,256,1536)),
-                         *cell_indexes((-1024,-4096,768,-1792))}))
+    regions = (
+        CENTRAL_BOUNDS, (1280, 256, 1792, 768),
+        (256, 768, 1792, 3072), (-256, 768, 256, 1536),
+        (-1024, -4096, 768, -1792),
+        # Fabrichnaya Street, the port and the western side of Gorodskoye Nachalo park.
+        (-1280, 768, -256, 1024), (-1024, 1024, -256, 1280),
+        (-768, 1280, -256, 1536), (-256, 1536, 256, 1792), (0, 1792, 256, 2048),
+    )
+    return tuple(sorted({cell for region in regions for cell in cell_indexes(region)}))
 
 
 def polygon_contains(p, ring):
@@ -318,6 +329,8 @@ def building_record(identifier, kind, t, rings):
     if base is None:
         base = (number(t.get("building:min_level")) or 0) * 3.2
     result.update(rings=rings, height=round(height, 2), levels=levels, baseHeight=round(min(base, height-0.1), 2), heightSource=source)
+    if t.get("building:part") not in (None, "no"):
+        result["part"] = True
     return result
 
 
@@ -706,7 +719,7 @@ def destination_route(graph, edges, restrictions, complex_restrictions, approach
 
 
 def destination_records(nodes):
-    for key,ru,en,source,foot,road in (*APPROACHES,*NORTH_APPROACHES):
+    for key,ru,en,source,foot,road in (*APPROACHES,*NORTH_APPROACHES,*BANK_APPROACHES):
         row={"id":key,"ru":ru,"en":en,"position":nodes[foot],"footNodeId":f"node/{foot}"}
         if source.startswith("surface:"):
             row["surfaceId"]=source.removeprefix("surface:")
