@@ -428,23 +428,26 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
       path, distance: path.length * (i + 0.32 + index * 0.43) / count,
       cruise: cruise - ((i * 7 + index * 2) % 5) * 0.28,
     }));
-    // Populate the active plaza approaches when the scene opens. After
-    // passing the square each driver completes their normal mapped corridor.
-    const junction = path.crossings.find(({ distance }) => {
+    // Keep moving cars near the two central approaches as through routes grow.
+    const plaza = path.crossings.find(({ distance }) => {
       const point = path.at(distance);
       return Math.hypot(point.x - 12, point.z + 212) < 45;
     });
-    if (junction) {
-      const placed = new Set<TrafficSeed>();
-      for (const before of phase === 1 ? [54 + index * 17, 114 + index * 19] : [63]) {
-        const distance = junction.stop! - before;
-        if (distance < 12 || roster.some((seed) => placed.has(seed) && Math.abs(seed.distance - distance) < 20)) continue;
-        const seed = roster.filter((seed) => !placed.has(seed))
-          .sort((a, b) => Math.abs(a.distance - distance) - Math.abs(b.distance - distance))[0];
-        seed.distance = distance;
-        seed.speed = 0.68 * Math.min(seed.cruise, path.speedLimitAt?.(distance) ?? Infinity);
-        placed.add(seed);
-      }
+    const chapel = phase === 1 && path.crossings.find(({ distance }) => {
+      const { x, z, yaw } = path.at(distance);
+      return Math.cos(yaw) < 0 && Math.hypot(x - 95, z - 211) < 32;
+    });
+    const startingDistances = plaza ? (phase === 1 ? [54 + index * 17, 114 + index * 19] : [63])
+      .map((before) => plaza.stop! - before) : [];
+    if (chapel) startingDistances.push(chapel.stop! - 54 - index * 17);
+    const placed = new Set<TrafficSeed>();
+    for (const distance of startingDistances) {
+      if (distance < 12 || roster.some((seed) => placed.has(seed) && Math.abs(seed.distance - distance) < 20)) continue;
+      const seed = roster.filter((seed) => !placed.has(seed))
+        .sort((a, b) => Math.abs(a.distance - distance) - Math.abs(b.distance - distance))[0];
+      seed.distance = distance;
+      seed.speed = 0.68 * Math.min(seed.cruise, path.speedLimitAt?.(distance) ?? Infinity);
+      placed.add(seed);
     }
     return roster;
   });
