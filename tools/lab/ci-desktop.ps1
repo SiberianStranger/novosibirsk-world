@@ -10,42 +10,114 @@ New-Item -ItemType Directory -Path $work | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not extract the portable game for the desktop check.' }
 $game = Join-Path $work 'Siberian Kino/SiberianKino.exe'
 $runtime = Join-Path $work 'Siberian Kino/WebView2Runtime/msedgewebview2.exe'
-$env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER = Split-Path $runtime
-$env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $work 'profile'
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = @(
-    '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
-    '--force-renderer-accessibility', '--disable-features=CalculateNativeWinOcclusion',
-    '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-    '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
-    '--disable-background-networking', '--proxy-server=http://127.0.0.1:9',
-    '--proxy-bypass-list=<-loopback>'
-) -join ' '
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
 
-# This is the foreground application under test on the disposable Windows desktop.
+function Wait-For([string]$Label, [scriptblock]$Probe) {
+    $deadline = [datetime]::UtcNow.AddSeconds(35)
+    do {
+        if ($process.HasExited) { throw "Game exited while waiting for $Label" }
+        try {
+            $result = & $Probe
+            if ($result) { return $result }
+        } catch [Windows.Automation.ElementNotAvailableException] {}
+        Start-Sleep -Milliseconds 200
+    } while ([datetime]::UtcNow -lt $deadline)
+    throw "Timed out waiting for $Label"
+}
+
+function Find-Child($Root, $Property, $Value) {
+    $condition = [Windows.Automation.PropertyCondition]::new($Property, $Value)
+    $Root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+}
+
+function Press-GameButton([string]$Label) {
+    Write-Host "Game button: $Label"
+    $button = Wait-For $Label {
+        $match = Find-Child $window ([Windows.Automation.AutomationElement]::NameProperty) $Label
+        if ($match -and $match.Current.IsEnabled -and -not $match.Current.IsOffscreen) { $match }
+    }
+    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+function Press-Pause([string]$Language) {
+    $condition = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    $button = Wait-For "walking HUD in $Language" {
+        $window.FindAll([Windows.Automation.TreeScope]::Descendants, $condition) |
+            Where-Object { $_.Current.Name -match "^$Language\s+Esc$" -and -not $_.Current.IsOffscreen } |
+            Select-Object -First 1
+    }
+    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+function Set-DialogFile([string]$FilePath) {
+    $condition = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ClassNameProperty, '#32770')
+    $dialog = Wait-For 'the game file chooser' {
+        $ownedIds = @($process.Id) + @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue |
+            Where-Object Path -eq $runtime | ForEach-Object Id)
+        $dialogs = @($window.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)) +
+            @([Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $condition))
+        $dialogs |
+            Where-Object { $ownedIds -contains $_.Current.ProcessId -and $_.Current.IsEnabled } |
+            Select-Object -First 1
+    }
+    $edit = Wait-For 'file name field' {
+        Find-Child $dialog ([Windows.Automation.AutomationElement]::AutomationIdProperty) '1001'
+    }
+    $edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($FilePath)
+    $confirm = Find-Child $dialog ([Windows.Automation.AutomationElement]::AutomationIdProperty) '1'
+    $confirm.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+# Only this extracted runtime is disconnected, on an ephemeral hosted runner.
+$rule = New-NetFirewallRule -DisplayName ('Offline Siberian Kino ' + [Guid]::NewGuid()) -Direction Outbound -Program $runtime -Action Block -Profile Any
 $start = [Diagnostics.ProcessStartInfo]::new($game)
 $start.UseShellExecute = $false
 $start.WorkingDirectory = Split-Path $game
 $process = [Diagnostics.Process]::Start($start)
 try {
-    $activePort = Join-Path $env:WEBVIEW2_USER_DATA_FOLDER 'EBWebView/DevToolsActivePort'
-    $until = [datetime]::UtcNow.AddSeconds(50)
-    while (-not (Test-Path -LiteralPath $activePort) -and [datetime]::UtcNow -lt $until -and -not $process.HasExited) {
-        Start-Sleep -Milliseconds 300
+    $window = Wait-For 'the extracted game window' {
+        $process.Refresh()
+        if ($process.MainWindowHandle -ne 0) { [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle) }
     }
-    if (-not (Test-Path -LiteralPath $activePort)) { throw 'WebView2 did not create DevToolsActivePort in the isolated profile.' }
-    $port = [int](Get-Content -LiteralPath $activePort -TotalCount 1)
-    Write-Output "Testing the extracted game process $($process.Id) on the runtime-selected loopback port $port."
-    & node (Join-Path $PSScriptRoot 'ci-desktop.mjs') $port $work
-    if ($LASTEXITCODE -ne 0) { throw 'The Windows client did not pass the integration check. See the CDP details above.' }
+    Press-GameButton 'Начать прогулку'
+    Press-Pause 'Пауза'
+    Write-Host 'PASS: launched the extracted game offline, entered the walking scene and paused.'
+    $export = Join-Path $work 'export.nsk-save.json'
+    Press-GameButton 'Сохранить в файл…'
+    Set-DialogFile $export
+    $save = Wait-For 'a complete save exported by the native dialog' {
+        if (Test-Path -LiteralPath $export) { Get-Content -Raw -LiteralPath $export | ConvertFrom-Json }
+    }
+    if ($save.format -cne 'novosibirsk-world.save' -or $save.locale -cne 'ru') { throw 'Unexpected native export.' }
+    $savedX = $save.x
+    $savedZ = $save.z
+    $save.locale = 'en'
+    $save.yaw = 0.72
+    $import = Join-Path $work 'english.nsk-save.json'
+    [IO.File]::WriteAllText($import, ($save | ConvertTo-Json -Depth 18), [Text.UTF8Encoding]::new($false))
+    Press-GameButton 'Загрузить из файла…'
+    Set-DialogFile $import
+    Press-GameButton 'Продолжить отсюда'
+    Press-Pause 'Pause'
+    $roundtrip = Join-Path $work 'roundtrip.nsk-save.json'
+    Press-GameButton 'Save game to file…'
+    Set-DialogFile $roundtrip
+    $loaded = Wait-For 'a fresh export of the imported game' {
+        if (Test-Path -LiteralPath $roundtrip) { Get-Content -Raw -LiteralPath $roundtrip | ConvertFrom-Json }
+    }
+    if ($loaded.locale -cne 'en' -or [Math]::Abs($loaded.yaw - 0.72) -gt 0.001 -or
+        [Math]::Abs($loaded.x - $savedX) -gt 0.1 -or [Math]::Abs($loaded.z - $savedZ) -gt 0.1) {
+        throw 'Native save import did not restore the expected state.'
+    }
+    Write-Host 'PASS: native file export, load preview, English HUD, position and heading verified by a second exported file.'
 } catch {
-    Write-Output "Exited: $($process.HasExited). Window: $($process.MainWindowTitle)"
-    Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object ExecutablePath -eq $runtime |
-        ForEach-Object { Write-Output "Embedded WebView2 $($_.ProcessId) $($_.CommandLine)" }
-    if ($process.MainWindowHandle -ne 0) {
-        Add-Type -AssemblyName UIAutomationClient
-        $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+    Write-Host "Exited: $($process.HasExited). Window: $($process.MainWindowTitle)"
+    if ($window) {
         $elements = $window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
-        $elements | Select-Object -First 45 | ForEach-Object { Write-Output "Game UI: $($_.Current.Name)" }
+        $elements | Select-Object -First 65 | ForEach-Object { Write-Host "Game UI: $($_.Current.Name)" }
     }
     throw
 } finally {
@@ -55,9 +127,9 @@ try {
             $null = $process.WaitForExit(5000)
         }
     } finally {
-        # The exact binary path belongs to this run even if the host exited first.
         Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Where-Object Path -eq $runtime |
             Stop-Process -Force -ErrorAction SilentlyContinue
         $process.Dispose()
+        $rule | Remove-NetFirewallRule
     }
 }
