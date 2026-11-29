@@ -112,7 +112,7 @@ nav{{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:20px}}
 <h1>Novosibirsk 1:1<br>Siberian Kino</h1>
 <nav aria-label="Project links">
 <a class="play" href="play/">Play in your browser</a>
-<a href="{REPOSITORY}/releases/tag/v0.2.1">Download for Windows</a>
+<a href="{REPOSITORY}/releases/latest">Download for Windows</a>
 <a href="{SOURCE}">Specification in Markdown</a>
 <a href="{REPOSITORY}">Project repository</a>
 </nav>

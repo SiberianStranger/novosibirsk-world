@@ -18,7 +18,7 @@ the branch PNGs as photographs made by the uploader.
 | `tree-2.png` | 512 × 512 | 306,387 | `1eda3ef91d662c4ba6748310a5036473135fed9d676bdeb6057480c119da21a3` |
 
 
-The P1 plaza adds square-stone.jpg, a light jointed slab texture generated from a small grain sample of the CC0 paving source. Its reproducible bake is tools/assets/plaza_stone.py. It approximates a summer surface rather than claiming an on-site stone survey.
+SiberianStranger. Lenin Square plaza materials: plaza-slabs.webp, plaza-bond.webp, square-stone.jpg. Original procedural artwork distributed under Apache 2.0. Concrete slabs, inset lines, square-and-bar stamps and quarter fans were drawn from geometric specifications. The source panoramas supplied for comparison are retained privately.
 
 ## Individual inputs
 
@@ -58,3 +58,15 @@ The P1 plaza adds square-stone.jpg, a light jointed slab texture generated from 
 ## Novosibirsk brick study
 
 nsk-brick.webp (512 × 512, 61 574 bytes, SHA-256 516a6ff86a43163135f5a0a87b0a81b834a2624644afd4b8f4ae4ee6c551307b) derives from [Brick house, Novosibirsk](https://commons.wikimedia.org/wiki/File:Brick_house,_Novosibirsk.jpg), К.Артём.1, 2015, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The same license applies to this adaptation. A cropped sample from the source was redrawn with ImageGen to correct perspective, downsampled and mirrored into a repeating tile. It supplies a generic masonry plinth, not evidence of the material at a particular address. The underlying source and visual checks are retained locally.
+
+City Trading House, Krasny Prospekt 23, Novosibirsk
+A.Savin, Wikipedia. Both initial photographs dated 23 July 2016.
+Free Art License 1.3 for the two initial photographs and the two texture adaptations by SiberianStranger (2026): https://artlibre.org/licence/lal/en/
+trade-house-facade.webp — cropped avenue elevation, resampled and encoded as WebP. Original: https://commons.wikimedia.org/wiki/File:Novosibirsk_KrasnyPr_Trade_House_07-2016_img2.jpg
+trade-house-metro.webp — quadrilateral rectification of the station entrance, resampled and encoded as WebP. Original: https://commons.wikimedia.org/wiki/File:Novosibirsk_KrasnyPr_Trade_House_07-2016_img1.jpg
+
+Square perimeter — square-facades.webp. SiberianStranger rectified and cropped five facade details from four photographs. The atlas and all four source photographs use CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+Imdestroy — ГосбанкIMG_0575.jpg — https://commons.wikimedia.org/wiki/File:%D0%93%D0%BE%D1%81%D0%B1%D0%B0%D0%BD%D0%BAIMG_0575.jpg
+К.Артём.1 — Oblpotrebsoyuz_Building,_Novosibirsk_001.jpg — https://commons.wikimedia.org/wiki/File:Oblpotrebsoyuz_Building,_Novosibirsk_001.jpg
+К.Артём.1 — Здание_госучреждений,_Новосибирск_001.jpg — https://commons.wikimedia.org/wiki/File:%D0%97%D0%B4%D0%B0%D0%BD%D0%B8%D0%B5_%D0%B3%D0%BE%D1%81%D1%83%D1%87%D1%80%D0%B5%D0%B6%D0%B4%D0%B5%D0%BD%D0%B8%D0%B9,_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA_001.jpg
+Vyacheslav Bukharov — Krasny_Avenue_34,_Novosibirsk_(May_2025).jpg — https://commons.wikimedia.org/wiki/File:Krasny_Avenue_34,_Novosibirsk_(May_2025).jpg

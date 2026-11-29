@@ -27,3 +27,11 @@ Siberian Kino adaptation, 2026. The original head, eyes, arms and hands were
 simplified and the face subtly adjusted. The polo, jeans and shoes were fitted
 to that character, recolored, textured on a shared atlas, skinned and reduced
 to three levels of detail. The idle and walking animations were made for the game.
+
+Player locomotion is adapted from the Open Motion Project Male 1 motion capture
+by ACCAD / The Ohio State University, Creative Commons Attribution 3.0 Unported.
+https://accad.ohio-state.edu/research/motion-lab/mocap-system-and-data
+https://creativecommons.org/licenses/by/3.0/
+Siberian Kino selected takes, retargeted joint motion to this character, aligned
+shoe contact, removed root travel, closed walk and run cycles and adapted the
+running stride for sprint. The game's original idle clip remains in service.
