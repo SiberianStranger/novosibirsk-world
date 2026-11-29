@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeCityTraffic } from '../simulation/city-traffic';
 import { createJunctionTraffic, type DrivingObstacle, type SignalAspect } from '../simulation/driving';
-import { trafficBodyBase, trafficBodyCabin, trafficBodyRoof, trafficBodyScale, trafficBodyShell,
-  trafficCabinBevel, trafficRoofBevel, trafficShellBevel } from '../simulation/traffic-car-body';
+import { trafficAxles, trafficBodyBase, trafficBodyCabin, trafficBodyRoof, trafficBodyScale, trafficBodyShell,
+  trafficCabinBevel, trafficHalfTrack, trafficRoofBevel, trafficShellHalfWidth, trafficWheelRadius } from '../simulation/traffic-car-body';
+import { sedan } from '../simulation/car-ground';
 import type { Square, Way } from '../world/area';
 import { confirmedCrossings, walkLine } from '../world/pedestrian-crossings';
 import { leninaStreet } from './lenina-street';
+import { sedanShell } from './sedan-shell';
 
 type Point = [number, number];
 type Road = { kind: string; points: Point[]; width: number; name?: string; layer?: number };
@@ -205,19 +207,23 @@ function traffic(root: THREE.Group, world: World) {
   if (!count) return { step: simulation.step, getObstacles: simulation.obstacles, cars: simulation.states, reseat: simulation.reseat, isGreen: simulation.isGreen };
   const signals = addSignals(root, signalSites, confirmedCrossings(world));
 
-  const lowerShell = outline(trafficBodyShell, 1.62, trafficShellBevel).translate(0, 0, -0.81).rotateY(-Math.PI / 2);
+  const lowerShell = sedanShell(trafficBodyShell, trafficShellHalfWidth, 0.37,
+    trafficAxles, trafficWheelRadius, sedan.maxCompression, 0.48);
   const cabin = outline(trafficBodyCabin, 1.39, trafficCabinBevel).translate(0, 0, -0.695).rotateY(-Math.PI / 2);
   const roof = outline(trafficBodyRoof, 1.37, trafficRoofBevel).translate(0, 0, -0.685).rotateY(-Math.PI / 2);
-  const tires = joined([-0.81, 0.81].flatMap((x) => [-1.44, 1.38].map((z) =>
-    new THREE.CylinderGeometry(0.31, 0.31, 0.23, 12).rotateZ(Math.PI / 2).translate(x, 0.32, z),
+  const tires = joined([-trafficHalfTrack, trafficHalfTrack].flatMap((x) => trafficAxles.map((z) =>
+    new THREE.CylinderGeometry(trafficWheelRadius, trafficWheelRadius, sedan.tireWidth, 16)
+      .rotateZ(Math.PI / 2).translate(x, trafficWheelRadius, z),
   )));
   const lamps = joined([-0.64, 0.64].map((x) => box(x, 0.73, 2.225, 0.39, 0.09, 0.075)));
   const tail = joined([-0.64, 0.64].map((x) => box(x, 0.71, -2.24, 0.43, 0.095, 0.075)));
-  const paint = new THREE.InstancedMesh(joined([lowerShell, roof]), surface(0xffffff, 0.42), count);
-  const pieces = [paint, new THREE.InstancedMesh(cabin, surface(0x303c46, 0.34), count),
-    new THREE.InstancedMesh(tires, surface(0x29292c), count),
+  const paint = new THREE.InstancedMesh(joined([lowerShell.paint, roof]), surface(0xffffff, 0.42), count);
+  const tireMesh = new THREE.InstancedMesh(tires, surface(0x29292c), count);
+  const body = [paint, new THREE.InstancedMesh(cabin, surface(0x303c46, 0.34), count),
+    new THREE.InstancedMesh(lowerShell.wells, surface(0x22272d), count),
     new THREE.InstancedMesh(lamps, surface(0xd1ddd9, 0.42), count),
     new THREE.InstancedMesh(tail, surface(0x8d2b32, 0.42), count)];
+  const pieces = [...body, tireMesh];
   const palette = [0x343d43, 0xa7a8a4, 0x842e32, 0xe3ded1, 0x4d6171, 0xa38b69];
   pieces.forEach((piece) => {
     piece.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -227,14 +233,21 @@ function traffic(root: THREE.Group, world: World) {
   });
   for (let i = 0; i < count; i++) paint.setColorAt(i, new THREE.Color(palette[i % palette.length]));
   const frame = new THREE.Object3D();
-  function place(pose: Pose, i: number, active = true) {
+  const pivot = new THREE.Vector3();
+  function place(pose: Pose & { pitch?: number; roll?: number }, i: number, active = true) {
     frame.position.set(pose.x, trafficBodyBase, pose.z);
-    frame.rotation.y = pose.yaw;
+    frame.rotation.set(0, pose.yaw, 0, 'YXZ');
     // Modest body dimension changes give hatchback, sedan and wagon proportions.
     frame.scale.set(...trafficBodyScale(i));
     if (!active) frame.scale.setScalar(0);
     frame.updateMatrix();
-    pieces.forEach((piece) => piece.setMatrixAt(i, frame.matrix));
+    tireMesh.setMatrixAt(i, frame.matrix);
+    frame.rotation.set(pose.pitch ?? 0, pose.yaw, pose.roll ?? 0, 'YXZ');
+    pivot.set(0, 0.53 * frame.scale.y, 0);
+    frame.position.y += pivot.y;
+    frame.position.sub(pivot.applyQuaternion(frame.quaternion));
+    frame.updateMatrix();
+    body.forEach((piece) => piece.setMatrixAt(i, frame.matrix));
   }
 
   function sync() {

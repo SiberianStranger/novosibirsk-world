@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { starterCar, type DrivingFrame } from '../simulation/driving';
+import { sedan } from '../simulation/car-ground';
+import { sedanShell } from './sedan-shell';
 
 export function createDrivableCar({ color = 0x576d7a }: { color?: number } = {}) {
   const root = new THREE.Group();
@@ -40,10 +42,13 @@ export function createDrivableCar({ color = 0x576d7a }: { color?: number } = {})
     geometry.translate(0, 0, -width / 2).rotateY(-Math.PI / 2);
     return mesh(geometry, material);
   }
-  bodyProfile([
+  const { wheelRadius, wheelbase, track } = starterCar;
+  const shell = sedanShell([
     [-2.15, 0.42], [-2.14, 0.72], [-1.96, 0.87], [-1.47, 0.9], [-1.16, 0.95],
-    [0.92, 0.95], [1.81, 0.86], [2.12, 0.76], [2.17, 0.48], [1.72, 0.4], [-1.76, 0.4],
-  ], 1.71, 0.065, paint);
+    [0.92, 0.95], [1.81, 0.86], [2.12, 0.76], [2.17, 0.48],
+  ], sedan.bodyHalfWidth, 0.37, [wheelbase / 2, -wheelbase / 2], wheelRadius, sedan.maxCompression, 0.48);
+  mesh(shell.paint, paint).name = 'Body shell';
+  mesh(shell.wells, grille).name = 'Wheel wells';
   bodyProfile([
     [-1.54, 0.95], [-1.08, 1.27], [-0.68, 1.44], [0.39, 1.44], [0.67, 1.33], [1.19, 0.94],
   ], 1.49, 0.035, glass);
@@ -63,8 +68,7 @@ export function createDrivableCar({ color = 0x576d7a }: { color?: number } = {})
     for (const z of [-0.94, 0.06]) box(0.031, 0.031, 0.17, metal, side * 0.925, 0.9, z);
   }
 
-  const { wheelRadius, wheelbase, track } = starterCar;
-  const tire = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.23, 18).rotateZ(Math.PI / 2);
+  const tire = new THREE.CylinderGeometry(wheelRadius, wheelRadius, sedan.tireWidth, 24).rotateZ(Math.PI / 2);
   const rim = new THREE.CylinderGeometry(0.211, 0.211, 0.244, 16).rotateZ(Math.PI / 2);
   const spoke = new THREE.BoxGeometry(0.016, 0.34, 0.038);
   const wheels = [wheelbase / 2, -wheelbase / 2].flatMap((z) => [1, -1].map((side) => {
@@ -86,8 +90,8 @@ export function createDrivableCar({ color = 0x576d7a }: { color?: number } = {})
     return { pivot, axle, front: z > 0 };
   }));
 
-  function update(state: DrivingFrame, dt = 0, elevation = 0) {
-    root.position.set(state.x, elevation, state.z);
+  function update(state: DrivingFrame, dt = 0) {
+    root.position.set(state.x, state.telemetry.groundHeight, state.z);
     root.rotation.y = state.yaw;
     const { telemetry, dynamics } = state;
     const elapsed = Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0;

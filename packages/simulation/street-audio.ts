@@ -9,6 +9,7 @@ type VehicleSound = {
   tireSlip: number;
   surface: 'asphalt' | 'paving' | 'loose';
 };
+export type StreetAudioStatus = 'off' | 'waiting' | 'playing' | 'unavailable';
 
 const STEP_SOUND = {
   paving: { duration: 0.15, body: 108, texture: 1350, bodyMix: 0.65, grit: 0.36, decay: 63, scuff: 0.42 },
@@ -60,6 +61,8 @@ export class StreetAudio {
   private impactUntil = 0;
   private steps?: Record<Ground, AudioBuffer>;
   private enabled = true;
+  private volume = 1;
+  private unavailable = false;
   private paused = false;
   private disposed = false;
   private elapsed = 0;
@@ -67,39 +70,66 @@ export class StreetAudio {
   private stepDistance = 0;
   private walking = false;
   private foot = 1;
+  private readonly onStateChange: () => void;
+
+  constructor(onStateChange: () => void = () => {}) {
+    this.onStateChange = onStateChange;
+  }
+
+  get status(): StreetAudioStatus {
+    if (!this.enabled || !this.volume) return 'off';
+    if (this.unavailable) return 'unavailable';
+    return this.context?.state === 'running' && !this.paused ? 'playing' : 'waiting';
+  }
 
   // Call directly from a user gesture so autoplay policies can unlock audio.
   activate(): void {
-    if (this.disposed || typeof window === 'undefined') return;
+    if (this.disposed || !this.enabled || !this.volume || typeof window === 'undefined') return;
     if (!this.context) {
       const Audio = window.AudioContext;
-      if (!Audio) return;
-      let context: AudioContext;
+      let context: AudioContext | undefined;
       try {
+        if (!Audio) throw new Error('Web Audio unavailable');
         context = new Audio();
+        this.prepare(context);
       } catch {
+        this.unavailable = true;
+        if (context) void context.close().catch(() => {});
+        this.onStateChange();
         return;
       }
       this.context = context;
-      this.prepare(context);
+      this.unavailable = false;
+      context.addEventListener('statechange', this.onStateChange);
+      this.applyPlaybackState();
     }
     if (this.context.state !== 'running') {
-      void this.context.resume().catch(() => {
-        // A later gesture can retry a browser-blocked resume.
-      });
+      void this.context.resume().then(this.onStateChange, this.onStateChange);
     }
+    this.onStateChange();
   }
 
   setEnabled(enabled: boolean): void {
     if (this.enabled === enabled) return;
     this.enabled = enabled;
     this.applyPlaybackState();
+    this.onStateChange();
+  }
+
+  setVolume(volume: number): void {
+    if (!Number.isFinite(volume)) return;
+    const level = Math.max(0, Math.min(1, volume));
+    if (level === this.volume) return;
+    this.volume = level;
+    this.applyPlaybackState();
+    this.onStateChange();
   }
 
   setPaused(paused: boolean): void {
     if (this.paused === paused) return;
     this.paused = paused;
     this.applyPlaybackState();
+    this.onStateChange();
   }
 
   update(
@@ -107,7 +137,7 @@ export class StreetAudio {
     vehicle?: VehicleSound, impact = 0,
   ): void {
     const context = this.context;
-    if (!context || context.state !== 'running' || this.paused || !this.enabled) return;
+    if (!context || context.state !== 'running' || this.paused || !this.enabled || !this.volume) return;
     if (!Number.isFinite(dt) || dt <= 0) return;
     const delta = Math.min(dt, 0.1);
     this.elapsed += delta;
@@ -144,7 +174,10 @@ export class StreetAudio {
     if (this.context) this.stopVehicle(this.context);
     this.bed?.stop();
     this.master?.disconnect();
-    if (this.context) void this.context.close().catch(() => {});
+    if (this.context) {
+      this.context.removeEventListener('statechange', this.onStateChange);
+      void this.context.close().catch(() => {});
+    }
     this.context = undefined;
     this.master = undefined;
     this.bed = undefined;
@@ -199,14 +232,14 @@ export class StreetAudio {
     this.tireGain.gain.value = 0;
     bed.connect(tires).connect(this.tireGain).connect(master);
     bed.start();
-    this.applyPlaybackState();
   }
 
   private applyPlaybackState(): void {
     if (!this.context || !this.master) return;
-    const audible = this.enabled && !this.paused;
+    const audible = this.enabled && !this.paused && this.volume > 0;
     const time = this.context.currentTime;
-    this.master.gain.setTargetAtTime(audible ? 0.62 : 0, time, 0.035);
+    this.master.gain.cancelScheduledValues(time);
+    this.master.gain.setTargetAtTime(audible ? 0.9 * this.volume : 0, time, 0.025);
     if (!audible) {
       this.stopVehicle(this.context);
       this.walking = false;
@@ -222,8 +255,8 @@ export class StreetAudio {
     if (motor) {
       // A four-cylinder, four-stroke engine fires twice per crankshaft revolution.
       motor.motor.frequency.setTargetAtTime(Math.max(650, rpm) / 30, time, 0.065);
-      motor.filter.frequency.setTargetAtTime(210 + rpm * 0.075 + engineLoad * 620, time, 0.09);
-      motor.gain.gain.setTargetAtTime(0.055 + engineLoad * 0.081 + rpm * 0.000006, time, 0.06);
+      motor.filter.frequency.setTargetAtTime(260 + rpm * 0.085 + engineLoad * 670, time, 0.09);
+      motor.gain.gain.setTargetAtTime(0.095 + engineLoad * 0.12 + rpm * 0.000008, time, 0.06);
     }
     const skid = Math.min(1, tireSlip * Math.min(1, speed / 3 + engineLoad * 0.45));
     const braking = brake * Math.min(1, speed / 8);
@@ -312,7 +345,7 @@ export class StreetAudio {
     const stereo = context.createStereoPanner();
     source.buffer = this.steps[ground];
     source.playbackRate.value = 0.9 + Math.random() * 0.22;
-    gain.gain.value = 0.26 + Math.min(speed, 4) * 0.035;
+    gain.gain.value = 0.34 + Math.min(speed, 4) * 0.045;
     stereo.pan.value = this.foot * 0.16;
     this.foot *= -1;
     source.connect(gain).connect(stereo).connect(this.master);

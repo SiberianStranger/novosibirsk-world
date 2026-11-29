@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Point, Surface } from '../world/area';
-
-export const plazaPavingId = 'relation/6656337';
+import { streetLevels } from '../world/street-levels';
+export { plazaPavingId } from '../world/street-levels';
 const camera: Point = [97.86, -121.29];
 const east = new THREE.Vector2(1, -.174).normalize();
 const bandStart = 2.2, bandEnd = 2.66, forecourt = 65;
@@ -60,7 +60,7 @@ export function makePlazaPaving(surface: Surface, plain: THREE.Texture, bond: TH
         const cross = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
         if (Math.abs(cross) < 1e-8) continue;
         for (const p of cross < 0 ? [a, b, c] : [a, c, b]) {
-          pos.push(p.x, .079, p.z);
+          pos.push(p.x, streetLevels.plaza, p.z);
           // Fit one continuous stone across the band's width, with joints along its length.
           if (isBand) uv.push(.20 + .108 * (p.along - bandStart) / (bandEnd - bandStart), p.across / 4.8);
           else uv.push(p.along / zone.repeat, p.across / zone.repeat);

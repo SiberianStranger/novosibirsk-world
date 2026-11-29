@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { AnimationMixer, Box3, LoopOnce, MathUtils, Matrix4, Quaternion, Texture, Vector3 } from 'three';
+import { AnimationMixer, Box3, Euler, LoopOnce, MathUtils, Matrix4, Quaternion, Texture, Vector3 } from 'three';
 import { BVHLoader } from 'three/addons/loaders/BVHLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -16,10 +16,11 @@ const files = {
 const up = new Vector3(0, 1, 0);
 const sides = ['Left', 'Right'];
 const secondsPerFrame = 1 / 30;
+const rad = MathUtils.degToRad;
 const stages = [
-  { name: 'walk', start: 49, end: 83, loop: true },
-  { name: 'run', start: 18, end: 39, loop: true },
-  { name: 'sprint', start: 18, end: 39, loop: true, stride: 1.18 },
+  { name: 'walk', start: 49, middle: 66, end: 83, loop: true },
+  { name: 'run', start: 18, middle: 28, end: 39, loop: true },
+  { name: 'sprint', start: 18, middle: 28, end: 39, loop: true, stride: 1.18 },
   { name: 'jump', start: 30, land: 47, end: 54 },
   { name: 'stop', start: 57, end: 80 },
   { name: 'turnLeft', start: 119, end: 146 },
@@ -63,7 +64,8 @@ const hip = node('Hip'), pelvis = node('Pelvis'), spine = node('Spine02'), head 
 const tags = sides.map(side => {
   const p = `${side[0]}_`;
   return { side, thigh: node(p + 'Thigh'), calf: node(p + 'Calf'), foot: node(p + 'Foot'), toe: node(p + 'ToeBase'),
-    upper: node(p + 'Upperarm'), fore: node(p + 'Forearm'), hand: node(p + 'Hand'), index: node(p + 'Index1') };
+    upper: node(p + 'Upperarm'), fore: node(p + 'Forearm'), hand: node(p + 'Hand'), index: node(p + 'Index1'),
+    thumb: node(p + 'Thumb1'), sign: side === 'Left' ? 1 : -1 };
 });
 const world = joint => joint.getWorldPosition(new Vector3());
 const delta = (a, b) => b.clone().sub(a);
@@ -85,6 +87,80 @@ function bodyFrame(leftToRight, upward) {
   const z = x.clone().cross(upward).normalize();
   const y = z.clone().cross(x).normalize();
   return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, z));
+}
+
+const mirroredJoint = name => name.startsWith('Left') ? 'Right' + name.slice(4) :
+  name.startsWith('Right') ? 'Left' + name.slice(5) : name;
+
+/** Normalize the two measured half strides to the same phase and average their reflected shapes. */
+function pairedGait(raw, { start, middle, end }) {
+  const names = Object.keys(raw[start]);
+  const travel = delta(raw[start].Hips, raw[end].Hips);
+  const yaw = Math.atan2(travel.x, travel.z);
+  const halfDistance = Math.hypot(travel.x, travel.z) / 2;
+  const mirror = (pose, name, z = 0) => pose[mirroredJoint(name)].clone().multiply(new Vector3(-1, 1, 1)).add(new Vector3(0, 0, z));
+  const sampleHalf = (lo, hi, phase) => {
+    const at = MathUtils.lerp(lo, hi, phase), i = Math.floor(at);
+    const root = raw[lo].Hips;
+    const travel = delta(root, raw[hi].Hips).applyAxisAngle(up, -yaw).z;
+    const correction = halfDistance / travel;
+    return Object.fromEntries(names.map(name => {
+      const p = raw[i][name].clone().lerp(raw[Math.min(hi, i + 1)][name], at - i).sub(root).applyAxisAngle(up, -yaw);
+      return [name, p.setZ(p.z * correction)];
+    }));
+  };
+  const average = phase => {
+    const a = sampleHalf(start, middle, phase), b = sampleHalf(middle, end, phase);
+    return Object.fromEntries(names.map(name => [name, a[name].lerp(mirror(b, name), 0.5)]));
+  };
+  const first = average(0), last = average(1);
+  const half = phase => {
+    const p = average(phase);
+    const weight = MathUtils.smoothstep(phase, 0.76, 1);
+    for (const name of names) p[name].addScaledVector(mirror(first, name, halfDistance).sub(last[name]), weight);
+    return p;
+  };
+  const sample = phase => {
+    if (phase < 0.5) return half(phase * 2);
+    const p = half(2 * phase - 1);
+    return Object.fromEntries(names.map(name => [name, mirror(p, name, halfDistance)]));
+  };
+  const count = Math.round((end - start) / 2) * 2;
+  const previous = sample((count - 1) / count);
+  for (const point of Object.values(previous)) point.z -= 2 * halfDistance;
+  return [previous, ...Array.from({ length: count + 1 }, (_, i) => sample(i / count))];
+}
+
+function armDirection(pitch, spread) {
+  return new Vector3(Math.sin(spread), -Math.cos(spread) * Math.cos(pitch), Math.cos(spread) * Math.sin(pitch));
+}
+
+function handFrame(direction, normal) {
+  const axis = direction.clone().normalize();
+  const across = normal.clone().addScaledVector(axis, -normal.dot(axis)).normalize();
+  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(axis, across, axis.clone().cross(across)));
+}
+
+function poseHand(leg, distal, bend) {
+  const restDirection = bindDelta(leg.hand, leg.index).normalize();
+  const restPalm = restDirection.clone().cross(bindDelta(leg.hand, leg.thumb)).multiplyScalar(leg.sign).normalize();
+  const inward = new Vector3(-leg.sign, -0.07, 0.24);
+  const shift = handFrame(distal, inward).multiply(handFrame(restDirection, restPalm).invert());
+  worldRotation(leg.hand, shift.multiply(bind.get(leg.hand).world));
+  for (const [joint, degrees] of [[leg.index, bend], [leg.thumb, bend * 0.46]]) {
+    const axis = bindDelta(leg.hand, joint).normalize().cross(restPalm).normalize()
+      .applyQuaternion(bind.get(joint).world.clone().invert());
+    joint.quaternion.copy(bind.get(joint).local).multiply(new Quaternion().setFromAxisAngle(axis, rad(degrees)));
+  }
+}
+
+function orientArm(leg, upperPitch, spread, bend, wristDirection, curl) {
+  const upper = armDirection(upperPitch, leg.sign * spread);
+  const fore = armDirection(upperPitch + bend, leg.sign * spread * 0.46);
+  align(leg.upper, leg.fore, upper);
+  align(leg.fore, leg.hand, fore);
+  const hand = fore.clone().lerp(wristDirection, 0.21).normalize();
+  poseHand(leg, hand, curl);
 }
 
 function solveLeg({ thigh, calf, foot, toe }, ankle, footOrientation, bendDirection) {
@@ -117,7 +193,8 @@ const sole = (ankle, footDirection, tag) => {
   const rotation = new Quaternion().setFromUnitVectors(bindDelta(tag.foot, tag.toe).normalize(), footDirection.clone().normalize());
   return Math.min(ankle.y + heel.clone().applyQuaternion(rotation).y, ankle.y + forefoot.clone().applyQuaternion(rotation).y);
 };
-const jointOrder = [pelvis, spine, head, ...tags.flatMap(leg => [leg.upper, leg.fore, leg.hand, leg.thigh, leg.calf, leg.foot])];
+const jointOrder = [pelvis, spine, head,
+  ...tags.flatMap(leg => [leg.upper, leg.fore, leg.hand, leg.index, leg.thumb, leg.thigh, leg.calf, leg.foot])];
 const preview = {};
 const meshFrames = {};
 const body = scene.getObjectByProperty('isSkinnedMesh', true);
@@ -125,9 +202,44 @@ assert.ok(body, 'the mature GLB supplies a skinned body');
 const meshSample = process.argv.includes('--preview-mesh');
 const horizontalDistance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
+function plantedToe(source, frame, key) {
+  const velocity = index => horizontalDistance(source[index - 1][key], source[index][key]);
+  const current = source[frame][key];
+  if (velocity(frame) > 1.8) return current;
+  const average = current.clone();
+  let count = 1;
+  for (let i = frame; i > 1 && velocity(i) < 1.8; i--) { average.add(source[i - 1][key]); count++; }
+  for (let i = frame + 1; i < source.length && velocity(i) < 1.8; i++) { average.add(source[i][key]); count++; }
+  return average.divideScalar(count);
+}
+
+function saveFrame(name, frame, frames, showMesh) {
+  frames.push(Object.fromEntries([...bind.keys()].map(joint => [joint.name, world(joint).toArray()])));
+  if (!meshSample || !showMesh) return;
+  const vertex = new Vector3();
+  const loaded = Array.from({ length: body.geometry.getAttribute('position').count }, (_, i) =>
+    body.getVertexPosition(i, vertex).applyMatrix4(body.matrixWorld).toArray());
+  (meshFrames[name] ??= []).push({ frame, vertices: loaded });
+}
+
+function groundPose(hips, gap) {
+  const correction = gap + 0.006 - new Box3().setFromObject(scene, true).min.y;
+  hips.y += correction;
+  hip.position.copy(hip.parent.worldToLocal(hips.clone()));
+  hip.updateWorldMatrix(false, true);
+}
+
+function pack(times, distance, roots, quaternions) {
+  return { times: times.map(time => Math.round(time * 30_000)), distance: Math.round(distance * 1_000),
+    hip: roots.map(value => Math.round(value * 100)), joints: Object.fromEntries(Object.entries(quaternions)
+      .map(([joint, keys]) => [joint, keys.map(value => Math.round(value * 32767))])) };
+}
+
 function retarget(stage) {
-  const { name, start, end, land, loop, stride = 1 } = stage;
-  const source = motions[name === 'sprint' ? 'run' : name];
+  const { name, land, loop, stride = 1 } = stage;
+  const raw = motions[name === 'sprint' ? 'run' : name];
+  const source = loop ? pairedGait(raw, stage) : raw;
+  const start = loop ? 1 : stage.start, end = loop ? source.length - 1 : stage.end;
   const first = source[start].Hips;
   const travel = delta(first, source[end].Hips);
   const heading = Math.atan2(travel.x, travel.z);
@@ -162,21 +274,26 @@ function retarget(stage) {
     const legs = tags.map(leg => {
       const s = leg.side;
       const ankle = toLocal(pose[s + 'Foot']);
-      ankle.x = MathUtils.clamp(ankle.x, -0.32, 0.32);
+      ankle.x = loop ? leg.sign * MathUtils.clamp(leg.sign * ankle.x, 0.078, 0.19) : MathUtils.clamp(ankle.x, -0.32, 0.32);
       ankle.y = hips.y + (pose[s + 'Foot'].y - pose.Hips.y) * scale;
       const foot = direction(s + 'Foot', s + 'ToeBase');
       const pitch = pitchOf(foot) + referencePitch[s];
-      foot.setY(0).normalize().multiplyScalar(Math.cos(pitch)).setY(Math.sin(pitch));
+      const capturedYaw = Math.atan2(foot.x, foot.z);
+      const openToes = loop ? leg.sign * rad(MathUtils.clamp((name === 'walk' ? 6.5 : 4.3) + leg.sign * capturedYaw / rad(1) * 0.18, 2, 11)) :
+        MathUtils.clamp(capturedYaw, -rad(22), rad(22));
+      const horizontal = Math.cos(pitch);
+      foot.set(Math.sin(openToes) * horizontal, Math.sin(pitch), Math.cos(openToes) * horizontal);
+      let contact = 0;
       if (loop) {
         // Preserve the captured forefoot's horizontal position in stance.
-        const toe = toLocal(pose[s + 'ToeBase']);
+        const toe = toLocal(plantedToe(source, frame, s + 'ToeBase'));
         const pivot = foot.clone().normalize().multiplyScalar(bindDelta(leg.foot, leg.toe).length());
         const speed = horizontalDistance(source[frame - 1][s + 'ToeBase'], pose[s + 'ToeBase']);
-        const contact = 1 - MathUtils.smoothstep(speed, 1.8, 5.0);
-        ankle.x = MathUtils.lerp(ankle.x, toe.x - pivot.x, contact);
+        contact = 1 - MathUtils.smoothstep(speed, 1.8, 5.0);
+        ankle.x = MathUtils.lerp(ankle.x, leg.sign * MathUtils.clamp(leg.sign * (toe.x - pivot.x), 0.071, 0.195), contact);
         ankle.z = MathUtils.lerp(ankle.z, toe.z - pivot.z, contact);
       }
-      return { leg, ankle, foot, knee: direction(s + 'UpLeg', s + 'Leg').normalize() };
+      return { leg, ankle, foot, contact, knee: direction(s + 'UpLeg', s + 'Leg').normalize() };
     });
     const sourceClearance = Math.min(pose.LeftToeBase.y, pose.RightToeBase.y) - expectedFloor - removedJump;
     const gap = name === 'run' || name === 'sprint' ? MathUtils.clamp((sourceClearance - 9) * scale, 0, 0.069) :
@@ -188,30 +305,64 @@ function retarget(stage) {
 
     const pelvisFrame = bodyFrame(direction('RightUpLeg', 'LeftUpLeg'), up);
     worldRotation(pelvis, pelvisFrame.multiply(bind.get(pelvis).world));
+    let hipDrop = 0;
+    for (const { leg, ankle, contact } of legs) {
+      ankle.y += shift;
+      if (contact < 0.85) continue;
+      const origin = world(leg.thigh);
+      const reach = bindDelta(leg.thigh, leg.calf).length() + bindDelta(leg.calf, leg.foot).length() - 0.002;
+      const vertical = Math.sqrt(Math.max(0, reach ** 2 - horizontalDistance(origin, ankle) ** 2));
+      hipDrop = Math.max(hipDrop, origin.y - ankle.y - vertical);
+    }
+    if (hipDrop > 0) {
+      hips.y -= hipDrop;
+      hip.position.copy(hip.parent.worldToLocal(hips.clone()));
+      hip.updateWorldMatrix(false, true);
+    }
     const chest = bodyFrame(direction('RightArm', 'LeftArm'), direction('Hips', 'Neck'));
-    if (name === 'sprint') chest.premultiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.09));
+    if (loop) {
+      const tilt = new Euler().setFromQuaternion(chest, 'YXZ');
+      const lean = name === 'walk' ? 2 : name === 'run' ? 9 : 14;
+      tilt.x = MathUtils.clamp(rad(lean) + tilt.x * 0.32, rad(lean - 2), rad(lean + 5));
+      tilt.y = MathUtils.clamp(tilt.y * 0.58, -rad(11), rad(11));
+      tilt.z = MathUtils.clamp(tilt.z * 0.58, -rad(4), rad(4));
+      chest.setFromEuler(tilt);
+    }
     worldRotation(spine, chest.multiply(bind.get(spine).world));
-    const neck = direction('Neck', 'Head');
-    const headAim = new Quaternion().setFromUnitVectors(up, neck.normalize());
+    const neck = direction('Neck', 'Head').normalize();
+    const headAim = new Quaternion().setFromEuler(new Euler(
+      MathUtils.clamp(neck.z * 0.095 - rad(0.8), -rad(4), rad(3)),
+      MathUtils.clamp(neck.x * 0.12, -rad(2.5), rad(2.5)),
+      MathUtils.clamp(-neck.x * 0.17, -rad(2.5), rad(2.5)), 'YXZ'));
     worldRotation(head, headAim.multiply(bind.get(head).world));
     for (const { leg, ankle, foot, knee } of legs) {
       const s = leg.side;
-      align(leg.upper, leg.fore, direction(s + 'Arm', s + 'ForeArm'));
-      align(leg.fore, leg.hand, direction(s + 'ForeArm', s + 'Hand'));
-      align(leg.hand, leg.index, direction(s + 'Hand', s + 'HandTip'));
-      ankle.y += shift;
+      const arm = direction(s + 'Arm', s + 'ForeArm');
+      const fore = direction(s + 'ForeArm', s + 'Hand');
+      const hand = direction(s + 'Hand', s + 'HandTip').normalize();
+      const upperPitch = Math.atan2(arm.z, -arm.y);
+      const elbow = arm.angleTo(fore);
+      if (loop) {
+        const swing = name === 'walk' ? 25 : name === 'run' ? 31 : 36;
+        const rhythm = -leg.sign * Math.cos(2 * Math.PI * phase + 0.16);
+        const target = rad(swing) * rhythm;
+        const armPitch = MathUtils.lerp(upperPitch, target, name === 'walk' ? 0.58 : 0.43) + rad(name === 'walk' ? 1.5 : 8);
+        const bend = name === 'walk' ? MathUtils.clamp(elbow * 0.82 + rad(8), rad(11), rad(29)) :
+          MathUtils.clamp(elbow * 0.7 + rad(30), rad(58), rad(84));
+        orientArm(leg, armPitch, rad(name === 'walk' ? 7 : 12), bend, hand,
+          (name === 'walk' ? 22 : 34) + 5 * rhythm);
+      } else {
+        align(leg.upper, leg.fore, arm);
+        align(leg.fore, leg.hand, fore);
+        poseHand(leg, fore.normalize().lerp(hand, 0.32), name === 'jump' ? 14 : 23);
+      }
       solveLeg(leg, ankle, foot, knee);
     }
     // Use the actual deformed shoe mesh to establish floor contact after IK.
-    const box = new Box3().setFromObject(scene, true);
-    const correction = gap + 0.006 - box.min.y;
+    groundPose(hips, gap);
     const feet = legs.map(({ leg }) => world(leg.toe));
-    hips.y += correction;
-    hip.position.copy(hip.parent.worldToLocal(hips.clone()));
-    hip.updateWorldMatrix(false, true);
-    feet.forEach(foot => { foot.y += correction; });
-    metrics.worstSoleM = Math.min(metrics.worstSoleM, box.min.y + correction);
-    metrics.peakSoleM = Math.max(metrics.peakSoleM, box.min.y + correction);
+    metrics.worstSoleM = Math.min(metrics.worstSoleM, gap + 0.006);
+    metrics.peakSoleM = Math.max(metrics.peakSoleM, gap + 0.006);
     if (loop && previousFeet && frame < end - 2 && frame > start + 2) {
       for (const [i, tag] of tags.entries()) {
         const foot = tag.side + 'ToeBase';
@@ -225,37 +376,67 @@ function retarget(stage) {
     previousFeet = feet;
     for (const joint of jointOrder) quaternions[joint.name].push(...joint.quaternion.toArray());
     roots.push(...hip.position.toArray());
-    times.push(land === undefined ? (frame - start) * secondsPerFrame : frame <= land ? 0.72 * flight :
+    times.push(land === undefined ? phase * (stage.end - stage.start) * secondsPerFrame : frame <= land ? 0.72 * flight :
       0.72 + 0.18 * (frame - land) / (end - land));
-    if ([0, 0.25, 0.5, 0.75, 1].some(fraction => frame === Math.round(MathUtils.lerp(start, end, fraction))) && meshSample) {
-      const vertex = new Vector3();
-      const loaded = Array.from({ length: body.geometry.getAttribute('position').count }, (_, i) =>
-        body.getVertexPosition(i, vertex).applyMatrix4(body.matrixWorld).toArray());
-      (meshFrames[name] ??= []).push({ frame, vertices: loaded });
-    }
-    frames.push(Object.fromEntries([...bind.keys()].map(joint => [joint.name, world(joint).toArray()])));
+    const previewFrame = [0, 0.25, 0.5, 0.75, 1].some(fraction => frame === Math.round(MathUtils.lerp(start, end, fraction)));
+    saveFrame(name, frame, frames, previewFrame);
   }
   if (loop) {
-    // Distribute the small differences at the two measured left contacts over
-    // the final four frames, before closing the runtime loop on the first pose.
+    // The contact-normalized source ends on the mirrored start pose.
+    // Copy the first packed key at the wrap to suppress numerical drift.
     for (const track of [roots, ...Object.values(quaternions)]) {
-      const stride = track === roots ? 3 : 4;
-      for (let k = 0; k < 4; k++) {
-        const offset = track.length - (4 - k) * stride;
-        const t = (k + 1) / 4;
-        if (stride === 3) for (let j = 0; j < stride; j++) track[offset + j] = MathUtils.lerp(track[offset + j], track[j], t);
-        else {
-          const q = new Quaternion().fromArray(track, offset).slerp(new Quaternion().fromArray(track), t);
-          q.toArray(track, offset);
-        }
-      }
+      const width = track === roots ? 3 : 4;
+      track.splice(-width, width, ...track.slice(0, width));
     }
   }
-  preview[name] = { frames, metrics, start, end, land, distance, duration: times.at(-1) };
-  // Compact signed quantization keeps the animation sidecar independent of GLB LOD.
-  return { times: times.map(time => Math.round(time * 30_000)), distance: Math.round(distance * 1_000),
-    hip: roots.map(value => Math.round(value * 100)), joints: Object.fromEntries(Object.entries(quaternions)
-      .map(([joint, keys]) => [joint, keys.map(value => Math.round(value * 32767))])) };
+  preview[name] = { frames, metrics, start: stage.start, middle: stage.middle, end: stage.end, land, distance, duration: times.at(-1) };
+  return pack(times, distance, roots, quaternions);
+}
+
+/** The idle is authored for this character, with both shoe contacts holding still. */
+function makeIdle() {
+  const duration = 6.4, count = 32;
+  const frames = [], times = [], roots = [];
+  const quaternions = Object.fromEntries(jointOrder.map(joint => [joint.name, []]));
+  for (let i = 0; i <= count; i++) {
+    const phase = i / count;
+    const slow = 2 * Math.PI * phase;
+    const breath = Math.sin(2 * slow - 0.34);
+    const weight = Math.cos(slow) + 0.18 * Math.sin(2 * slow);
+    const hips = bind.get(hip).position.clone();
+    hips.x += 0.016 + 0.035 * weight;
+    hips.y += -0.0065 + 0.0025 * breath;
+    hips.z -= 0.014 + 0.007 * Math.sin(slow - 0.3);
+    hip.position.copy(hip.parent.worldToLocal(hips.clone()));
+    hip.updateWorldMatrix(false, true);
+    const setBody = (leg, pitch, yaw, roll) => worldRotation(leg,
+      new Quaternion().setFromEuler(new Euler(rad(pitch), rad(yaw), rad(roll), 'YXZ')).multiply(bind.get(leg).world));
+    setBody(pelvis, 0.4, -3.4 + 0.8 * weight, -1.5 - 0.8 * weight);
+    setBody(spine, 0.9 + 1.35 * breath, 2.6 + 0.9 * Math.sin(slow + 0.4), 1.2 + 1.1 * weight);
+    setBody(head, -0.9 + 0.65 * breath, 1.1 + 2.1 * Math.sin(slow - 0.3), -0.4 + 0.52 * weight);
+    for (const leg of tags) {
+      const left = leg.sign === 1;
+      const foot = bind.get(leg.foot).position.clone();
+      foot.x = leg.sign * (left ? 0.115 : 0.102);
+      foot.z += left ? 0.048 : -0.037;
+      const restDirection = bindDelta(leg.foot, leg.toe).normalize();
+      const pitch = pitchOf(restDirection);
+      const yaw = leg.sign * rad(left ? 6 : 9);
+      const toe = new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+      solveLeg(leg, foot, toe, new Vector3(0.11 * leg.sign, 0, 1));
+      const armPitch = rad((left ? -4 : 3.5) + 1.7 * Math.sin(slow + leg.sign * 0.5));
+      const flex = rad((left ? 12 : 19) + 1.8 * weight * leg.sign);
+      orientArm(leg, armPitch, rad(left ? 9 : 7), flex, armDirection(armPitch + flex - rad(5), 0),
+        (left ? 27 : 22) + 2.6 * breath);
+    }
+    groundPose(hips, 0);
+    times.push(duration * phase);
+    roots.push(...hip.position.toArray());
+    for (const joint of jointOrder) quaternions[joint.name].push(...joint.quaternion.toArray());
+    saveFrame('idle', i, frames, i % (count / 4) === 0);
+  }
+  preview.idle = { frames, duration, authored: true };
+  return pack(times, 0, roots, quaternions);
 }
 
 const clips = {};
@@ -265,10 +446,15 @@ for (const stage of stages) {
   scene.updateMatrixWorld(true);
   clips[stage.name] = retarget(stage);
 }
+for (const [bone, rest] of bind) bone.quaternion.copy(rest.local);
+hip.position.copy(positions);
+scene.updateMatrixWorld(true);
+clips.idle = makeIdle();
 const data = { format: 'siberian-kino.accad-locomotion.1', clips };
 writeFileSync(`${sourceDirectory}/retarget-preview.json`, JSON.stringify(preview));
 if (meshSample) writeFileSync(`${sourceDirectory}/retarget-mesh.json`, JSON.stringify({ frames: meshFrames,
   indices: Array.from(body.geometry.index.array), uv: Array.from({ length: body.geometry.getAttribute('uv').count }, (_, i) =>
     [body.geometry.getAttribute('uv').getX(i), body.geometry.getAttribute('uv').getY(i)]).flat() }));
 console.log(JSON.stringify(Object.fromEntries(Object.entries(preview).map(([label, { frames, ...stats }]) => [label, stats])), null, 2));
-if (process.argv.includes('--publish')) writeFileSync(`${assetDirectory}/locomotion.json`, JSON.stringify(data) + '\n');
+const output = process.argv.includes('--publish') ? assetDirectory : sourceDirectory;
+writeFileSync(`${output}/locomotion.json`, JSON.stringify(data) + '\n');

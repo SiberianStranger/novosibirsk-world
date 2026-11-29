@@ -28,7 +28,9 @@ let phase: Phase = 'loading',
   overlay: 'atlas' | 'credits' | null = null;
 let locale: SaveLocale = 'ru',
   languageChosen = false,
-  enabled = true;
+  enabled = true,
+  soundVolume = 1,
+  mapTransparency = 25;
 try {
   const savedLanguage = localStorage.getItem('nsk.language');
   if (savedLanguage === 'ru' || savedLanguage === 'en') {
@@ -36,6 +38,10 @@ try {
     languageChosen = true;
   }
   enabled = localStorage.getItem('nsk.sound') !== 'off';
+  const savedVolume = Number(localStorage.getItem('nsk.soundVolume') ?? 1);
+  if (Number.isFinite(savedVolume)) soundVolume = Math.max(0, Math.min(1, savedVolume));
+  const savedTransparency = Number(localStorage.getItem('nsk.mapTransparency') ?? 25);
+  if (Number.isFinite(savedTransparency)) mapTransparency = Math.round(Math.max(0, Math.min(80, savedTransparency)) / 5) * 5;
 } catch {}
 function chooseLanguage(value: SaveLocale) {
   locale = value;
@@ -45,7 +51,7 @@ function chooseLanguage(value: SaveLocale) {
   } catch {}
 }
 const t = () => strings[locale],
-  audio = new StreetAudio(),
+  audio = new StreetAudio(renderAudioUi),
   keys = new Set<string>();
 let city: ReturnType<typeof createCitySession>, actor: Walker, view: Awaited<ReturnType<typeof createSquare>> | undefined;
 let districtDestinations: DistrictDestination[] = [];
@@ -54,7 +60,10 @@ let cached: SaveSnapshot | null = null,
   temporary = false,
   offerTemporary = false,
   storageWarning = false,
-  importing = false;
+  importing = false,
+  restarting = false,
+  pausePanel: 'main' | 'settings' | 'restart' = 'main';
+let saveQueue = Promise.resolve();
 let selected: string | null = null,
   arrived = false,
   lastMap = 0,
@@ -65,7 +74,7 @@ let lastSpeed = 0,
   redraw = true,
   stickX = 0,
   stickY = 0,
-  jog = false,
+  walkHeld = false,
   jumpQueued = false,
   sprintQueued = false,
   interactQueued = false,
@@ -77,6 +86,10 @@ let noticeTimer = 0,
 let streetTrafficProximity = 0;
 let atlasZoom = 1,
   minimapZoom = 1;
+let displayedLocation = '',
+  locationUntil = 0,
+  atlasStopsKey = '',
+  unlockingMap = false;
 const tickLength = 1 / 60;
 const coarse = matchMedia('(pointer: coarse)').matches;
 function label(id: string, value: string) {
@@ -97,7 +110,7 @@ function status(message = '') {
 function clearInput() {
   keys.clear();
   stickX = stickY = 0;
-  jog = false;
+  walkHeld = false;
   jumpQueued = sprintQueued = false;
   interactQueued = false;
   downPointer = null;
@@ -112,7 +125,7 @@ function controls() {
     return;
   }
   const l = t();
-  const labels = [l.walkControl, l.runControl, l.sprint, l.jump, l.interact, l.look, l.zoom, l.map, l.pause];
+  const labels = [l.runControl, l.walkControl, l.sprint, l.jump, l.interact, l.look, l.zoom, l.map, l.pause];
   const shortcuts = ['WASD', 'Shift', 'R', l.space, 'E', l.mouse, l.wheel, 'M', 'Esc'];
   for (const [i, key] of shortcuts.entries()) {
     const hint = document.createElement('span'),
@@ -126,38 +139,46 @@ function renderUi() {
   const l = t();
   document.documentElement.lang = locale;
   document.body.classList.toggle('paused', phase === 'pause');
+  document.body.classList.toggle('map-open', overlay === 'atlas');
   show('sheet', phase !== 'walk' && !overlay);
-  show('hud', phase === 'walk' && !overlay);
+  show('hud', phase === 'walk');
   show('atlas', overlay === 'atlas');
   show('credits', overlay === 'credits');
-  show('pause', phase === 'walk' && !overlay);
+  show('pause', phase === 'walk');
   show('brand', phase !== 'pause');
   show('pause-title', phase === 'pause');
-  show('save', phase === 'pause' && !pending);
+  const pauseActions = phase === 'pause' && pausePanel === 'main' && !pending;
+  show('save', pauseActions);
+  show('restart', pauseActions);
+  show('settings', phase === 'pause' && pausePanel !== 'restart' && !pending);
+  show('game-settings', !pending && (phase === 'title' || (phase === 'pause' && pausePanel === 'settings')));
+  show('restart-card', phase === 'pause' && pausePanel === 'restart');
   show('import-card', !!pending);
-  show('start', !pending);
-  show('load', !!view && !pending);
-  show('guide', !pending);
+  show('start', !pending && pausePanel === 'main');
+  show('load', !!view && !pending && pausePanel === 'main');
+  show('guide', !pending && pausePanel === 'main');
   label('lang', locale === 'ru' ? 'English' : 'Русский');
-  label('sound', enabled ? l.soundOn : l.soundOff);
+  renderAudioUi();
   label('scene-label', l.scene);
   label('pause-title', l.pause);
   label('intro', phase === 'pause' ? l.pausedText : l.intro);
   label('start', phase === 'error' ? l.retry : phase === 'pause' || cached ? l.resume : l.start);
   label('save', l.save);
+  label('settings', pausePanel === 'settings' ? l.close : l.settings);
+  label('restart', l.restart);
+  label('restart-confirm', l.restart);
+  label('restart-cancel', l.cancel);
+  label('restart-prompt', l.restartPrompt);
+  label('map-transparency-label', l.mapTransparency);
+  renderMapTransparency();
   label('load', l.load);
   label('pause', l.pause + '  Esc');
   show('legal', phase !== 'walk' && !overlay);
   label('credits-button', l.credits);
   label('credits-heading', l.creditTitle);
   label('district', l.area);
-  label('location-name', actor && city.surfaceAt(actor) === city.pocket ? l.krasnyi : l.location);
   label('atlas-title', l.place);
   label('map-caption', l.map + '  M');
-  const atlasState = actor ? city.passenger() : null;
-  label('atlas-eyebrow', atlasState?.mode === 'bus' ? l.busInterior
-    : atlasState?.mode === 'metro' ? l.metroInterior
-    : actor && city.surfaceAt(actor) === city.pocket ? l.krasnyi : l.walk);
   label('apply', offerTemporary ? l.temporary : l.apply);
   label('cancel', l.cancel);
   $('map-close').setAttribute('aria-label', l.close);
@@ -168,7 +189,7 @@ function renderUi() {
     if (!frame.getAttribute('src')) frame.src = import.meta.env.BASE_URL + 'licenses/credits.html';
   }
   $('map-button').setAttribute('aria-label', l.map);
-  label('jog', l.runControl);
+  label('walk-slow', l.walkControl);
   label('jump', l.jump);
   label('sprint', l.sprint);
   $('map-zoom-in').setAttribute('aria-label', l.zoomIn);
@@ -185,9 +206,25 @@ function renderUi() {
     );
   }
   if (phase === 'error') status(l.failure);
+  controls();
+  if (actor) {
+    refreshMap();
+    refreshMovement();
+  }
+}
+function renderMapTransparency() {
+  $<HTMLInputElement>('map-transparency').value = String(mapTransparency);
+  label('map-transparency-value', `${mapTransparency}%`);
+  $('atlas').style.setProperty('--map-opacity', String(1 - mapTransparency / 100));
+}
+function renderAtlasStops(markers: MapMarker[]) {
+  const l = t();
+  const key = JSON.stringify([locale, selected, markers.map(({ id }) => id)]);
+  if (key === atlasStopsKey) return;
+  atlasStopsKey = key;
   $('stops').replaceChildren();
   const routes: Readonly<Partial<Record<string, string>>> = l.atlasRoutes;
-  for (const [i, marker] of mapMarkers().entries()) {
+  for (const [i, marker] of markers.entries()) {
     const route = routes[marker.id];
     if (route) {
       const group = document.createElement('strong');
@@ -215,11 +252,21 @@ function renderUi() {
     };
     $('stops').append(button);
   }
-  controls();
-  if (actor) {
-    refreshMap();
-    refreshMovement();
-  }
+}
+
+function renderAudioUi() {
+  const l = t();
+  const soundButton = $('sound');
+  const status = { off: l.soundMuted, waiting: l.soundWaiting, playing: l.soundReady,
+    unavailable: l.soundUnavailable }[audio.status];
+  label('sound', enabled ? l.soundOn : l.soundOff);
+  label('sound-status', status);
+  label('sound-volume-label', l.soundVolume);
+  label('sound-level', `${Math.round(soundVolume * 100)}%`);
+  $<HTMLInputElement>('sound-volume').value = String(Math.round(soundVolume * 100));
+  soundButton.title = status;
+  soundButton.setAttribute('aria-pressed', String(enabled));
+  show('sound-settings', phase !== 'loading' && !pending);
 }
 function mapMarkers(): MapMarker[] {
   if (!actor || !city || city.passenger().zone !== 'street') return [];
@@ -242,6 +289,12 @@ function refreshMap() {
   const markers = mapMarkers();
   const activity = city.activity(actor);
   if (wide || (phase === 'walk' && !overlay)) {
+    if (wide) {
+      renderAtlasStops(markers);
+      const l = t(), { mode } = activity.passenger.state;
+      label('atlas-eyebrow', mode === 'bus' ? l.busInterior
+        : mode === 'metro' ? l.metroInterior : activity.pocket ? l.krasnyi : l.walk);
+    }
     const element = $<HTMLCanvasElement>(wide ? 'bigmap' : 'minimap');
     const zoom = wide ? atlasZoom : minimapZoom;
     if (activity.passenger.scene !== 'street') paintInteriorMap(element, activity.passenger, zoom);
@@ -258,7 +311,7 @@ function refreshMap() {
     dist = Math.hypot(actor.x - x, actor.z - z);
   label('target-name', target.label);
   label('distance', Math.round(dist) + ' ' + t().m);
-  if (dist < 3.5 && !arrived && phase === 'walk' && !overlay) {
+  if (dist < 3.5 && !arrived && phase === 'walk') {
     arrived = true;
     feedback(t().reached + '. ' + target.label);
   }
@@ -281,11 +334,15 @@ function refreshMovement() {
   if (!driving.occupied) streetLabel.reset();
   const location = roadName || (activity.pocket || (passenger.scene === 'station' && passenger.state.station === 1)
     ? l.krasnyi : l.location);
-  if ($('location-name').textContent !== location) {
+  if (phase === 'walk' && displayedLocation !== location) {
+    displayedLocation = location;
+    locationUntil = performance.now() + 2800;
     label('location-name', location);
-    if (driving.occupied && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+    show('location-title', true);
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
       $('location-name').animate([{ opacity: 0 }, { opacity: 1 }], 350);
   }
+  show('location-title', performance.now() < locationUntil);
   show('speedometer', driving.occupied);
   if (driving.occupied) {
     const kmh = Math.round(3.6 * Math.hypot(driving.speed, driving.dynamics?.lateralSpeed ?? 0));
@@ -341,18 +398,23 @@ function snap() {
   });
 }
 function saveLocal() {
-  if (!actor || temporary || importing || !['walk', 'pause'].includes(phase)) return;
+  if (!actor || temporary || importing || restarting || !['walk', 'pause'].includes(phase)) return;
   const s = snap();
   cached = s;
-  void storeSlot(s).catch(() => {
+  void queueSave(s).catch(() => {
     if (!storageWarning) {
       storageWarning = true;
       feedback(t().localError);
     }
   });
 }
+function queueSave(snapshot: SaveSnapshot, replace = false) {
+  const written = saveQueue.then(() => storeSlot(snapshot, replace));
+  saveQueue = written.catch(() => {});
+  return written;
+}
 function look(dx: number, dy: number) {
-  if (phase !== 'walk' || overlay) return;
+  if (phase !== 'walk') return;
   actor.cameraYaw = angle(actor.cameraYaw - dx * 0.003);
   actor.cameraPitch = Math.max(-0.17, Math.min(0.95, actor.cameraPitch + dy * 0.003));
 }
@@ -371,6 +433,7 @@ function walk(requestLock: boolean) {
   phase = 'walk';
   overlay = null;
   pending = null;
+  pausePanel = 'main';
   redraw = true;
   accumulator = 0;
   clearInput();
@@ -383,8 +446,10 @@ function walk(requestLock: boolean) {
   if (requestLock) lock();
 }
 function pause() {
-  if (phase !== 'walk' || overlay) return;
+  if (phase !== 'walk') return;
   phase = 'pause';
+  overlay = null;
+  pausePanel = 'main';
   clearInput();
   audio.setPaused(true);
   unlock();
@@ -395,17 +460,17 @@ function pause() {
 function openOverlay(id: 'atlas' | 'credits') {
   if (overlay || phase === 'loading' || (id === 'atlas' && phase !== 'walk')) return;
   overlay = id;
-  accumulator = 0;
-  clearInput();
-  audio.setPaused(true);
+  if (id === 'credits') audio.setPaused(true);
+  if (document.pointerLockElement === canvas) unlockingMap = id === 'atlas';
+  downPointer = null;
   unlock();
   renderUi();
 }
 function closeOverlay() {
   if (!overlay) return;
   overlay = null;
-  clearInput();
   audio.setPaused(phase !== 'walk');
+  if (phase === 'walk' && enabled) audio.activate();
   renderUi();
   redraw = true;
   if (phase === 'walk') canvas.focus({ preventScroll: true });
@@ -435,6 +500,8 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
   groundAt = -1;
   lastSpeed = Math.hypot(s.velocityX, s.velocityZ);
   arrived = false;
+  displayedLocation = '';
+  streetLabel.reset();
 }
 $('start').onclick = () => {
   if (phase === 'error') {
@@ -448,6 +515,49 @@ $('start').onclick = () => {
   walk(true);
 };
 $('pause').onclick = pause;
+$('settings').onclick = () => {
+  pausePanel = pausePanel === 'settings' ? 'main' : 'settings';
+  renderUi();
+};
+$('restart').onclick = () => {
+  pausePanel = 'restart';
+  status();
+  renderUi();
+  $('restart-cancel').focus();
+};
+$('restart-cancel').onclick = () => {
+  if (restarting) return;
+  pausePanel = 'main';
+  status();
+  renderUi();
+  $('restart').focus();
+};
+$('restart-confirm').onclick = async () => {
+  if (restarting || phase !== 'pause' || pausePanel !== 'restart') return;
+  const fresh = createSnapshot({ ...spawnWalker(city.surface), locale, worldRelease: WORLD_RELEASE });
+  const prepared = city.prepare(fresh);
+  if (!prepared) {
+    status(t().unsafe);
+    return;
+  }
+  restarting = true;
+  const confirm = $<HTMLButtonElement>('restart-confirm'), cancel = $<HTMLButtonElement>('restart-cancel');
+  confirm.disabled = cancel.disabled = true;
+  try {
+    await queueSave(fresh, true);
+    temporary = false;
+    storageWarning = false;
+    selected = null;
+    lastAutosave = performance.now();
+    restore(fresh, prepared);
+    walk(false);
+  } catch {
+    status(t().localError);
+  } finally {
+    restarting = false;
+    confirm.disabled = cancel.disabled = false;
+  }
+};
 $('map-button').onclick = () => openOverlay('atlas');
 $('map-close').onclick = closeOverlay;
 $('map-zoom-in').onclick = () => zoomMap(true, 1.25);
@@ -463,12 +573,28 @@ $('lang').onclick = () => {
 $('sound').onclick = () => {
   enabled = !enabled;
   audio.setEnabled(enabled);
-  audio.setPaused(phase !== 'walk' || !!overlay || document.hidden);
+  audio.setPaused(phase !== 'walk' || document.hidden);
   if (enabled) audio.activate();
   try {
     localStorage.setItem('nsk.sound', enabled ? 'on' : 'off');
   } catch {}
-  renderUi();
+  renderAudioUi();
+};
+$<HTMLInputElement>('sound-volume').oninput = (event) => {
+  soundVolume = Number((event.currentTarget as HTMLInputElement).value) / 100;
+  audio.setVolume(soundVolume);
+  if (enabled && soundVolume > 0) audio.activate();
+  try {
+    localStorage.setItem('nsk.soundVolume', String(soundVolume));
+  } catch {}
+  renderAudioUi();
+};
+$<HTMLInputElement>('map-transparency').oninput = (event) => {
+  mapTransparency = Number((event.currentTarget as HTMLInputElement).value);
+  renderMapTransparency();
+  try {
+    localStorage.setItem('nsk.mapTransparency', String(mapTransparency));
+  } catch {}
 };
 $('save').onclick = () => {
   const snapshot = snap(),
@@ -524,8 +650,9 @@ $('apply').onclick = async () => {
   importing = true;
   btn.disabled = true;
   cancel.disabled = true;
+  if (enabled) audio.activate();
   try {
-    if (!offerTemporary) await storeSlot(s);
+    if (!offerTemporary) await queueSave(s);
     temporary = offerTemporary;
     offerTemporary = false;
     restore(s, prepared);
@@ -543,7 +670,6 @@ $('apply').onclick = async () => {
   }
 };
 document.addEventListener('keydown', (e) => {
-  if (e.target instanceof HTMLInputElement) return;
   if (e.code === 'Escape') {
     if (e.repeat) return;
     if (overlay) {
@@ -553,25 +679,29 @@ document.addEventListener('keydown', (e) => {
     if (phase === 'walk') {
       e.preventDefault();
       pause();
-    } else if (phase === 'pause' && !pending) {
-      walk(false);
+    } else if (phase === 'pause' && !pending && !restarting) {
+      if (pausePanel === 'restart') $('restart-cancel').click();
+      else if (pausePanel === 'settings') $('settings').click();
+      else walk(false);
     }
     return;
   }
+  if (e.target instanceof HTMLInputElement) return;
+  if (phase === 'walk' && !e.repeat && audio.status === 'waiting') audio.activate();
   if (e.code === 'KeyM' && !e.repeat) {
     if (overlay === 'atlas') closeOverlay();
     else openOverlay('atlas');
     return;
   }
-  if (phase === 'walk' && !overlay && !e.repeat && (e.code === 'KeyZ' || e.code === 'KeyX')) {
+  if (phase === 'walk' && !e.repeat && (e.code === 'KeyZ' || e.code === 'KeyX')) {
     city.setBusSignal(e.code === 'KeyZ' ? -1 : 1);
   }
-  if (phase === 'walk' && !overlay && e.code === 'KeyE') {
+  if (phase === 'walk' && e.code === 'KeyE') {
     e.preventDefault();
     if (!e.repeat) interactQueued = true;
     return;
   }
-  if (phase === 'walk' && !overlay && (e.code === 'KeyR' || e.code === 'Space')) {
+  if (phase === 'walk' && (e.code === 'KeyR' || e.code === 'Space')) {
     if (e.code === 'Space' && e.target instanceof HTMLButtonElement) return;
     e.preventDefault();
     if (e.code === 'Space' && city.driving().occupied) {
@@ -585,7 +715,6 @@ document.addEventListener('keydown', (e) => {
   }
   if (
     phase === 'walk' &&
-    !overlay &&
     [
       'KeyW',
       'KeyA',
@@ -607,11 +736,14 @@ document.addEventListener('keyup', (e) => keys.delete(e.code));
 let previouslyLocked = false;
 document.addEventListener('pointerlockchange', () => {
   const now = document.pointerLockElement === canvas;
-  if (previouslyLocked && !now && phase === 'walk' && !overlay) pause();
+  if (!now) {
+    if (previouslyLocked && !unlockingMap && phase === 'walk') pause();
+    unlockingMap = false;
+  }
   previouslyLocked = now;
 });
 canvas.addEventListener('pointerdown', (e) => {
-  if (phase === 'walk' && !overlay) {
+  if (phase === 'walk') {
     downPointer = e.pointerId;
     if (!document.pointerLockElement) canvas.setPointerCapture(e.pointerId);
   }
@@ -625,7 +757,7 @@ window.addEventListener('pointerup', (e) => {
 });
 canvas.addEventListener('pointercancel', () => (downPointer = null));
 canvas.addEventListener('wheel', (e) => {
-  if (phase !== 'walk' || overlay || e.ctrlKey) return;
+  if (phase !== 'walk' || e.ctrlKey) return;
   e.preventDefault();
   actor.cameraDistance = changeZoom(actor.cameraDistance, wheelFactor(e), CAMERA_DISTANCE.min, CAMERA_DISTANCE.max);
 }, { passive: false });
@@ -641,12 +773,12 @@ $('bigmap').addEventListener('wheel', (e) => {
 }, { passive: false });
 window.addEventListener('blur', () => {
   clearInput();
-  if (phase === 'walk' && !overlay) pause();
+  if (phase === 'walk') pause();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     clearInput();
-    if (phase === 'walk' && !overlay) pause();
+    if (phase === 'walk') pause();
     saveLocal();
   }
   lastFrame = 0;
@@ -676,11 +808,11 @@ stick.onlostpointercapture = () => {
   stickX = stickY = 0;
   stick.firstElementChild?.removeAttribute('style');
 };
-$('jog').onpointerdown = (e) => {
-  jog = true;
-  $('jog').setPointerCapture(e.pointerId);
+$('walk-slow').onpointerdown = (e) => {
+  walkHeld = true;
+  $('walk-slow').setPointerCapture(e.pointerId);
 };
-$('jog').onlostpointercapture = () => (jog = false);
+$('walk-slow').onlostpointercapture = () => (walkHeld = false);
 $('interact').onclick = () => (interactQueued = true);
 for (const [id, key] of [['accelerate', 'KeyW'], ['reverse', 'KeyS'], ['brake', 'Space']] as const) {
   const button = $(id);
@@ -696,7 +828,7 @@ function frame(time: number) {
   if (!view || document.hidden) return;
   const dt = lastFrame ? Math.min(0.1, (time - lastFrame) / 1000) : 0;
   lastFrame = time;
-  const playing = phase === 'walk' && !overlay;
+  const playing = phase === 'walk';
   let speed = lastSpeed;
   if (playing) {
     let vehicleImpact = 0;
@@ -722,7 +854,7 @@ function frame(time: number) {
           stickY,
         side: +keys.has('KeyD') - +keys.has('KeyA') + stickX,
         turn: +keys.has('ArrowRight') - +keys.has('ArrowLeft'),
-        run: shiftHeld || jog,
+        run: !shiftHeld && !walkHeld,
         jump: jumpQueued,
         sprint: sprintQueued,
       };
@@ -839,7 +971,7 @@ async function boot() {
       Object.defineProperty(window, 'nskProbe', {
         value: () => ({
           phase, overlay, locale, ...actor, ...view?.stats(), selected,
-          jumpHeight: jumpHeight(actor), speed: lastSpeed, atlasZoom, minimapZoom,
+          jumpHeight: jumpHeight(actor), speed: lastSpeed, atlasZoom, minimapZoom, mapTransparency,
           cameraPosition: view?.camera.position.toArray(),
           driving: city.driving(), vehicleTelemetry: city.drivingTelemetry(),
           passenger: city.passenger(), grid: city.activity(actor).grid,
@@ -854,4 +986,7 @@ async function boot() {
     renderUi();
   }
 }
+audio.setPaused(true);
+audio.setVolume(soundVolume);
+audio.setEnabled(enabled);
 void boot();

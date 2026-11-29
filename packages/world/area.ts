@@ -1,4 +1,5 @@
 import { theatreGardenPaths } from './theatre-paths';
+import { containsGroundBox, landmarkLocal, memorialDais, memorialPlacement, operaDoorWallX, operaPlacement, operaLanding } from './street-levels';
 export type Point = [number, number];
 export interface Surface {
   id: string;
@@ -144,6 +145,12 @@ export class StreetMap {
     return true;
   }
   open(x: number, z: number, r = 0.28): boolean {
+    return this.openAt(x, z, r, false);
+  }
+  drivingOpen(x: number, z: number, r: number): boolean {
+    return this.openAt(x, z, r, true);
+  }
+  private openAt(x: number, z: number, r: number, byCar: boolean): boolean {
     if (!this.covered(x, z, r)) return false;
     const inRiver = this.rivers.some(({ surface, box }) =>
       x >= box.minX - r && x <= box.maxX + r && z >= box.minZ - r && z <= box.maxZ + r &&
@@ -152,19 +159,21 @@ export class StreetMap {
     if (inRiver && !this.bridges.some(way => way.points.slice(1).some((point, i) =>
       segmentDistance(x, z, way.points[i], point) <= Math.max(0, way.width / 2 - r)))) return false;
     // Inner granite dais. The OSM outline also contains low walkable paving.
-    const dx = x - 78.25,
-      dz = z + 115.34;
-    if (
-      Math.abs(dx * Math.cos(0.176) - dz * Math.sin(0.176)) < 4.6 + r &&
-      dx * Math.sin(0.176) + dz * Math.cos(0.176) > -20.45 - r &&
-      dx * Math.sin(0.176) + dz * Math.cos(0.176) < 19.05 + r
-    )
-      return false;
+    if (this.memorial) {
+      const local = landmarkLocal(memorialPlacement, x, z);
+      if (containsGroundBox(memorialDais, local.x, local.z, r)) return false;
+    }
     const margin = r > 0 ? r : 0;
     for (let ix = Math.floor((x - margin) / collisionBin); ix <= Math.floor((x + margin) / collisionBin); ix++) {
       for (let iz = Math.floor((z - margin) / collisionBin); iz <= Math.floor((z + margin) / collisionBin); iz++) {
         for (const { surface, box } of this.solids.get(`${ix},${iz}`) ?? []) {
           if (x < box.minX - r || x > box.maxX + r || z < box.minZ - r || z > box.maxZ + r) continue;
+          if (byCar && surface.id === OPERA_ID) {
+            const local = landmarkLocal(operaPlacement, x, z);
+            // The mapped outline follows the stair edge. The wall behind the
+            // portico is recessed; its piers remain in the vehicle heightfield.
+            if (Math.abs(local.z - operaLanding.z) + r <= operaLanding.depth / 2 && local.x + r < operaDoorWallX) continue;
+          }
           if (insideSurface(x, z, surface)) return false;
           if (r > 0 && surface.rings.some(ring =>
             ring.some((p, i) => segmentDistance(x, z, p, ring[(i + 1) % ring.length]) < r))) return false;

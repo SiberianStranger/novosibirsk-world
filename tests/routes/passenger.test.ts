@@ -4,6 +4,9 @@ import test from 'node:test';
 import { createPassenger, stationFloor, type PassengerMotion, type PassengerNetwork } from '../../packages/simulation/passenger.ts';
 import { busPoint, urbanBus } from '../../packages/simulation/bus-driving.ts';
 import { createCitySession } from '../../packages/simulation/city-session.ts';
+import { makeScheduledBusRoutes } from '../../packages/simulation/city-traffic.ts';
+import { createScheduledBusTraffic } from '../../packages/simulation/scheduled-buses.ts';
+import { createJunctionTraffic } from '../../packages/simulation/driving.ts';
 import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save.ts';
 import { CAMERA_DISTANCE, spawnWalker } from '../../packages/simulation/walk.ts';
 import { StreetMap, type Square } from '../../packages/world/area.ts';
@@ -236,4 +239,60 @@ test('the street session uses the P2 bus body and a safe landing while preservin
   assert.equal(city.interact(actor, traffic), 'exit-bus');
   assert.equal(city.surfaceAt(actor).ground(actor.x, actor.z), 'paving');
   assert.equal(city.interact(actor, traffic), 'board');
+});
+
+test('both verified directions of route 8 bring separate buses through the square on the streamed map', async () => {
+  const base = new URL('file:///siberian-kino/world/');
+  const { world, streetMap } = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+    fetch: async (input) => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
+  });
+  const routes = makeScheduledBusRoutes(world.roads, world.playableCells);
+  assert.deepEqual(routes.map(({ destination }) => destination), ['Цветной проезд', 'Новосибирск-Главный']);
+  assert.ok(routes.every(({ stations }) => stations.length === 3));
+  const fleet = createScheduledBusTraffic(routes, (x, z, radius) =>
+    streetMap.covered(x, z) && !streetMap.open(x, z, radius));
+  const [x, z] = world.spawn.position;
+  const observer = { x, z };
+  let nearAtOpen = false;
+  const sawLater = new Set<string>();
+  for (let i = 0; i < 125 * 8; i++) {
+    fleet.step(1 / 8, [], observer);
+    for (const bus of fleet.frames()) {
+      if (!bus.active || Math.hypot(bus.pose.x - x, bus.pose.z - z) > 185) continue;
+      if (i <= 80 && bus.speed > 0.8) nearAtOpen = true;
+      if (i > 55 * 8 && bus.speed > 0.8) sawLater.add(bus.destination);
+    }
+  }
+  assert.ok(nearAtOpen, 'service is visible from the plaza during the opening sequence');
+  assert.equal(sawLater.size, 2, 'both directions return through the plaza during the sustained run');
+});
+
+test('a late vehicle contact in the city tick pushes the real pedestrian actor and then restores walking input', async () => {
+  const base = new URL('file:///siberian-kino/world/');
+  const district = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+    fetch: async (input) => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
+  });
+  const city = createCitySession(district, district.streetMap, network,
+    { id: 'starter-car', position: [12, -233], headingDeg: 168.7 }, district.world.roads);
+  const actor = spawnWalker(district.streetMap);
+  const { x, z } = Object.assign(actor, { x: 29, z: -48, yaw: 0, cameraYaw: 0 });
+  assert.equal(district.streetMap.ground(x, z), 'asphalt');
+  const path = { length: 120, at: (d: number) => ({ x, z: z - 19.2 + d, yaw: 0 }), crossings: [] };
+  const car = createJunctionTraffic([{ path, distance: 15, cruise: 12, speed: 12 }]);
+  const traffic = { trafficStep: car.step, trafficObstacles: car.obstacles, trafficCars: car.states, reseatTraffic: car.reseat };
+  const idle = { side: 0, forward: 0, turn: 0, run: false };
+  const controls = { throttle: 0, steer: 0, brake: 0 };
+  let impact = 0;
+  for (let i = 0; i < 24; i++) {
+    city.tick(actor, idle, controls, 1 / 60, traffic);
+    impact = Math.max(impact, city.pedestrianImpact());
+  }
+  assert.ok(impact > 10);
+  assert.ok(actor.z - z > 0.25, 'vehicle contact moves the real player capsule');
+  assert.ok(city.activity(actor).pedestrianFall, 'the world exposes the actual fall to the renderer');
+  const before = actor.z;
+  const clearStreet = { trafficStep() {}, trafficObstacles: () => [], reseatTraffic() {} };
+  for (let i = 0; i < 230; i++) city.tick(actor, { ...idle, forward: 1 }, controls, 1 / 60, clearStreet);
+  assert.equal(city.activity(actor).pedestrianFall, undefined);
+  assert.ok(actor.z - before > 1.1, 'walking resumes after the brief recovery');
 });

@@ -1,12 +1,18 @@
 import type { DrivePose } from './driving';
+import { sedan } from './car-ground';
+import { streetLevels } from '../world/street-levels';
 
 export interface TrafficCarFrame extends DrivePose {
   speed: number;
   active: boolean;
 }
 
-export const trafficBodyBase = 0.041;
-export const trafficShellBevel = 0.06;
+export const trafficBodyBase = streetLevels.road;
+export const trafficShellBevel = sedan.shellBevel;
+export const trafficShellHalfWidth = 0.87;
+export const trafficAxles = [1.38, -1.44] as const;
+export const trafficWheelRadius = 0.31;
+export const trafficHalfTrack = 0.81;
 export const trafficCabinBevel = 0.035;
 export const trafficRoofBevel = 0.026;
 export const trafficBodyShell: [number, number][] = [
@@ -57,7 +63,7 @@ export function trafficBodyTop(pose: DrivePose, index: number, x: number, z: num
     const height = topAt(profile, low - bevel, high + bevel);
     return height ? height + bevel : 0;
   };
-  const top = Math.max(bevelTop(trafficBodyShell, 0.81, trafficShellBevel),
+  const top = Math.max(bevelTop(trafficBodyShell, trafficShellHalfWidth - trafficShellBevel, trafficShellBevel),
     bevelTop(trafficBodyCabin, 0.695, trafficCabinBevel), bevelTop(trafficBodyRoof, 0.685, trafficRoofBevel));
   return top ? trafficBodyBase + top * sy : 0;
 }

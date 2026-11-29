@@ -23,6 +23,10 @@ Signals flash on the corresponding side of the same exterior bus. To get out of 
 
 Version 2 saves accept an optional bus record inside passenger state. The record carries the bus pose, speed, steering, indicator, driver handover, and the driver's final position. The starter car keeps its independent checkpoint. Existing passenger and metro checkpoints use the same load path. The route tests exercise blocked egress, a paused scheduled bus, restart from a moving bus checkpoint, and a right-door exit on the streamed P2 map. [Simulation tests](../../tests/routes/passenger.test.ts)
 
+### Scheduled traffic around the square
+
+Eight background buses cover the two verified directions of route 8, four per direction. The approach from Vokzalnaya Magistral to Dom Lenina and the return via Krasny Prospekt and Ordzhonikidze use consecutive ways from the two OSM relations. Both approaches also stop at the mapped Ploshchad Lenina service point. The additional buses follow the curb lane, share physical road space with other vehicles, and dwell for seven seconds at their mapped stops. Initial spacing and departures are modeled for the game. The Dom Lenina passenger-and-driver run described above has its own vehicle state. [Operator register](https://nskgortrans.ru/downloadDocuments/download?name=9d7167d6ff0992263108349a3b6e8f60&type=pdf) · [Towards Tsvetnoy Proyezd](https://www.openstreetmap.org/relation/1694925) · [Towards Novosibirsk-Glavny](https://www.openstreetmap.org/relation/1694926)
+
 ## Metro towards Zayeltsovskaya
 
 OSM relation 7733914 shows Krasnyi Prospekt as the next station after Ploshchad Lenina in this direction. The projected track stop for Ploshchad Lenina is `[36.99,-117.35]` and that for Krasnyi Prospekt is `[-198.72,-1380.13]`. The mapped section of way 27070583 is 1,284.59 m in plan. Tunnel grade and depth are unmeasured. The station center `[-201.43,-1365.43]` is a separate map reference. [Operator map](https://nsk-metro.ru/map), [OSM rail route](https://www.openstreetmap.org/relation/7733914), [OSM station group](https://www.openstreetmap.org/relation/7591092).

@@ -30,6 +30,7 @@ const publicFiles = [
   'scenery/square-stone.jpg',
   'scenery/square-facades.webp',
   'scenery/trade-house-metro.webp',
+  'scenery/university-sign.webp',
   'scenery/trade-house-facade.webp',
   'scenery/tree-1.png',
   'scenery/tree-2.png',

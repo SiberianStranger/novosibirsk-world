@@ -1,0 +1,61 @@
+{
+  "width": 960,
+  "height": 700,
+  "poses": [
+    {
+      "id": "business-8f1d",
+      "width": 585,
+      "pixels-high": 230,
+      "x": 48.418,
+      "z": -126.408,
+      "height": 9.449,
+      "heading": 237.49,
+      "pitch": -2.728,
+      "hfov": 39.33
+    },
+    {
+      "id": "business-c3a8",
+      "width": 453,
+      "pixels-high": 220,
+      "x": 62.66,
+      "z": -128.564,
+      "height": 9.068,
+      "heading": 239.492,
+      "pitch": -0.925,
+      "hfov": 27.459
+    },
+    {
+      "id": "university-source",
+      "width": 960,
+      "pixels-high": 700,
+      "x": -57.653,
+      "z": -365.403,
+      "height": 4.173,
+      "heading": 134.61,
+      "pitch": 2.084,
+      "hfov": 26.305
+    },
+    {
+      "id": "university-normal",
+      "width": 1000,
+      "pixels-high": 420,
+      "x": 5.5,
+      "z": -275.0,
+      "height": 2.2,
+      "heading": 79.62,
+      "pitch": 3.8,
+      "hfov": 50
+    },
+    {
+      "id": "university-old-south",
+      "width": 850,
+      "pixels-high": 420,
+      "x": 50.5,
+      "z": -218.0,
+      "height": 1.8,
+      "heading": 350,
+      "pitch": 4,
+      "hfov": 65
+    }
+  ]
+}

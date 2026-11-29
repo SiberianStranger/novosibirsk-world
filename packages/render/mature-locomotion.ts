@@ -5,15 +5,19 @@ const LANDING_DURATION = 0.18;
 const motions = ['walk', 'run', 'sprint', 'jump', 'stop', 'turnLeft', 'turnRight'] as const;
 type Motion = typeof motions[number];
 type QuantizedClip = { times: number[]; distance: number; hip: number[]; joints: Record<string, number[]> };
-type Mocap = Record<Motion, { clip: THREE.AnimationClip; distance: number }>;
+type DecodedClip = { clip: THREE.AnimationClip; distance: number };
+type Mocap = Record<Motion, DecodedClip> & { idle?: DecodedClip };
 
 export function decodeMatureLocomotion(value: unknown): Mocap {
-  const data = value as { format?: string; clips?: Record<Motion, QuantizedClip> };
+  const data = value as { format?: string; clips?: Partial<Record<Motion | 'idle', QuantizedClip>> };
   if (data?.format !== 'siberian-kino.accad-locomotion.1') throw new Error('Unknown player motion format.');
   const decoded = {} as Mocap;
-  for (const name of motions) {
+  const names: (Motion | 'idle')[] = [...motions];
+  if (data.clips?.idle) names.push('idle');
+  for (const name of names) {
     const entry = data.clips?.[name];
-    if (!entry || entry.times.length < 2 || !(entry.distance > 0) || entry.hip.length !== 3 * entry.times.length)
+    if (!entry || entry.times.length < 2 || !(name === 'idle' ? entry.distance === 0 : entry.distance > 0) ||
+        entry.hip.length !== 3 * entry.times.length)
       throw new Error(`Player motion is incomplete: ${name}`);
     const times = entry.times.map(time => time / 30_000);
     const tracks: THREE.KeyframeTrack[] = [
@@ -30,7 +34,7 @@ export function decodeMatureLocomotion(value: unknown): Mocap {
 
 export function createMatureLocomotion(model: THREE.Object3D, idleClip: THREE.AnimationClip, captures: Mocap) {
   const mixer = new THREE.AnimationMixer(model);
-  const idle = mixer.clipAction(idleClip).play();
+  const idle = mixer.clipAction(captures.idle?.clip ?? idleClip).play();
   const actions = {} as Record<Motion, THREE.AnimationAction>;
   for (const name of motions) {
     const action = mixer.clipAction(captures[name].clip).play().setEffectiveWeight(0);

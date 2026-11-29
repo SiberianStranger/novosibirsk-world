@@ -34,4 +34,5 @@ https://accad.ohio-state.edu/research/motion-lab/mocap-system-and-data
 https://creativecommons.org/licenses/by/3.0/
 Siberian Kino selected takes, retargeted joint motion to this character, aligned
 shoe contact, removed root travel, closed walk and run cycles and adapted the
-running stride for sprint. The game's original idle clip remains in service.
+running stride for sprint. The retarget aligns the left and right steps and
+adjusts the head, palms, and fingers. The standing idle is original game animation.

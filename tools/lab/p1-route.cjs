@@ -53,7 +53,7 @@ fs.mkdirSync(dir,{recursive:true});fs.mkdirSync('local/qa',{recursive:true});
       }
       const key=(type,code)=>document.dispatchEvent(new KeyboardEvent(type,{code,bubbles:true}));
       const start=performance.now();
-      key('keydown','ShiftLeft');key('keydown','KeyW');
+      key('keydown','KeyW');
       try{
         for(const [x,z] of points){
           for(;;){
@@ -65,7 +65,7 @@ fs.mkdirSync(dir,{recursive:true});fs.mkdirSync('local/qa',{recursive:true});
             await new Promise(ok=>setTimeout(ok,75));
           }
         }
-      }finally{key('keyup','KeyW');key('keyup','ShiftLeft')}
+      }finally{key('keyup','KeyW')}
       headingTo(...look);return window.nskProbe();
     },leg);
     reached.push({leg:leg.name,x:outcome.x,z:outcome.z,tick:outcome.tick});

@@ -2,6 +2,7 @@ import * as T from 'three';
 import { centerFrontages, type CenterFrontage } from '../world/center-frontages';
 import type { Building, Point, Square } from '../world/area';
 import { DetailBatch } from './district-batch';
+import { makeGlazing } from './frontage-glazing';
 import { addBankRoofs, addBusinessRoof, addHipRoof, bankRoofMaterials, roofBounds } from './bank-roofs';
 
 const labels = {
@@ -70,21 +71,18 @@ function panel(batch: DetailBatch, f: Face, mat: T.Material, u: number, y: numbe
 }
 const samples = {
   bank: [122, 3, 190, 57], coop: [2, 144, 248, 187],
-  university: [1, 201, 510, 233], cityCrest: [346, 1, 463, 40], lyre: [343, 56, 442, 114]
+  cityCrest: [346, 1, 463, 40], lyre: [343, 56, 442, 114]
 } as const;
-const materials = (spec: CenterFrontage, photo: T.Material) => ({
+const materials = (spec: CenterFrontage, photo: T.Material, glazing: ReturnType<typeof makeGlazing>, universitySign: T.Material) => ({
   wall: paint(spec.wall), trim: paint(spec.trim), glass: paint(0x58666a, .42),
   glassLight: paint(0x7d8886, .44), steel: paint(0x575c5b), frame: paint(0xc7c7bd),
-  base: paint(0x817e77), roof: paint(0x747b77), photo,
+  base: paint(0x817e77), roof: paint(0x747b77), photo, glazing, universitySign,
 });
 type Palette = ReturnType<typeof materials>;
 type Work = { mass: DetailBatch; detail: DetailBatch; m: Palette; h: number };
 
 function window(w: Work, f: Face, u: number, y: number, width: number, height: number, p = .075, bars = 1) {
-  panel(w.mass, f, w.m.frame, u, y, p, width, height);
-  panel(w.mass, f, w.m.glass, u, y, p + .012, width - .13, height - .13);
-  for (let k = 1; k <= bars; k++) panel(w.detail, f, w.m.frame, u + width * (k / (bars + 1) - .5), y, p + .025, .062, height - .12);
-  panel(w.detail, f, w.m.frame, u, y + height * .16, p + .027, width - .1, .073);
+  panel(w.mass, f, w.m.glazing.regular[bars], u, y, p, width, height);
 }
 
 function row(w: Work, f: Face, count: number, y: number, height: number, widthFraction: number, p = .075) {
@@ -125,11 +123,16 @@ function business(w: Work, [front, side]: Face[]) {
   const span = front.span, shop = span * .655;
   for (const u of [-.40, .40]) solid(mass, front, m.wall, span * u, h - .05, -1.35, span * .195, 1.9, 2.8);
   const y = h * .474, wh = h * .358;
-  solid(mass, front, m.trim, 0, y, .25, shop + .95, wh + 1.1, .60);
+  const pitch = shop / 5, glazedWidth = pitch * .87, pierWidth = pitch - glazedWidth;
+  for (const side of [-1, 1]) {
+    solid(mass, front, m.trim, 0, y + side * (wh / 2 + .275), .25, shop + .95, .55, .60);
+    const outerWidth = .475 + pierWidth / 2;
+    solid(mass, front, m.trim, side * ((shop + .95) / 2 - outerWidth / 2), y, .25, outerWidth, wh, .60);
+  }
   for (let i = 0; i < 5; i++) {
-    const pitch = shop / 5, u = (i - 2) * pitch;
-    window(w, front, u, y, pitch * .87, wh, .58, 1);
-    for (let k = 1; k < 4; k++) panel(detail, front, m.frame, u, y - wh / 2 + wh * k / 4, .627, pitch * .85, .085);
+    const u = (i - 2) * pitch;
+    panel(mass, front, m.glazing.shop, u, y, .51, glazedWidth, wh);
+    if (i < 4) solid(mass, front, m.trim, u + pitch / 2, y, .25, pierWidth, wh, .60);
     window(w, front, u, 1.75, pitch * .89, 3.17, .09);
   }
   row(w, front, 13, h * .832, 1.36, .66);
@@ -172,7 +175,21 @@ function classical(w: Work, fs: Face[], university: boolean) {
   for (const [k, f] of fs.entries()) {
     const count = Math.max(3, Math.round(f.span / (university ? 3.65 : 4.05)));
     const pitch = f.span / count, floor = (cornice - .6) / 5;
-    for (let j = 0; j < 5; j++) row(w, f, count, .47 + floor * (j + .5), floor * (j === 4 ? .52 : .64), j === 0 ? .65 : .57);
+    const entranceFace = university && k === 2;
+    if (university && k === 4) {
+      // The northern return is visible with the main entrance in the oblique avenue photograph.
+      for (let j = 0; j < 5; j++) row(w, f, count, .47 + floor * (j + .5), floor * .72, .68);
+      solid(mass, f, m.trim, 0, cornice - .13, .22, f.span + .34, .36, .59);
+      solid(mass, f, m.base, 0, .25, .03, f.span, .50, .21);
+      continue;
+    }
+    for (let j = 0; j < 5; j++) {
+      const y = .47 + floor * (j + .5);
+      if (entranceFace && j === 0) {
+        for (let i = 1; i < count; i++) window(w, f, (i + .5) * pitch - f.span / 2, y, pitch * .68, floor * .76);
+      } else if (university) row(w, f, count, y, floor * .71, .66);
+      else row(w, f, count, y, floor * (j === 4 ? .52 : .64), j === 0 ? .65 : .57);
+    }
     solid(mass, f, m.trim, 0, cornice - .13, .22, f.span + .34, .36, .59);
     solid(detail, f, m.trim, 0, cornice + .17, .32, f.span + .42, .16, .70);
     solid(mass, f, m.base, 0, .25, .03, f.span, .50, .21);
@@ -180,20 +197,37 @@ function classical(w: Work, fs: Face[], university: boolean) {
     for (let i = 1; i < count; i += gap) {
       const u = (i / count - .5) * f.span;
       const width = university ? .51 : .67;
-      solid(mass, f, m.trim, u, cornice * .52, .16, width, cornice * .88, .42);
+      if (entranceFace) {
+        const top = cornice * .96;
+        solid(mass, f, m.trim, u, (4.13 + top) / 2, .16, width, top - 4.13, .42);
+        solid(mass, f, m.trim, u, 2.10, .16, width, 2.56, .42);
+      } else solid(mass, f, m.trim, u, cornice * .52, .16, width, cornice * .88, .42);
       solid(detail, f, m.trim, u, cornice * .943, .28, width + .45, .49, .61);
       solid(detail, f, m.trim, u, cornice * .962, .30, width + .68, .13, .66);
-      if (university && k === 0) for (let n = 0; n < 3; n++) solid(detail, f, m.wall, u, 1 + n * 1.01, .30, width + .45, .68, .31);
+      if (university && (k === 0 || entranceFace)) for (let n = 0; n < 3; n++) solid(detail, f, m.wall, u, 1 + n * 1.01, .30, width + .45, .68, .31);
     }
     for (const u of [-.415, 0, .415]) solid(detail, f, m.trim, u * f.span, h - parapet / 2, .075, .22, parapet - .24, .24);
-    if (k === 0) {
-      if (university) panel(mass, f, m.photo, 0, 4.12, .38, Math.min(21, f.span * .67), .71, samples.university);
-      else {
-        panel(mass, f, m.photo, 0, h - parapet * .5, .245, 5.4, 1.72, samples.cityCrest);
-        for (const u of [-pitch, 0, pitch]) {
-          window(w, f, u, 1.48, 1.71, 2.78, .21);
-          solid(detail, f, m.trim, u, 3.19, .64, 2.78, .14, 1.22);
-        }
+    if (entranceFace) {
+      // The northern end of the recessed avenue facade touches main entrance node 3575334614.
+      const north = -f.span / 2, door = north + pitch / 2, signWidth = 13.1;
+      const signStart = north + .9, signMid = signStart + signWidth / 2;
+      solid(mass, f, m.trim, north + .45, 3.76, .18, .9, .73, .47);
+      const remainder = f.span - .9 - signWidth;
+      solid(mass, f, m.trim, signStart + signWidth + remainder / 2, 3.76, .18, remainder, .73, .47);
+      for (const edge of [-1, 1]) solid(mass, f, m.trim, signMid, 3.76 + edge * .335, .18, signWidth, .06, .47);
+      panel(mass, f, m.universitySign, signMid, 3.76, .415, signWidth, .61);
+      const jamb = paint(0x5d4438);
+      for (const side of [-1, 1]) solid(mass, f, jamb, door + side * 1.08, 1.75, .12, .15, 3.16, .24);
+      solid(mass, f, jamb, door, 3.28, .12, 2.31, .15, .24);
+      window(w, f, door, 1.77, 2.01, 2.97, .115);
+      solid(mass, f, m.base, door, .14, .55, 3.0, .28, 1.15);
+      solid(detail, f, m.base, door, .065, 1.30, 3.08, .13, .45);
+    }
+    if (k === 0 && !university) {
+      panel(mass, f, m.photo, 0, h - parapet * .5, .245, 5.4, 1.72, samples.cityCrest);
+      for (const u of [-pitch, 0, pitch]) {
+        window(w, f, u, 1.48, 1.71, 2.78, .21);
+        solid(detail, f, m.trim, u, 3.19, .64, 2.78, .14, 1.22);
       }
     }
   }
@@ -313,8 +347,14 @@ export function makeSquarePerimeter(world: Square, loader: T.TextureLoader) {
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 4;
   const photo = new T.MeshStandardMaterial({ map, roughness: .91 });
+  const glazing = makeGlazing();
+  const signMap = loader.load((import.meta.env?.BASE_URL ?? './') + 'scenery/university-sign.webp');
+  signMap.colorSpace = T.SRGBColorSpace;
+  signMap.anisotropy = 8;
+  const universitySign = new T.MeshStandardMaterial({ name: 'University entrance inscription', map: signMap, roughness: .83,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   return mapped.map(({ key, spec, building }) => {
-    const mass = new DetailBatch(), detail = new DetailBatch(), m = materials(spec, photo);
+    const mass = new DetailBatch(), detail = new DetailBatch(), m = materials(spec, photo, glazing, universitySign);
     const mainHeight = key === 'chamber' ? spec.height - spec.atticHeight : key === 'bank' ? 13 : spec.height;
     mass.add(m.wall, shell(building.rings, mainHeight), [0, building.baseHeight, 0]);
     const steelRoof = paint(bankRoofMaterials.silver,.72), redRoof = paint(bankRoofMaterials.burgundy,.72);

@@ -1,4 +1,5 @@
 import { clamp, createCarGround, createDrivingTelemetry, initialDynamics } from './car-physics';
+import { contactImpulse } from './planar-contact';
 import type { DriveInput, DrivePoint, DrivePose, DrivingFrame, DrivingObstacle, DrivingOptions } from './driving';
 
 export type BusSignal = -1 | 0 | 1;
@@ -172,6 +173,25 @@ export function createBusDriving(value: BusDriveState, options: Omit<DrivingOpti
       const yaw = angle(state.yaw + yawDelta);
       const candidate = { ...busPoint({ ...rearMoved, yaw }, 0, urbanBus.wheelbase / 2), yaw };
       if (nextSpeed && !busSpaceOpen(candidate, options.isBlocked, obstacles)) {
+        if (Math.abs(nextSpeed) > 0.85) {
+          const hit = busFootprint(candidate).flatMap((disc) => obstacles.flatMap((other) => {
+            if (!other.body || (disc.x - other.x) ** 2 + (disc.z - other.z) ** 2 >= (disc.radius + other.radius) ** 2)
+              return [];
+            return [{ disc, other: other.body, x: other.x, z: other.z }];
+          }))[0];
+          if (hit) {
+            const dx = hit.disc.x - hit.x, dz = hit.disc.z - hit.z, length = Math.hypot(dx, dz);
+            if (length > 1e-5) {
+              const normal = { x: dx / length, z: dz / length };
+              const point = { x: hit.disc.x - normal.x * hit.disc.radius, z: hit.disc.z - normal.z * hit.disc.radius };
+              const impulse = contactImpulse({
+                ...state, velocityX: (candidate.x - state.x) / quantum, velocityZ: (candidate.z - state.z) / quantum,
+                yawRate: yawDelta / quantum, inverseMass: 1 / urbanBus.mass, inverseInertia: 1 / 106000,
+              }, hit.other, point, normal, 0.05, 0.26);
+              if (impulse) hit.other.applyImpulse(-impulse.x, -impulse.z, point.x, point.z, impulse.incoming);
+            }
+          }
+        }
         telemetry.impact = Math.max(telemetry.impact, speed);
         state.speed = 0;
         continue;

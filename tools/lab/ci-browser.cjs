@@ -5,6 +5,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
+const { browserAudio, installAudioProbe } = require('./browser-audio.cjs');
 
 const basename = '/novosibirsk-world/play/';
 const root = path.resolve(process.argv[2]);
@@ -241,6 +242,9 @@ async function main() {
     const position = ({ x, z, yaw, locale }) => ({ x, z, yaw, locale });
 
     const target = scenario === 'walking' ? url : url + '?lab=1';
+    if (scenario === 'p2') await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(${installAudioProbe.toString()})();`,
+    });
     await send('Page.navigate', { url: target });
     await ready();
     assert.equal(await evaluate('document.documentElement.lang'), 'ru');
@@ -254,7 +258,7 @@ async function main() {
     if (scenario !== 'walking') {
       const probe = () => evaluate('window.nskProbe()');
       const session = {
-        probe, begin, key, holdKey, pause, save, writeSave, importFile, evaluate,
+        probe, begin, key, holdKey, pause, save, writeSave, importFile, evaluate, mouse,
         reset: () => cleanStart(target),
       };
       if (scenario === 'p2') await checkDriving(session);
@@ -327,7 +331,18 @@ async function main() {
     await send('Page.navigate', { url: url + '?lab=1' });
     await ready();
     await begin();
-    await checkControls({ evaluate, key, mouse });
+    await checkControls({ evaluate, key, holdKey, mouse, menu, initial });
+    await send('Page.reload');
+    await ready();
+    await begin();
+    await menu();
+    const restarted = (await save()).snapshot;
+    assert.deepEqual(position(restarted), { ...position(initial), locale: 'en' });
+    assert.deepEqual(restarted.driving, initial.driving);
+    assert.equal(restarted.passenger.zone, 'street');
+    assert.equal(restarted.passenger.mode, null);
+    assert.equal(restarted.locale, 'en');
+    assert.equal(await evaluate('window.nskProbe().mapTransparency'), 60);
     for (const required of [
       'world/p2/manifest.json', 'people/civilian.glb', 'people/mature/street-lod0.glb',
       'people/mature/street-atlas.jpg', 'people/mature/locomotion.json', 'scenery/asphalt.jpg',
@@ -341,6 +356,22 @@ async function main() {
     }
     assert.deepEqual(issues, []);
     console.log('Passed normal launch, walking, map, pause, file export, autosave, rejected input, and clean import');
+    await send('Page.navigate',{url:url+'?survey=1&x=112&z=-192.33&height=220&heading=358&pitch=-90&hfov=60&span=158.7'});
+    await waitFor('survey surface',()=>evaluate("document.documentElement.dataset.survey==='ready'"));
+    const surveyFrames=new Set();
+    for(const pose of [
+      {x:112,z:-192.33,height:220,heading:358,pitch:-90,hfov:60,span:158.7},
+      {x:292.2,z:-153.6,height:195,heading:357,pitch:-90,hfov:58,span:201},
+      {x:202.2,z:-140.78,height:1.75,heading:270,pitch:0,hfov:94},
+    ]){
+      await evaluate('window.nskSetSurveyPose('+JSON.stringify(pose)+')');
+      const frame=await send('Page.captureScreenshot',{format:'png'});
+      assert.ok(frame.data.length>5000,'Empty survey frame');
+      surveyFrames.add(require('node:crypto').createHash('sha256').update(frame.data,'base64').digest('hex'));
+    }
+    assert.equal(surveyFrames.size,3,'Moving the survey camera must change the rendered frame');
+    assert.deepEqual(issues,[]);
+    console.log('Rendered three distinct survey views in one WebGL scene');
   } catch (error) {
     if (issues.length) console.error('Game errors:', issues);
     if (diagnostics) console.error(diagnostics);
@@ -352,7 +383,7 @@ async function main() {
   }
 }
 
-async function checkControls({ evaluate, key, mouse }) {
+async function checkControls({ evaluate, key, holdKey, mouse, menu, initial: spawn }) {
   const probe = () => evaluate('window.nskProbe()');
   await waitFor('rendered game frame', async () => {
     const { calls, triangles } = await probe();
@@ -368,19 +399,32 @@ async function checkControls({ evaluate, key, mouse }) {
   await atlas(true);
   await waitFor('pointer unlock', () => evaluate('!document.pointerLockElement'));
   const initial = await probe();
+  await holdKey('KeyW', 'w', 87, () => waitFor('W jogs with the atlas open', async () => {
+    const state = await probe();
+    return state.overlay === 'atlas' && state.tick > initial.tick && state.speed > 3 &&
+      Math.hypot(state.x - initial.x, state.z - initial.z) > 0.2;
+  }));
   await mouse('bigmap', { wheel: -280 });
   await waitFor('atlas wheel zoom', async () => (await probe()).atlasZoom > initial.atlasZoom);
   await atlas(false);
+  await waitFor('jogging stops', async () => (await probe()).speed === 0);
   await mouse('minimap', { wheel: -280 });
   await waitFor('minimap wheel zoom', async () => (await probe()).minimapZoom > initial.minimapZoom);
   await mouse('world', { wheel: 280 });
   await waitFor('camera wheel zoom', async () => (await probe()).cameraDistance < initial.cameraDistance);
+  await holdKey('ShiftLeft', 'Shift', 16, () => holdKey('KeyW', 'w', 87, () =>
+    waitFor('Shift slows W to a walk', async () => {
+      const state = await probe();
+      return state.speed > 1.4 && state.speed < 1.65;
+    })));
+  await waitFor('walking stops', async () => (await probe()).speed === 0);
 
   // Observe the canvas transform after orbiting the camera without walking.
+  const beforeOrbit = await probe();
   await key('ArrowRight', 'ArrowRight', 39, 550);
   const orbit = await probe();
-  assert.equal(orbit.yaw, initial.yaw);
-  assert.ok(Math.abs(orbit.cameraYaw - initial.cameraYaw) > 0.1, 'camera should orbit independently');
+  assert.equal(orbit.yaw, beforeOrbit.yaw);
+  assert.ok(Math.abs(orbit.cameraYaw - beforeOrbit.cameraYaw) > 0.1, 'camera should orbit independently');
   await evaluate(`(() => {
     const context = document.querySelector('#bigmap').getContext('2d');
     const rotate = context.rotate.bind(context);
@@ -401,19 +445,38 @@ async function checkControls({ evaluate, key, mouse }) {
   });
   assert.ok(sprint.sprintRemaining > 10 && sprint.sprintRemaining <= 15);
   await waitFor('sprint countdown', async () => (await probe()).sprintRemaining < sprint.sprintRemaining);
-  console.log('Passed camera and map wheel zoom, map direction, jump, and sprint activation');
+  await menu();
+  await mouse('settings');
+  await mouse('map-transparency');
+  await key('End', 'End', 35);
+  for (let i = 0; i < 4; i++) await key('ArrowLeft', 'ArrowLeft', 37);
+  assert.equal(await evaluate("document.querySelector('#map-transparency-value').textContent"), '60%');
+  assert.equal(await evaluate("document.querySelector('#atlas').style.getPropertyValue('--map-opacity')"), '0.4');
+  await mouse('settings');
+  await mouse('restart');
+  await mouse('restart-cancel');
+  assert.ok(Math.hypot((await probe()).x - spawn.x, (await probe()).z - spawn.z) > 0.2);
+  await mouse('restart');
+  await mouse('restart-confirm');
+  await waitFor('restart returns to original spawn', async () => {
+    const state = await probe();
+    return state.phase === 'walk' && state.x === spawn.x && state.z === spawn.z && state.sprintRemaining === 0;
+  });
+  console.log('Passed live atlas movement, jog, walk, zoom, direction, jump, sprint, settings, and restart');
 }
 
 const readAsset = async (name) => JSON.parse(await fs.readFile(path.join(root, name), 'utf8'));
 const separation = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset }) {
+async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, mouse }) {
+  const audio = browserAudio(evaluate, waitFor);
   const manifest = await readAsset('world/p2/manifest.json');
   const { starterCar, cellSize } = manifest;
   const spawn = await waitFor('GIS starter car', async () => (await probe()).driving);
   assert.equal(spawn.occupied, false);
   assert.ok(separation(spawn, { x: starterCar.position[0], z: starterCar.position[1] }) < 0.05);
   await begin();
+  await holdKey('KeyW', 'w', 87, () => audio.event('step'));
   await pause();
   const opening = (await save()).snapshot;
 
@@ -422,10 +485,15 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   await importFile(await writeSave('starter-car-door', { ...opening, ...door }));
   await key('KeyE', 'e', 69);
   await waitFor('starter car occupied after E', async () => (await probe()).driving.occupied);
+  const idle = await audio.signal('idle');
   const moving = await holdKey('KeyW', 'w', 87, () => waitFor('starter car moves under W', async () => {
     const car = (await probe()).driving;
     return car.speed > 1.5 && separation(car, spawn) > 0.9 && car;
   }));
+  await holdKey('KeyW', 'w', 87, () => audio.signal('acceleration', idle.rms * 1.15));
+  await holdKey('KeyW', 'w', 87, () => waitFor('speed for brake effect', async () => (await probe()).driving.speed > 4.3));
+  const brakeBefore = (await audio.read()).brake;
+  await holdKey('Space', ' ', 32, () => audio.event('brake', brakeBefore));
   await holdKey('KeyS', 's', 83, () => waitFor('S brakes the forward car', async () =>
     Math.abs((await probe()).driving.speed) < moving.speed * 0.5));
   await holdKey('Space', ' ', 32, () => waitFor('Space stops the car', async () =>
@@ -439,6 +507,26 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   const occupied = await save();
   assert.equal(occupied.snapshot.driving.occupied, true);
   assert.equal(occupied.snapshot.driving.vehicleId, spawn.vehicleId);
+
+  await mouse('sound');
+  assert.equal(await evaluate("localStorage.getItem('nsk.sound')"), 'off');
+  await begin();
+  await audio.muted();
+  await pause();
+  await mouse('sound');
+  assert.equal(await evaluate("localStorage.getItem('nsk.sound')"), 'on');
+  await begin();
+  await audio.signal('restored idle');
+  await pause();
+
+  const approach = { x: 72.12175280799886, z: -149.79931784515952, yaw: 0.176 };
+  const impactBefore = (await audio.read()).impact;
+  await importFile(await writeSave('memorial-impact', {
+    ...occupied.snapshot, ...approach, cameraYaw: approach.yaw,
+    driving: { ...approach, vehicleId: spawn.vehicleId, occupied: true, speed: 14 },
+  }));
+  await holdKey('KeyW', 'w', 87, () => audio.event('impact', impactBefore));
+  await pause();
 
   // Import the actual exported car checkpoint into a profile with no local slot.
   await reset();

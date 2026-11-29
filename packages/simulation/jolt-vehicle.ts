@@ -71,16 +71,21 @@ export function solveWheel({ omega, longitudinal, lateral, driveTorque, brakeTor
   longitudinalEffectiveMass, lateralEffectiveMass, handbrake, radius, inertia, dt }: WheelContact) {
   const predicted = omega * (1 - 0.23 * dt) + driveTorque * dt / inertia;
   const braked = Math.sign(predicted) * Math.max(0, Math.abs(predicted) - brakeTorque * dt / inertia);
-  const locked = brakeTorque > 0 && braked === 0;
-  const tireVelocity = braked * radius;
+  // The service brakes release near the rolling-slip peak. The rear handbrake
+  // is mechanical and can still hold that wheel at zero angular speed.
+  const antiLockFloor = 0.91 * Math.abs(longitudinal) / radius;
+  const antiLock = brakeTorque > 0 && handbrake <= 0.05 && Math.abs(longitudinal) > 1.6 &&
+    braked * Math.sign(longitudinal) < antiLockFloor;
+  const locked = !antiLock && brakeTorque > 0 && braked === 0;
+  const tireVelocity = antiLock ? longitudinal * 0.91 : braked * radius;
   const longitudinalSlip = Math.abs(tireVelocity - longitudinal) / Math.max(0.001, Math.abs(longitudinal));
   const contactSpeed = Math.hypot(longitudinal, lateral);
   const lateralSlip = contactSpeed < 0.001 ? 0 : Math.acos(Math.min(1, Math.abs(longitudinal) / contactSpeed));
   const friction = surfaceGrip * normalForce;
   const maxLongitudinal = friction * curveValue(longitudinalCurve, longitudinalSlip);
-  const desiredLongitudinal = locked
-    ? -longitudinal * longitudinalEffectiveMass / dt
-    : (braked - longitudinal / radius) * inertia / (radius * dt);
+  const stopForce = Math.abs(longitudinal) * longitudinalEffectiveMass / dt;
+  const desiredLongitudinal = antiLock ? -Math.sign(longitudinal) * Math.min(brakeTorque / radius, stopForce)
+    : locked ? -Math.sign(longitudinal) * stopForce : (braked - longitudinal / radius) * inertia / (radius * dt);
   const forceLong = Math.max(-maxLongitudinal, Math.min(maxLongitudinal, desiredLongitudinal));
 
   // The upstream vehicle solves both impulses iteratively. The planar city
@@ -90,7 +95,7 @@ export function solveWheel({ omega, longitudinal, lateral, driveTorque, brakeTor
   const desiredLateral = -lateral * lateralEffectiveMass * 0.23 / dt;
   const forceSide = Math.max(-maxLateral, Math.min(maxLateral, desiredLateral));
   return {
-    omega: locked ? 0 : braked - forceLong * radius * dt / inertia,
+    omega: antiLock ? tireVelocity / radius : locked ? 0 : braked - forceLong * radius * dt / inertia,
     forceLong, forceSide, longitudinalSlip, lateralSlip,
   };
 }

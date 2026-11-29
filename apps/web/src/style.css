@@ -184,6 +184,31 @@ h1 strong {
   color: #eeeedd;
   margin: 20px 0 22px;
 }
+.sound-settings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  margin: 8px 0 14px;
+  max-width: 440px;
+  font-size: 13px;
+}
+.sound-settings[hidden] {
+  display: none;
+}
+#sound-volume,
+#map-transparency {
+  width: min(130px, 32vw);
+  accent-color: var(--gold);
+}
+#sound-level,
+#map-transparency-value {
+  min-width: 34px;
+  font-variant-numeric: tabular-nums;
+}
+#sound-status {
+  color: #e7e8dc;
+}
 .actions button,
 #stops button {
   background: var(--glass);
@@ -286,6 +311,9 @@ footer a {
   align-items: center;
   gap: 10px;
   text-shadow: 0 1px 5px #152422;
+}
+.location:has(#location-title[hidden]) .line {
+  display: none;
 }
 .line {
   display: block;
@@ -407,6 +435,25 @@ footer a {
   display: block;
   border: 1px solid #dbdcc134;
 }
+#atlas {
+  background: transparent;
+  padding: 0;
+  box-shadow: 0 8px 30px #081a1650;
+}
+#atlas #bigmap {
+  opacity: var(--map-opacity, 0.75);
+}
+#atlas .map-heading,
+#atlas #stops:not(:empty) {
+  background: #1b2624eb;
+  padding: 8px 12px;
+}
+#atlas #stops {
+  margin-top: 0;
+}
+.map-open #map-button {
+  display: none;
+}
 #stops {
   display: flex;
   gap: 5px;
@@ -490,6 +537,11 @@ footer a {
   font-size: 11px;
 }
 @media (pointer: coarse) {
+  #atlas {
+    top: 78px;
+    max-height: calc(100dvh - 220px);
+    transform: translateX(-50%);
+  }
   #interact:not([hidden]) {
     display: block;
   }

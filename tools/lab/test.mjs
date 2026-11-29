@@ -1,15 +1,24 @@
 import admit from './local-admission.cjs';
 admit('compile-test-fixtures');
-const { build } = await import('esbuild');
+const { build, stop } = await import('esbuild');
 import { mkdir, cp } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
+import { run } from 'node:test';
+import { tap } from 'node:test/reporters';
 
 const output = 'local/qa/unit';
 await mkdir(output, { recursive: true });
 await cp('tests/fixtures', output + '/fixtures', { recursive: true });
-for (const entry of ['tests/save.test.ts', 'tests/routes/walking.test.ts', 'tests/routes/driving.test.ts', 'tests/routes/passenger.test.ts']) {
-  const name = entry.split('/').pop().replace(/\.ts$/, '.mjs');
-  await build({ entryPoints: [entry], outfile: output + '/' + name, bundle: true, platform: 'node', format: 'esm' });
+const entries = ['tests/save.test.ts', 'tests/routes/walking.test.ts', 'tests/routes/driving.test.ts',
+  'tests/routes/passenger.test.ts', 'tests/routes/pedestrian-contact.test.ts', 'tests/routes/vehicle-dynamics.test.ts'];
+const bundles = [];
+for (const entry of entries) {
+  const bundle = output + '/' + entry.split('/').pop().replace(/\.ts$/, '.mjs');
+  await build({ entryPoints: [entry], outfile: bundle, bundle: true, platform: 'node', format: 'esm' });
+  bundles.push(bundle);
 }
-const result = spawnSync(process.execPath, ['--test', output + '/save.test.mjs', output + '/walking.test.mjs', output + '/driving.test.mjs', output + '/passenger.test.mjs'], { stdio: 'inherit' });
-process.exitCode = result.status ?? 1;
+stop();
+const execArgv = process.env.NSK_RESOURCE_JOB ? ['--max-semi-space-size=4'] : [];
+run({ files: bundles, concurrency: 1, execArgv })
+  .on('test:fail', () => { process.exitCode = 1; })
+  .compose(tap)
+  .pipe(process.stdout);

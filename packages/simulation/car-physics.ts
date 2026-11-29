@@ -1,4 +1,5 @@
 import type { DriveInput, DrivePose, DrivingOptions } from './driving';
+import { sampleCarGround, sedan, wheelPositions, type CarGroundContact } from './car-ground';
 import { advanceClutch, clutchReleaseTime, engineTorque, gearSwitchLatency, gearSwitchTime, solveWheel } from './jolt-vehicle';
 
 export type DrivingSurface = 'asphalt' | 'paving' | 'loose';
@@ -13,7 +14,9 @@ export interface DrivingTelemetry {
   bodyRoll: number;
   bodyPitch: number;
   bodyHeave: number;
-  /** Vertical wheel-center offsets in metres, in +X front, -X front, +X rear, -X rear order. */
+  /** World height of the plane fitted to the four wheel contacts. */
+  groundHeight: number;
+  /** Wheel-center offsets from that plane's origin in +X front, -X front, +X rear, -X rear order. */
   wheelTravel: WheelTravel;
   frontWheelSpeed: number;
   rearWheelSpeed: number;
@@ -31,7 +34,7 @@ export interface DrivingTelemetry {
 
 export const carStep = 1 / 120;
 export const starterCar = {
-  mass: 1260, wheelbase: 2.58, track: 1.68, wheelRadius: 0.325,
+  mass: 1260, wheelbase: sedan.wheelbase, track: sedan.track, wheelRadius: sedan.wheelRadius,
   centreHeight: 0.53, yawInertia: 2280, frontWeight: 0.55, maxBrakeForce: 12200,
   maxSteer: 0.61, steeringFalloff: 0.068, maxSpeed: 56, reverseSpeed: 8.5,
 } as const;
@@ -95,8 +98,9 @@ export function initialDynamics(speed = 0): DrivingDynamics {
   };
 }
 
-export function steeringLock(speed: number) {
-  return starterCar.maxSteer / (1 + Math.abs(speed) * starterCar.steeringFalloff);
+export function steeringLock(speed: number, targetLateralAcceleration = 6.8) {
+  const parkingLock = starterCar.maxSteer / (1 + Math.abs(speed) * starterCar.steeringFalloff);
+  return Math.min(parkingLock, Math.atan(starterCar.wheelbase * targetLateralAcceleration / Math.max(1, speed ** 2)));
 }
 
 function powertrain(state: MovingCar, controls: Controls, telemetry: DrivingTelemetry) {
@@ -136,8 +140,6 @@ function powertrain(state: MovingCar, controls: Controls, telemetry: DrivingTele
   return motorTorque * clutch * ratio * finalDrive * efficiency / starterCar.wheelRadius + engineBrake;
 }
 
-const halfTrack = starterCar.track / 2, halfBase = starterCar.wheelbase / 2;
-const wheelPositions = [[halfTrack, halfBase], [-halfTrack, halfBase], [halfTrack, -halfBase], [-halfTrack, -halfBase]] as const;
 const wheelOmegaKeys = ['frontRightOmega', 'frontLeftOmega', 'rearRightOmega', 'rearLeftOmega'] as const;
 const wheelInertia = 1.26;
 
@@ -149,50 +151,81 @@ export function createCarGround(options: Pick<DrivingOptions, 'surfaceAt' | 'ele
 
 type Ground = ReturnType<typeof createCarGround>;
 
-function spring(position: number, rate: number, target: number, frequency: number, limit: number, impulse = 0) {
-  const nextRate = clamp(rate + impulse + ((target - position) * frequency ** 2 - rate * frequency * 1.32) * carStep, -4, 4);
+function spring(position: number, rate: number, target: number, frequency: number, limit: number) {
+  const nextRate = clamp(rate + ((target - position) * frequency ** 2 - rate * frequency * 1.32) * carStep, -4, 4);
   return [clamp(position + nextRate * carStep, -limit, limit), nextRate] as const;
 }
 
-export function createDrivingTelemetry(state: MovingCar, ground: Ground): DrivingTelemetry {
+function chassisHeightAt(dyn: DrivingDynamics, x: number, z: number) {
+  return x * Math.sin(dyn.bodyRoll) * Math.cos(dyn.bodyPitch) - z * Math.sin(dyn.bodyPitch);
+}
+
+function updateGroundTelemetry(state: MovingCar, contact: CarGroundContact, telemetry: DrivingTelemetry) {
   const dyn = state.dynamics;
-  return {
+  const travel: [number, number, number, number] = [0, 0, 0, 0];
+  let heave = dyn.bodyHeave;
+  for (let i = 0; i < wheelPositions.length; i++) {
+    const [x, z] = wheelPositions[i];
+    travel[i] = contact.wheels[i].height - contact.height;
+    heave = Math.max(heave, travel[i] - chassisHeightAt(dyn, x, z) - sedan.maxCompression);
+  }
+  const vertical = Math.cos(dyn.bodyRoll) * Math.cos(dyn.bodyPitch);
+  for (const { x, z, ground, clearance } of contact.underbody) {
+    const height = starterCar.centreHeight + (clearance - starterCar.centreHeight) * vertical + chassisHeightAt(dyn, x, z);
+    heave = Math.max(heave, ground - contact.height - height);
+  }
+  for (let i = 0; i < wheelPositions.length; i++) {
+    const [x, z] = wheelPositions[i];
+    travel[i] = Math.max(travel[i], heave + chassisHeightAt(dyn, x, z) - sedan.maxExtension);
+  }
+  telemetry.groundHeight = contact.height;
+  telemetry.bodyHeave = heave;
+  telemetry.wheelTravel = travel;
+}
+
+export function createDrivingTelemetry(state: MovingCar, ground: Ground,
+    contact = sampleCarGround(state, ground.elevationAt, state.dynamics.steeringAngle)): DrivingTelemetry {
+  const dyn = state.dynamics;
+  const telemetry: DrivingTelemetry = {
     rpm: dyn.rpm, gear: dyn.gear, steeringAngle: dyn.steeringAngle, bodyRoll: dyn.bodyRoll, bodyPitch: dyn.bodyPitch,
-    bodyHeave: dyn.bodyHeave, wheelTravel: [0, 0, 0, 0], frontWheelSpeed: (dyn.frontRightOmega + dyn.frontLeftOmega) / 2,
+    groundHeight: contact.height, bodyHeave: dyn.bodyHeave, wheelTravel: [0, 0, 0, 0], frontWheelSpeed: (dyn.frontRightOmega + dyn.frontLeftOmega) / 2,
     rearWheelSpeed: (dyn.rearRightOmega + dyn.rearLeftOmega) / 2, engineLoad: 0, powerKw: 0, frontSlip: 0, rearSlip: 0,
     tireSlip: 0, impact: 0, surface: ground.surfaceAt(state.x, state.z), throttle: 0, brake: 0, handbrake: 0,
     drifting: Math.abs(dyn.lateralSpeed) > 1.15 && Math.abs(state.speed) > 3,
   };
+  updateGroundTelemetry(state, contact, telemetry);
+  return telemetry;
 }
 
-export function tireForces(state: MovingCar, controls: Controls, ground: Ground, telemetry: DrivingTelemetry) {
+export function tireForces(state: MovingCar, controls: Controls, ground: Ground, contact: CarGroundContact, telemetry: DrivingTelemetry) {
   const dyn = state.dynamics;
   const driveForce = powertrain(state, controls, telemetry);
-  const steerTarget = -controls.steer * steeringLock(state.speed);
-  const maxSteerChange = (controls.steer === 0 ? 5.6 : 4.2) * carStep;
-  dyn.steeringAngle += clamp(steerTarget - dyn.steeringAngle, -maxSteerChange, maxSteerChange);
-  const cos = Math.cos(state.yaw), sin = Math.sin(state.yaw);
+  const surface = ground.surfaceAt(state.x, state.z);
+  const roadGrip = tireSurface[surface].grip;
+  const steeringDemand = (6.8 + 3.2 * controls.handbrake) * Math.min(1, roadGrip / tireSurface.asphalt.grip);
+  const speed = Math.hypot(state.speed, dyn.lateralSpeed);
+  const steerTarget = -controls.steer * steeringLock(speed, steeringDemand);
+  const steeringResponse = controls.steer === 0 ? 12 : 7.2;
+  dyn.steeringAngle += (steerTarget - dyn.steeringAngle) * (1 - Math.exp(-steeringResponse * carStep));
   const turnCos = Math.cos(dyn.steeringAngle), turnSin = Math.sin(dyn.steeringAngle);
-  const centerHeight = ground.elevationAt(state.x, state.z);
-  const height: [number, number, number, number] = [0, 0, 0, 0];
-  let fx = 0, fz = 0, yawTorque = 0, rolling = 0, foreHeight = 0;
+  let fx = 0, fz = 0, yawTorque = 0, rolling = 0, vibration = 0;
   let frontSlip = 0, rearSlip = 0, frontOmega = 0, rearOmega = 0;
   const { mass, wheelbase, track, wheelRadius, centreHeight, frontWeight, maxBrakeForce, yawInertia } = starterCar;
   const foreTransfer = mass * dyn.longitudinalAcceleration * centreHeight / wheelbase;
   const sideTransfer = mass * dyn.lateralAcceleration * centreHeight / track;
   for (let i = 0; i < wheelPositions.length; i++) {
     const [x, z] = wheelPositions[i], front = z > 0;
-    const wx = state.x + cos * x + sin * z, wz = state.z - sin * x + cos * z;
+    const { x: wx, z: wz, height } = contact.wheels[i];
     const surface = tireSurface[ground.surfaceAt(wx, wz)];
     const roughness = surface.roughness * (Math.sin(wx * 3.7 + wz * 4.4) + 0.42 * Math.sin(wx * 8.2 - wz * 5.9));
-    const contactElevation = ground.elevationAt(wx, wz) - centerHeight;
-    foreHeight += Math.sign(z) * contactElevation / 2;
-    height[i] = clamp(contactElevation + roughness, -0.25, 0.25);
+    vibration += roughness / 4;
     const axleShare = front ? frontWeight : 1 - frontWeight;
-    const expectedHeight = dyn.bodyHeave + dyn.bodyRoll * x - dyn.bodyPitch * z;
-    const travelLoad = clamp((height[i] - expectedHeight) * 4900, -750, 750);
-    const normalForce = Math.max(260, (mass * gravity * axleShare - Math.sign(z) * foreTransfer) / 2
-      - Math.sign(x) * sideTransfer * axleShare + travelLoad);
+    const expectedHeight = telemetry.bodyHeave + chassisHeightAt(dyn, x, z);
+    const compression = height - contact.height - expectedHeight;
+    const travelLoad = clamp((compression + roughness) * 4900, -750, 750);
+    const normalForce = compression < -sedan.maxExtension - 0.001 ? 0
+      : Math.max(260, (mass * gravity * axleShare - Math.sign(z) * foreTransfer) / 2
+        - Math.sign(x) * sideTransfer * axleShare + travelLoad);
     const sc = front ? turnCos : 1, ss = front ? turnSin : 0;
     const longitudinal = state.speed - dyn.yawRate * x;
     const lateral = dyn.lateralSpeed + dyn.yawRate * z;
@@ -226,9 +259,7 @@ export function tireForces(state: MovingCar, controls: Controls, ground: Ground,
       rearOmega += omega * 0.5;
     }
   }
-  const frontHeight = (height[0] + height[1]) / 2, rearHeight = (height[2] + height[3]) / 2;
-  const rightHeight = (height[0] + height[2]) / 2, leftHeight = (height[1] + height[3]) / 2;
-  const grade = clamp(foreHeight / wheelbase, -0.23, 0.23);
+  const grade = clamp(contact.roadPitch, -0.23, 0.23);
   const drag = rolling + 0.43 * state.speed ** 2;
   fz -= Math.sign(state.speed) * Math.min(drag, Math.abs(state.speed) * mass / carStep) + mass * gravity * grade;
   telemetry.frontSlip = frontSlip;
@@ -236,30 +267,33 @@ export function tireForces(state: MovingCar, controls: Controls, ground: Ground,
   telemetry.tireSlip = Math.max(frontSlip, rearSlip);
   telemetry.frontWheelSpeed = frontOmega;
   telemetry.rearWheelSpeed = rearOmega;
-  telemetry.wheelTravel = height;
-  telemetry.surface = ground.surfaceAt(state.x, state.z);
+  telemetry.surface = surface;
   telemetry.rpm = dyn.rpm;
   telemetry.gear = dyn.gear;
   telemetry.throttle = controls.throttle;
   telemetry.handbrake = controls.handbrake;
   telemetry.steeringAngle = dyn.steeringAngle;
-  return { lateral: fx / mass, forward: fz / mass, yaw: yawTorque / starterCar.yawInertia,
-    roadPitch: (frontHeight - rearHeight) / wheelbase,
-    crossfall: (rightHeight - leftHeight) / track, height: (frontHeight + rearHeight) / 2 };
+  return { lateral: fx / mass, forward: fz / mass, yaw: yawTorque / starterCar.yawInertia, vibration };
 }
 
-export function suspension(state: MovingCar, forces: ReturnType<typeof tireForces>, telemetry: DrivingTelemetry,
-  impact: number, incomingForward: number) {
+export function applyChassisImpulse(dyn: DrivingDynamics, impactForward: number, impactSide: number) {
+  dyn.rollRate = clamp(dyn.rollRate + impactSide * 0.14, -4, 4);
+  dyn.pitchRate = clamp(dyn.pitchRate - impactForward * 0.17, -4, 4);
+  dyn.heaveRate = clamp(dyn.heaveRate - Math.hypot(impactForward, impactSide) * 0.036, -4, 4);
+}
+
+export function suspension(state: MovingCar, forces: ReturnType<typeof tireForces>, contact: CarGroundContact, telemetry: DrivingTelemetry) {
   const dyn = state.dynamics;
   dyn.lateralAcceleration = clamp(forces.lateral, -15, 15);
   dyn.longitudinalAcceleration = clamp(forces.forward, -15, 15);
-  const roll = clamp(dyn.lateralAcceleration * 0.017 + forces.crossfall, -0.23, 0.23);
-  const pitch = clamp(-dyn.longitudinalAcceleration * 0.013 - forces.roadPitch, -0.22, 0.22);
+  const roll = clamp(dyn.lateralAcceleration * 0.017 + Math.atan(contact.crossfall), -0.23, 0.23);
+  const pitch = clamp(-dyn.longitudinalAcceleration * 0.013 - Math.atan(contact.roadPitch), -0.22, 0.22);
   [dyn.bodyRoll, dyn.rollRate] = spring(dyn.bodyRoll, dyn.rollRate, roll, 8.5, 0.3);
-  [dyn.bodyPitch, dyn.pitchRate] = spring(dyn.bodyPitch, dyn.pitchRate, pitch, 9.5, 0.3, impact * 0.09 * Math.sign(incomingForward));
-  [dyn.bodyHeave, dyn.heaveRate] = spring(dyn.bodyHeave, dyn.heaveRate, forces.height, 13.5, 0.24, -impact * 0.035);
+  [dyn.bodyPitch, dyn.pitchRate] = spring(dyn.bodyPitch, dyn.pitchRate, pitch, 9.5, 0.3);
+  const heave = dyn.bodyHeave + telemetry.groundHeight - contact.height;
+  [dyn.bodyHeave, dyn.heaveRate] = spring(heave, dyn.heaveRate, forces.vibration, 13.5, 0.24);
   telemetry.bodyRoll = dyn.bodyRoll;
   telemetry.bodyPitch = dyn.bodyPitch;
-  telemetry.bodyHeave = dyn.bodyHeave;
+  updateGroundTelemetry(state, contact, telemetry);
   telemetry.drifting = Math.abs(dyn.lateralSpeed) > 1.15 && Math.abs(state.speed) > 3 && telemetry.rearSlip > 0.4;
 }

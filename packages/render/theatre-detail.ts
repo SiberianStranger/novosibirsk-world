@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { operaLanding, operaLampPlinths, operaPierPlinths, operaTreads } from '../world/street-levels'
 
 type Point = [number, number, number]
 interface Parts {
@@ -138,13 +139,10 @@ export function curvedBays(parts: Parts, m: Finishes, points: [number, number][]
 }
 
 export function portico(parts: Parts, m: Finishes) {
-  const axis = 1.1, frontX = -84.95
-  // Reuse the level's original stair run and landing height.
-  for (let i = 0; i < 5; i++) {
-    const y = (i + 1) * 0.157
-    parts.box(m.foundation, [-87.34 + i * 0.45, y / 2, axis], [0.45, y, 74])
+  const axis = 1.1
+  for (const { x, z, width, depth, height } of [...operaTreads, operaLanding]) {
+    parts.box(m.foundation, [x, height / 2, z], [width, height, depth])
   }
-  parts.box(m.foundation, [-82.5, 0.45, axis], [5.75, 0.9, 74])
   parts.box(m.plaster, [-83.65, 16.55, axis], [7.86, 1.92, 54.42])
   parts.box(m.stone, [-83.65, 15.60, axis], [8.08, 0.36, 55])
   parts.box(m.stone, [-83.65, 17.72, axis], [8.08, 0.43, 55])
@@ -171,8 +169,7 @@ export function portico(parts: Parts, m: Finishes) {
     parts.box(m.metal, [x, 15.00, z], [2.04, 0.55, 2.13])
     parts.box(m.metal, [x, 15.38, z], [2.30, 0.24, 2.39])
   }
-  for (let i = 0; i < 12; i++) pier(frontX, axis + (i - 5.5) * 4.73)
-  for (const offset of [-5.5, -4.5, 4.5, 5.5]) pier(-81.32, axis + offset * 4.73)
+  for (const { x, z } of operaPierPlinths) pier(x, z)
 
   const front = face(parts, -79.6, axis, -Math.PI / 2)
   for (let i = -2; i <= 2; i++) {
@@ -215,6 +212,6 @@ function lantern(parts: Parts, m: Finishes, x: number, z: number) {
 }
 
 export function forecourt(parts: Parts, m: Finishes) {
-  for (const offset of [-24.1, 24.1]) lantern(parts, m, -86.10, 1.1 + offset)
+  for (const { x, z } of operaLampPlinths) lantern(parts, m, x, z)
 
 }

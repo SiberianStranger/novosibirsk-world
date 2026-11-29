@@ -1,13 +1,20 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { Mesh, Raycaster, Vector3 } from 'three';
 import { makeCityTraffic } from '../../packages/simulation/city-traffic.ts';
+import { createDrivingGround } from '../../packages/simulation/city-session.ts';
+import { sampleCarGround, sedan } from '../../packages/simulation/car-ground.ts';
 import { createDriving, createJunctionTraffic, junctionGreen, junctionSignal, vehicleFootprint, type DrivingObstacle, type DrivingOptions, type DriveInput } from '../../packages/simulation/driving.ts';
 import { advanceWalkLink, confirmedCrossings, makeCrossingPaint, walkLine } from '../../packages/world/pedestrian-crossings.ts';
 import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save.ts';
 import { createChaseCamera } from '../../packages/render/chase-camera.ts';
 import { createDrivableCar } from '../../packages/render/drivable-car.ts';
+import { makeMonument, makeOpera } from '../../packages/render/landmarks.ts';
+import { sedanShell } from '../../packages/render/sedan-shell.ts';
+import { trafficAxles, trafficBodyShell, trafficShellHalfWidth, trafficWheelRadius } from '../../packages/simulation/traffic-car-body.ts';
 import { StreetMap, type Square } from '../../packages/world/area.ts';
+import { landmarkLocal, memorialDaisNosing, memorialPlacement, operaPlacement, operaTreads, streetLevels } from '../../packages/world/street-levels.ts';
 import { loadStreamedSquare } from '../../packages/world/streamed-square.ts';
 
 const vehicle = { vehicleId: 'civilian-p2', x: 0, z: 0, yaw: 0 };
@@ -102,7 +109,7 @@ test('rear braking releases lateral grip while body lean follows a loaded turn',
   const turn = { ...gas, throttle: 0.55, steer: 0.85 };
   repeat(gripped, 0.65, turn);
   repeat(sliding, 0.65, { ...turn, handbrake: 1 });
-  assert.ok(gripped.telemetry().steeringAngle < -0.18);
+  assert.ok(gripped.telemetry().steeringAngle < -0.035 && gripped.telemetry().steeringAngle > -0.13);
   assert.ok(Math.abs(gripped.telemetry().bodyRoll) > 0.04);
   assert.ok(sliding.telemetry().rearSlip > gripped.telemetry().rearSlip + 0.35);
   assert.ok(Math.abs(sliding.snapshot().dynamics.lateralSpeed) > Math.abs(gripped.snapshot().dynamics.lateralSpeed) + 1.2);
@@ -117,12 +124,12 @@ test('the car model takes body and wheel pose from the mechanical state', () => 
   repeat(car, 0.33, { ...gas, steer: 0.8, handbrake: 1 });
   const frame = car.frame();
   const model = createDrivableCar();
-  model.update(frame, tick, 0.2);
+  model.update(frame, tick);
   const body = model.root.getObjectByName('Suspended chassis')!;
   const front = model.root.getObjectByName('Front +X wheel')!;
   const rear = model.root.getObjectByName('Rear +X wheel')!;
   assert.ok(Math.abs(frame.telemetry.bodyRoll) > 0.01);
-  assert.equal(model.root.position.y, 0.2);
+  assert.equal(model.root.position.y, frame.telemetry.groundHeight);
   assert.equal(body.rotation.z, frame.telemetry.bodyRoll);
   assert.equal(body.rotation.x, frame.telemetry.bodyPitch);
   assert.equal(front.rotation.y, frame.telemetry.steeringAngle);
@@ -189,8 +196,8 @@ test('four wheel probes follow a curb and the springs settle after crossing', ()
   let frontRide = 0, axleDifference = 0, seenPaving = false;
   for (let i = 0; i < 180; i++) {
     car.step(tick, gas);
-    const { wheelTravel: [front, otherFront, rear, otherRear], surface } = car.telemetry();
-    frontRide = Math.max(frontRide, (front + otherFront) / 2);
+    const { wheelTravel: [front, otherFront, rear, otherRear], groundHeight, surface } = car.telemetry();
+    frontRide = Math.max(frontRide, groundHeight + (front + otherFront) / 2);
     axleDifference = Math.max(axleDifference, Math.abs((front + otherFront - rear - otherRear) / 2));
     if (surface === 'paving') seenPaving = true;
   }
@@ -198,6 +205,126 @@ test('four wheel probes follow a curb and the springs settle after crossing', ()
   repeat(car, 3, brake);
   assert.ok(Math.abs(car.telemetry().bodyHeave) < 0.02);
   assert.ok(Math.abs(car.telemetry().bodyPitch) < 0.04);
+});
+
+test('asymmetric curb contact has four independent supports and stock saves restore the same wheel pose', () => {
+  const options = { vehicle, isBlocked: () => false,
+    elevationAt: (x: number, z: number) => x > 0 && z >= 3.95 ? 0.14 : 0 };
+  const car = createDriving(options);
+  assert.ok(car.restore({ ...vehicle, z: 3.95 - 1.29 - 0.12, speed: 0, occupied: true }));
+  const { groundHeight, wheelTravel, bodyHeave } = car.telemetry();
+  assert.ok(groundHeight + wheelTravel[0] > 0.1 && groundHeight + wheelTravel[0] < 0.14);
+  assert.ok(wheelTravel.slice(1).every((wheel) => Math.abs(groundHeight + wheel) < 1e-10));
+  assert.ok(groundHeight + wheelTravel[0] - groundHeight - bodyHeave <= sedan.maxCompression);
+  const reopened = createDriving(options);
+  assert.ok(reopened.restore(car.snapshot()));
+  assert.deepEqual(reopened.telemetry(), car.telemetry());
+});
+
+test('a full-height curb produces a swept impact and the tires stay outside', () => {
+  const edge = 8;
+  const car = createDriving({ vehicle, isBlocked: () => false, elevationAt: (_x, z) => z >= edge ? 0.56 : 0 });
+  assert.ok(car.restore({ ...vehicle, speed: 13, occupied: true }));
+  let impact = 0;
+  for (let i = 0; i < 70 && !impact; i++) {
+    car.step(tick, gas);
+    impact = car.telemetry().impact;
+  }
+  assert.ok(impact > 10);
+  assert.ok(car.snapshot().z + sedan.bodyHalfLength < edge + 0.03);
+  assert.equal(car.telemetry().groundHeight, 0);
+  assert.ok(car.telemetry().wheelTravel.every((wheel) => wheel === 0));
+});
+
+function pointAt(placement: typeof operaPlacement, x: number, z: number) {
+  const c = Math.cos(placement.yaw), s = Math.sin(placement.yaw);
+  return { x: placement.x + x * c + z * s, z: placement.z - x * s + z * c };
+}
+
+test('the wheel ground query matches the rendered Opera treads and memorial granite', () => {
+  const world = JSON.parse(readFileSync('apps/web/public/world/lenin-square.json', 'utf8')) as Square;
+  const map = new StreetMap(world);
+  const ground = createDrivingGround(map, []);
+  const down = new Vector3(0, -1, 0);
+  for (const [model, placement, coordinates] of [
+    [makeOpera(), operaPlacement, operaTreads.map(({ x, z }) => ({ x, z }))],
+    [makeMonument(), memorialPlacement, [{ x: -9, z: -13 }, { x: -4, z: -6 }]],
+  ] as const) {
+    model.position.set(placement.x, placement.y, placement.z);
+    model.rotation.y = placement.yaw;
+    model.updateMatrixWorld(true);
+    for (const local of coordinates) {
+      const point = pointAt(placement, local.x, local.z);
+      const sample = ground.elevationAt(point.x, point.z);
+      const rays = new Raycaster(new Vector3(point.x, sample + 0.25, point.z), down, 0, 0.5);
+      const hit = rays.intersectObject(model, true)[0];
+      assert.ok(hit && Math.abs(hit.point.y - sample) < 2e-6, `mesh and probe at (${local.x}, ${local.z})`);
+    }
+  }
+  const yaw = Math.PI / 2 + operaPlacement.yaw;
+  const start = pointAt(operaPlacement, -92, 1.1);
+  const car = createDriving({ vehicle: { ...vehicle, ...start, yaw }, ...ground,
+    isBlocked: (x, z, radius) => !map.drivingOpen(x, z, radius) });
+  assert.ok(car.restore({ ...car.snapshot(), occupied: true, speed: 2.0 }));
+  let highestFront = 0;
+  for (let i = 0; i < 110; i++) {
+    car.step(tick, { ...gas, throttle: 0.42 });
+    const frame = car.frame();
+    const contact = sampleCarGround(frame, ground.elevationAt, frame.telemetry.steeringAngle);
+    assert.ok(!contact.obstacle, 'the chassis and tires remain on the admissible side of every tall feature');
+    highestFront = Math.max(highestFront, frame.telemetry.groundHeight + frame.telemetry.wheelTravel[0]);
+    assert.ok(frame.telemetry.groundHeight + frame.telemetry.wheelTravel[0] >= contact.wheels[0].height - 1e-8);
+  }
+  const stopped = landmarkLocal(operaPlacement, car.snapshot().x, car.snapshot().z);
+  assert.ok(highestFront >= operaPlacement.y + operaTreads[0].height - 1e-5);
+  assert.ok(stopped.x < -86, 'the car does not climb the facade');
+
+  const memorialStart = pointAt(memorialPlacement, -9, -13);
+  const driver = createDriving({ vehicle: { ...vehicle, ...memorialStart, yaw: Math.PI / 2 + memorialPlacement.yaw }, ...ground,
+    isBlocked: (x, z, radius) => !map.open(x, z, radius) });
+  assert.ok(driver.restore({ ...driver.snapshot(), occupied: true, speed: 3.5 }));
+  repeat(driver, 2, gas);
+  const memorialEnd = landmarkLocal(memorialPlacement, driver.snapshot().x, driver.snapshot().z);
+  assert.ok(memorialEnd.x + sedan.bodyHalfLength <= -memorialDaisNosing.width / 2 + 0.035);
+  assert.ok(driver.telemetry().groundHeight > streetLevels.plaza);
+});
+
+test('the player and ambient shells have open wheel arches above a compressed tire', () => {
+  const car = make();
+  const model = createDrivableCar();
+  const frame = car.frame();
+  model.update({ ...frame, telemetry: { ...frame.telemetry, steeringAngle: 0.61,
+    wheelTravel: [sedan.maxCompression, sedan.maxCompression, sedan.maxCompression, sedan.maxCompression] } });
+  model.root.updateMatrixWorld(true);
+  const shell = model.root.getObjectByName('Body shell')!;
+  const ambient = new Mesh(sedanShell(trafficBodyShell, trafficShellHalfWidth, 0.37,
+    trafficAxles, trafficWheelRadius, sedan.maxCompression, 0.48).paint);
+  ambient.updateMatrixWorld();
+  const ray = new Raycaster(new Vector3(), new Vector3(-1, 0, 0));
+  for (const [mesh, axles, radius] of [[shell, [1.29, -1.29], sedan.wheelRadius],
+    [ambient, trafficAxles, trafficWheelRadius]] as const) {
+    for (const z of axles) {
+      ray.set(new Vector3(1.25, 2 * radius + sedan.maxCompression - 0.02, z), new Vector3(-1, 0, 0));
+      const hit = ray.intersectObject(mesh)[0];
+      assert.ok(hit && hit.point.x < 0.54, 'body shell leaves the tire a full-depth well');
+      ray.set(new Vector3(1.25, 0.56, 0), new Vector3(-1, 0, 0));
+      assert.ok(ray.intersectObject(mesh)[0]?.point.x > 0.8, 'the door sill remains solid');
+    }
+  }
+  const point = new Vector3();
+  for (const side of [1, -1]) {
+    const name = side > 0 ? 'Front +X wheel' : 'Front -X wheel';
+    const tread = model.root.getObjectByName(name)!.children[0].children[0] as Mesh;
+    const vertices = tread.geometry.getAttribute('position');
+    for (let i = 0; i < vertices.count; i++) {
+      point.fromBufferAttribute(vertices, i).applyMatrix4(tread.matrixWorld);
+      if (point.y < 0.37) continue;
+      ray.ray.origin.set(side * 1.4, point.y, point.z);
+      ray.ray.direction.set(-side, 0, 0);
+      const hit = ray.intersectObject(shell)[0];
+      assert.ok(!hit || side * (point.x - hit.point.x) >= -0.005, 'fully steered and compressed tread clears the fender');
+    }
+  }
 });
 
 test('a fast frontal impact rebounds and exposes a one-step impact signal', () => {
@@ -221,7 +348,7 @@ test('an occupied moving car resumes steering, gearbox and springs after portabl
   assert.ok(car.enter({ x: 1.6, z: 0 }));
   repeat(car, 6, gas);
   const turn = { ...gas, steer: -0.72, handbrake: 0.9 };
-  repeat(car, 0.35, turn);
+  repeat(car, 0.65, turn);
   const moving = car.step(0.005, turn);
   assert.ok(moving.speed > 15 && moving.dynamics.remainder > 0 && Math.abs(moving.dynamics.lateralSpeed) > 0.25);
   const base = parseSave(readFileSync('tests/fixtures/p1.nsk-save.json', 'utf8'));
@@ -364,6 +491,35 @@ test('a car checks the junction exit, and conflicting green traffic waits for a 
     assert.ok(!a.some((disc) => b.some((other) => discsOverlap(disc, other))));
   }
   assert.ok(traffic.states()[0].z > 39 && traffic.states()[1].x > 7, 'both cars clear the junction');
+});
+
+test('an ambient driver reacts and brakes over distance, and can still make contact at short notice', () => {
+  const path = { length: 200, at: (z: number) => ({ x: 0, z, yaw: 0 }), crossings: [] };
+  const seed = { path, distance: 15, cruise: 12, speed: 12 };
+  const traffic = createJunctionTraffic([seed]);
+  const person = { x: 0, z: 42, radius: 0.28, pedestrian: true as const };
+  for (let i = 0; i < 30; i++) traffic.step(tick, [person]);
+  assert.equal(traffic.states()[0].speed, 12, 'the driver has a reaction interval');
+  for (let i = 0; i < 18; i++) traffic.step(tick, [person]);
+  assert.ok(traffic.states()[0].speed > 9 && traffic.states()[0].speed < 12, 'speed drops gradually');
+  for (let i = 0; i < 180; i++) traffic.step(tick, [person]);
+  const stopped = traffic.states()[0];
+  assert.equal(stopped.speed, 0);
+  assert.ok(stopped.z - seed.distance > 15 && stopped.z - seed.distance < 25, 'the simulated stopping distance is 15–25m');
+  assert.ok(!traffic.obstacles().some((disc) => discsOverlap(disc, person)));
+
+  const late = createJunctionTraffic([seed]);
+  let incoming = 0;
+  const close = { ...person, z: 19.2, body: {
+    x: 0, z: 19.2, velocityX: 0, velocityZ: 0, yawRate: 0,
+    inverseMass: 1 / 78, inverseInertia: 0, restitution: 0,
+    applyImpulse(_x: number, _z: number, _pointX: number, _pointZ: number, speed?: number) {
+      incoming = Math.max(incoming, speed ?? 0);
+    },
+  } };
+  for (let i = 0; i < 22; i++) late.step(tick, [close]);
+  assert.ok(incoming > 10, 'a late incursion produces real relative contact before braking can avoid it');
+  assert.ok(!late.obstacles().some((disc) => discsOverlap(disc, close)));
 });
 
 test('P2 traffic makes sustained progress past the chapel and uses only boundary entries and exits', async () => {

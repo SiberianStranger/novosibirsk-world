@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { makeBronzeFigure } from './bronze-figures'
 import { curvedBays, drum, forecourt, foyer, portico } from './theatre-detail'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { memorialApron, memorialApronHeight, memorialDais, memorialDaisNosing } from '../world/street-levels'
 
 type Point = [number, number, number]
 
@@ -312,17 +313,15 @@ export function makeMonument(): THREE.Group {
   bronze.vertexColors = true
 
   // Low granite apron following the offset outline of the public memorial platform.
-  const apron: [number, number][] = [
-    [-11.66, 3.34], [-11.69, -20.73], [5.34, -20.75], [5.34, -8.11],
-    [11.64, -8.12], [11.69, 20.74], [-1, 20.75], [-1.03, 3.34],
-  ]
-  const apronShape = new THREE.Shape(apron.map(([x, z]) => new THREE.Vector2(x, -z)))
-  const pavement = new THREE.ExtrudeGeometry(apronShape, { depth: 0.2, bevelEnabled: false })
+  const apronShape = new THREE.Shape(memorialApron.map(([x, z]) => new THREE.Vector2(x, -z)))
+  const pavement = new THREE.ExtrudeGeometry(apronShape, { depth: memorialApronHeight, bevelEnabled: false })
   pavement.rotateX(-Math.PI / 2)
   pavement.setIndex(Array.from({ length: pavement.getAttribute('position').count }, (_, i) => i))
   parts.add(pavement, granite, [0, 0, 0])
-  parts.box(granite, [0, 0.21, -0.7], [9.2, 0.42, 39.5])
-  parts.box(edges, [0.17, 0.48, -0.7], [8.83, 0.14, 39.2])
+  parts.box(granite, [memorialDais.x, memorialDais.height / 2, memorialDais.z],
+    [memorialDais.width, memorialDais.height, memorialDais.depth])
+  parts.box(edges, [memorialDaisNosing.x, (memorialDaisNosing.height + memorialDais.height) / 2, memorialDaisNosing.z],
+    [memorialDaisNosing.width, memorialDaisNosing.height - memorialDais.height, memorialDaisNosing.depth])
   for (const z of [-17.4, -12.8, -6.4, 6.4, 12.8, 17.4]) {
     parts.box(joints, [-4.44, 0.24, z], [0.025, 0.28, 0.035])
   }

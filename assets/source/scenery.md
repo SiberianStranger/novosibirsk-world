@@ -65,3 +65,13 @@ The owner's 2020 panorama looks towards the opera from 82.921537° E, 55.030140�
 ## Novosibirsk brick study
 
 nsk-brick.webp (512 × 512, 61 574 bytes, SHA-256 516a6ff86a43163135f5a0a87b0a81b834a2624644afd4b8f4ae4ee6c551307b) derives from [Brick house, Novosibirsk](https://commons.wikimedia.org/wiki/File:Brick_house,_Novosibirsk.jpg), K.Artem.1, 2015, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The same license applies to this adaptation. A cropped sample from the source was redrawn with ImageGen to correct perspective, downsampled and mirrored into a repeating tile. It supplies a generic masonry plinth, not evidence of the material at a particular address. The underlying source and visual checks are retained locally.
+
+
+## Theatre and garden materials
+
+| Runtime file | Size | Origin and license | SHA-256 |
+| --- | --- | --- | --- |
+| `park-crown.webp` | 256 × 256 RGBA, 27,616 bytes | SiberianStranger arranged, rotated, toned and composited paramecij’s CC0 branch photographs 10, 17 and 30, listed above. The alpha channel preserves gaps between clusters. Source photos use CC0 1.0; original project compositing uses Apache 2.0. | `d1283881d45df05f0945ea59a96d78e44e8c0a274b8da93ea2dbfa6394896c04` |
+| `opera-sheet-roofs.webp` | 896 × 704 RGB, 128,790 bytes | Original folded sheet courses, oxidation masks and grain by SiberianStranger. Apache 2.0. | `da9eb06d5a60d0220cb8c2e692a5929bd9c729f88a7acf4d3045b12be5503e93` |
+
+[Reproducible material bake](../../tools/assets/park_roof_materials.py) · [Reference observations](../../docs/research/park-canopy-roofs.md)

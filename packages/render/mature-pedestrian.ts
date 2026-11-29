@@ -3,6 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { Pedestrian } from './pedestrian';
 import { createMatureLocomotion, decodeMatureLocomotion } from './mature-locomotion';
+import type { PedestrianFall } from '../simulation/pedestrian-contact';
+import { createPedestrianFallPose } from './pedestrian-fall';
 
 const directory = `${import.meta.env.BASE_URL}people/mature/`;
 
@@ -68,9 +70,16 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
   // The source is in centimetres. Keep the extended sprint and landing poses in view.
   body.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 82), 116);
   const locomotion = createMatureLocomotion(model, idle, captures);
+  const contact = createPedestrianFallPose(root, model, true);
+  let fall: PedestrianFall | undefined;
   let level = 0;
   return {
     root,
+    setFall(next) {
+      contact.reset();
+      fall = next;
+      if (fall) contact.apply(fall);
+    },
     setDistance(distance) {
       if (!Number.isFinite(distance)) return;
       const near = level === 0 ? 12 : 10;
@@ -79,6 +88,7 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
       if (next !== level) body.geometry = geometry[level = next];
     },
     update(dt, speed, jumpElapsed = 0, yaw) {
+      if (fall) return;
       locomotion.update(dt, speed, jumpElapsed, yaw);
     },
     dispose() {

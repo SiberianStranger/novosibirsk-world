@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import type { PedestrianFall } from '../simulation/pedestrian-contact';
+import { createPedestrianFallPose } from './pedestrian-fall';
 
 const height = 1.72;
 const shirtColors = [0x657680, 0x74836b, 0x9a7166, 0xb3a68d];
@@ -60,6 +62,7 @@ export interface Pedestrian {
   root: THREE.Group;
   /** Advance the visual pose by dt seconds at speed metres per second. */
   update(dt: number, speed: number): void;
+  setFall(fall?: PedestrianFall): void;
   dispose(): void;
 }
 
@@ -119,11 +122,19 @@ export async function createPedestrian(variant = 0): Promise<Pedestrian> {
     object.boundingSphere!.radius += 0.75 / Math.min(worldScale.x, worldScale.y, worldScale.z);
   });
 
+  const contact = createPedestrianFallPose(root, model);
   let pace = 0;
+  let fall: PedestrianFall | undefined;
   return {
     root,
+    setFall(next) {
+      contact.reset();
+      fall = next;
+      if (fall) contact.apply(fall);
+    },
     update(dt, speed) {
       if (!Number.isFinite(dt) || dt <= 0) return;
+      if (fall) return;
       const step = Math.min(dt, 0.1);
       const target = Number.isFinite(speed) ? Math.abs(speed) : 0;
       pace = THREE.MathUtils.damp(pace, target, 12, step);

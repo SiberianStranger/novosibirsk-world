@@ -355,6 +355,10 @@ test("the player rig plays captured gaits and grounds the mesh during walk and l
   const { scene, animations } = await loader.parseAsync(Uint8Array.from(file).buffer, "");
   const idle = AnimationClip.findByName(animations, "Idle");
   assert.ok(idle);
+  assert.ok(captures.idle && captures.idle.clip.duration >= 6, "the player has a full authored idle cycle");
+  const index = scene.getObjectByName("L_Index1")!;
+  const relaxedHand = index.quaternion.clone();
+  const hip = scene.getObjectByName("Hip")!;
   const rig = createMatureLocomotion(scene, idle, captures);
   const pose = () => ["Hip", "L_Thigh", "R_Calf", "L_Forearm"].flatMap((name) => scene.getObjectByName(name)!.quaternion.toArray());
   const footHeight = () => Math.min(...["L_Foot", "R_Foot"].map((name) =>
@@ -364,9 +368,19 @@ test("the player rig plays captured gaits and grounds the mesh during walk and l
   const settled = (speed: number) => {
     for (let frame = 0; frame < 50; frame++) rig.update(dt, speed, 0, 0);
   };
+  rig.update(0, 0, 0, 0);
+  const leftWeight = hip.getWorldPosition(new Vector3()).x;
+  assert.ok(index.quaternion.angleTo(relaxedHand) > 0.24, "the hand has visible flexion in idle");
+  for (let frame = 0; frame < 192; frame++) rig.update(dt, 0, 0, 0);
+  assert.ok(leftWeight - hip.getWorldPosition(new Vector3()).x > 0.055, "the hips shift between planted ankles");
   settled(WALK_SPEED);
   const walk = pose();
   assert.ok(Math.abs(sole()) < 0.025, "the walking sole meets the reference floor");
+  for (const [side, sign] of [["L", 1], ["R", -1]] as const) {
+    const ankle = scene.getObjectByName(`${side}_Foot`)!.getWorldPosition(new Vector3());
+    const toe = scene.getObjectByName(`${side}_ToeBase`)!.getWorldPosition(new Vector3()).sub(ankle);
+    assert.ok(sign * Math.atan2(toe.x, toe.z) > 0.025, `${side} foot points slightly outward`);
+  }
   for (let frame = 0; frame < 9; frame++) rig.update(dt, WALK_SPEED, 0, 0.09 * (frame + 1));
   assert.notDeepEqual(pose(), walk);
   settled(RUN_SPEED);
@@ -579,4 +593,36 @@ test("a north-up survey can look vertically down using a known ground span", () 
   const view=readSurvey(params,world.bounds)!;
   assert.equal(view.pitch,-90); assert.equal(view.span,158.7);
   params.set('span','-1');assert.throws(()=>readSurvey(params,world.bounds));
+});
+
+test("Business House glazing has one filtered face per opening and the university sign faces its mapped entrance", () => {
+  const load = {load: (url:string) => { const texture=new Texture();texture.name=url;return texture; }} as TextureLoader;
+  const subset={...world,buildings:world.buildings.filter(b=>["relation/339464","way/29110443"].includes(b.id))};
+  const models=makeSquarePerimeter(subset,load);
+  const business=models.find(m=>m.id==="relation/339464")!, university=models.find(m=>m.id==="way/29110443")!;
+  const panes=business.mass.children.find(o=>(o as any).material.name==='Business House five-bay glazing') as any;
+  assert.equal(panes.geometry.getAttribute('position').count,20);
+  assert.equal(panes.geometry.index.count,30);
+  assert.ok(panes.material.map.generateMipmaps);
+  assert.ok(panes.material.map.anisotropy>=4);
+  assert.ok(!panes.material.transparent);
+  const ps=panes.geometry.getAttribute('position'),ns=panes.geometry.getAttribute('normal');
+  for (let i=0;i<20;i+=4) {
+    const p=new Vector3().fromBufferAttribute(ps,i).lerp(new Vector3().fromBufferAttribute(ps,i+3),.41);
+    const n=new Vector3().fromBufferAttribute(ns,i);
+    const hits=new Raycaster(p.clone().addScaledVector(n,4),n.clone().negate()).intersectObjects([business.mass,business.detail],true);
+    const pane=hits.find(h=>h.object===panes)!;
+    assert.ok(pane);
+    const competing=hits.filter(h=>h.object!==panes&&Math.abs(h.distance-pane.distance)<.35);
+    assert.equal(competing.length,0,'no backing face, glass or mullion competes at the shopfront depth');
+  }
+  const sign=university.mass.children.find(o=>(o as any).material.name==='University entrance inscription') as any;
+  const signPos=sign.geometry.getAttribute('position'), normal=new Vector3().fromBufferAttribute(sign.geometry.getAttribute('normal'),0);
+  assert.ok(normal.x<-.97&&normal.z>.15&&normal.z<.21);
+  assert.equal(signPos.count,4);
+  const left=new Vector3().fromBufferAttribute(signPos,0),right=new Vector3().fromBufferAttribute(signPos,1);
+  assert.ok(Math.abs(left.distanceTo(right)-13.1)<.002);
+  assert.ok(Math.hypot(left.x-25.48,left.z+286.43)<1.25);
+  assert.ok(left.y>4&&left.y<4.1);
+  assert.ok(sign.material.map.name.endsWith('university-sign.webp'));
 });

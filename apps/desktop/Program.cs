@@ -60,6 +60,7 @@ internal sealed class GameWindow : Form
             if (IsDisposed) return;
 
             var browser = web.CoreWebView2;
+            browser.IsMuted = false;
             browser.Settings.AreHostObjectsAllowed = false;
             browser.Settings.IsWebMessageEnabled = false;
             browser.Settings.AreDefaultScriptDialogsEnabled = false;
@@ -89,10 +90,10 @@ internal sealed class GameWindow : Form
             };
             browser.PermissionRequested += (_, args) =>
             {
-                if (args.PermissionKind != CoreWebView2PermissionKind.Autoplay)
-                {
-                    args.State = CoreWebView2PermissionState.Deny;
-                }
+                // Only the packaged game origin may play audio. The game starts its graph on input.
+                args.State = args.PermissionKind == CoreWebView2PermissionKind.Autoplay && IsGameUrl(args.Uri)
+                    ? CoreWebView2PermissionState.Allow
+                    : CoreWebView2PermissionState.Deny;
             };
             browser.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All,
                 CoreWebView2WebResourceRequestSourceKinds.All);

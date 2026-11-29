@@ -389,9 +389,14 @@ function selectSlot(
   return null;
 }
 
-export async function storeSlot(save: SaveSnapshot): Promise<void> {
+export async function storeSlot(save: SaveSnapshot, replace = false): Promise<void> {
   const encoded = exportSave(save);
   return withSlots("readwrite", (slots) => {
+    if (replace) {
+      slots.delete("previous");
+      slots.put(encoded, "current");
+      return;
+    }
     const current = slots.get("current");
     current.onsuccess = () => {
       if (typeof current.result === "string") {

@@ -41,7 +41,17 @@ function lanesAcross(road: Way) {
 function laneOffset(road: Way, divided: boolean, lane: number) {
   const lanes = lanesAcross(road);
   const width = road.width / lanes;
-  if (divided) return lane * width;
+  if (divided) {
+    const oneWay = ['yes', '1', 'true', '-1'].includes(road.oneway ?? '') || (road as Road).junction === 'roundabout';
+    if (oneWay) {
+      const center = (lanes - 1) / 2;
+      return (Math.min(lanes - 1, Math.floor(center) + lane) - center) * width;
+    }
+    // Boundary extensions may join a two-way street. Split its two directions
+    // physically, and merge the parallel tracks when each side has one lane.
+    const available = Math.max(1, Math.floor(lanes / 2));
+    return ((lanes % 2 ? 1 : 0.5) + Math.min(lane, available - 1)) * width;
+  }
   return lanes === 1 ? 0 : (lanes % 2 ? 1 : 0.5) * width;
 }
 
@@ -84,10 +94,11 @@ function clipLane(points: LaneVertex[], size: number, covered: (point: Point) =>
 }
 
 function buildLane(ways: OrientedRoad[], divided: boolean, laneIndex: number,
-  coverage?: { size: number; covered: (point: Point) => boolean }) {
+  coverage?: { size: number; covered: (point: Point) => boolean }, curbLane = false) {
   const centerline = ways.flatMap((way, index) =>
     way.points.slice(index ? 1 : 0).map((point) => ({
-      point, offset: laneOffset(way.road, divided, laneIndex), width: way.road.width, limit: roadSpeed(way.road),
+      point, offset: curbLane ? way.road.width / 2 * (1 - 1 / lanesAcross(way.road)) :
+        laneOffset(way.road, divided, laneIndex), width: way.road.width, limit: roadSpeed(way.road),
     })),
   ).filter(({ point }, index, vertices) => !index || metres(point, vertices[index - 1].point) > 0.02);
   const lane = centerline.map(({ point, offset, width, limit }, i) => {
@@ -150,6 +161,61 @@ function buildLane(ways: OrientedRoad[], divided: boolean, laneIndex: number,
     },
   };
   return { path, runs, curbAt: (distance: number) => runAt(distance).curb };
+}
+
+function stationAlong(path: TrafficPath, point: Point) {
+  let station = 0, closest = Infinity;
+  for (let i = 0; i < path.length; i += 2) {
+    const { x, z } = path.at(i);
+    const distance = (x - point[0]) ** 2 + (z - point[1]) ** 2;
+    if (distance < closest) {
+      closest = distance;
+      station = i;
+    }
+  }
+  return { station, gap: Math.sqrt(closest) };
+}
+
+export interface ScheduledBusRoute {
+  path: TrafficPath;
+  stations: number[];
+  initial: number[];
+  destination: string;
+}
+
+/** Consecutive way members from OSM relations 1694925 and 1694926. */
+export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square['playableCells']): ScheduledBusRoute[] {
+  const western = [25657592, 132905065, 1130684495, 132903879, 132903876, 172805393, 172805395,
+    172805394, 172805396, 138362441, 138362440];
+  const runs = [
+    { ids: [...western, 56239540, 1136381606, 173302579, 264491952],
+      stations: [[-107.42, -207.12], [58.91, 102.43], [112.01, 409.91]] as Point[],
+      near: [-138, -218] as Point, destination: 'Цветной проезд' },
+    { ids: [138097969, 173152690, 173152691, 173152696, -25657620, ...[...western].reverse().map((id) => -id)],
+      stations: [[165.39, 529.89], [83.53, 119.05], [-107.42, -207.12]] as Point[],
+      near: [51, -47] as Point, destination: 'Новосибирск-Главный' },
+  ];
+  const available = new Map(roads.map((road) => [road.id, road]));
+  const mask = coverage && new Set(coverage.ids);
+  const laneCoverage = mask && coverage && { size: coverage.size, covered: ([x, z]: Point) =>
+    mask.has(`c${Math.floor(x / coverage.size)}_${Math.floor(z / coverage.size)}`) };
+  return runs.flatMap(({ ids, stations, near, destination }) => {
+    const selected = ids.map((id) => {
+      const road = available.get('way/' + Math.abs(id));
+      if (!road || road.points.length < 2) return undefined;
+      return { road, points: id < 0 ? [...road.points].reverse() : road.points };
+    });
+    if (selected.some((road) => !road)) return [];
+    const ways = selected as OrientedRoad[];
+    if (ways.some((road, i) => i > 0 && metres(ways[i - 1].points.at(-1)!, road.points[0]) > 0.15)) return [];
+    const { path } = buildLane(ways, false, 0, laneCoverage, true);
+    const stops = stations.map((point) => stationAlong(path, point))
+      .filter(({ station, gap }) => station > 10 && path.length - station > 10 && gap < 14)
+      .map(({ station }) => station).sort((a, b) => a - b);
+    const first = stationAlong(path, near).station;
+    const initial = Array.from({ length: 4 }, (_, i) => (first + i * path.length / 4) % path.length);
+    return [{ path, stations: stops, initial, destination }];
+  });
 }
 
 type LineRun = Pick<LaneRun, 'start' | 'length' | 'point' | 'direction'>;
@@ -317,12 +383,31 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
       }
     }
   }
-  const seeds: TrafficSeed[] = lanes.flatMap(({ path, count, cruise, index }) =>
-    Array.from({ length: count }, (_, i) => ({
+  const seeds: TrafficSeed[] = lanes.flatMap(({ path, count, cruise, index, phase }) => {
+    const roster: TrafficSeed[] = Array.from({ length: count }, (_, i) => ({
       path, distance: path.length * (i + 0.32 + index * 0.43) / count,
       cruise: cruise - ((i * 7 + index * 2) % 5) * 0.28,
-    })),
-  );
+    }));
+    // Populate the active plaza approaches when the scene opens. After
+    // passing the square each driver completes their normal mapped corridor.
+    const junction = path.crossings.find(({ distance }) => {
+      const point = path.at(distance);
+      return Math.hypot(point.x - 12, point.z + 212) < 45;
+    });
+    if (junction) {
+      const placed = new Set<TrafficSeed>();
+      for (const before of phase === 1 ? [54 + index * 17, 114 + index * 19] : [63]) {
+        const distance = junction.stop! - before;
+        if (distance < 12 || roster.some((seed) => placed.has(seed) && Math.abs(seed.distance - distance) < 20)) continue;
+        const seed = roster.filter((seed) => !placed.has(seed))
+          .sort((a, b) => Math.abs(a.distance - distance) - Math.abs(b.distance - distance))[0];
+        seed.distance = distance;
+        seed.speed = 0.68 * Math.min(seed.cruise, path.speedLimitAt?.(distance) ?? Infinity);
+        placed.add(seed);
+      }
+    }
+    return roster;
+  });
   const signals = junctions.flatMap(({ lanes }, junction) => {
     const approaches = new Map([...lanes.keys()].sort((a, b) => a.index - b.index).map((lane) => [lane.corridor, lane]));
     return [...approaches.values()].map(({ path, curbAt, phase }) => {

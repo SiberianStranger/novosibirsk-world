@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { stationFloor, type PassengerNetwork, type PassengerPresentation } from '../simulation/passenger';
 import { urbanBus } from '../simulation/bus-driving';
+import type { ScheduledBusFrame } from '../simulation/scheduled-buses';
 
 const interiorOffset = -128;
 const matte = (color: number, emissiveIntensity = 0) => new THREE.MeshStandardMaterial({
@@ -159,7 +160,7 @@ function cabin(bus: boolean, route: string) {
   return { group, door, moveLight };
 }
 
-function streetBus(network: PassengerNetwork) {
+function streetBus(network: PassengerNetwork, destination?: string) {
   const group = new THREE.Group();
   const body = matte(0xd1d3c6), skirt = matte(0x416168), window = matte(0x2b3b46);
   const tires = matte(0x272729), headlight = matte(0xbad9d3, 0.3);
@@ -183,7 +184,8 @@ function streetBus(network: PassengerNetwork) {
   }
   box(group, window, 0, 2.28, 5.19, 2.26, 0.93, 0.08);
   box(group, window, 0, 2.22, -5.19, 2.18, 0.79, 0.08);
-  sign(group, network.bus.route, 0, 2.79, 5.23, 2.17, 0.24);
+  sign(group, destination ? `${network.bus.route}  ${destination}` : network.bus.route,
+    0, 2.79, 5.23, 2.17, 0.24);
   const door = new THREE.Group();
   box(group, doorway, -1.249, 1.6, 0, 0.018, 1.92, 1.3);
   door.position.set(-1.22, 0, 0);
@@ -212,6 +214,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
   const metro = cabin(false, network.metro.direction);
   const bus = cabin(true, network.bus.route);
   const roadBus = streetBus(network);
+  const extraBuses: ReturnType<typeof streetBus>[] = [];
   const streetStops = new THREE.Group();
   const post = matte(0x384346);
   network.bus.stops.forEach((stop) => {
@@ -231,14 +234,25 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
   platformTrain.group.rotation.y = Math.PI;
   platforms.group.add(platformTrain.group);
 
-  function update(presentation: PassengerPresentation, dt = 0) {
+  function placeRoadBus(model: ReturnType<typeof streetBus>, pose: PassengerPresentation['busPose'],
+    visible: boolean, speed: number) {
+    const wasOnStreet = model.group.visible;
+    model.group.visible = visible && pose !== null;
+    if (!pose) return;
+    const travel = Math.hypot(pose.x - model.group.position.x, pose.z - model.group.position.z);
+    if (wasOnStreet && model.group.visible && travel < 6)
+      for (const wheel of model.wheels) wheel.rotation.x += travel / 0.5 * (speed < 0 ? -1 : 1);
+    model.group.position.set(pose.x, 0.05, pose.z);
+    model.group.rotation.y = pose.yaw;
+  }
+
+  function update(presentation: PassengerPresentation, dt = 0, scheduled: readonly ScheduledBusFrame[] = []) {
     const { scene, state, busPose, doorsOpen } = presentation;
-    const wasOnStreet = roadBus.group.visible;
     platforms.group.visible = scene === 'station';
     platforms.boards.forEach((board, i) => { board.visible = i === state.station; });
     bus.group.visible = scene === 'bus';
     metro.group.visible = scene === 'metro';
-    roadBus.group.visible = scene === 'street' && busPose !== null;
+    placeRoadBus(roadBus, busPose, scene === 'street', presentation.busSpeed);
     streetStops.visible = scene === 'street';
     roadBus.door.position.z = presentation.busDoorsOpen ? -0.9 : 0;
     roadBus.driverDoor.rotation.y = presentation.driverHandover < 0.32
@@ -257,12 +271,16 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
         animateDriver?.(dt, pace);
       }
     }
-    if (busPose) {
-      const travel = Math.hypot(busPose.x - roadBus.group.position.x, busPose.z - roadBus.group.position.z);
-      if (wasOnStreet && roadBus.group.visible && travel < 6)
-        for (const wheel of roadBus.wheels) wheel.rotation.x += travel / 0.5 * (presentation.busSpeed < 0 ? -1 : 1);
-      roadBus.group.position.set(busPose.x, 0.05, busPose.z);
-      roadBus.group.rotation.y = busPose.yaw;
+    for (const [index, bus] of scheduled.entries()) {
+      if (!extraBuses[index]) {
+        const model = streetBus(network, bus.destination);
+        model.group.visible = false;
+        root.add(model.group);
+        extraBuses[index] = model;
+      }
+      const model = extraBuses[index];
+      placeRoadBus(model, bus.pose, bus.active && scene === 'street', bus.speed);
+      model.door.position.z = bus.open ? -0.9 : 0;
     }
     platformTrain.group.visible = state.station === 1 || doorsOpen;
     platformTrain.door.visible = false;

@@ -22,3 +22,20 @@ The Web job in [Game build and checks](../../.github/workflows/game.yml) builds 
 For Windows, create a version tag and a draft release. Run the same workflow with the tag in `release_tag`. To retry packaging, optionally pass the `web_run_id` of a successful Web job for the same game commit. The workflow checks the repository, revision, results, and checksums. It uses the test driver from the workflow revision and builds the Windows client from the release tag.
 
 The [Windows check](ci-desktop.ps1) extracts the ZIP on a clean remote runner, launches `SiberianKino.exe`, and uses Windows UI Automation to operate buttons and native file dialogs. A firewall rule restricts outbound traffic from the bundled WebView2 during the check. On success, the ZIP and SHA-256 file are attached to the draft release. Record the size, checksum, and workflow run in the [release records](../../knowledge/releases.md).
+
+
+## Arbitrary cameras and private image comparisons
+
+Open the running game with `?survey=1&x=112&z=-192.33&height=220&heading=357.9&pitch=-90&hfov=60&span=158.7`. X is east, Z is south and height is metres above the local origin. Heading is clockwise from grid north. Positive pitch looks up. Field of view is horizontal. Omit `span` for perspective; supplying a horizontal span in metres selects the orthographic camera for overhead registration. Survey mode leaves player position and saves untouched. To reposition a live survey from the browser console, call `nskSetSurveyPose({x:202.2,z:-140.78,height:1.75,heading:270,pitch:0,hfov:94})`.
+
+The batch tool reuses a single headless browser context and WebGL scene. It stores a plain game frame, a separate measurement overlay, camera parameters and a private index under `local/screenshots`. It accepts a running development URL, or serves a compiled game directory on an ephemeral loopback port and closes it on completion. The installed Playwright package, `PLAYWRIGHT_MODULE`, or the existing local QA install supplies Chromium. `CHROME_BIN` can select another installed Chromium executable.
+
+```powershell
+node tools/lab/survey-capture.cjs --base http://localhost:5173/ --x 202.2 --z -140.78 --height 1.75 --heading 0 --pitch 0 --hfov 94 --sweep 90 --id opera-exit --out local/screenshots/opera-turn
+node tools/lab/survey-capture.cjs --site docs/play --plan tools/lab/park-survey-poses.json --out local/screenshots/park-survey
+node tools/lab/survey-capture.cjs --dry-run --plan tools/lab/park-survey-poses.json
+```
+
+Use the current development server or a build of the current source to inspect unreleased changes. The [preset plan](park-survey-poses.json) covers the northern canopy, opera roof, a fitted 2011 oblique view, 360° turns at the theatre entrance and behind the museum, and the entire garden. A 90° step gives four views; a 45° step gives eight. For geographical coordinates and a true-north bearing, [panorama-camera.py](panorama-camera.py) converts to the project grid using pyproj.
+
+For a side-by-side comparison, copy the plan into `local` and add `"reference":"local/screenshots/my-view.png"` to the matching pose. Each pose can specify its own `width` and `pixels-high`. If the reference contains UI, provide `"crop":[left,top,width,height]` in original pixels; the crop must match the viewport aspect. A marker has `{"label":"control","world":[x,y,z],"pixel":[u,v]}`. Reference pixels are in the cropped, viewport-sized image. Green boxes show game projections, amber boxes show the picked comparison pixels. The JSON reports the residual in pixels. Avoid using the same markers to fit and independently validate a pose. Private input paths belong only in the local copy of the plan.

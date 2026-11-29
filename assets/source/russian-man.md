@@ -37,7 +37,7 @@ These are the 80th-percentile clearance values in six preselected bands. Both ve
 
 The local candidate ships its own `CREDITS.txt`. The department-store and personal reference photos informed the fit. Their pixels are absent from the game atlas. The model uses one opaque skinned draw, one shared atlas and 30 joints. Switching among the three geometries retains the same skeleton and animation time.
 
-The runtime uses the original idle and a separate sidecar of retargeted Open Motion Project captures. The walk, run, two turning steps, stop and jump come from the Ohio State recordings. The sprint extends the recorded running stride. Foot-contact correction and trimming happen during conversion. [Motion provenance and measurements](../../docs/research/player-locomotion.md)
+The runtime uses an authored standing idle and a sidecar of retargeted Open Motion Project captures. The walk, run, two turning steps, stop and jump come from the Ohio State recordings. The sprint extends the recorded running stride. The retargeter aligns corresponding left and right steps and corrects foot contact, eye line, palm orientation and hand flexion. [Motion provenance and measurements](../../docs/research/player-locomotion.md)
 
 ## Fitting reference
 

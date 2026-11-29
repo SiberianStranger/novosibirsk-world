@@ -1,9 +1,10 @@
 import * as T from 'three';
 import { loadStreamedSquare, type DistrictZone } from '../world/streamed-square';
+import { curbExtraWidth, memorialPlacement, operaApproach, operaApproachRing, operaPlacement, plazaPavingId, streetLevels } from '../world/street-levels';
 import { makeDistrictDetail, setDistrictDetailVisibility } from './district-detail';
 import { makePlazaLandscape } from './plaza-landscape';
 import { makeCrownCaps, parkIds, parkPlanting } from './park-canopy';
-import { makePlazaPaving, plazaPavingId } from './plaza-paving';
+import { makePlazaPaving } from './plaza-paving';
 import { leninaStreet } from './lenina-street';
 import { preloadFir, makeFir } from './conifers';
 import { createMaturePedestrian } from './mature-pedestrian';
@@ -12,11 +13,15 @@ import { createDrivableCar } from './drivable-car';
 import { createPassengerScene } from './passenger-scene';
 import type { DrivingFrame, DrivingObstacle } from '../simulation/driving';
 import type { PassengerPresentation, PassengerNetwork } from '../simulation/passenger';
+import type { ScheduledBusFrame } from '../simulation/scheduled-buses';
+import { createPedestrianContact, type PedestrianFall } from '../simulation/pedestrian-contact';
 
 type District = Awaited<ReturnType<typeof loadStreamedSquare>>;
 interface CityOptions { district: District; pocket: StreetMap; network: PassengerNetwork }
 interface Activity {
   driving: DrivingFrame; car: DrivingFrame; passenger: PassengerPresentation; pocket: boolean; grid: DistrictZone;
+  scheduledBuses: readonly ScheduledBusFrame[];
+  pedestrianFall?: PedestrianFall;
 }
 
 import type { SurveyView } from '../world/survey';
@@ -258,7 +263,7 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
         [b.maxX + 1800, b.minZ - 1800],
       ],
     ],
-    -0.05,
+    streetLevels.base,
     3.1,
   );
   const sorted = [...world.surfaces].sort(
@@ -274,21 +279,22 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
     }
     const batches: Record<string, [Batch, number, number]> = {
       water: [river, -0.043, 3],
-      park: [garden, 0.002, 2.2],
-      wood: [woodland, 0.012, 2],
-      grass: [garden, 0.023, 2.2],
-      parking: [parked, 0.029, 3],
-      paving: [yard, 0.035, 3.1],
+      park: [garden, streetLevels.park, 2.2],
+      wood: [woodland, streetLevels.wood, 2],
+      grass: [garden, streetLevels.grass, 2.2],
+      parking: [parked, streetLevels.parking, 3],
+      paving: [yard, streetLevels.paving, 3.1],
     };
     const cfg = batches[s.kind];
     if (cfg) flat(cfg[0], s.rings, cfg[1], cfg[2]);
   }
   const avenue = centralAvenuePavement(world);
-  if (avenue.length > 3) flat(street, [avenue], 0.049, 3);
+  if (world.buildings.some((building) => building.id === OPERA_ID)) flat(walk, [operaApproachRing], operaApproach.height, 3);
+  if (avenue.length > 3) flat(street, [avenue], streetLevels.avenue, 3);
   for (const way of world.roads) {
     if ((way.layer ?? 0) < 0) continue;
-    drawWay(curb, way, 0.043, 0.44);
-    drawWay(street, way, 0.052);
+    drawWay(curb, way, streetLevels.curb, curbExtraWidth);
+    drawWay(street, way, streetLevels.road);
     if (!['primary', 'secondary', 'tertiary'].includes(way.kind)) continue;
     for (let i = 1; i < way.points.length; i++) {
       const a = way.points[i - 1],
@@ -310,9 +316,9 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
   }
   // Footway edges run under the road ribbon. The shared graph still joins
   // both banks, while the visible surface inside the carriageway is asphalt.
-  for (const p of world.paths) if ((p.layer ?? 0) >= 0) drawWay(walk, p, 0.040);
+  for (const p of world.paths) if ((p.layer ?? 0) >= 0) drawWay(walk, p, streetLevels.path);
   const lenina = leninaStreet(world.roads);
-  for (const apron of lenina.aprons) flat(street, [apron], .052, 3);
+  for (const apron of lenina.aprons) flat(street, [apron], streetLevels.road, 3);
   for (const [a,b] of lenina.lines) stripe(paint, a, b, .085, .066);
   for (const bucket of [core, river, garden, woodland, yard, parked, street, curb, walk, paint])
     bucket.finish(group);
@@ -492,12 +498,12 @@ export async function createSquare(
   car.root.position.set(parkedX, map.elevation(parkedX, parkedZ), parkedZ);
   car.root.rotation.y = Math.PI - parked.headingDeg * Math.PI / 180;
   const opera = makeOpera(photo(loader, 'opera-sheet-roofs.webp'));
-  opera.position.set(288.6633, 0.08, -155.0322);
-  opera.rotation.y = 0.154;
+  opera.position.set(operaPlacement.x, operaPlacement.y, operaPlacement.z);
+  opera.rotation.y = operaPlacement.yaw;
   root.add(opera);
   const monument = makeMonument();
-  monument.position.set(78.2491, 0.08, -115.3351);
-  monument.rotation.y = 0.176;
+  monument.position.set(memorialPlacement.x, memorialPlacement.y, memorialPlacement.z);
+  monument.rotation.y = memorialPlacement.yaw;
   root.add(monument);
   for (const g of [opera, monument])
     g.traverse((o) => {
@@ -540,7 +546,6 @@ export async function createSquare(
     dir: number;
     speed: number;
     phase?: 0 | 1;
-    moving?: boolean;
   }[] = [];
   for (const [i, way] of routes
     .filter((_, i) => i % 5 === 0)
@@ -571,16 +576,28 @@ export async function createSquare(
     const { point: [x, z], yaw } = npc.route.at(distance);
     return { x, z, radius: 0.28, yaw: yaw + (npc.dir < 0 ? Math.PI : 0) };
   }
+  const pedestrians = walkers.map((npc) => {
+    const contact = createPedestrianContact();
+    const pose = walkerPosition(npc);
+    contact.reset(pose);
+    return { ...npc, contact, yaw: pose.yaw };
+  });
+  const walkerObstacles = pedestrians.map(({ contact }) => contact.obstacle);
   function trafficStep(dt: number, obstacles: readonly DrivingObstacle[]) {
-    props.step(dt, [...obstacles, ...walkers.map((npc) => walkerPosition(npc))]);
+    props.step(dt, [...obstacles, ...walkerObstacles]);
     const vehicles = [...obstacles, ...props.getObstacles()];
-    for (const npc of walkers) {
-      const next = advanceWalkLink(npc.route, npc.distance, npc.dir * npc.speed * dt,
-        npc.phase === undefined || props.isGreen(npc.phase));
-      const pose = walkerPosition(npc, next);
-      npc.moving = next !== npc.distance && !vehicles.some((body) =>
-        (pose.x - body.x) ** 2 + (pose.z - body.z) ** 2 < (body.radius + 0.4) ** 2);
-      if (!npc.moving) continue;
+    for (const npc of pedestrians) {
+      const { contact } = npc;
+      const anchor = walkerPosition(npc);
+      const onRoute = Math.hypot(contact.position.x - anchor.x, contact.position.z - anchor.z) < 0.045;
+      const next = onRoute && !contact.fall() ? advanceWalkLink(npc.route, npc.distance, npc.dir * npc.speed * dt,
+        npc.phase === undefined || props.isGreen(npc.phase)) : npc.distance;
+      const target = walkerPosition(npc, next);
+      contact.advance(dt, target, onRoute ? npc.speed : 1.8, vehicles,
+        (x, z) => map.open(x, z, contact.obstacle.radius));
+      const { x: vx, z: vz } = contact.velocity;
+      if (!contact.fall() && Math.hypot(vx, vz) > 0.1) npc.yaw = Math.atan2(vx, vz);
+      if (next === npc.distance || Math.hypot(contact.position.x - target.x, contact.position.z - target.z) > 1e-5) continue;
       npc.distance = next;
       if (next === 0 || next === npc.route.length) npc.dir *= -1;
     }
@@ -621,8 +638,8 @@ export async function createSquare(
     root.visible = !interior && !pocket;
     pocketRoot.visible = !interior && pocket;
     if(activity){
-      car.update(activity.car, dt, map.elevation(activity.car.x, activity.car.z));
-      transport.update(activity.passenger, dt);
+      car.update(activity.car, dt);
+      transport.update(activity.passenger, dt, activity.scheduledBuses);
       setDistrictDetailVisibility(detail,activity.grid,options.district.featureCells);
     } else {
       transport.root.visible=false;
@@ -638,13 +655,16 @@ export async function createSquare(
     const animationTime = JUMP_DURATION * (p.dropping ? 0.65 + 0.35 * phase : phase);
     actor.root.position.set(p.x, WALK_RENDER_BASE + elevation + airborne, p.z);
     actor.root.rotation.set(0, p.yaw, 0);
+    actor.setFall(activity?.pedestrianFall);
     actor.update(dt, speed, animationTime, p.yaw);
     blob.position.set(p.x, 0.105 + elevation, p.z);
-    for (const npc of walkers) {
-      const { x, z, yaw } = walkerPosition(npc);
-      npc.actor.root.position.set(x, 0.09, z);
-      npc.actor.root.rotation.y = yaw;
-      npc.actor.update(dt, npc.moving ? npc.speed : 0);
+    for (const npc of pedestrians) {
+      const { x, z } = npc.contact.position;
+      npc.actor.root.position.set(x, WALK_RENDER_BASE + map.elevation(x, z), z);
+      npc.actor.root.rotation.y = npc.yaw;
+      npc.actor.setFall(!interior && !pocket && Math.hypot(p.x - x, p.z - z) < 95 ? npc.contact.fall() : undefined);
+      const { x: vx, z: vz } = npc.contact.velocity;
+      npc.actor.update(dt, Math.hypot(vx, vz));
     }
     const passengerView=interior && ride ? transport.getView(ride) : null;
     if (survey) {
@@ -664,7 +684,8 @@ export async function createSquare(
     } else {
       const busAtWheel = activity?.driving.occupied && activity.driving.vehicleId === options.network.bus.id;
       const pose = busAtWheel ? { ...p, cameraDistance: p.cameraDistance + 3.2 } : p;
-      const shot = chase.step({ pose, elevation: elevation + (busAtWheel ? 0.9 : 0), airborne, driving: activity?.driving }, dt,
+      const eyeGround = activity?.car.occupied ? activity.car.telemetry.groundHeight : elevation + (busAtWheel ? 0.9 : 0);
+      const shot = chase.step({ pose, elevation: eyeGround, airborne, driving: activity?.driving }, dt,
         (x, z, radius) => activeMap.open(x, z, radius));
       camera.position.set(...shot.eye);
       target.set(...shot.target);
@@ -690,7 +711,15 @@ export async function createSquare(
     trafficStep,
     trafficObstacles:()=>props.getObstacles(),
     trafficCars: props.cars,
-    reseatTraffic:(obstacles:readonly DrivingObstacle[])=>props.reseat(obstacles),
+    pedestrianObstacles: () => walkerObstacles,
+    reseatTraffic(obstacles: readonly DrivingObstacle[]) {
+      for (const npc of pedestrians) {
+        const pose = walkerPosition(npc);
+        npc.contact.reset(pose);
+        npc.yaw = pose.yaw;
+      }
+      props.reseat([...obstacles, ...walkerObstacles]);
+    },
     stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
     camera,
   };
