@@ -26,11 +26,23 @@ type Phase = 'loading' | 'title' | 'walk' | 'pause' | 'error';
 let phase: Phase = 'loading',
   overlay: 'atlas' | 'credits' | null = null;
 let locale: SaveLocale = 'ru',
+  languageChosen = false,
   enabled = true;
 try {
-  if (localStorage.getItem('nsk.language') === 'en') locale = 'en';
+  const savedLanguage = localStorage.getItem('nsk.language');
+  if (savedLanguage === 'ru' || savedLanguage === 'en') {
+    locale = savedLanguage;
+    languageChosen = true;
+  }
   enabled = localStorage.getItem('nsk.sound') !== 'off';
 } catch {}
+function chooseLanguage(value: SaveLocale) {
+  locale = value;
+  languageChosen = true;
+  try {
+    localStorage.setItem('nsk.language', locale);
+  } catch {}
+}
 const t = () => strings[locale],
   audio = new StreetAudio(),
   keys = new Set<string>();
@@ -383,10 +395,6 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
     tick: s.tick,
   };
   if (view) city.restore(prepared, actor, view);
-  locale = s.locale;
-  try {
-    localStorage.setItem('nsk.language', locale);
-  } catch {}
   cached = s;
   groundAt = -1;
   lastSpeed = 0;
@@ -413,10 +421,7 @@ $('sprint').onclick = () => (sprintQueued = true);
 $('credits-button').onclick = () => openOverlay('credits');
 $('credits-close').onclick = closeOverlay;
 $('lang').onclick = () => {
-  locale = locale === 'ru' ? 'en' : 'ru';
-  try {
-    localStorage.setItem('nsk.language', locale);
-  } catch {}
+  chooseLanguage(locale === 'ru' ? 'en' : 'ru');
   renderUi();
 };
 $('sound').onclick = () => {
@@ -488,6 +493,7 @@ $('apply').onclick = async () => {
     temporary = offerTemporary;
     offerTemporary = false;
     restore(s, prepared);
+    chooseLanguage(s.locale);
     walk(false);
     feedback(t().loaded);
   } catch {
@@ -758,6 +764,7 @@ async function boot() {
       survey ? null : loadSlot(WORLD_RELEASE, (save) => Boolean(city.prepare(save))).catch(() => null),
     ]);
     cached = slot;
+    if (slot && !languageChosen) locale = slot.locale;
     view = scene;
     if (survey) {
       document.body.classList.add('survey');

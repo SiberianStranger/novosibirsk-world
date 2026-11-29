@@ -1,7 +1,7 @@
 # Novosibirsk 1:1 — Siberian Kino
 
 [Играть в браузере](https://siberianstranger.github.io/novosibirsk-world/play/)<br>
-[Версия для Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.2.0)
+[Версия для Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.2.1)
 
 Игра начинается на площади Ленина. По центру можно ходить, бегать и ездить на своей машине. В атласе отмечены парковка, остановки и входы метро. Доступны автобус № 8 от Дома Ленина до кинотеатра Маяковского и поездка от площади Ленина до станции «Красный проспект» с выходом № 6. Первый район занимает 1 024 × 1 024 м, вокруг второго выхода метро предусмотрен отдельный уличный участок.
 

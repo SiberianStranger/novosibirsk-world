@@ -288,6 +288,16 @@ async function main() {
     await menu();
     assert.deepEqual(position((await save()).snapshot), position(moved));
 
+    // A choice made at the title must survive resuming an older local slot.
+    await send('Page.reload');
+    await ready();
+    assert.equal(await evaluate('document.documentElement.lang'), 'en');
+    await mouse('lang');
+    await begin();
+    assert.equal(await evaluate('document.documentElement.lang'), 'ru');
+    await menu();
+    await mouse('lang');
+
     const broken = path.join(temporary, 'broken.json');
     await fs.writeFile(broken, '{');
     await selectFile(broken);
