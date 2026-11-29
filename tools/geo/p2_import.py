@@ -20,18 +20,35 @@ P1 = ROOT / "apps/web/public/world/lenin-square.json"
 OUTPUT = ROOT / "apps/web/public/world/p2"
 SOURCE_URL = "https://api.openstreetmap.org/api/0.6/map?bbox=82.9065,55.0214,82.9330,55.0438"
 SOURCE_SHA = "5286014c0b713525efc22f6fc2e6f429ca4dfa2b1642bc19487f228ad6b91f4c"
+EXTENSION_SOURCES = (
+    ("extension-west.osm", "82.8890,55.0208,82.9110,55.0468", "9308ca498a1cb446d4ea5695a56f299c2312e09d8238a8f995cc03a8a4ec83fa"),
+    ("extension-north.osm", "82.9055,55.0417,82.9345,55.0473", "74e56512454078a5cf30247eaabc02575e710a97ddc187a6bc33c8d21eebff03"),
+    ("extension-east.osm", "82.9308,55.0208,82.9440,55.0473", "e8167d1739bc1a5e5812f91c9cb3e2bdf70be9099efd03d063b67d46c154a88c"),
+)
 ORIGIN = {"easting": 622720, "northing": 6099712}
 SIZE = 256
-BOUNDS = (-768, -1536, 768, 768)
+BOUNDS = (-1792, -1792, 1280, 768)
+PRIOR_BOUNDS = (-768, -1536, 768, 768)
 LEGACY_CIRCUIT_BOUNDS = (-512, -512, 512, 512)
-# These four ways previously left and re-entered the old envelope. Keep their
+# These ways previously left and re-entered the playable envelope. Keep their
 # published piece IDs by joining at a shared mapped vertex outside that envelope.
 LEGACY_WAY_SPLITS = {
     "1068724742": "3779616307",
     "1095313376": "10030989028",
     "330248239": "3372032196",
     "562483801": "5422457325",
+    "109200593": "12109631608",
+    "110206995": "4073278424",
+    "124087669": "1382007164",
+    "313208969": "3191169749",
+    "403787423": "4060987858",
 }
+APPROACHES = (
+    ("station", "Новосибирск-Главный", "Main railway station", "25643412", "571343901", "1037502286"),
+    ("circus", "Новосибирский государственный цирк", "Novosibirsk State Circus", "25643426", "4986508634", "4455184213"),
+    ("market", "Центральный рынок", "Central Market", "relation/3848544", "2928858468", "2928858411"),
+    ("aura", "Аура", "Aura", "79524744", "1509413369", "1185689642"),
+)
 ROAD_WIDTH = {
     "primary": 9.6, "secondary": 7, "tertiary": 6, "unclassified": 5.5,
     "residential": 5, "living_street": 4, "service": 3.6,
@@ -109,6 +126,29 @@ def read_osm(source):
     return nodes, tagged_nodes, ways, relations, dict(rows), latest
 
 
+def read_snapshot_set(source):
+    tables = ({}, {}, {}, {})
+    latest = ""
+    inputs = []
+    source_set = [(source, SOURCE_URL, SOURCE_SHA)]
+    for name, bbox_text, expected in EXTENSION_SOURCES:
+        source_set.append((source.parent / name, f"https://api.openstreetmap.org/api/0.6/map?bbox={bbox_text}", expected))
+    for path, url, expected in source_set:
+        with path.open("rb") as file:
+            sha = hashlib.file_digest(file, "sha256").hexdigest()
+        if sha != expected:
+            raise ValueError(f"Expected {path.name} SHA-256 {expected}, got {sha}")
+        nodes, tagged_nodes, ways, relations, counts, timestamp = read_osm(path)
+        for arrivals, merged in zip((nodes, tagged_nodes, ways, relations), tables):
+            for identifier, row in arrivals.items():
+                if merged.setdefault(identifier, row) != row:
+                    raise ValueError(f"OSM input disagreement for {identifier} in {path.name}")
+        latest = max(latest, timestamp)
+        inputs.append({"file": path.name, "url": url, "sha256": sha, "counts": counts})
+    source_sha = hashlib.sha256("\n".join(item["sha256"] for item in inputs).encode("ascii")).hexdigest()
+    return *tables, inputs, source_sha, latest
+
+
 def bbox(points):
     return min(x[0] for x in points), min(x[1] for x in points), max(x[0] for x in points), max(x[1] for x in points)
 
@@ -138,6 +178,14 @@ def cell_indexes(bounds):
     min_x, min_z, max_x, max_z = bounds
     return ((ix, iz) for ix in range(min_x // SIZE, max_x // SIZE)
             for iz in range(min_z // SIZE, max_z // SIZE))
+
+
+def cell_file(ix, iz):
+    if bounded(((ix + 0.5) * SIZE, (iz + 0.5) * SIZE), PRIOR_BOUNDS):
+        return f"cells/{cell_id((ix, iz))}.json"
+    if ix < PRIOR_BOUNDS[0] // SIZE:
+        return f"packs/west-{'north' if iz < -2 else 'south'}.json"
+    return f"packs/{'east' if ix >= PRIOR_BOUNDS[2] // SIZE else 'north'}.json"
 
 
 def polygon_contains(p, ring):
@@ -571,6 +619,22 @@ def point_segment_distance(p, a, b):
     return math.dist(p,(a[0]+dx*gain,a[1]+dz*gain))
 
 
+def destination_route(graph, edges, restrictions, complex_restrictions):
+    waypoint_nodes = (CORNER_IDS[0], *(approach[-1] for approach in APPROACHES))
+    ordered = []
+    incoming = None
+    for start, finish in pairwise(waypoint_nodes):
+        leg, incoming = drive_leg(graph, restrictions, start, finish, incoming)
+        ordered.extend(leg)
+    edge_rows = [edges[identifier] for identifier in ordered]
+    if conflict := intersecting_way_restriction(edge_rows, complex_restrictions):
+        raise ValueError(f"Destination route violates via-way restrictions {conflict}")
+    line = [edge_rows[0]["points"][0], *(row["points"][1] for row in edge_rows)]
+    return {"waypointNodeIds": waypoint_nodes, "orderedEdgeIds": ordered, "centerline": line,
+            "cells": [cell_id(cell) for _,cell,_ in traversed_cells(line)],
+            "distanceM": round(sum(edge["length"] for edge in edge_rows),2)}
+
+
 def parking_pose(features, spawn):
     site=next(row for row in features["surfaces"] if row["id"]==f"way/{PARKING_WAY}")
     if site.get("access")!="yes":
@@ -611,14 +675,10 @@ def main():
     parser.add_argument("--source",type=Path,default=SOURCE)
     parser.add_argument("--output",type=Path,default=OUTPUT)
     args=parser.parse_args()
-    with args.source.open("rb") as f:
-        source_sha=hashlib.file_digest(f,"sha256").hexdigest()
-    if source_sha!=SOURCE_SHA:
-        raise ValueError(f"Expected snapshot {SOURCE_SHA}, got {source_sha}")
     p1=json.loads(P1.read_bytes())
     if p1["crs"]!="EPSG:32644" or p1["origin"]!=ORIGIN:
         raise ValueError("P1 origin changed")
-    nodes,tagged_nodes,ways,relations,source_counts,latest=read_osm(args.source)
+    nodes,tagged_nodes,ways,relations,inputs,source_sha,latest=read_snapshot_set(args.source)
     features,omitted=osm_geometry(nodes,ways,relations,BOUNDS,LEGACY_WAY_SPLITS)
     cells={}
     for ix,iz in cell_indexes(BOUNDS):
@@ -627,11 +687,12 @@ def main():
     for identifier,t in tagged_nodes.items():
         if t.get("natural")=="tree" and cell_at(nodes[identifier]) in cells:
             features["points"].append({"id":f"node/{identifier}","kind":"tree","position":nodes[identifier]})
-    _,edges,restrictions,_,signals=road_graph(nodes,tagged_nodes,ways,relations,BOUNDS)
+    expanded_graph,edges,restrictions,expanded_restrictions,signals=road_graph(nodes,tagged_nodes,ways,relations,BOUNDS)
     graph,circuit_edges,circuit_restrictions,complex_restrictions,_=road_graph(
         nodes,tagged_nodes,ways,relations,LEGACY_CIRCUIT_BOUNDS,
     )
     routes=driving_routes(graph,circuit_edges,circuit_restrictions,complex_restrictions)
+    connectors=destination_route(expanded_graph,edges,restrictions,expanded_restrictions)
     parking=parking_pose(features,p1["spawn"]["position"])
     for key, rows in features.items():
         for row in rows:
@@ -646,11 +707,15 @@ def main():
     for (ix,iz),cell in cells.items():
         identifier=cell_id((ix,iz))
         neighbors=[cell_id(pt) for pt in ((ix-1,iz),(ix+1,iz),(ix,iz-1),(ix,iz+1)) if pt in cells]
-        url=f"cells/{identifier}.json"
+        url=cell_file(ix,iz)
         counts={key:len(cell[key]) for key in features}
         cell_manifest.append({"id":identifier,"ix":ix,"iz":iz,"bounds":box_record(cell["bounds"]),
                               "url":url,"neighbors":neighbors,"featureCounts":counts,"portalCount":len(cell["portals"])})
-        outputs[url]={"schemaVersion":1,"id":identifier,**cell,"bounds":box_record(cell["bounds"])}
+        payload={"schemaVersion":1,"id":identifier,**cell,"bounds":box_record(cell["bounds"])}
+        if url.startswith("packs/"):
+            outputs.setdefault(url,{"schemaVersion":1,"cells":{}})["cells"][identifier]=payload
+        else:
+            outputs[url]=payload
 
     landmark_tree={
         "core": [{"key":key, **value, "partial":False} for key,value in p1["landmarks"].items()],
@@ -669,21 +734,27 @@ def main():
                         for kind,destinations in rules]
     outputs["driving.json"]={"schemaVersion":1,"trafficSide":"right","widthsAreEstimates":True,"edges":list(edges.values()),
                              "nodes":{node:nodes[node] for node in sorted(set(e["from"] for e in edges.values()) | set(e["to"] for e in edges.values()))},
-                             "restrictions":named_restrictions,"signals":signals,"routes":routes,"starterCar":parking}
+                             "restrictions":named_restrictions,"signals":signals,"routes":routes,"starterCar":parking,
+                             "destinationRoute":connectors}
     manifest={
         "schemaVersion":1,"id":"lenin-square-p2","crs":"EPSG:32644","origin":ORIGIN,
         "bounds":box_record(BOUNDS),"cellSize":SIZE,"spawn":p1["spawn"],"landmarks":p1["landmarks"],
         "ground":{"height":0,"heightSource":"flat-p2-placeholder"},
         "source":{"name":"OpenStreetMap contributors","url":SOURCE_URL,"sha256":source_sha,
                   "latestElementTimestamp":latest,"license":"ODbL-1.0","copyright":"https://www.openstreetmap.org/copyright",
-                  "seasonVerification":"unverified","counts":source_counts},
+                  "seasonVerification":"unverified","inputs":inputs,
+                  "counts":dict(zip(("node","tagged_node","way","supported_relation"), map(len,(nodes,tagged_nodes,ways,relations))))},
         "landmarkTree":landmark_tree,"cells":cell_manifest,"driving":"driving.json","starterCar":parking,
+        "destinations":[{"id":key,"ru":ru,"en":en,"buildingId":building if "/" in building else f"way/{building}",
+                         "position":nodes[foot],"footNodeId":f"node/{foot}","roadNodeId":road}
+                        for key,ru,en,building,foot,road in APPROACHES],
         "qaRoutes":{name:{"distanceM":r["distanceM"],"cells":r["cells"],"anchorNodeIds":r["anchorNodeIds"],
                           "streetSequence":r["streetSequence"]} for name,r in routes.items()},
         "featureCounts":{k:len(v) for k,v in features.items()},"omitted":omitted,"portalPairs":pairs,
     }
     outputs["manifest.json"]=manifest
     (args.output/"cells").mkdir(parents=True,exist_ok=True)
+    (args.output/"packs").mkdir(parents=True,exist_ok=True)
     for path,data in outputs.items():
         write_json(args.output/path,data)
     print(json.dumps({"files":len(outputs),"features":manifest["featureCounts"],"portals":pairs,

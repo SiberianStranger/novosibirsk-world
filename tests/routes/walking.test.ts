@@ -328,9 +328,12 @@ test("city restore preserves transit saves and the surface extends across its fo
   const district = await loadStreamedSquare(new URL("p2/manifest.json", root), {
     fetch: async (input) => new Response(read(new URL(String(input)).pathname.slice(root.pathname.length))),
   });
+  assert.equal(district.metrics.fetchedCells, 120);
+  assert.equal(district.metrics.fetchedPackages, 58);
+  assert.ok(district.metrics.peakInFlight <= 4);
   const { starterCar, edges } = JSON.parse(read("p2/driving.json")) as {
     starterCar: { id: string; position: Point; headingDeg: number };
-    edges: DrivingRoad[];
+    edges: (DrivingRoad & { id: string; rightLanePoints: [Point, Point] })[];
   };
   const network = JSON.parse(read("p3/transit.json")) as PassengerNetwork;
   const pocket = new StreetMap(JSON.parse(read("p3/metro-krasnyi-6.json")) as Square);
@@ -373,6 +376,39 @@ test("city restore preserves transit saves and the surface extends across its fo
   assert.equal(city.surfaceAt(actor), district.streetMap);
   assert.equal(city.activity(actor).pocket, false);
   assert.equal(city.activity(actor).grid.center, "c-1_-5");
+
+  const destinations = district.manifest.destinations!;
+  assert.deepEqual(destinations.map(place => place.id), ["station", "circus", "market", "aura"]);
+  for (const place of destinations) {
+    const [x, z] = place.position;
+    const pose = parseSave(exportSave({ ...initial, x, z }));
+    const restored = city.prepare(pose);
+    assert.ok(restored, `portable save restores the ${place.id} exterior`);
+    Object.assign(actor, spawnWalker(district.streetMap), { x, z });
+    city.restore(restored, actor, traffic);
+    const path = district.world.paths.find(way => way.points.some(([px, pz]) => x === px && z === pz))!;
+    const at = path.points.findIndex(([px, pz]) => x === px && z === pz);
+    const [nx, nz] = path.points[at + 1] ?? path.points[at - 1];
+    const ratio = Math.min(1, 1.5 / Math.hypot(nx - x, nz - z));
+    const point: Point = [x + ratio * (nx - x), z + ratio * (nz - z)];
+    for (let tick = 0; tick < 150 && distance(actor, point) > 0.06; tick++)
+      city.tick(actor, motionTowards(actor, point), { throttle: 0, brake: 0, steer: 0 }, dt, traffic);
+    assert.ok(distance(actor, point) <= 0.06, `walker follows the mapped ${place.id} approach`);
+  }
+
+  // Vokzalnaya Magistral continues into the new western cells.
+  const [[ax, az], [bx, bz]] = edges.find(edge => edge.id === "25657592/8/-1")!.rightLanePoints;
+  const x0 = -761, z0 = az + (bz - az) * (x0 - ax) / (bx - ax), yaw = Math.atan2(bx - ax, bz - az);
+  const driving = { ...car, x: x0, z: z0, yaw, speed: 0, occupied: true };
+  const carSave = parseSave(exportSave({ ...initial, x: x0, z: z0, yaw, cameraYaw: yaw, driving }));
+  const carLoad = city.prepare(carSave);
+  assert.ok(carLoad);
+  Object.assign(actor, carSave);
+  city.restore(carLoad, actor, traffic);
+  for (let tick = 0; tick < 300 && actor.x > -770; tick++)
+    city.tick(actor, { ...walking, forward: 0, side: 0 }, { throttle: 1, brake: 0, steer: 0 }, dt, traffic);
+  assert.ok(actor.x <= -770, "drives across the former western edge towards the station");
+  assert.equal(city.activity(actor).grid.center, "c-4_-2");
 });
 
 test("the mapped plaza changes paving after the memorial and keeps the monument opening", () => {

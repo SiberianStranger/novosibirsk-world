@@ -312,7 +312,8 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
   let heldOnGreen = false;
   const stop = north.at(chapelJunction.stop!);
   const frame = 1 / 8;
-  for (let i = 0; i < 420 / frame; i++) {
+  const observationSeconds = Math.max(...seeds.map(seed => seed.path.length / seed.cruise)) + 120;
+  for (let i = 0; i < observationSeconds / frame; i++) {
     const blocking = i * frame < 72;
     traffic.step(frame, blocking ? [hold] : []);
     const states = traffic.states();

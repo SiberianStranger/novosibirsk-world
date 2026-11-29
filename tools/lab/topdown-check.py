@@ -5,9 +5,12 @@ import argparse
 import json
 import math
 import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/geo"))
+from p2_cells import read_cells
 SOURCE = ROOT / "local/screenshots/owner-priorities"
 OUTPUT = ROOT / "local/screenshots/topdown"
 DISTRICT = ROOT / "apps/web/public/world/p2"
@@ -125,8 +128,7 @@ def residuals(matrix, anchors):
 def load_world():
     world = {layer: {} for layer in COLORS}
     manifest = json.loads((DISTRICT / "manifest.json").read_bytes())
-    for row in manifest["cells"]:
-        tile = json.loads((DISTRICT / row["url"]).read_bytes())
+    for tile in read_cells(DISTRICT, manifest):
         for layer,records in world.items():
             for row in tile[layer]:
                 previous = records.setdefault(row["id"], row)

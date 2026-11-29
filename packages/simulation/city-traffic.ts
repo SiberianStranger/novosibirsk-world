@@ -11,14 +11,18 @@ interface LaneRun {
 type Road = Way & { oneway?: string };
 interface OrientedRoad { road: Road; points: Point[] }
 
-// The divided Krasny approaches and two mapped cross streets. A negative way
-// ID means travel against the point order on a two-way street.
+// A negative way ID reverses the point order. A tuple selects an inclusive
+// range when the route joins a mapped way between its end nodes.
 const corridors = [
   { ways: [138097969, 173152690, 173152691, 1026597859, 173152688, 378307480], phase: 1, count: 4, cruise: 9 },
   { ways: [91833465, 1026597862, 173302579, 264491952], phase: 1, count: 4, cruise: 9 },
-  { ways: [25926779, 173152694, 55883939, 55883785, 55883787, 392111040, 54263765, 392111039], phase: 0, count: 3, cruise: 8.4 },
-  { ways: [-25786660, 54179104, 173152697, -25657620, -138362440, -138362441,
-    -172805396, -172805394, -172805395, -172805393, -132903876], phase: 0, count: 2, cruise: 8.1 },
+  { ways: [[222857786, 17, 14], [38907481, 22, 11], 25926779, 173152694, 55883939,
+    55883785, 55883787, 392111040, 54263765, 392111039], phase: 0, count: 3, cruise: 8.4 },
+  { ways: [[35135152, 1, 0], [91837653, 1, 0], [417185471, 2, 0], [417185497, 0, 2],
+    [673316179, 0, 1], [673316184, 0, 4], [1165036389, 1, 0], [1165036390, 2, 0], [23293096, 2, 0],
+    -25786660, 54179104, 173152697, -25657620, -138362440, -138362441, -172805396, -172805394, -172805395,
+    -172805393, -132903876, -132903879, -1130684495, -132905065, -25657592, -389191733,
+    26004804, 1026597864, 448085386, 306633437, 26004805, 54672533, 120056209, 25926911], phase: 0, count: 2, cruise: 8.1 },
 ] as const;
 
 const between = (a: Point, b: Point, t: number): Point =>
@@ -109,9 +113,16 @@ export function makeCityTraffic(roads: readonly Way[]) {
     }
   }
   const lanes = corridors.flatMap(({ ways, ...corridor }) => {
-    const connected = ways.map((id) => {
-      const way = index.get('way/' + Math.abs(id));
-      return way && allowed(way, id < 0) ? oriented(way, id < 0) : undefined;
+    const connected = ways.map((leg) => {
+      const id = typeof leg === 'number' ? Math.abs(leg) : leg[0];
+      const road = index.get('way/' + id);
+      const reverse = typeof leg === 'number' ? leg < 0 : leg[1] > leg[2];
+      if (!road || !allowed(road, reverse)) return undefined;
+      if (typeof leg === 'number') return oriented(road, reverse);
+      const [, first, last] = leg;
+      if (Math.max(first, last) >= road.points.length) return undefined;
+      const points = road.points.slice(Math.min(first, last), Math.max(first, last) + 1);
+      return { road, points: reverse ? points.reverse() : points };
     });
     if (connected.some((way) => !way || way.points.length < 2)) return [];
     const route = connected as NonNullable<(typeof connected)[number]>[];

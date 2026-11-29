@@ -1,5 +1,11 @@
 # Передача P1 / P2
 
+## Unreleased station and eastern corridors
+
+This isolated worktree extends the 0.3 sources from `30e9103`. The district now reaches Novosibirsk-Glavny, the State Circus, Central Market and Aura. It retains the 54 prior cells and their IDs. The four new packages contain another 66 cells. `data/derived/p2-world.md` lists all four pinned input hashes, and `docs/research/destination-corridors.md` records the source checks and route measurements. The original 0.3 release worktree and artifacts are independent of this change.
+
+The city import, 2GIS comparison and public photo checks completed locally. All 39 local game tests passed. The fixture covers the old metro save, the four new sidewalk approaches and the former west boundary crossing under vehicle controls. TypeScript and Vite built successfully and the CI inventory verified 99 web files. The full rendered trip and building silhouettes still need browser and Windows acceptance. The river and Kalinina Square stay in the next corridor queue.
+
 ## Выпуск 0.2.1
 
 На main отправлен e0bcf00. GitHub Pages уже опубликовал игру 0.2.0, SHA-256 публичного index.html совпал с проверенным дистрибутивом. Два прогона показали одинаковую ошибку языка при возобновлении автосохранения, поэтому тег v0.2.0 и старый P1 остаются в истории. Исправление хранит выбор языка независимо от момента завершения записи IndexedDB и применяет язык файла при явном импорте. Тест дополнительно переключает его на титульном экране. Выпуск Windows и обновление Pages теперь готовятся под номером 0.2.1.

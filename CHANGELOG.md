@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Central destination corridors
+
+- Connected the main railway station, State Circus, Central Market and Aura to the central surface, with public exterior approach markers and a 5.5 km reference road route.
+- Expanded the grid to 120 cells while retaining the former 54 cell IDs and URLs, legacy save anchors and the original road circuits. The new cells arrive in four shared packages.
+
 ## 0.3.0 — In development
 
 The development map covers 3.54 km² across 54 downtown cells. It extends the playable streets toward Kamenskaya Street and connects Exit 6 of Krasny Prospekt to the main map. The City Trading House has a dedicated model with photo-derived facade and metro entrance textures. [Map provenance](data/derived/p2-world.md) · [City Trading House asset notes](assets/source/trade-house.md).

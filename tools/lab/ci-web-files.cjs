@@ -39,6 +39,10 @@ const publicFiles = [
   'world/p2/attribution.md',
   'world/p2/driving.json',
   'world/p2/manifest.json',
+  'world/p2/packs/east.json',
+  'world/p2/packs/north.json',
+  'world/p2/packs/west-north.json',
+  'world/p2/packs/west-south.json',
   'world/p3/attribution.md',
   'world/p3/manifest.json',
   'world/p3/metro-krasnyi-6.json',
@@ -80,10 +84,23 @@ for (const name of ['index.html', ...publicFiles]) {
 }
 const readJson = (name) => JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'));
 const district = readJson('world/p2/manifest.json');
-const expectedCells = publicFiles.filter((name) => name.startsWith('world/p2/cells/'));
-assert.deepEqual(district.cells.map(({ url }) => `world/p2/${url}`).sort(), expectedCells.sort());
-for (const cell of district.cells) {
-  assert.equal(readJson(`world/p2/${cell.url}`).id, cell.id);
+const packages = new Map();
+for (const { id, url } of district.cells) {
+  const ids = packages.get(`world/p2/${url}`) ?? [];
+  ids.push(id);
+  packages.set(`world/p2/${url}`, ids);
+}
+const expectedFiles = publicFiles.filter((name) => /^world\/p2\/(?:cells|packs)\//.test(name));
+assert.deepEqual([...packages.keys()].sort(), expectedFiles.sort());
+for (const [url, ids] of packages) {
+  const payload = readJson(url);
+  if (url.startsWith('world/p2/packs/')) {
+    assert.equal(payload.schemaVersion, 1);
+    assert.deepEqual(Object.keys(payload.cells).sort(), ids.sort());
+    for (const id of ids) assert.equal(payload.cells[id].id, id);
+  } else {
+    assert.deepEqual(ids, [payload.id]);
+  }
 }
 assert.equal(district.driving, 'driving.json');
 assert.ok(readJson('world/p2/driving.json').edges.length > 0, 'P2 road graph is empty');

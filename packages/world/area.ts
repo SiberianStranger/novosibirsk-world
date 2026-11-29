@@ -74,16 +74,28 @@ export function polyBounds(ring: Point[]) {
   }
   return { minX, minZ, maxX, maxZ };
 }
+type Solid = { surface: Surface; box: ReturnType<typeof polyBounds> };
+const collisionBin = 32;
+
 export class StreetMap {
-  private solids: { surface: Surface; box: ReturnType<typeof polyBounds> }[];
+  private solids = new Map<string, Solid[]>();
   private street: Way[];
   private green: Surface[];
   private hardscape: Surface[];
   private memorial?: Surface;
   constructor(public data: Square) {
-    this.solids = data.buildings
-      .filter((b) => b.baseHeight < 1.7)
-      .map((surface) => ({ surface, box: polyBounds(surface.rings[0]) }));
+    for (const surface of data.buildings) {
+      if (!(surface.baseHeight < 1.7)) continue;
+      const box = polyBounds(surface.rings[0]), solid = { surface, box };
+      for (let ix = Math.floor(box.minX / collisionBin); ix <= Math.floor(box.maxX / collisionBin); ix++) {
+        for (let iz = Math.floor(box.minZ / collisionBin); iz <= Math.floor(box.maxZ / collisionBin); iz++) {
+          const key = `${ix},${iz}`;
+          const entries = this.solids.get(key) ?? [];
+          entries.push(solid);
+          this.solids.set(key, entries);
+        }
+      }
+    }
     this.street = data.roads.filter((w) => !w.layer || w.layer === 0);
     this.memorial = data.surfaces.find((s) => s.kind === 'memorial');
     this.hardscape = data.surfaces.filter((s) => ['parking', 'paving', 'memorial'].includes(s.kind));
@@ -109,16 +121,16 @@ export class StreetMap {
       dx * Math.sin(0.176) + dz * Math.cos(0.176) < 19.05 + r
     )
       return false;
-    for (const { surface, box } of this.solids) {
-      if (x < box.minX - r || x > box.maxX + r || z < box.minZ - r || z > box.maxZ + r) continue;
-      if (insideSurface(x, z, surface)) return false;
-      if (
-        r > 0 &&
-        surface.rings.some((ring) =>
-          ring.some((p, i) => segmentDistance(x, z, p, ring[(i + 1) % ring.length]) < r),
-        )
-      )
-        return false;
+    const margin = r > 0 ? r : 0;
+    for (let ix = Math.floor((x - margin) / collisionBin); ix <= Math.floor((x + margin) / collisionBin); ix++) {
+      for (let iz = Math.floor((z - margin) / collisionBin); iz <= Math.floor((z + margin) / collisionBin); iz++) {
+        for (const { surface, box } of this.solids.get(`${ix},${iz}`) ?? []) {
+          if (x < box.minX - r || x > box.maxX + r || z < box.minZ - r || z > box.maxZ + r) continue;
+          if (insideSurface(x, z, surface)) return false;
+          if (r > 0 && surface.rings.some(ring =>
+            ring.some((p, i) => segmentDistance(x, z, p, ring[(i + 1) % ring.length]) < r))) return false;
+        }
+      }
     }
     return true;
   }
