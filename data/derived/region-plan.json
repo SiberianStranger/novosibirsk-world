@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "tileSize": 2048,
+  "municipalRelation": 1751445,
+  "reservoirRelation": 1186282,
+  "northBypassRelation": 14715224,
+  "roadCorridorBufferM": 2000,
+  "reservoirCoastalBufferM": 2000,
+  "zones": [
+    {"id":"airport-ob","en":"Ob and Tolmachevo Airport","ru":"Обь и аэропорт Толмачёво","ring":[[82.57,54.955],[82.71,54.945],[82.86,54.965],[82.902,55.035],[82.83,55.095],[82.69,55.096],[82.57,55.061],[82.57,54.955]]},
+    {"id":"north-bypass","en":"Northern bypass and Pashino","ru":"Северный объезд и Пашино","ring":[[82.40,54.965],[82.51,54.971],[82.636,55.041],[82.84,55.051],[83.060,55.058],[83.171,55.028],[83.276,55.018],[83.392,55.158],[83.398,55.248],[83.248,55.252],[83.095,55.249],[82.821,55.188],[82.674,55.158],[82.53,55.112],[82.40,55.056],[82.40,54.965]]},
+    {"id":"kolyvan","en":"Kolyvan and the northwestern corridor","ru":"Колывань и северо-западный коридор","ring":[[82.59,55.121],[82.617,55.257],[82.663,55.345],[82.827,55.352],[82.868,55.248],[82.84,55.131],[82.752,55.085],[82.59,55.121]]},
+    {"id":"left-south","en":"Left bank and Krasnoobsk","ru":"Левобережье и Краснообск","ring":[[82.766,54.963],[82.852,54.881],[82.965,54.835],[83.092,54.827],[83.119,54.908],[83.082,55.005],[82.93,55.04],[82.766,54.963]]},
+    {"id":"south-corridor","en":"Pervomaisky district, Akademgorodok and Berdsk","ru":"Первомайский район, Академгородок и Бердск","ring":[[82.978,54.953],[82.977,54.874],[82.977,54.778],[83.015,54.71],[83.204,54.705],[83.243,54.757],[83.22,54.834],[83.205,54.91],[83.171,54.97],[83.073,55.012],[82.978,54.953]]},
+    {"id":"koltsovo","en":"Koltsovo and the garden settlements","ru":"Кольцово и дачные посёлки","ring":[[83.05,54.878],[83.123,54.854],[83.255,54.858],[83.315,54.903],[83.319,54.979],[83.249,55.008],[83.11,55.02],[83.05,54.946],[83.05,54.878]]},
+    {"id":"kamen-approach","en":"Upstream shore at Kamen-na-Obi","ru":"Верховья водохранилища у Камня-на-Оби","ring":[[81.213,53.77],[81.292,53.722],[81.442,53.757],[81.55,53.842],[81.433,53.9],[81.255,53.882],[81.213,53.77]]}
+  ],
+  "anchorChecks": [
+    {"id":"novosibirsk-center","name":"Novosibirsk centre","lonLat":[82.9204,55.0302]},
+    {"id":"zaeltsovsky","name":"Zaeltsovsky Park","lonLat":[82.861,55.064]},
+    {"id":"left-bank","name":"Marks Square","lonLat":[82.893,54.982]},
+    {"id":"ob","name":"Ob","lonLat":[82.716,54.994]},
+    {"id":"tolmachevo","name":"Tolmachevo Airport","lonLat":[82.666,55.009]},
+    {"id":"bypass-west","name":"Northern bypass west approach at Prokudskoye","lonLat":[82.4595,55.0100]},
+    {"id":"bypass-ob","name":"Northern bypass Ob crossing","lonLat":[82.764,55.13]},
+    {"id":"bypass-east","name":"Northern bypass east approach at Sokur","lonLat":[83.3183,55.2092]},
+    {"id":"pashino","name":"Pashino","lonLat":[83.077,55.165]},
+    {"id":"kolyvan","name":"Kolyvan","lonLat":[82.738,55.305]},
+    {"id":"bugrinsky","name":"Bugrinsky Bridge","lonLat":[82.963675,54.975506]},
+    {"id":"krasnoobsk","name":"Krasnoobsk and VASKhNIL","lonLat":[82.99,54.92]},
+    {"id":"pervomaisky","name":"Pervomaisky district","lonLat":[83.064,54.964]},
+    {"id":"hydroelectric-dam","name":"Novosibirsk HPP","lonLat":[82.994,54.852]},
+    {"id":"seyatel","name":"Seyatel","lonLat":[83.106,54.868]},
+    {"id":"akademgorodok","name":"Akademgorodok","lonLat":[83.096,54.838]},
+    {"id":"koltsovo","name":"Koltsovo","lonLat":[83.182,54.939]},
+    {"id":"berdsk","name":"Berdsk","lonLat":[83.096,54.755]},
+    {"id":"berdsk-bay","name":"Berdsk Bay","lonLat":[83.054,54.792]},
+    {"id":"ordynskoye","name":"Ordynskoye reservoir shore","lonLat":[81.904,54.37]},
+    {"id":"kamen-na-obi","name":"Kamen-na-Obi","lonLat":[81.325,53.795]}
+  ]
+}
