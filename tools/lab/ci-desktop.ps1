@@ -12,6 +12,38 @@ $game = Join-Path $work 'Siberian Kino/SiberianKino.exe'
 $runtime = Join-Path $work 'Siberian Kino/WebView2Runtime/msedgewebview2.exe'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class GameFileDialog
+{
+    private delegate bool Visit(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr window, Visit callback, IntPtr data);
+    [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr window);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int count);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr parameter, string text);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr parameter, IntPtr data);
+
+    public static void SelectFile(IntPtr dialog, string path)
+    {
+        IntPtr edit = IntPtr.Zero, button = IntPtr.Zero;
+        EnumChildWindows(dialog, (window, unused) => {
+            var type = new StringBuilder(128);
+            GetClassName(window, type, type.Capacity);
+            int id = GetDlgCtrlID(window);
+            if (id == 1001 && type.ToString().Equals("Edit", StringComparison.OrdinalIgnoreCase)) edit = window;
+            if (id == 1 && type.ToString().Equals("Button", StringComparison.OrdinalIgnoreCase)) button = window;
+            return true;
+        }, IntPtr.Zero);
+        if (edit == IntPtr.Zero || button == IntPtr.Zero) throw new Exception("The file picker controls were not found.");
+        // WM_SETTEXT sets the filename. WM_COMMAND/IDOK confirms on the dialog's UI thread.
+        if (SendMessage(edit, 0x000c, IntPtr.Zero, path) == IntPtr.Zero ||
+            !PostMessage(dialog, 0x0111, new IntPtr(1), button)) throw new Exception("Could not choose the file.");
+    }
+}
+"@
 
 function Wait-For([string]$Label, [scriptblock]$Probe) {
     $deadline = [datetime]::UtcNow.AddSeconds(35)
@@ -63,25 +95,9 @@ function Set-DialogFile([string]$FilePath) {
             Where-Object { $ownedIds -contains $_.Current.ProcessId -and $_.Current.Name -in @('Open','Save As') -and $_.Current.IsEnabled } |
             Select-Object -First 1
     }
-    $edits = [Windows.Automation.PropertyCondition]::new(
-        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)
-    $value = Wait-For 'editable File name field' {
-        foreach ($field in $dialog.FindAll([Windows.Automation.TreeScope]::Descendants, $edits)) {
-            if ($field.Current.Name -match '^File name' -or $field.Current.AutomationId -eq '1001') {
-                $pattern = $null
-                if ($field.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$pattern) -and
-                    -not $pattern.Current.IsReadOnly) { return $pattern }
-            }
-        }
-    }
-    $value.SetValue($FilePath)
-    if ($value.Current.Value -cne $FilePath) { throw 'The file dialog did not accept the requested path.' }
-    $action = if ($dialog.Current.Name -eq 'Open') { 'Open' } else { 'Save' }
-    $confirm = Wait-For $action {
-        $match = Find-Child $dialog ([Windows.Automation.AutomationElement]::NameProperty) $action
-        if ($match -and $match.Current.IsEnabled) { $match }
-    }
-    $confirm.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $handle = [IntPtr]$dialog.Current.NativeWindowHandle
+    if ($handle -eq [IntPtr]::Zero) { throw 'Native file picker has no window handle.' }
+    [GameFileDialog]::SelectFile($handle, $FilePath)
 
 }
 
@@ -131,7 +147,7 @@ try {
     Write-Host "Exited: $($process.HasExited). Window: $($process.MainWindowTitle)"
     if ($window) {
         $elements = $window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
-        $elements | Select-Object -First 65 | ForEach-Object { Write-Host "Game UI: $($_.Current.ControlType.ProgrammaticName) $($_.Current.AutomationId) $($_.Current.Name)" }
+        $elements | Select-Object -First 65 | ForEach-Object { Write-Host "Game UI: $($_.Current.ClassName) $($_.Current.ControlType.ProgrammaticName) $($_.Current.AutomationId) $($_.Current.Name)" }
     }
     throw
 } finally {

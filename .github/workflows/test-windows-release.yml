@@ -1,0 +1,40 @@
+name: Test a published Windows download
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published game version
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  play:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/lab
+      - name: Download the public release and exercise native save dialogs
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:TAG -cnotmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid version' }
+          $name = "Siberian-Kino-$env:TAG-windows-x64.zip"
+          $release = gh release view $env:TAG --json assets,isDraft | ConvertFrom-Json
+          $zip = $release.assets | Where-Object name -ceq $name
+          if ($release.isDraft -or -not $zip.digest) { throw 'Missing public ZIP or checksum' }
+          $path = Join-Path $env:RUNNER_TEMP $name
+          gh release download $env:TAG --pattern $name --dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0 -or "sha256:$((Get-FileHash $path).Hash.ToLowerInvariant())" -cne $zip.digest) {
+            throw 'Release download did not verify'
+          }
+          ./tools/lab/ci-desktop.ps1 -Archive $path
