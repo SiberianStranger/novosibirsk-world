@@ -582,16 +582,23 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
   let heldOnGreen = false;
   const stop = north.at(chapelJunction.stop!);
   const frame = 1 / 8;
-  const travelSeconds = ({ path, cruise }: (typeof seeds)[number]) => {
+  const travelSeconds = ({ path, cruise }: (typeof seeds)[number], from = 0, to = path.length) => {
     let seconds = 0;
-    for (let distance = 0; distance < path.length; distance += 10) {
-      const span = Math.min(10, path.length - distance);
+    for (let distance = from; distance < to; distance += 10) {
+      const span = Math.min(10, to - distance);
       seconds += span / Math.min(cruise, path.speedLimitAt!(distance + span / 2));
     }
     return seconds;
   };
   const northCount = seeds.filter(({ path }) => northbound.includes(path)).length;
-  const observationSeconds = 1.5 * Math.max(...seeds.map(travelSeconds)) + 120;
+  // The shared north connection serves a single vehicle at a time. Include one
+  // visit per vehicle in the queue budget alongside the uninterrupted runs.
+  const mergeWait = seeds.reduce((seconds, seed) => {
+    const merge = seed.path.merge;
+    return seconds + (merge ? travelSeconds(seed, merge.stop, merge.clear) : 0);
+  }, 0);
+  const observationSeconds = 1.5 * Math.max(...seeds.map(seed => travelSeconds(seed))) + 120 + mergeWait;
+  const lastMoving = seeds.map(() => 0);
   for (let i = 0; i < observationSeconds / frame; i++) {
     const blocking = i * frame < 72;
     const walking = pedestrians.map((walker) => pedestrianAt(walker));
@@ -600,6 +607,7 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
     const footprints = states.map((state) => state.active ? vehicleFootprint(state) : []);
     states.forEach((state, j) => {
       const last = previous[j];
+      if (!last.active || Math.hypot(state.x - last.x, state.z - last.z) > 0.005) lastMoving[j] = i * frame;
       if (!state.active) {
         assert.ok(outside(state), 'cars leave circulation only at the edge of the map');
         exited[j] = true;
@@ -638,7 +646,8 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
   }
   assert.ok(heldOnGreen, 'the chapel approach waits when its green has a blocked exit');
   const missing = (predicate: (index: number) => boolean) => seeds.flatMap(({ path }, index) =>
-    predicate(index) ? [{ route: paths.indexOf(path), index, exited: exited[index], entered: entered[index], ...previous[index] }] : []);
+    predicate(index) ? [{ route: paths.indexOf(path), index, exited: exited[index], entered: entered[index],
+      lastMoving: lastMoving[index], ...previous[index] }] : []);
   assert.equal(pastChapel.size, northCount, `approach states after ${observationSeconds.toFixed(0)} seconds: ${JSON.stringify(
     missing(index => northbound.includes(seeds[index].path) && !pastChapel.has(index)))}`);
   assert.ok(exited.every(Boolean) && entered.every(Boolean), `all traffic routes continue cycling: ${JSON.stringify(

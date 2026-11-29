@@ -240,7 +240,12 @@ async function main() {
     }
     async function importFile(filename) {
       await selectFile(filename);
-      await waitFor('save import confirmation', () => visible('apply'));
+      try {
+        await waitFor('save import confirmation', () => visible('apply'));
+      } catch (error) {
+        const status = await evaluate("document.querySelector('#status')?.textContent");
+        throw new Error(`${path.basename(filename)}: ${status || error.message}`, { cause: error });
+      }
       await mouse('apply');
       await waitFor('imported game', () => evaluate(`window.nskProbe?.().phase === 'walk'`));
     }
@@ -724,9 +729,9 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   const yaw = Math.atan2(bx - ax, bz - az), speed = 100 / 3.6;
   const omega = speed / 0.325;
   const fastSnapshot = {
-    ...occupied.snapshot, x, z, yaw, cameraYaw: yaw,
-    driving: { ...occupied.snapshot.driving, x, z, yaw, speed,
-      dynamics: { ...occupied.snapshot.driving.dynamics, gear: 4, rpm: 3200,
+    ...opening, x, z, yaw, cameraYaw: yaw, velocityX: 0, velocityZ: 0,
+    driving: { ...spawn, occupied: true, x, z, yaw, speed,
+      dynamics: { ...spawn.dynamics, gear: 4, rpm: 3200,
         frontRightOmega: omega, frontLeftOmega: omega, rearRightOmega: omega, rearLeftOmega: omega } },
   };
   const fastFile = await writeSave('krasny-atlas-speed', fastSnapshot);
