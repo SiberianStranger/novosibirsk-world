@@ -166,11 +166,6 @@ jobs:
           path: qa-driver
           sparse-checkout: tools/lab
           persist-credentials: false
-      - name: Run the portable Windows game offline
-        timeout-minutes: 5
-        run: |
-          $archive = "local/desktop/Siberian-Kino-$env:RELEASE_TAG-windows-x64.zip"
-          ./qa-driver/tools/lab/ci-desktop.ps1 -Archive $archive
       - name: Attach verified ZIP and SHA-256 to draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -189,3 +184,8 @@ jobs:
           }
           gh release upload $env:RELEASE_TAG $archive "$archive.sha256"
           if ($LASTEXITCODE -ne 0) { throw 'Draft assets upload failed. Check for partial uploads.' }
+      - name: Run the portable Windows game offline
+        timeout-minutes: 5
+        run: |
+          $archive = "local/desktop/Siberian-Kino-$env:RELEASE_TAG-windows-x64.zip"
+          ./qa-driver/tools/lab/ci-desktop.ps1 -Archive $archive
