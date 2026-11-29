@@ -95,7 +95,6 @@ export function createCitySession(
   let driving = newDriving(), passenger = createPassenger(network);
   let walkingObstacles: readonly DrivingObstacle[] = [];
   let grid: DistrictZone = district.update(district.world.spawn.position);
-  let steer = 0, brake = 0;
   // Keep the street's height and surface rules while adding moving collision discs.
   const walkSurface: StreetMap = Object.create(surface);
   walkSurface.open = (x, z, radius = 0.28) =>
@@ -151,7 +150,6 @@ export function createCitySession(
     traffic.reseatTraffic(trafficExclusions(actor));
     const position = travelPose(actor);
     grid = district.update([position.x, position.z]);
-    steer = brake = 0;
   }
 
   function interact(actor: Walker, traffic: Traffic) {
@@ -193,8 +191,6 @@ export function createCitySession(
     const ride = passenger.snapshot();
     const map = surfaceAt(actor);
     const walking = !car.occupied && ride.zone === 'street';
-    steer = car.occupied ? controls.steer : 0;
-    brake = car.occupied ? controls.brake : 0;
     passenger.step(dt, !car.occupied ? motion : undefined);
     let speed = 0;
     if (walking) {
@@ -229,7 +225,7 @@ export function createCitySession(
     activity: (actor: Walker) => {
       const car = driving.frame();
       return {
-        driving: car, steer, brake, passenger: passenger.presentation(car.occupied ? undefined : actor),
+        driving: car, passenger: passenger.presentation(car.occupied ? undefined : actor),
         pocket: surfaceAt(actor) === pocket, grid,
       };
     },

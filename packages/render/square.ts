@@ -6,16 +6,16 @@ import { makePlazaPaving, plazaPavingId } from './plaza-paving';
 import { leninaStreet } from './lenina-street';
 import { preloadFir, makeFir } from './conifers';
 import { createMaturePedestrian } from './mature-pedestrian';
+import { createChaseCamera } from './chase-camera';
 import { createDrivableCar } from './drivable-car';
 import { createPassengerScene } from './passenger-scene';
-import type { DrivingSnapshot, DrivingObstacle } from '../simulation/driving';
+import type { DrivingFrame, DrivingObstacle } from '../simulation/driving';
 import type { PassengerPresentation, PassengerNetwork } from '../simulation/passenger';
 
 type District = Awaited<ReturnType<typeof loadStreamedSquare>>;
 interface CityOptions { district: District; pocket: StreetMap; network: PassengerNetwork }
 interface Activity {
-  driving: DrivingSnapshot; steer: number; brake: number;
-  passenger: PassengerPresentation; pocket: boolean; grid: DistrictZone;
+  driving: DrivingFrame; passenger: PassengerPresentation; pocket: boolean; grid: DistrictZone;
 }
 
 import type { SurveyView } from '../world/survey';
@@ -23,6 +23,7 @@ import { jumpHeight, type Walker } from '../simulation/walk';
 import { makeOpera, makeMonument } from './landmarks';
 import { makeStreetProps } from './street-props';
 import { centralAvenuePavement, hasCentralLaneMarkings, makeRoadscape } from './roadscape';
+import { advanceWalkLink, confirmedCrossings, walkLine, type WalkLine } from '../world/pedestrian-crossings';
 import { createPedestrian } from './pedestrian';
 import {
   OPERA_ID,
@@ -304,7 +305,9 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
       }
     }
   }
-  for (const p of world.paths) if ((p.layer ?? 0) >= 0) drawWay(walk, p, 0.074);
+  // Footway edges run under the road ribbon. The shared graph still joins
+  // both banks, while the visible surface inside the carriageway is asphalt.
+  for (const p of world.paths) if ((p.layer ?? 0) >= 0) drawWay(walk, p, 0.040);
   const lenina = leninaStreet(world.roads);
   for (const apron of lenina.aprons) flat(street, [apron], .052, 3);
   for (const [a,b] of lenina.lines) stripe(paint, a, b, .085, .066);
@@ -477,7 +480,9 @@ export async function createSquare(
   const parked = (options.district.manifest as typeof options.district.manifest & {
     starterCar: {position: Point; headingDeg: number}
   }).starterCar;
-  car.update({x:parked.position[0],z:parked.position[1],yaw:Math.PI - parked.headingDeg*Math.PI/180,speed:0});
+  const [parkedX, parkedZ] = parked.position;
+  car.root.position.set(parkedX, map.elevation(parkedX, parkedZ), parkedZ);
+  car.root.rotation.y = Math.PI - parked.headingDeg * Math.PI / 180;
   const opera = makeOpera();
   opera.position.set(288.6633, 0.08, -155.0322);
   opera.rotation.y = 0.154;
@@ -523,15 +528,16 @@ export async function createSquare(
       p.points.length >= 2 &&
       (p.layer ?? 0) >= 0 &&
       p.kind !== 'steps' &&
+      p.footway !== 'crossing' &&
       p.points.some((v) => Math.hypot(v[0] - 108, v[1] + 135) < 125),
   );
   const walkers: {
     actor: Awaited<ReturnType<typeof createPedestrian>>;
-    a: Point;
-    b: Point;
-    t: number;
+    route: WalkLine;
+    distance: number;
     dir: number;
     speed: number;
+    phase?: 0 | 1;
     moving?: boolean;
   }[] = [];
   for (const [i, way] of routes
@@ -540,37 +546,47 @@ export async function createSquare(
     .entries()) {
     const a = way.points[0],
       b = way.points[1];
-    if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 5) continue;
+    const route = walkLine([a, b]);
+    if (route.length < 5 || [0, 0.25, 0.5, 0.75, 1].some((t) => {
+      const { point } = route.at(t * route.length);
+      return map.ground(...point) === 'asphalt' || !map.open(...point);
+    })) continue;
     const npc = await createPedestrian(i + 1);
     root.add(npc.root);
-    walkers.push({ actor: npc, a, b, t: (i * 0.31) % 1, dir: 1, speed: 0.83 + i * 0.06 });
+    walkers.push({ actor: npc, route, distance: route.length * ((i * 0.31) % 1), dir: 1, speed: 0.83 + i * 0.06 });
+  }
+  for (const { path, phase } of confirmedCrossings(world)) {
+    const npc = await createPedestrian(walkers.length + 1);
+    root.add(npc.root);
+    walkers.push({ actor: npc, route: walkLine(path.points), distance: 0, dir: 1, speed: 1.55, phase });
   }
   const footwayPedestrian = await createPedestrian(0);
   root.add(footwayPedestrian.root);
   // A real public footway from the standing plaza to the metro entrance.
-  walkers.push({ actor: footwayPedestrian, a: [51.65, -146.35], b: [41.05, -209.86], t: .17, dir: -1, speed: 1.12 });
-  function walkerPosition(npc: (typeof walkers)[number], t = npc.t) {
-    return { x: npc.a[0] + (npc.b[0] - npc.a[0]) * t, z: npc.a[1] + (npc.b[1] - npc.a[1]) * t, radius: 0.28 };
+  const entranceFootway = walkLine([[51.65, -146.35], [41.05, -209.86]]);
+  walkers.push({ actor: footwayPedestrian, route: entranceFootway, distance: entranceFootway.length * 0.17, dir: -1, speed: 1.12 });
+  function walkerPosition(npc: (typeof walkers)[number], distance = npc.distance) {
+    const { point: [x, z], yaw } = npc.route.at(distance);
+    return { x, z, radius: 0.28, yaw: yaw + (npc.dir < 0 ? Math.PI : 0) };
   }
   function trafficStep(dt: number, obstacles: readonly DrivingObstacle[]) {
     props.step(dt, [...obstacles, ...walkers.map((npc) => walkerPosition(npc))]);
     const vehicles = [...obstacles, ...props.getObstacles()];
     for (const npc of walkers) {
-      const length = Math.hypot(npc.b[0] - npc.a[0], npc.b[1] - npc.a[1]);
-      const next = T.MathUtils.clamp(npc.t + npc.dir * npc.speed * dt / length, 0, 1);
+      const next = advanceWalkLink(npc.route, npc.distance, npc.dir * npc.speed * dt,
+        npc.phase === undefined || props.isGreen(npc.phase));
       const pose = walkerPosition(npc, next);
-      npc.moving = !vehicles.some((body) => (pose.x - body.x) ** 2 + (pose.z - body.z) ** 2 < (body.radius + 0.4) ** 2);
+      npc.moving = next !== npc.distance && !vehicles.some((body) =>
+        (pose.x - body.x) ** 2 + (pose.z - body.z) ** 2 < (body.radius + 0.4) ** 2);
       if (!npc.moving) continue;
-      npc.t = next;
-      if (next === 0 || next === 1) npc.dir *= -1;
+      npc.distance = next;
+      if (next === 0 || next === npc.route.length) npc.dir *= -1;
     }
   }
-  const look = new T.Vector3(),
-    eye = new T.Vector3(),
-    target = new T.Vector3();
+  const chase = createChaseCamera();
+  const target = new T.Vector3();
   const outdoorFog = scene.fog;
   const underground = new T.Color(0x202728);
-  const facing = new T.Vector3();
   let lastW = 0,
     lastH = 0;
   function draw(
@@ -602,7 +618,7 @@ export async function createSquare(
     root.visible = !interior && !pocket;
     pocketRoot.visible = !interior && pocket;
     if(activity){
-      car.update({...activity.driving, steer:activity.steer, brake:activity.brake},dt);
+      car.update(activity.driving, dt, map.elevation(activity.driving.x, activity.driving.z));
       transport.update(activity.passenger);
       setDistrictDetailVisibility(detail,activity.grid,options.district.featureCells);
     } else {
@@ -620,13 +636,14 @@ export async function createSquare(
     actor.update(dt, speed, p.jumpElapsed, p.yaw);
     blob.position.set(p.x, 0.105 + elevation, p.z);
     for (const npc of walkers) {
-      const { x, z } = walkerPosition(npc);
+      const { x, z, yaw } = walkerPosition(npc);
       npc.actor.root.position.set(x, 0.09, z);
-      npc.actor.root.rotation.y = Math.atan2((npc.b[0] - npc.a[0]) * npc.dir, (npc.b[1] - npc.a[1]) * npc.dir);
+      npc.actor.root.rotation.y = yaw;
       npc.actor.update(dt, npc.moving ? npc.speed : 0);
     }
     const passengerView=interior && ride ? transport.getView(ride) : null;
     if (survey) {
+      chase.reset();
       const heading = T.MathUtils.degToRad(survey.heading),
         pitch = T.MathUtils.degToRad(survey.pitch);
       camera.position.set(survey.x, survey.height, survey.z);
@@ -635,35 +652,18 @@ export async function createSquare(
         .add(camera.position);
       camera.lookAt(target);
     } else if (passengerView) {
+      chase.reset();
       actor.root.position.copy(passengerView.actor);actor.root.rotation.set(0,passengerView.yaw,0);
       camera.position.copy(passengerView.position);camera.lookAt(passengerView.target);
     } else if (title) {
+      chase.reset();
       camera.position.set(12, 5.6, -146);
       camera.lookAt(173, 9.7, -169);
     } else {
-      look.set(p.x, 1.49 + elevation + airborne * 0.7, p.z);
-      const cp = Math.cos(p.cameraPitch),
-        sp = Math.sin(p.cameraPitch);
-      const sx = Math.sin(p.cameraYaw),
-        cz = Math.cos(p.cameraYaw);
-      const requestedArm=p.cameraDistance+(isDriving?3:0);
-      const segments = Math.ceil(requestedArm / 0.26);
-      let arm = requestedArm;
-      for (let segment = 1; segment <= segments; segment++) {
-        const t = (segment * requestedArm) / segments;
-        if (!activeMap.open(p.x - sx * t * cp, p.z - cz * t * cp, 0.24)) {
-          arm = (requestedArm * (segment - 1)) / segments;
-          break;
-        }
-      }
-      eye.set(
-        p.x - sx * arm * cp,
-        elevation + airborne * 0.7 + Math.max(0.42, 1.6 + sp * arm + (isDriving?1.65:.65)),
-        p.z - cz * arm * cp,
-      );
-      target.copy(look).addScaledVector(facing.set(sx, 0, cz), isDriving ? 3.2 : 1.35);
-      target.y -= sp * 0.8;
-      camera.position.copy(eye);
+      const shot = chase.step({ pose: p, elevation, airborne, driving: activity?.driving }, dt,
+        (x, z, radius) => activeMap.open(x, z, radius));
+      camera.position.set(...shot.eye);
+      target.set(...shot.target);
       camera.lookAt(target);
     }
     const yaw = Math.atan2(
@@ -676,6 +676,7 @@ export async function createSquare(
   }
   return {
     draw,
+    resetCamera: chase.reset,
     trafficStep,
     trafficObstacles:()=>props.getObstacles(),
     reseatTraffic:(obstacles:readonly DrivingObstacle[])=>props.reseat(obstacles),

@@ -428,6 +428,11 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
     Math.abs((await probe()).driving.speed) < moving.speed * 0.5));
   await holdKey('Space', ' ', 32, () => waitFor('Space stops the car', async () =>
     (await probe()).driving.speed === 0));
+  await holdKey('ShiftLeft', 'Shift', 16, () => waitFor('Shift applies the rear handbrake', async () => {
+    const { vehicleTelemetry } = await probe();
+    return vehicleTelemetry.handbrake === 1 && vehicleTelemetry.brake === 0;
+  }));
+  await waitFor('releasing Shift releases the rear handbrake', async () => (await probe()).vehicleTelemetry.handbrake === 0);
   await pause();
   const occupied = await save();
   assert.equal(occupied.snapshot.driving.occupied, true);

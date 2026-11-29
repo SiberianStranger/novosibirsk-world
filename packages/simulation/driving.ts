@@ -238,6 +238,7 @@ export interface TrafficPath {
   at(distance: number): DrivePose;
   crossings: TrafficCrossing[];
   endsAtBoundary?: boolean;
+  speedLimitAt?(distance: number): number;
 }
 export interface TrafficCrossing {
   distance: number;
@@ -252,15 +253,19 @@ export interface TrafficSeed {
   cruise: number;
 }
 
-/** Two non-overlapping greens with an all-red clearance interval. */
-export function junctionGreen(elapsed: number, phase: 0 | 1) {
+export type SignalAspect = 'red' | 'amber' | 'green';
+
+/** Two non-overlapping approaches with amber and three seconds of all red. */
+export function junctionSignal(elapsed: number, phase: 0 | 1): SignalAspect {
   const local = (elapsed + 16 * (1 - phase)) % 32;
-  return local < 13;
+  return local < 11.5 ? 'green' : local < 13 ? 'amber' : 'red';
 }
+export const junctionGreen = (elapsed: number, phase: 0 | 1) => junctionSignal(elapsed, phase) === 'green';
 
 export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: readonly DrivePose[] = []) {
   const trafficQuantum = 1 / 60;
   const acceleration = 1.8, braking = 4.2;
+  const speedLookahead = [0, 5, 12, 22];
   const parkedFootprints = parked.flatMap(vehicleFootprint);
   const cars = seeds.map((seed) => ({ ...seed, speed: 0, returnAt: 0, active: true, ...seed.path.at(seed.distance) }));
   const footprints = cars.map(vehicleFootprint);
@@ -295,10 +300,23 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
       cars.forEach((car, index) => {
         const { path, distance } = car;
         if (!car.active && elapsed < car.returnAt) return;
-        const others = [...fixed, ...footprints.flatMap((body, i) => i === index ? [] : body)];
         const origin = car.active ? car : path.at(0);
-        const nearby = others.filter((disc) => Math.abs(disc.x - origin.x) < 28 + disc.radius &&
-          Math.abs(disc.z - origin.z) < 28 + disc.radius);
+        const headway = 0.65 + car.speed * 0.55;
+        const lookahead = Math.min(43, car.speed ** 2 / (2 * braking) + headway + 1);
+        const approaches = path.crossings.filter((crossing) => {
+          const gap = stopLine(crossing) - distance;
+          return gap >= 0 && gap <= lookahead;
+        });
+        const exitReach = approaches.reduce((reach, crossing) => Math.max(reach,
+          crossing.clear === undefined ? 0 : crossing.clear - distance + 4.5), 0);
+        const range = Math.max(20, lookahead + 9, exitReach);
+        const nearby = fixed.filter((disc) => Math.abs(disc.x - origin.x) < range + disc.radius &&
+          Math.abs(disc.z - origin.z) < range + disc.radius);
+        for (let i = 0; i < cars.length; i++) {
+          const other = cars[i];
+          if (i !== index && other.active && Math.abs(other.x - origin.x) < range && Math.abs(other.z - origin.z) < range)
+            nearby.push(...footprints[i]);
+        }
         const isClear = (pose: DrivePose) => !nearby.length ||
           vehicleFootprint(pose).every((disc) => !nearby.some((obstacle) => overlaps(disc, obstacle)));
         if (!car.active) {
@@ -308,9 +326,6 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
           }
           return;
         }
-
-        const headway = 0.65 + car.speed * 0.55;
-        const lookahead = Math.min(24, car.speed ** 2 / (2 * braking) + headway + 1);
         const probeEnd = path.endsAtBoundary ? Math.min(path.length, distance + lookahead) : distance + lookahead;
         let gap = Infinity, stop = Infinity;
         for (let probe = distance + 0.5; nearby.length && probe <= probeEnd; probe += 0.5) {
@@ -319,9 +334,8 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
             break;
           }
         }
-        for (const crossing of path.crossings) {
+        for (const crossing of approaches) {
           const line = stopLine(crossing);
-          if (distance > line || line - distance > lookahead) continue;
           const occupied = crossing.junction !== undefined && cars.some((other) => other !== car && other.active &&
             other.path.crossings.some((conflict) => conflict.junction === crossing.junction &&
               conflict.phase !== crossing.phase && other.distance > stopLine(conflict) &&
@@ -337,7 +351,11 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
           }
           if (blocked) stop = Math.min(stop, line - distance);
         }
-        const target = Math.min(car.cruise, Math.sqrt(2 * braking * Math.min(gap, stop)));
+        let target = Math.min(car.cruise, Math.sqrt(2 * braking * Math.min(gap, stop)));
+        if (path.speedLimitAt) for (const ahead of speedLookahead) {
+          const cap = path.speedLimitAt(distance + ahead);
+          target = Math.min(target, Math.sqrt(cap ** 2 + 2 * braking * ahead));
+        }
         const speed = Math.min(
           towards(car.speed, target, (target > car.speed ? acceleration : braking) * trafficQuantum),
           stop / trafficQuantum,
@@ -364,6 +382,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
     step,
     reseat,
     isGreen: (phase: 0 | 1) => junctionGreen(elapsed, phase),
+    aspect: (phase: 0 | 1) => junctionSignal(elapsed, phase),
     states: () => cars.map(({ x, z, yaw, speed, active }) => ({ x, z, yaw, speed, active })),
     obstacles: () => [...footprints.flat(), ...parkedFootprints],
   };

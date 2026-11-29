@@ -396,7 +396,10 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
     sprintRecovery: s.sprintRecovery,
     tick: s.tick,
   };
-  if (view) city.restore(prepared, actor, view);
+  if (view) {
+    city.restore(prepared, actor, view);
+    view.resetCamera();
+  }
   cached = s;
   groundAt = -1;
   lastSpeed = Math.hypot(s.velocityX, s.velocityZ);
@@ -675,6 +678,7 @@ function frame(time: number) {
           refreshMovement();
         }
       }
+      const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
       const input = {
         forward:
           +keys.has('KeyW') -
@@ -683,7 +687,7 @@ function frame(time: number) {
           stickY,
         side: +keys.has('KeyD') - +keys.has('KeyA') + stickX,
         turn: +keys.has('ArrowRight') - +keys.has('ArrowLeft'),
-        run: keys.has('ShiftLeft') || keys.has('ShiftRight') || jog,
+        run: shiftHeld || jog,
         jump: jumpQueued,
         sprint: sprintQueued,
       };
@@ -692,6 +696,7 @@ function frame(time: number) {
         throttle: +keys.has('KeyW') - +keys.has('KeyS') + (+keys.has('ArrowUp') - +keys.has('ArrowDown')),
         steer: Math.max(-1, Math.min(1, input.side)),
         brake: Number(keys.has('Space')),
+        handbrake: Number(shiftHeld),
       }, tickLength, view);
       vehicleImpact = Math.max(vehicleImpact, city.drivingTelemetry().impact);
       lastSpeed = speed;
@@ -793,7 +798,8 @@ async function boot() {
           phase, overlay, locale, ...actor, ...view?.stats(), selected,
           jumpHeight: jumpHeight(actor), speed: lastSpeed, atlasZoom, minimapZoom,
           cameraPosition: view?.camera.position.toArray(),
-          driving: city.driving(), passenger: city.passenger(), grid: city.activity(actor).grid,
+          driving: city.driving(), vehicleTelemetry: city.drivingTelemetry(),
+          passenger: city.passenger(), grid: city.activity(actor).grid,
         }),
         configurable: true,
       });

@@ -17,6 +17,10 @@ export interface Way {
   width: number;
   layer?: number;
   name?: string;
+  footway?: string;
+  oneway?: string;
+  lanes?: string;
+  maxspeed?: string;
 }
 export interface Destination {
   position: Point;

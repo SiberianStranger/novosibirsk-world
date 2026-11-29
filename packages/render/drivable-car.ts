@@ -1,11 +1,15 @@
 import * as THREE from 'three';
-import type { DrivingSnapshot } from '../simulation/driving';
-
-type CarFrame = Pick<DrivingSnapshot, 'x' | 'z' | 'yaw' | 'speed'> & { steer?: number; brake?: number };
+import { starterCar, type DrivingFrame } from '../simulation/driving';
 
 export function createDrivableCar({ color = 0x576d7a }: { color?: number } = {}) {
   const root = new THREE.Group();
   root.name = 'Civilian passenger car';
+  const chassis = new THREE.Group(), body = new THREE.Group();
+  chassis.name = 'Suspended chassis';
+  chassis.position.y = starterCar.centreHeight;
+  root.add(chassis);
+  chassis.add(body);
+  body.position.y = -starterCar.centreHeight;
   const paint = new THREE.MeshStandardMaterial({ color, roughness: 0.39, metalness: 0.28 });
   const glass = new THREE.MeshStandardMaterial({ color: 0x283b47, roughness: 0.21, metalness: 0.24 });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x202124, roughness: 0.92 });
@@ -19,7 +23,7 @@ export function createDrivableCar({ color = 0x576d7a }: { color?: number } = {})
     component.position.set(x, y, z);
     component.castShadow = true;
     component.receiveShadow = true;
-    root.add(component);
+    body.add(component);
     return component;
   }
   function box(width: number, height: number, depth: number, material: THREE.Material, x: number, y: number, z: number) {
@@ -59,12 +63,14 @@ export function createDrivableCar({ color = 0x576d7a }: { color?: number } = {})
     for (const z of [-0.94, 0.06]) box(0.031, 0.031, 0.17, metal, side * 0.925, 0.9, z);
   }
 
-  const tire = new THREE.CylinderGeometry(0.325, 0.325, 0.23, 18).rotateZ(Math.PI / 2);
+  const { wheelRadius, wheelbase, track } = starterCar;
+  const tire = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.23, 18).rotateZ(Math.PI / 2);
   const rim = new THREE.CylinderGeometry(0.211, 0.211, 0.244, 16).rotateZ(Math.PI / 2);
   const spoke = new THREE.BoxGeometry(0.016, 0.34, 0.038);
-  const wheels = [-1, 1].flatMap((side) => [-1.29, 1.29].map((z) => {
+  const wheels = [wheelbase / 2, -wheelbase / 2].flatMap((z) => [1, -1].map((side) => {
     const pivot = new THREE.Group();
-    pivot.position.set(side * 0.84, 0.325, z);
+    pivot.name = `${z > 0 ? 'Front' : 'Rear'} ${side > 0 ? '+X' : '-X'} wheel`;
+    pivot.position.set(side * track / 2, wheelRadius, z);
     root.add(pivot);
     const axle = new THREE.Group();
     pivot.add(axle);
@@ -80,16 +86,22 @@ export function createDrivableCar({ color = 0x576d7a }: { color?: number } = {})
     return { pivot, axle, front: z > 0 };
   }));
 
-  function update(state: CarFrame, dt = 0) {
-    root.position.set(state.x, root.position.y, state.z);
+  function update(state: DrivingFrame, dt = 0, elevation = 0) {
+    root.position.set(state.x, elevation, state.z);
     root.rotation.y = state.yaw;
-    const step = Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0;
-    const steering = Math.max(-1, Math.min(1, state.steer ?? 0));
-    rearLight.emissiveIntensity = (state.brake ?? 0) > 0.05 ? 0.85 : 0.05;
-    for (const wheel of wheels) {
-      if (wheel.front) wheel.pivot.rotation.y = -steering * 0.48;
-      wheel.axle.rotation.x = (wheel.axle.rotation.x + state.speed / 0.325 * step) % (Math.PI * 2);
-    }
+    const { telemetry, dynamics } = state;
+    const elapsed = Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0;
+    chassis.position.y = starterCar.centreHeight + telemetry.bodyHeave;
+    chassis.rotation.set(telemetry.bodyPitch, 0, telemetry.bodyRoll);
+    rearLight.emissiveIntensity = 0.05 + 0.8 * telemetry.brake;
+    const omega = dynamics
+      ? [dynamics.frontRightOmega, dynamics.frontLeftOmega, dynamics.rearRightOmega, dynamics.rearLeftOmega]
+      : [telemetry.frontWheelSpeed, telemetry.frontWheelSpeed, telemetry.rearWheelSpeed, telemetry.rearWheelSpeed];
+    wheels.forEach((wheel, i) => {
+      wheel.pivot.position.y = wheelRadius + telemetry.wheelTravel[i];
+      if (wheel.front) wheel.pivot.rotation.y = telemetry.steeringAngle;
+      wheel.axle.rotation.x = (wheel.axle.rotation.x + omega[i] * elapsed) % (Math.PI * 2);
+    });
   }
 
   return { root, update };

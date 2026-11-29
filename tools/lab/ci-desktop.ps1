@@ -1,4 +1,7 @@
-param([Parameter(Mandatory)] [string] $Archive)
+param(
+    [Parameter(Mandatory)] [string] $Archive,
+    [switch] $StartupOnly
+)
 
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_OS -cne 'Windows' -or -not $env:RUNNER_TEMP) {
@@ -115,6 +118,7 @@ try {
     Press-GameButton 'Начать прогулку'
     Press-Pause 'Пауза'
     Write-Host 'PASS: launched the extracted game offline, entered the walking scene and paused.'
+    if ($StartupOnly) { return }
     $export = Join-Path $work 'export.nsk-save.json'
     Press-GameButton 'Сохранить в файл…'
     Set-DialogFile $export

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { insideSurface, type Point, type Square, type Way } from '../world/area';
+import { makeCrossingPaint } from '../world/pedestrian-crossings';
 import { DetailBatch } from './district-batch';
 
 type Axis = 0 | 1;
@@ -127,6 +128,9 @@ function paintRoads(root: THREE.Group, world: Square, roads: ReturnType<typeof r
   const gray = new Paint(0xbdbcae, 0.069);
   const amber = new Paint(0xb29856, 0.070);
   const parking = new Paint(0xa6a79f, 0.057);
+  const zebra = new Paint(0xd6d3c4, 0.073);
+  for (const { stripes } of makeCrossingPaint(world))
+    for (const { a, b, width } of stripes) zebra.stripe(a, b, width);
   for (const section of sections) {
     const way = roads.get(`way/${section.id}`);
     if (!way) continue;
@@ -184,6 +188,7 @@ function paintRoads(root: THREE.Group, world: Square, roads: ReturnType<typeof r
     }
   }
   root.add(gray.mesh('Avenue, Ordzhonikidze and Lenina lane markings'), amber.mesh('Plaza-side amber dashes'), parking.mesh('Marked parking stalls'));
+  root.add(zebra.mesh('Mapped pedestrian crossing paint'));
 }
 
 const atHeight = ([x, z]: Point, y: number): Vec => [x, y, z];

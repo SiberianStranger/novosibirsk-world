@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeCityTraffic } from '../simulation/city-traffic';
-import { createJunctionTraffic, type DrivingObstacle } from '../simulation/driving';
+import { createJunctionTraffic, type DrivingObstacle, type SignalAspect } from '../simulation/driving';
 import type { Way } from '../world/area';
+import { confirmedCrossings, walkLine } from '../world/pedestrian-crossings';
 import { leninaStreet } from './lenina-street';
 
 type Point = [number, number];
 type Road = { kind: string; points: Point[]; width: number; name?: string; layer?: number };
 type World = {
   roads: Way[];
-  paths: Road[];
+  paths: Way[];
   landmarks: { metro: { position: Point } };
   surfaces?: { id?: string; kind: string; rings: Point[][] }[];
 };
@@ -194,12 +195,12 @@ function parkedCars(world: World): Pose[] {
 }
 
 function traffic(root: THREE.Group, world: World) {
-  const { seeds, signals: signalSites } = makeCityTraffic(world.roads);
+  const { seeds, signals: signalSites } = makeCityTraffic(world.roads, world.paths);
   const parked = [...parkedCars(world), ...leninaStreet(world.roads).cars];
   const count = seeds.length + parked.length;
   const simulation = createJunctionTraffic(seeds, parked);
-  if (!count) return { step: simulation.step, getObstacles: simulation.obstacles, reseat: simulation.reseat };
-  const signals = addSignals(root, signalSites);
+  if (!count) return { step: simulation.step, getObstacles: simulation.obstacles, reseat: simulation.reseat, isGreen: simulation.isGreen };
+  const signals = addSignals(root, signalSites, confirmedCrossings(world));
 
   const lowerShell = outline([
     [-2.23, 0.4], [-2.2, 0.75], [-1.9, 0.87], [-1.24, 0.91], [1.23, 0.94], [1.9, 0.85], [2.2, 0.7], [2.2, 0.41],
@@ -242,7 +243,7 @@ function traffic(root: THREE.Group, world: World) {
   function sync() {
     simulation.states().forEach((pose, i) => place(pose, i, pose.active));
     pieces.forEach((piece) => { piece.instanceMatrix.needsUpdate = true; });
-    signals(simulation.isGreen);
+    signals(simulation.aspect);
   }
   function step(dt: number, externalObstacles?: readonly DrivingObstacle[]) {
     simulation.step(dt, externalObstacles);
@@ -255,17 +256,20 @@ function traffic(root: THREE.Group, world: World) {
 
   parked.forEach((pose, i) => place(pose, seeds.length + i));
   sync();
-  return { step, getObstacles: simulation.obstacles, reseat };
+  return { step, getObstacles: simulation.obstacles, reseat, isGreen: simulation.isGreen };
 }
 
-function addSignals(root: THREE.Group, signals: ReturnType<typeof makeCityTraffic>['signals']) {
+function addSignals(root: THREE.Group, signals: ReturnType<typeof makeCityTraffic>['signals'],
+  pedestrianCrossings: ReturnType<typeof confirmedCrossings>) {
   const group = new THREE.Group();
   group.name = 'Traffic signals';
   const metal = surface(0x3c494a);
-  const colors = [0xe7362e, 0x3be973];
-  const indicators = ([0, 1] as const).map(() => colors.map((color) =>
+  const colors = [0xe7362e, 0xf3aa38, 0x3be973];
+  const aspects: SignalAspect[] = ['red', 'amber', 'green'];
+  const lampMaterial = (color: number) =>
     new THREE.MeshStandardMaterial({ color: 0x1d2321, emissive: color, emissiveIntensity: 0 }),
-  ));
+    indicators = ([0, 1] as const).map(() => colors.map(lampMaterial)),
+    pedestrians = ([0, 1] as const).map(() => [colors[0], colors[2]].map(lampMaterial));
   const positions: Pose[] = [];
   for (const { pose, phase } of signals) {
     if (positions.some((p) => Math.hypot(p.x - pose.x, p.z - pose.z) < 4)) continue;
@@ -275,21 +279,46 @@ function addSignals(root: THREE.Group, signals: ReturnType<typeof makeCityTraffi
     pole.rotation.y = pose.yaw;
     pole.add(new THREE.Mesh(joined([
       cylinder(0, 1.57, 0, 0.037, 0.07, 3.14),
-      box(0, 3.04, -0.04, 0.29, 0.62, 0.18),
+      box(0, 3.12, -0.04, 0.29, 0.77, 0.18),
     ]), metal));
     indicators[phase].forEach((material, lamp) => {
       const lens = new THREE.CylinderGeometry(0.075, 0.075, 0.025, 10)
-        .rotateX(Math.PI / 2).translate(0, 3.18 - 0.28 * lamp, -0.145);
+        .rotateX(Math.PI / 2).translate(0, 3.36 - 0.24 * lamp, -0.145);
       pole.add(new THREE.Mesh(lens, material));
     });
     group.add(pole);
   }
+  for (const { path, phase } of pedestrianCrossings) {
+    const route = walkLine(path.points);
+    for (const end of [0, route.length]) {
+      const { point: [x, z], yaw } = route.at(end);
+      const facing = yaw + (end ? Math.PI : 0);
+      const pole = new THREE.Group();
+      pole.position.set(x + Math.cos(facing) * 1.7, 0, z - Math.sin(facing) * 1.7);
+      pole.rotation.y = facing;
+      pole.add(new THREE.Mesh(joined([
+        cylinder(0, 1.22, 0, 0.032, 0.052, 2.44),
+        box(0, 2.37, -0.04, 0.25, 0.47, 0.18),
+      ]), metal));
+      pedestrians[phase].forEach((material, i) => {
+        const y = 2.47 - i * 0.19;
+        pole.add(new THREE.Mesh(joined([
+          new THREE.SphereGeometry(0.025, 6, 4).translate(0, y + 0.043, -0.137),
+          box(0, y - 0.020, -0.137, 0.049, 0.090, 0.014),
+        ]), material));
+      });
+      group.add(pole);
+    }
+  }
   root.add(group);
-  return (isGreen: (phase: 0 | 1) => boolean) => {
+  return (aspectFor: (phase: 0 | 1) => SignalAspect) => {
     for (const phase of [0, 1] as const) {
-      const green = isGreen(phase);
-      indicators[phase][0].emissiveIntensity = green ? 0.04 : 0.95;
-      indicators[phase][1].emissiveIntensity = green ? 0.95 : 0.04;
+      const aspect = aspectFor(phase);
+      indicators[phase].forEach((material, i) => {
+        material.emissiveIntensity = aspect === aspects[i] ? 0.95 : 0.04;
+      });
+      pedestrians[phase][0].emissiveIntensity = aspect === 'green' ? 0.04 : 0.95;
+      pedestrians[phase][1].emissiveIntensity = aspect === 'green' ? 0.95 : 0.04;
     }
   };
 }

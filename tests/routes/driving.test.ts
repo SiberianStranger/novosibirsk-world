@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { makeCityTraffic } from '../../packages/simulation/city-traffic.ts';
-import { createDriving, createJunctionTraffic, junctionGreen, vehicleFootprint, type DrivingObstacle, type DrivingOptions, type DriveInput } from '../../packages/simulation/driving.ts';
+import { createDriving, createJunctionTraffic, junctionGreen, junctionSignal, vehicleFootprint, type DrivingObstacle, type DrivingOptions, type DriveInput } from '../../packages/simulation/driving.ts';
+import { advanceWalkLink, confirmedCrossings, makeCrossingPaint, walkLine } from '../../packages/world/pedestrian-crossings.ts';
 import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save.ts';
+import { createChaseCamera } from '../../packages/render/chase-camera.ts';
+import { createDrivableCar } from '../../packages/render/drivable-car.ts';
 import { StreetMap, type Square } from '../../packages/world/area.ts';
 import { loadStreamedSquare } from '../../packages/world/streamed-square.ts';
 
@@ -105,6 +108,78 @@ test('rear braking releases lateral grip while body lean follows a loaded turn',
   assert.ok(Math.abs(sliding.snapshot().dynamics.lateralSpeed) > Math.abs(gripped.snapshot().dynamics.lateralSpeed) + 1.2);
   assert.ok(sliding.telemetry().drifting);
   assert.equal(sliding.telemetry().rearWheelSpeed, 0);
+});
+
+test('the car model takes body and wheel pose from the mechanical state', () => {
+  const car = make();
+  assert.ok(car.enter({ x: 1.6, z: 0 }));
+  repeat(car, 4, gas);
+  repeat(car, 0.33, { ...gas, steer: 0.8, handbrake: 1 });
+  const frame = car.frame();
+  const model = createDrivableCar();
+  model.update(frame, tick, 0.2);
+  const body = model.root.getObjectByName('Suspended chassis')!;
+  const front = model.root.getObjectByName('Front +X wheel')!;
+  const rear = model.root.getObjectByName('Rear +X wheel')!;
+  assert.ok(Math.abs(frame.telemetry.bodyRoll) > 0.01);
+  assert.equal(model.root.position.y, 0.2);
+  assert.equal(body.rotation.z, frame.telemetry.bodyRoll);
+  assert.equal(body.rotation.x, frame.telemetry.bodyPitch);
+  assert.equal(front.rotation.y, frame.telemetry.steeringAngle);
+  assert.equal(front.position.y, 0.325 + frame.telemetry.wheelTravel[0]);
+  assert.ok(front.children[0].rotation.x > 0.05);
+  assert.equal(rear.children[0].rotation.x, 0);
+});
+
+test('the chase camera eases between walking, forward turns, braking and reverse', () => {
+  const car = make(), camera = createChaseCamera();
+  assert.ok(car.enter({ x: 1.6, z: 0 }));
+  const pose = { x: -1.6, z: 0, cameraYaw: 0, cameraPitch: 0, cameraDistance: 4.25 };
+  const advance = (seconds: number, driving?: ReturnType<typeof car.frame>) => {
+    let result = camera.step({ pose, elevation: 0, airborne: 0, driving }, tick, () => true);
+    for (let i = 1; i < Math.round(seconds / tick); i++)
+      result = camera.step({ pose, elevation: 0, airborne: 0, driving }, tick, () => true);
+    return result;
+  };
+  const walk = advance(0);
+  pose.x = 0;
+  const entering = advance(tick, car.frame());
+  assert.ok(Math.abs(entering.eye[0] - walk.eye[0]) < 0.3 && entering.eye[2] > -5);
+  assert.ok(advance(1, car.frame()).eye[2] < -7);
+
+  repeat(car, 3, gas);
+  pose.cameraYaw = Math.PI / 2;
+  const forward = { ...car.frame(), yaw: pose.cameraYaw };
+  const firstTurn = advance(tick, forward);
+  assert.ok(firstTurn.eye[0] > -2 && firstTurn.eye[2] < -5);
+  const fullTurn = advance(0.9, forward);
+  assert.ok(fullTurn.eye[0] < -7 && Math.abs(fullTurn.eye[2]) < 0.1);
+  const braking = advance(0.6, { ...forward, dynamics: { ...forward.dynamics!, longitudinalAcceleration: -8 } });
+  assert.ok(braking.eye[1] > fullTurn.eye[1] + 0.16);
+
+  const reverse = { ...forward, speed: -4, telemetry: { ...forward.telemetry, gear: -1 } };
+  assert.ok(advance(tick, reverse).eye[0] < -5);
+  const backing = advance(2.3, reverse);
+  assert.ok(backing.eye[0] > 6 && backing.target[0] < -2);
+  pose.cameraYaw = -Math.PI / 2;
+  const exiting = advance(tick);
+  assert.ok(Math.abs(exiting.eye[0] - backing.eye[0]) < 0.75);
+  assert.ok(Math.abs(advance(0.8).eye[0] - 4.25) < 0.1);
+});
+
+test('the chase camera clips immediately at a wall and eases back into available space', () => {
+  const car = make(), camera = createChaseCamera();
+  assert.ok(car.enter({ x: 1.6, z: 0 }));
+  const input = { pose: { x: 0, z: 0, cameraYaw: 0, cameraPitch: 0, cameraDistance: 4.25 },
+    elevation: 0, airborne: 0, driving: car.frame() };
+  assert.ok(camera.step(input, tick, () => true).eye[2] < -7);
+  const wall = camera.step(input, tick, (_x, z, radius) => z - radius >= -2);
+  assert.ok(wall.eye[2] > -1.77);
+  const release = camera.step(input, tick, () => true);
+  assert.ok(release.eye[2] < wall.eye[2] && release.eye[2] > wall.eye[2] - 0.85);
+  let clear = release;
+  for (let i = 0; i < 45; i++) clear = camera.step(input, tick, () => true);
+  assert.ok(clear.eye[2] < -7);
 });
 
 test('four wheel probes follow a curb and the springs settle after crossing', () => {
@@ -296,14 +371,30 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
   const { world } = await loadStreamedSquare(new URL('p2/manifest.json', base), {
     fetch: async (input) => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
   });
-  const { seeds } = makeCityTraffic(world.roads);
+  const { seeds, signals } = makeCityTraffic(world.roads, world.paths);
   const paths = [...new Set(seeds.map(({ path }) => path))];
-  assert.equal(paths.length, 4);
+  assert.equal(paths.length, 6);
+  assert.equal(seeds.length, 43);
+  assert.equal(signals.length, 8);
   for (const path of paths) assert.equal(path.crossings.length, 2);
-  const north = paths.find((path) => path.at(0).z > 450 && path.at(path.length).z < -450)!;
+  const northbound = paths.filter((path) => path.at(0).z > 450 && path.at(path.length).z < -450);
+  assert.equal(northbound.length, 2);
+  const [north, neighboringLane] = northbound;
+  const offset = Math.hypot(north.at(180).x - neighboringLane.at(180).x, north.at(180).z - neighboringLane.at(180).z);
+  assert.ok(offset > 3 && offset < 3.5, 'two separate northbound lane centers fit the mapped 3.2m lane widths');
+  const gorkogo = paths.find((path) => path.at(0).x < -500)!;
+  assert.ok(gorkogo.speedLimitAt!(140) * 3.6 <= 33.01, 'tertiary Gorkogo uses the lower urban speed');
+  assert.ok(north.speedLimitAt!(185) * 3.6 > 45, 'the main avenue supports a faster free flow');
   const chapelJunction = north.crossings.find(({ distance }) => Math.abs(north.at(distance).z - 218) < 10)!;
   const hold = { ...north.at(chapelJunction.distance + 4), radius: 0.28 };
   const traffic = createJunctionTraffic(seeds);
+  const pedestrians = confirmedCrossings(world).map(({ path, phase }) => ({
+    route: walkLine(path.points), distance: 0, direction: 1, phase, legs: 0,
+  }));
+  const pedestrianAt = (walker: (typeof pedestrians)[number], distance = walker.distance) => {
+    const [x, z] = walker.route.at(distance).point;
+    return { x, z, radius: 0.28 };
+  };
   const exited = seeds.map(() => false), entered = seeds.map(() => false);
   const pastChapel = new Set<number>();
   const { minX, maxX, minZ, maxZ } = world.bounds;
@@ -314,7 +405,8 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
   const frame = 1 / 8;
   for (let i = 0; i < 420 / frame; i++) {
     const blocking = i * frame < 72;
-    traffic.step(frame, blocking ? [hold] : []);
+    const walking = pedestrians.map((walker) => pedestrianAt(walker));
+    traffic.step(frame, blocking ? [hold, ...walking] : walking);
     const states = traffic.states();
     const footprints = states.map((state) => state.active ? vehicleFootprint(state) : []);
     states.forEach((state, j) => {
@@ -328,21 +420,64 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
       } else {
         assert.ok(Math.hypot(state.x - last.x, state.z - last.z) <= seeds[j].cruise * (frame + tick) + 1e-7,
           'continuous motion along every active lane');
-        if (seeds[j].path === north) {
-          if (blocking && traffic.isGreen(1) && state.speed < 0.05 &&
+        if (northbound.includes(seeds[j].path)) {
+          if (seeds[j].path === north && blocking && traffic.isGreen(1) && state.speed < 0.05 &&
               Math.hypot(state.x - stop.x, state.z - stop.z) < 0.2) heldOnGreen = true;
           if (last.z >= 205 && state.z < 205) pastChapel.add(j);
         }
       }
       for (const disc of footprints[j]) {
         if (blocking) assert.ok(!discsOverlap(disc, hold), 'cars yield to a pedestrian in the junction');
+        assert.ok(walking.every((walker) => !discsOverlap(disc, walker)), 'vehicles and active crossings remain separate');
         for (let k = j + 1; k < footprints.length; k++)
           assert.ok(!footprints[k].some((other) => discsOverlap(disc, other)), 'moving vehicle footprints remain separate');
       }
     });
+    const obstacles = traffic.obstacles();
+    for (const walker of pedestrians) {
+      const next = advanceWalkLink(walker.route, walker.distance, walker.direction * 1.55 * frame, traffic.isGreen(walker.phase));
+      if (next === walker.distance || obstacles.some((body) => discsOverlap(body, { ...pedestrianAt(walker, next), radius: 0.4 }))) continue;
+      walker.distance = next;
+      if (next === 0 || next === walker.route.length) {
+        walker.direction *= -1;
+        walker.legs++;
+      }
+    }
     previous = states;
   }
   assert.ok(heldOnGreen, 'the chapel approach waits when its green has a blocked exit');
-  assert.equal(pastChapel.size, seeds.filter(({ path }) => path === north).length);
+  assert.equal(pastChapel.size, seeds.filter(({ path }) => northbound.includes(path)).length);
   assert.ok(exited.every(Boolean) && entered.every(Boolean), 'all traffic routes continue cycling');
+  assert.ok(pedestrians.every(({ legs }) => legs >= 2), 'both crosswalks complete trips even at higher traffic density');
+});
+
+test('published pedestrian links keep stripes on asphalt and hold at their banks on red', async () => {
+  const base = new URL('file:///siberian-kino/world/');
+  const { world, streetMap } = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+    fetch: async (input) => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
+  });
+  const crossings = confirmedCrossings(world);
+  const paint = makeCrossingPaint(world);
+  assert.deepEqual(paint.map(({ id }) => id).sort(), ['way/448509197', 'way/77790910']);
+  for (const { stripes } of paint) {
+    assert.ok(stripes.length >= 7);
+    for (const { a, b, width } of stripes) {
+      const length = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      const dx = (b[1] - a[1]) / length * width / 2, dz = (a[0] - b[0]) / length * width / 2;
+      for (const [x, z] of [a, b]) for (const side of [-1, 1])
+        assert.equal(streetMap.ground(x + dx * side, z + dz * side), 'asphalt');
+    }
+  }
+  for (const { path, phase } of crossings) {
+    const line = walkLine(path.points);
+    for (let d = 0; d < line.length; d += 0.25) assert.ok(streetMap.open(...line.at(d).point));
+    const time = phase === 1 ? 0 : 16;
+    assert.equal(junctionSignal(time + 12, phase), 'amber');
+    assert.equal(junctionSignal(time + 14, phase), 'red');
+    assert.equal(junctionSignal(time + 14, phase ? 0 : 1), 'red');
+    assert.equal(advanceWalkLink(line, 0, 0.5, junctionGreen(time + 14, phase)), 0);
+    const started = advanceWalkLink(line, 0, 0.5, junctionGreen(time + 1, phase));
+    assert.equal(started, 0.5);
+    assert.equal(advanceWalkLink(line, started, 0.5, false), 1);
+  }
 });

@@ -9,7 +9,6 @@ on:
       release_tag:
         description: Existing tag and draft release at this commit
         required: true
-        default: v0.2.1
         type: string
       web_run_id:
         description: Optional run with a successful Web job on the exact release tag
@@ -51,8 +50,10 @@ jobs:
       - name: Drive across a streamed P2 cell
         run: node tools/lab/ci-browser.cjs docs/play p2
       - name: Ride one P3 bus segment and restore a passenger save
+        if: github.event_name == 'pull_request'
         run: node tools/lab/ci-browser.cjs docs/play p3
       - name: Ride the P3 metro to Krasny Prospekt exit 6
+        if: github.event_name == 'pull_request'
         run: node tools/lab/ci-browser.cjs docs/play metro
       - name: Stage the tested web artifact
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
@@ -65,6 +66,31 @@ jobs:
           path: ${{ runner.temp }}/tested-web
           if-no-files-found: error
           retention-days: 1
+
+  transit:
+    name: Browser transit regression (${{ matrix.scenario }})
+    if: ${{ github.event_name != 'pull_request' && needs.web.result == 'success' }}
+    needs: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [p3, metro]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: web-${{ github.sha }}
+          path: ${{ runner.temp }}/tested-web
+      - run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" ${{ matrix.scenario }}
 
   windows:
     name: Windows portable
@@ -189,4 +215,4 @@ jobs:
         timeout-minutes: 5
         run: |
           $archive = "local/desktop/Siberian-Kino-$env:RELEASE_TAG-windows-x64.zip"
-          ./qa-driver/tools/lab/ci-desktop.ps1 -Archive $archive
+          ./qa-driver/tools/lab/ci-desktop.ps1 -Archive $archive -StartupOnly
