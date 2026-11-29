@@ -6,10 +6,63 @@
     <link rel="icon" href="data:," />
     <meta name="theme-color" content="#171b19" />
     <title>Novosibirsk 1:1 — Siberian Kino</title>
-    <script type="module" crossorigin src="./assets/index-CZaN1ndr.js"></script>
+    <style>
+      #loading-screen[hidden], #loading-error[hidden], #loading-retry[hidden], #loading-bar[hidden] { display: none; }
+      #loading-screen {
+        position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
+        padding: 24px; overflow: auto; color: #f6f3e8;
+        font: 16px/1.4 'Segoe UI', Arial, sans-serif;
+        background: radial-gradient(ellipse at 73% 8%, #647071 0%, transparent 55%),
+                    linear-gradient(155deg, #263633, #131a17 75%);
+      }
+      #loading-card { width: min(100%, 560px); border-top: 2px solid #eadd8c; padding-top: 20px; }
+      #loading-brand { color: #eadd8c; font-size: 12px; font-weight: 700; letter-spacing: .18em; }
+      #loading-title { font: 800 clamp(36px, 7vw, 74px)/1 'Segoe UI', Arial, sans-serif;
+                       letter-spacing: -.055em; margin: 14px 0 22px; }
+      #loading-stage { margin: 0 0 9px; font-size: 18px; }
+      #loading-counts { margin: 0 0 12px; min-height: 1.4em; color: #eadd8c; font-variant-numeric: tabular-nums; }
+      #loading-bar { display: block; width: 100%; height: 6px; accent-color: #eadd8c; }
+      #loading-hint { color: #d1d8d0; margin: 23px 0 0; font-size: 14px; }
+      #loading-error { color: #ffdfb3; margin: 0 0 12px; }
+      #loading-retry { display: inline-block; border: 0; border-radius: 3px; padding: 10px 16px;
+                       background: #eadd8c; color: #222821; font: inherit; font-weight: 700; cursor: pointer; }
+      @media (prefers-reduced-motion: reduce) { #loading-bar:indeterminate { visibility: hidden; } }
+    </style>
+    <script>
+      (() => {
+        const failed = () => {
+          if (document.documentElement.dataset.bootStarted) return;
+          const show = () => {
+            if (document.documentElement.dataset.bootStarted) return;
+            document.getElementById('loading-error').hidden = false;
+            document.getElementById('loading-retry').hidden = false;
+            document.getElementById('loading-bar').hidden = true;
+          };
+          if (document.getElementById('loading-error')) show();
+          else window.addEventListener('DOMContentLoaded', show, { once: true });
+        };
+        window.addEventListener('error', (event) => {
+          if (event.target instanceof HTMLScriptElement && event.target.type === 'module') failed();
+        }, true);
+        window.setTimeout(failed, 60000);
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index-DTNx6qJI.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-B5TprsUb.css">
   </head>
   <body>
+    <section id="loading-screen" aria-labelledby="loading-title">
+      <div id="loading-card">
+        <div id="loading-brand">NOVOSIBIRSK 1:1 / SIBERIAN KINO</div>
+        <h1 id="loading-title">Открываем город</h1>
+        <p id="loading-stage" role="status">Запуск игры</p>
+        <p id="loading-counts"></p>
+        <progress id="loading-bar" aria-labelledby="loading-stage"></progress>
+        <p id="loading-error" role="alert" hidden>Не удалось запустить игру. Проверьте соединение и повторите запуск.</p>
+        <button id="loading-retry" type="button" onclick="location.reload()" hidden>Повторить</button>
+        <p id="loading-hint">Нажмите M, чтобы открыть Атлас и выбрать ориентир.</p>
+      </div>
+    </section>
     <canvas id="world" aria-label="Трёхмерная игровая сцена" tabindex="0"></canvas>
     <div class="vignette" aria-hidden="true"></div>
     <header id="topbar">
@@ -19,7 +72,7 @@
         ><button id="pause" hidden></button>
       </div>
     </header>
-    <main id="sheet">
+    <main id="sheet" hidden>
       <div id="panel">
         <div class="overline" id="scene-label"></div>
         <h1 id="brand">
@@ -124,5 +177,17 @@
       <iframe id="credits-list" title="Титры" loading="lazy"></iframe>
     </section>
     <input type="file" id="file" accept=".json,application/json" hidden />
+    <script>
+      try {
+        if (localStorage.getItem('nsk.language') === 'en') {
+          document.documentElement.lang = 'en';
+          for (const [key, value] of Object.entries({
+            title: 'Opening the city', stage: 'Starting the game',
+            error: 'The game could not start. Check your connection and try again.',
+            retry: 'Try again', hint: 'Press M to open the Atlas and choose a landmark.'
+          })) document.getElementById('loading-' + key).textContent = value;
+        }
+      } catch {}
+    </script>
   </body>
 </html>
