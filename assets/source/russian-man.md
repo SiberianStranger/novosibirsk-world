@@ -1,6 +1,12 @@
 # Mature summer pedestrian
 
-The player uses the geometry, rig and atlas frozen on 29 November 2026 in `apps/web/public/people/mature/`. Later wardrobe experiments are staged in `local/research/model-downloads/russian-man/candidate/`. The source character is [Realistic Old Russian Guy (animated)](https://sketchfab.com/3d-models/realistic-old-russian-guy-animated-6b8009a6e4f747f59ccadb121adc3679) by [Jungle Jim](https://sketchfab.com/jungle_jim), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The asset's embedded metadata and the Sketchfab API response agree on its UID and attribution. The downloaded GLB is 76,224,528 bytes, SHA-256 `4432b8e785347fcb1b6040ebcdb01c342a8d7ea02a60e63e74448c580e0029b9`. It contains 53,891 triangles, 102 joints, 16 mesh primitives, 17 embedded images and one animation.
+The player uses the relaxed indigo polo in `apps/web/public/people/mature/`. The earlier frozen release is recorded below for comparison. The source character is [Realistic Old Russian Guy (animated)](https://sketchfab.com/3d-models/realistic-old-russian-guy-animated-6b8009a6e4f747f59ccadb121adc3679) by [Jungle Jim](https://sketchfab.com/jungle_jim), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The asset's embedded metadata and the Sketchfab API response agree on its UID and attribution. The downloaded GLB is 76,224,528 bytes, SHA-256 `4432b8e785347fcb1b6040ebcdb01c342a8d7ea02a60e63e74448c580e0029b9`. It contains 53,891 triangles, 102 joints, 16 mesh primitives, 17 embedded images and one animation.
+
+## Current relaxed polo
+
+The garment uses the original MakeHuman pattern and atlas. The lower front, back and side panels gain up to 2.15 cm of depth and 2.25 cm of width per side in model coordinates. The hem hangs up to 3.9 cm lower. A local surface filter softens the sleeve caps and limits each shoulder vertex displacement to 1.25 cm before the lower-panel adjustment. The fitted GLBs preserve the accepted topology, weights, bind matrices and animation tracks. The clearance values in the historical sections below describe the earlier fits.
+
+The fitting script is `local/research/model-downloads/russian-man/relaxed-fit.py`. Comparison renders in `local/screenshots/russian-man/native-views/relaxed-polo-comparison.jpg` show the actual mesh in idle and three phases of the embedded walk. The LOD0, LOD1 and LOD2 SHA-256 prefixes are `54bc3e8c598f`, `ac1cd181a7d8` and `c59ccfca9c4f`, respectively.
 
 ## Frozen release
 
