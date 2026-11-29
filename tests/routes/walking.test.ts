@@ -580,13 +580,13 @@ test("both map arrows follow body yaw and remain anchored during zoom", () => {
   }
 });
 
-test("city restore preserves transit saves and the surface extends across its former north edge", async () => {
+test("city restore preserves transit saves and crosses former district edges", async () => {
   const root = new URL("file:///siberian-kino/world/");
   const read = (path: string) => readFileSync("apps/web/public/world/" + path, "utf8");
   const district = await loadStreamedSquare(new URL("p2/manifest.json", root), {
     fetch: async (input) => new Response(read(new URL(String(input)).pathname.slice(root.pathname.length))),
   });
-  assert.equal(district.metrics.fetchedCells, 241);
+  assert.equal(district.metrics.fetchedCells, 259);
   assert.equal(district.metrics.fetchedPackages, 62);
   assert.ok(district.metrics.peakInFlight <= 4);
   let baseStrokes = 0, liveStrokes = 0, composites = 0;
@@ -676,7 +676,10 @@ test("city restore preserves transit saves and the surface extends across its fo
   assert.ok(city.prepare(inFlight), "the jump keeps world height when it crosses the terrace");
 
   const destinations = district.manifest.destinations!;
-  assert.deepEqual(destinations.map(place => place.id), ["station", "circus", "market", "aura", "river-station", "embankment", "gagarinskaya", "kalinina"]);
+  assert.deepEqual(destinations.map(place => place.id), [
+    "station", "circus", "market", "aura", "river-station", "embankment", "gagarinskaya", "kalinina",
+    "nevsky-cathedral", "gorodskoye-nachalo",
+  ]);
   for (const place of destinations) {
     const [x, z] = place.position;
     const pose = parseSave(exportSave({ ...initial, x, z }));
@@ -699,9 +702,20 @@ test("city restore preserves transit saves and the surface extends across its fo
   assert.ok(district.streetMap.open(794.58, 2638.12), "the mapped bridge deck remains open above the river");
   assert.ok(!district.streetMap.covered(-1024, 1800), "the atlas envelope includes areas outside its playable mask");
 
+  const southPath = district.world.paths.find(way => way.id === "way/414666600")!;
+  const [southA, southB] = southPath.points;
+  Object.assign(actor, spawnWalker(district.streetMap), { x: southA[0], z: southA[1] });
+  for (let tick = 0; tick < 600 && distance(actor, southB) > 0.06; tick++)
+    city.tick(actor, motionTowards(actor, southB), { throttle: 0, brake: 0, steer: 0 }, dt, traffic);
+  assert.ok(distance(actor, southB) <= 0.06, "walker crosses the former southern edge by Sverdlova Street");
+  assert.equal(city.activity(actor).grid.center, "c0_3");
+
   for (const [edgeId, axis, lead, crossed, expectedCell] of [
     ["25657592/8/-1", 0, -761, (p: Walker) => p.x <= -770, "c-4_-2"],
     ["252715809/0/1", 1, 761, (p: Walker) => p.z >= 770, "c3_3"],
+    ["264491952/17/1", 1, 764, (p: Walker) => p.z >= 782, "c0_3"],
+    ["130618745/1/1", 1, 1269, (p: Walker) => p.z >= 1292, "c1_5"],
+    ["94933023/7/1", 1, 766, (p: Walker) => p.z >= 785, "c-4_3"],
     ["157842837/5/1", 1, -1785, (p: Walker) => p.z <= -1794, "c-2_-8"],
   ] as const) {
     const [a, b] = edges.find(edge => edge.id === edgeId)!.rightLanePoints;

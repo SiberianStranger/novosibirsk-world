@@ -1,5 +1,9 @@
 # Release handoff
 
+## Unreleased southeast connection and right bank
+
+The former Krasny Prospekt break near Sverdlova Street is closed by six new cells. The separate right-bank pass adds twelve cells, connects both sides of Fabrichnaya Street and places Atlas markers at the cathedral and Gorodskoye Nachalo Park. The 259-cell output retains previous features, portals, save anchors and routing fixtures. The importer preserves public OSM building-part roles alongside their original height records. The GIS and targeted fixed-step checks passed for both passes. The 259-cell build has a June 2GIS footprint and nominal height comparison for eight buildings and two visually confirmed cathedral street references. See the [southeast connection](../../docs/research/river-station-corridor.md#krasny-prospekt-connection) and [right-bank report](../../docs/research/right-bank-corridor.md).
+
 ## Published 0.4.0
 
 Source tag `v0.4.0` resolves to `84351e19e781724163fe2362008c0d39e3176f57`. GitHub Actions passed the geography check, unit tests, build, both complete GIS circuits and all five Chromium scenarios. The browser driving run measured footstep, engine, braking and impact output, and restored the exact saved car checkpoint before the next simulation tick. The survey run rendered three distinct views. [Source tag](https://github.com/SiberianStranger/novosibirsk-world/tree/v0.4.0) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46294484951).
