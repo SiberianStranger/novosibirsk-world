@@ -8,7 +8,11 @@ export type { DrivingSurface, DrivingTelemetry } from './car-physics';
 
 export interface DrivePoint { x: number; z: number }
 export interface DrivePose extends DrivePoint { yaw: number }
-export interface DrivingObstacle extends DrivePoint { radius: number }
+export interface DrivingObstacle extends DrivePoint {
+  radius: number;
+  /** Extra following clearance for ambient drivers approaching this moving body. */
+  yieldMargin?: number;
+}
 export interface DrivingSnapshot extends DrivePose {
   vehicleId: string;
   speed: number;
@@ -227,7 +231,8 @@ export function createDriving(options: DrivingOptions) {
   }
 
   return {
-    snapshot, enter, exit, step, restore, obstacles: () => vehicleFootprint(state),
+    snapshot, enter, exit, step, restore,
+    obstacles: () => vehicleFootprint(state).map((disc) => ({ ...disc, yieldMargin: state.occupied ? 0.75 : 0 })),
     telemetry: (): Readonly<DrivingTelemetry> => telemetry,
     frame: (): DrivingFrame => ({ ...snapshot(), telemetry }),
   };
@@ -292,7 +297,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
 
   function step(dt: number, external: readonly DrivingObstacle[] = []) {
     if (!Number.isFinite(dt) || dt <= 0) return;
-    const fixed = [...external, ...parkedFootprints];
+    const fixed = [...external.map((disc) => ({ ...disc, radius: disc.radius + (disc.yieldMargin ?? 0) })), ...parkedFootprints];
     remainder += Math.min(dt, 0.25);
     while (remainder + 1e-10 >= trafficQuantum) {
       remainder = Math.max(0, remainder - trafficQuantum);
