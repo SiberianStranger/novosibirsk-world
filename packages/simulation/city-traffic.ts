@@ -21,7 +21,7 @@ const corridors = [
   { ways: [138097969, 173152690, 173152691, 1026597859, 173152688, 378307480], phase: 1, counts: [8, 8], cruise: 14 },
   { ways: [91833465, 1026597862, 173302579, 264491952], phase: 1, counts: [8, 8], cruise: 14 },
   { ways: [[222857786, 17, 14], [38907481, 22, 11], 25926779, 173152694, 55883939,
-    55883785, 55883787, 392111040, 54263765, 392111039], phase: 0, counts: [6], cruise: 13.8 },
+    55883785, 55883787, 392111040, 54263765, 392111039], entryCore: 'way/25926779', phase: 0, counts: [6], cruise: 13.8 },
   { ways: [[35135152, 1, 0], [91837653, 1, 0], [417185471, 2, 0], [417185497, 0, 2],
     [673316179, 0, 1], [673316184, 0, 4], [1165036389, 1, 0], [1165036390, 2, 0], [23293096, 2, 0],
     -25786660, 54179104, 173152697, -25657620, -138362440, -138362441, -172805396, -172805394, -172805395,
@@ -348,7 +348,8 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
       else route.push(next);
     }
   }
-  const lanes = corridors.flatMap(({ ways, phase, counts, cruise }, corridor) => {
+  const lanes = corridors.flatMap((spec, corridor) => {
+    const { ways, phase, counts, cruise } = spec;
     const connected = ways.map((leg) => {
       const id = typeof leg === 'number' ? Math.abs(leg) : leg[0];
       const road = index.get('way/' + id);
@@ -365,8 +366,12 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
     if (route.some((way, i) => i && metres(route[i - 1].points.at(-1)!, way.points[0]) > 0.15)) return [];
     extend(route, true);
     extend(route, false);
-    extendToEdge(route, true);
-    extendToEdge(route, false);
+    while (!extendToEdge(route, true)) {
+      if (!('entryCore' in spec) || route[0].road.id === spec.entryCore) return [];
+      // A formerly exterior approach can become an interior dead end after a map expansion.
+      route.shift();
+    }
+    if (!extendToEdge(route, false)) return [];
     const laneCoverage = coverage ? { size: coverage.size, covered } : undefined;
     return counts.map((count, index) => ({ phase, count, cruise, corridor, index,
       ...buildLane(route, counts.length > 1, index, laneCoverage) }));

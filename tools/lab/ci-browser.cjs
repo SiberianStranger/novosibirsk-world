@@ -422,7 +422,8 @@ async function main() {
       'scenery/square-stone.jpg', 'scenery/tree-1.png', 'scenery/tree-2.png',
       'scenery/trade-house-facade.webp', 'scenery/trade-house-metro.webp',
       'scenery/square-facades.webp', 'scenery/plaza-slabs.webp', 'scenery/plaza-bond.webp', 'scenery/paving.jpg',
-      'scenery/park-crown.webp', 'scenery/opera-sheet-roofs.webp',
+      'scenery/park-crown.webp', 'scenery/park-branches.webp', 'scenery/opera-sheet-roofs.webp',
+      'scenery/city-hall-stone.webp', 'scenery/city-hall-details.webp',
     ]) {
       assert.ok(loaded.has(required), `Browser did not load ${required}`);
     }
@@ -557,6 +558,30 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   await holdKey('KeyW', 'w', 87, () => audio.event('step'));
   await pause();
   const opening = (await save()).snapshot;
+
+  // Walk across the modeled theatre steps to the landing using the actual controls.
+  const opera = { x: 288.6633, z: -155.0322, yaw: 0.154 };
+  const operaApproach = (along) => ({
+    x: opera.x + along * Math.cos(opera.yaw) + 1.1 * Math.sin(opera.yaw),
+    z: opera.z - along * Math.sin(opera.yaw) + 1.1 * Math.cos(opera.yaw),
+    yaw: Math.PI / 2 + opera.yaw,
+    cameraYaw: Math.PI / 2 + opera.yaw,
+  });
+  await importFile(await writeSave('opera-stair-approach', { ...opening, ...operaApproach(-90), velocityX: 0, velocityZ: 0 }));
+  assert.ok((await probe()).walkingGround < 0.2);
+  await holdKey('KeyW', 'w', 87, async () => {
+    await waitFor('walker climbs the Opera House steps to the landing', async () => {
+      const state = await probe();
+      return state.walkingFeet === 0.98 && state.walkingGround === 0.98 && state.jumpElapsed === 0;
+    });
+    await waitFor('Opera House entrance wall stops the walker', async () => {
+      const state = await probe();
+      const depth = (state.x - opera.x) * Math.cos(opera.yaw) - (state.z - opera.z) * Math.sin(opera.yaw);
+      return depth > -79.95 && depth < -79.90;
+    });
+  });
+  await capture('opera-entrance-stairs');
+  await pause();
 
   // Walk across the real memorial apron and jump onto its higher granite tier.
   const bearing = 0.176, east = Math.cos(bearing), north = Math.sin(bearing);
