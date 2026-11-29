@@ -194,7 +194,7 @@ function parkedCars(world: World): Pose[] {
 }
 
 function traffic(root: THREE.Group, world: World) {
-  const { seeds, signals: signalSites } = makeCityTraffic(world.roads);
+  const { seeds, signals: signalSites } = makeCityTraffic(world.roads, world.playableCells);
   const parked = [...parkedCars(world), ...leninaStreet(world.roads).cars];
   const count = seeds.length + parked.length;
   const simulation = createJunctionTraffic(seeds, parked);

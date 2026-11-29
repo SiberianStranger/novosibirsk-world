@@ -4,7 +4,7 @@ from collections import defaultdict
 from itertools import pairwise
 import json
 
-from p2_import import BOUNDS, LEGACY_WAY_SPLITS, OUTPUT, P1, box_record, cell_at, cell_id, cell_indexes, polygon_contains, point_segment_distance, project
+from p2_import import BOUNDS, LEGACY_WAY_SPLITS, OUTPUT, P1, box_record, cell_at, cell_id, playable_cells, polygon_contains, point_segment_distance, project
 from p2_cells import read_cells
 
 
@@ -27,8 +27,8 @@ def verify():
     assert world["origin"]==p1["origin"] and world["crs"]==p1["crs"]
     records={row["id"]:row for row in world["cells"]}
     assert world["bounds"]==box_record(BOUNDS)
-    assert len(world["cells"])==len(records)==120
-    assert set(records)=={cell_id(index) for index in cell_indexes(BOUNDS)}
+    assert len(world["cells"])==len(records)==178
+    assert set(records)=={cell_id(index) for index in playable_cells()}
     mx,mz=world["landmarks"]["monument"]["position"]
     assert all(contains(world["bounds"],p) for p in ((mx-250,mz),(mx+250,mz),(mx,mz-250),(mx,mz+250)))
     parallels=defaultdict(list)
@@ -109,7 +109,7 @@ def verify():
                for row in arrival_cell["paths"])
     destinations=world["destinations"]
     approach=drive["destinationRoute"]
-    assert approach["waypointNodeIds"][1:]==[place["roadNodeId"] for place in destinations]
+    assert approach["waypointNodeIds"][1:]==[place["roadNodeId"] for place in destinations if "roadNodeId" in place]
     chain=[edges[identifier] for identifier in approach["orderedEdgeIds"]]
     assert len(approach["centerline"])==len(chain)+1
     assert set(approach["cells"]).issubset(records)
@@ -124,12 +124,16 @@ def verify():
                 assert b["wayId"] not in rule["to"],rule
     for place in destinations:
         cell=cells[cell_id(cell_at(place["position"]))]
-        assert ("buildings",place["buildingId"]) in instances
+        if "surfaceId" in place:
+            assert ("surfaces",place["surfaceId"]) in instances
+        else:
+            assert ("buildings",place["buildingId"]) in instances
         assert any(place["position"] in path["points"] for path in cell["paths"]),(place["id"],place["position"])
         assert not any(polygon_contains(place["position"],building["rings"][0]) and not any(
             polygon_contains(place["position"],hole) for hole in building["rings"][1:])
             for building in cell["buildings"] if building["baseHeight"]<1.7),place["id"]
-    print(f"Verified {len(records)} cells, {len(parallels)} portal pairs, {len(edges)} directed edges, legacy circuits, metro exit 6 and four destination approaches.")
+    assert instances["surfaces","relation/7660"]["water"]=="river"
+    print(f"Verified {len(records)} cells, {len(parallels)} portal pairs, {len(edges)} directed edges, legacy circuits, metro exit 6 and {len(destinations)} destination approaches.")
 
 
 if __name__=="__main__":

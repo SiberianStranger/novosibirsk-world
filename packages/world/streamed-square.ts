@@ -7,7 +7,7 @@ type Counts = Record<FeatureLayer, number>;
 type Portal = { id: string; kind: 'road' | 'path'; position: Point; wayId: string; peer: string; allowsExit: boolean };
 type CellIndex = { id: string; ix: number; iz: number; bounds: Bounds; url: string; neighbors: string[]; featureCounts: Counts; portalCount: number };
 type Cell = Pick<Square, FeatureLayer> & { id: string; bounds: Bounds; schemaVersion: number; portals: Portal[] };
-export type DistrictDestination = { id: string; ru: string; en: string; position: Point; buildingId: string };
+export type DistrictDestination = { id: string; ru: string; en: string; position: Point; buildingId?: string; surfaceId?: string };
 export type StreamedManifest = Pick<Square, 'id' | 'schemaVersion' | 'bounds' | 'spawn' | 'landmarks'> & {
   crs: string;
   origin: { easting: number; northing: number };
@@ -16,6 +16,7 @@ export type StreamedManifest = Pick<Square, 'id' | 'schemaVersion' | 'bounds' | 
   featureCounts: Counts;
   portalPairs: number;
   driving: string;
+  cellCoverage?: 'connected-mask';
   destinations?: DistrictDestination[];
   source: { sha256: string; latestElementTimestamp: string; seasonVerification: string };
 };
@@ -68,12 +69,14 @@ function inspectManifest(m: StreamedManifest) {
     const ids = new Set<string>();
     for (const place of m.destinations) {
       ensure(place && typeof place.id === 'string' && /^[a-z][a-z-]+$/.test(place.id) && !ids.has(place.id) &&
-        typeof place.ru === 'string' && typeof place.en === 'string' && featureId.test(place.buildingId) &&
+        typeof place.ru === 'string' && typeof place.en === 'string' && featureId.test(place.buildingId ?? place.surfaceId ?? '') &&
         point(place.position) && contains(m.bounds, place.position), 'bad district destination');
       ids.add(place.id);
     }
   }
-  ensure(m.driving === 'driving.json' && Array.isArray(m.cells) && m.cells.length === (maxX - minX) * (maxZ - minZ),
+  const expected = (maxX - minX) * (maxZ - minZ);
+  ensure(m.driving === 'driving.json' && Array.isArray(m.cells) &&
+    (m.cellCoverage === 'connected-mask' ? m.cells.length > 0 && m.cells.length <= expected : m.cells.length === expected),
     'missing cells or driving reference');
   const map = new Map<string, CellIndex>();
   for (const row of m.cells) {
@@ -93,6 +96,17 @@ function inspectManifest(m: StreamedManifest) {
       .filter(id => map.has(id));
     ensure(Array.isArray(row.neighbors) && row.neighbors.length === expected.length &&
       expected.every(id => row.neighbors.includes(id)), 'invalid neighbors for ' + row.id);
+  }
+  if (m.cellCoverage === 'connected-mask') {
+    const pending = [map.keys().next().value!], visited = new Set(pending);
+    for (let i = 0; i < pending.length; i++) {
+      for (const peer of map.get(pending[i])!.neighbors) {
+        if (visited.has(peer)) continue;
+        visited.add(peer);
+        pending.push(peer);
+      }
+    }
+    ensure(visited.size === map.size, 'disconnected playable cell mask');
   }
   return map;
 }
@@ -239,6 +253,7 @@ export async function loadStreamedSquare(manifestUrl: URL, options: LoaderOption
     id: manifest.id, schemaVersion: manifest.schemaVersion, bounds: manifest.bounds, spawn: manifest.spawn,
     landmarks: manifest.landmarks, buildings: [], surfaces: [], roads: [], paths: [], points: [],
   };
+  if (manifest.cellCoverage === 'connected-mask') world.playableCells = { size: manifest.cellSize, ids: [...index.keys()] };
   const memberships = new Map<string, CellIndex[]>();
   for (const layer of layers) {
     const records = new Map<string, string>();

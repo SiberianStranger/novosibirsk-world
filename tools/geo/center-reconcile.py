@@ -24,10 +24,12 @@ MAP_LAYERS = {"UMLRHOUS", "UMLRULIC", "UMLRZVEN", "UMLROSTP", "UMLRMTRE", "Ве�
 def compare_buildings(world, gpkg, targets=TARGETS):
     manifest = json.loads((world / "manifest.json").read_text(encoding="utf-8"))
     east, north = (manifest["origin"][axis] for axis in ("easting", "northing"))
+    wanted = set(targets)
     buildings = {
         feature["id"]: feature
         for cell in read_cells(world, manifest)
         for feature in cell["buildings"]
+        if feature["id"] in wanted
     }
     report = {"cells": len(manifest["cells"]), "buildings": {}}
     with gpkg.open("rb") as source:

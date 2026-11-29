@@ -1,4 +1,4 @@
-import type { Point, Way } from '../world/area';
+import type { Point, Square, Way } from '../world/area';
 import type { DrivePose, TrafficPath, TrafficSeed } from './driving';
 
 interface LaneRun {
@@ -8,7 +8,7 @@ interface LaneRun {
   direction: Point;
 }
 
-type Road = Way & { oneway?: string };
+type Road = Way & { oneway?: string; junction?: string; access?: string; service?: string };
 interface OrientedRoad { road: Road; points: Point[] }
 
 // A negative way ID reverses the point order. A tuple selects an inclusive
@@ -29,7 +29,38 @@ const between = (a: Point, b: Point, t: number): Point =>
   [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 const metres = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
-function buildLane(ways: OrientedRoad[]) {
+function clipLane(points: Point[], size: number, covered: (point: Point) => boolean) {
+  let best = points, bestLength = 0, part: Point[] = [], length = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const seams = new Set([0, 1]);
+    for (const axis of [0, 1] as const) {
+      const low = Math.min(a[axis], b[axis]), high = Math.max(a[axis], b[axis]);
+      for (let edge = Math.floor(low / size) + 1; edge * size < high; edge++) {
+        seams.add((edge * size - a[axis]) / (b[axis] - a[axis]));
+      }
+    }
+    const sorted = [...seams].sort((x, y) => x - y);
+    for (let j = 1; j < sorted.length; j++) {
+      const low = sorted[j - 1], high = sorted[j];
+      if (!covered(between(a, b, (low + high) / 2))) {
+        part = [];
+        length = 0;
+        continue;
+      }
+      if (!part.length) part.push(between(a, b, low));
+      part.push(between(a, b, high));
+      length += metres(a, b) * (high - low);
+      if (length > bestLength) {
+        best = part;
+        bestLength = length;
+      }
+    }
+  }
+  return best;
+}
+
+function buildLane(ways: OrientedRoad[], coverage?: { size: number; covered: (point: Point) => boolean }) {
   const centerline = ways.flatMap((way, index) =>
     way.points.slice(index ? 1 : 0).map((point) => ({ point, offset: Math.min(2.4, way.road.width * 0.22) })),
   ).filter(({ point }, index, vertices) => !index || metres(point, vertices[index - 1].point) > 0.02);
@@ -38,13 +69,14 @@ function buildLane(ways: OrientedRoad[]) {
     const length = metres(a, b) || 1;
     return [point[0] - (b[1] - a[1]) * offset / length, point[1] + (b[0] - a[0]) * offset / length];
   });
-  const points = lane.flatMap((point, i): Point[] => {
+  const smooth = lane.flatMap((point, i): Point[] => {
     const prev = lane[i - 1], next = lane[i + 1];
     if (!prev || !next) return [point];
     const before = between(point, prev, Math.min(0.4, 3.5 / metres(point, prev)));
     const after = between(point, next, Math.min(0.4, 3.5 / metres(point, next)));
     return [0, 0.25, 0.5, 0.75, 1].map((t) => between(between(before, point, t), between(point, after, t), t));
   });
+  const points = coverage ? clipLane(smooth, coverage.size, coverage.covered) : smooth;
   // Clear the body beyond the streamed road boundary before leaving or joining.
   const first = points[0], last = points[points.length - 1];
   points.unshift(between(first, points[1], -8 / metres(first, points[1])));
@@ -88,21 +120,45 @@ function intersect(a: LaneRun, b: LaneRun) {
   if (s >= 0 && s <= a.length && t >= 0 && t <= b.length) return [a.start + s, b.start + t] as const;
 }
 
-export function makeCityTraffic(roads: readonly Way[]) {
+export function makeCityTraffic(roads: readonly Way[], coverage?: Square['playableCells']) {
   const index = new Map(roads.map((road) => [road.id, road as Road]));
-  const allowed = (road: Road, reverse: boolean) =>
-    reverse ? !['yes', '1', 'true'].includes(road.oneway ?? '') : road.oneway !== '-1';
+  const allowed = (road: Road, reverse: boolean) => {
+    const direction = road.oneway ?? (road.junction === 'roundabout' ? 'yes' : 'no');
+    return reverse ? !['yes', '1', 'true'].includes(direction) : direction !== '-1';
+  };
   const oriented = (road: Road, reverse: boolean): OrientedRoad =>
     ({ road, points: reverse ? [...road.points].reverse() : road.points });
   const continuations = roads.filter((road) => road.name).flatMap((road) =>
     [false, true].filter((reverse) => allowed(road, reverse)).map((reverse) => oriented(road, reverse)),
   );
+  const mask = coverage ? new Set(coverage.ids) : null;
+  const covered = ([x, z]: Point) => !mask || mask.has(`c${Math.floor(x / coverage!.size)}_${Math.floor(z / coverage!.size)}`);
+  const byStart = new Map<string, OrientedRoad[]>(), byFinish = new Map<string, OrientedRoad[]>();
+  const keyFor = ([x, z]: Point) => `${x},${z}`;
+  if (mask) {
+    for (const road of index.values()) {
+      if (road.kind === 'service' || ['no', 'private'].includes(road.access ?? '')) continue;
+      for (const reverse of [false, true]) {
+        if (!allowed(road, reverse)) continue;
+        const { points } = oriented(road, reverse);
+        for (let i = 1; i < points.length; i++) {
+          const segment = { road, points: [points[i - 1], points[i]] };
+          for (const [table, location] of [[byStart, points[i - 1]], [byFinish, points[i]]] as const) {
+            const key = keyFor(location), entries = table.get(key) ?? [];
+            entries.push(segment);
+            table.set(key, entries);
+          }
+        }
+      }
+    }
+  }
   function extend(route: OrientedRoad[], before: boolean) {
     const near = before ? 0 : -1, far = before ? -1 : 0;
     const used = new Set(route.map(({ road }) => road.id));
     for (;;) {
       const end = route.at(near)!;
       const position = end.points.at(near)!;
+      if (!covered(position)) break;
       const choices = continuations.filter(({ road, points }) => road.name === end.road.name &&
         !used.has(road.id) && metres(points.at(far)!, position) <= 0.15);
       if (choices.length !== 1) break;
@@ -110,6 +166,39 @@ export function makeCityTraffic(roads: readonly Way[]) {
       used.add(next.road.id);
       if (before) route.unshift(next);
       else route.push(next);
+    }
+  }
+  function extendToEdge(route: OrientedRoad[], before: boolean) {
+    if (!mask) return;
+    const end = route.at(before ? 0 : -1)!;
+    const endpoint = end.points.at(before ? 0 : -1)!;
+    if (!covered(endpoint)) return;
+    const segments = before ? byFinish : byStart;
+    type Search = { point: Point; previous: Point; cost: number; via?: OrientedRoad; parent?: Search };
+    const queue: Search[] = [{ point: endpoint, previous: end.points.at(before ? 1 : -2)!, cost: 0 }];
+    const visited = new Set<string>();
+    while (queue.length && visited.size < 2_500) {
+      queue.sort((a,b) => b.cost - a.cost);
+      const step = queue.pop()!;
+      if (!covered(step.point)) {
+        const tail: OrientedRoad[] = [];
+        for (let current: Search | undefined = step; current?.via; current = current.parent) tail.push(current.via);
+        if (before) route.unshift(...tail);
+        else route.push(...tail.reverse());
+        return;
+      }
+      const key = keyFor(step.point), from = `${keyFor(step.previous)}>${key}`;
+      if (visited.has(from)) continue;
+      visited.add(from);
+      for (const candidate of segments.get(key) ?? []) {
+        const next = candidate.points[before ? 0 : 1];
+        const ax = step.point[0] - step.previous[0], az = step.point[1] - step.previous[1];
+        const bx = next[0] - step.point[0], bz = next[1] - step.point[1];
+        const length = Math.hypot(bx, bz);
+        if (length < 0.02 || ax * bx + az * bz < -.65 * Math.hypot(ax, az) * length) continue;
+        queue.push({ point: next, previous: step.point, via: candidate, parent: step,
+          cost: step.cost + length + (candidate.road.name === (step.via?.road ?? end.road).name ? 0 : 30) });
+      }
     }
   }
   const lanes = corridors.flatMap(({ ways, ...corridor }) => {
@@ -129,7 +218,9 @@ export function makeCityTraffic(roads: readonly Way[]) {
     if (route.some((way, i) => i && metres(route[i - 1].points.at(-1)!, way.points[0]) > 0.15)) return [];
     extend(route, true);
     extend(route, false);
-    return [{ ...corridor, ...buildLane(route) }];
+    extendToEdge(route, true);
+    extendToEdge(route, false);
+    return [{ ...corridor, ...buildLane(route, coverage ? { size: coverage.size, covered } : undefined) }];
   });
   let junction = 0;
   for (const northSouth of lanes.filter(({ phase }) => phase === 1)) {

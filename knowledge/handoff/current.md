@@ -1,5 +1,9 @@
 # Передача P1 / P2
 
+## Unreleased south corridor
+
+The worktree now covers the Rechnoy Vokzal exterior and Mikhailovskaya Embankment. The 178-cell mask preserves the previous 120 cells. The measured compatibility check retained every previous feature ID, portal ID and directed road edge. The fixed-step tests cover the south seam, exterior save positions, river collision and the mapped bridge, with 39/39 passing under the supervisor. See the [south corridor report](../../docs/research/river-station-corridor.md) for the exact source evidence and the remaining vertical and client-rendering limits.
+
 ## Unreleased station and eastern corridors
 
 This isolated worktree extends the 0.3 sources from `30e9103`. The district now reaches Novosibirsk-Glavny, the State Circus, Central Market and Aura. It retains the 54 prior cells and their IDs. The four new packages contain another 66 cells. `data/derived/p2-world.md` lists all four pinned input hashes, and `docs/research/destination-corridors.md` records the source checks and route measurements. The original 0.3 release worktree and artifacts are independent of this change.

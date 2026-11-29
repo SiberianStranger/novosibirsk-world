@@ -293,10 +293,10 @@ test('a car checks the junction exit, and conflicting green traffic waits for a 
 
 test('P2 traffic makes sustained progress past the chapel and uses only boundary entries and exits', async () => {
   const base = new URL('file:///siberian-kino/world/');
-  const { world } = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+  const { world, streetMap } = await loadStreamedSquare(new URL('p2/manifest.json', base), {
     fetch: async (input) => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
   });
-  const { seeds } = makeCityTraffic(world.roads);
+  const { seeds } = makeCityTraffic(world.roads, world.playableCells);
   const paths = [...new Set(seeds.map(({ path }) => path))];
   assert.equal(paths.length, 4);
   for (const path of paths) assert.equal(path.crossings.length, 2);
@@ -306,8 +306,7 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
   const traffic = createJunctionTraffic(seeds);
   const exited = seeds.map(() => false), entered = seeds.map(() => false);
   const pastChapel = new Set<number>();
-  const { minX, maxX, minZ, maxZ } = world.bounds;
-  const outside = ({ x, z }: { x: number; z: number }) => x < minX || x > maxX || z < minZ || z > maxZ;
+  const outside = ({ x, z }: { x: number; z: number }) => !streetMap.covered(x, z);
   let previous = traffic.states();
   let heldOnGreen = false;
   const stop = north.at(chapelJunction.stop!);

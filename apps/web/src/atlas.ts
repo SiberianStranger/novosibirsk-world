@@ -39,7 +39,7 @@ export function paintMap(
   c.fillStyle = '#29332e';
   c.fillRect(0, 0, W, H);
   for (const s of world.surfaces) {
-    c.fillStyle = ['wood', 'grass', 'park'].includes(s.kind) ? '#405545' : '#38403a';
+    c.fillStyle = s.kind === 'water' ? '#375f72' : ['wood', 'grass', 'park'].includes(s.kind) ? '#405545' : '#38403a';
     c.beginPath();
     for (const r of s.rings) line(r, true);
     c.fill('evenodd');
@@ -61,6 +61,22 @@ export function paintMap(
     c.beginPath();
     for (const r of building.rings) line(r, true);
     c.fill('evenodd');
+    c.stroke();
+  }
+  if (wide && world.playableCells) {
+    const { size, ids } = world.playableCells;
+    const covered = new Set(ids);
+    c.beginPath();
+    c.strokeStyle = '#c0c7a8';
+    c.lineWidth = 1.2;
+    for (const id of ids) {
+      const [ix, iz] = id.slice(1).split('_').map(Number);
+      const x = ix * size, z = iz * size;
+      if (!covered.has(`c${ix - 1}_${iz}`)) line([[x, z], [x, z + size]]);
+      if (!covered.has(`c${ix + 1}_${iz}`)) line([[x + size, z], [x + size, z + size]]);
+      if (!covered.has(`c${ix}_${iz - 1}`)) line([[x, z], [x + size, z]]);
+      if (!covered.has(`c${ix}_${iz + 1}`)) line([[x, z + size], [x + size, z + size]]);
+    }
     c.stroke();
   }
   for (const [i, { id, point }] of markers.entries()) {

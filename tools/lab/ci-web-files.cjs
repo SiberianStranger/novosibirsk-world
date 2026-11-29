@@ -41,6 +41,8 @@ const publicFiles = [
   'world/p2/manifest.json',
   'world/p2/packs/east.json',
   'world/p2/packs/north.json',
+  'world/p2/packs/river-approach.json',
+  'world/p2/packs/river-bank.json',
   'world/p2/packs/west-north.json',
   'world/p2/packs/west-south.json',
   'world/p3/attribution.md',
