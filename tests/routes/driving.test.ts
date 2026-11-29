@@ -637,8 +637,12 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
       pedestrians.every(({ legs }) => legs >= 2)) break;
   }
   assert.ok(heldOnGreen, 'the chapel approach waits when its green has a blocked exit');
-  assert.equal(pastChapel.size, northCount);
-  assert.ok(exited.every(Boolean) && entered.every(Boolean), 'all traffic routes continue cycling');
+  const missing = (predicate: (index: number) => boolean) => seeds.flatMap(({ path }, index) =>
+    predicate(index) ? [{ route: paths.indexOf(path), index, exited: exited[index], entered: entered[index], ...previous[index] }] : []);
+  assert.equal(pastChapel.size, northCount, `approach states after ${observationSeconds.toFixed(0)} seconds: ${JSON.stringify(
+    missing(index => northbound.includes(seeds[index].path) && !pastChapel.has(index)))}`);
+  assert.ok(exited.every(Boolean) && entered.every(Boolean), `all traffic routes continue cycling: ${JSON.stringify(
+    missing(index => !entered[index] || !exited[index]))}`);
   assert.ok(pedestrians.every(({ legs }) => legs >= 2), 'both crosswalks complete trips even at higher traffic density');
 });
 

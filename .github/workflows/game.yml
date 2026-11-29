@@ -19,8 +19,8 @@ permissions:
   contents: read
 
 jobs:
-  web:
-    name: Web build and unit tests
+  unit:
+    name: Map and unit tests
     if: github.event_name != 'workflow_dispatch' || inputs.web_run_id == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 18
@@ -36,6 +36,22 @@ jobs:
       - run: npm ci
       - run: python3 -B -X utf8 tools/geo/p2_verify.py
       - run: npm test
+
+  web:
+    name: Web build
+    if: github.event_name != 'workflow_dispatch' || inputs.web_run_id == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
       - run: npm run build
       - name: Verify built files and create commit manifest
         run: |
@@ -100,8 +116,8 @@ jobs:
 
   windows:
     name: Windows portable
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.repository == 'SiberianStranger/novosibirsk-world' && ((needs.web.result == 'success' && needs.browser.result == 'success' && needs.circuits.result == 'success') || (needs.web.result == 'skipped' && inputs.web_run_id != '')) }}
-    needs: [web, browser, circuits]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.repository == 'SiberianStranger/novosibirsk-world' && ((needs.web.result == 'success' && needs.unit.result == 'success' && needs.browser.result == 'success' && needs.circuits.result == 'success') || (needs.web.result == 'skipped' && inputs.web_run_id != '')) }}
+    needs: [web, unit, browser, circuits]
     runs-on: windows-2025
     timeout-minutes: 25
     permissions:
@@ -142,7 +158,7 @@ jobs:
                 $source.head_repository.full_name -cne $env:GITHUB_REPOSITORY -or
                 $source.event -notin @('push', 'workflow_dispatch')) { throw 'Unexpected artifact source.' }
             $jobs = (gh api "$api/jobs" | ConvertFrom-Json).jobs
-            $required = @('Web build and unit tests', 'Drive both complete GIS circuits',
+            $required = @('Web build', 'Map and unit tests', 'Drive both complete GIS circuits',
                 'Browser scenario (walking)', 'Browser scenario (p2)', 'Browser scenario (p3)',
                 'Browser scenario (metro)', 'Browser scenario (survey)', 'Browser scenario (loading)')
             foreach ($name in $required) {
