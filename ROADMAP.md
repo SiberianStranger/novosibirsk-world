@@ -1,20 +1,20 @@
 # Siberian Kino roadmap
 
-Version 0.3.0 covers 3.54 km² of downtown and includes Exit 6 of Krasny Prospekt metro station in the continuous map. Both initial passenger routes operate in one direction. The full game is planned at 1:1 scale with a wider territory and a four-season cycle.
+Version 0.4.0 covers 15.79 km² in 241 connected cells, including the central district, the main railway station and the corridors to the Ob embankment and Kalinina Square. The playable bus and metro routes operate in one direction. The full game is planned at 1:1 scale with a wider territory and a four-season cycle.
 
 | Stage | Available today | Further work and verification |
 | --- | --- | --- |
 | P0. Foundation and specification | Fourteen chapters, a catalog of 100 landmarks, data sources, and acceptance criteria | Revisit the decisions and verification plan whenever scope changes |
 | P1. Lenin Square | Start at the monument, walk to the Opera House and the metro, switch between two languages, and transfer saves between clients | Continue measuring geometry and checking street-level views on a target laptop |
-| P2. City blocks | Fifty-four cells, a drivable car with boarding and exit, six traveled lanes, and traffic signals | Two complete road loops passed in simulation. A browser test crosses cell boundaries. Extend measurements to more integrated GPUs |
+| P2. City blocks | A drivable car, ambient traffic with signals, collision response, and an expanded central map | Two complete road loops passed in simulation. A browser test crosses cell boundaries. Extend measurements to more integrated GPUs |
 | P3. First passenger journeys | Bus No. 8 from the Lenin House to the Mayakovsky Cinema, and the metro from Lenin Square to Krasny Prospekt with a street exit | Refine interiors, timetables, and return services. Transferring a save mid-journey was checked in Chromium for both journeys |
-| P4. Metropolitan corridors | Planned geographic expansion | Connect the central district to Tolmachevo, Krasnoobsk, Akademgorodok, Berdsk, Koltsovo, Pashino, and the northern bypass. Check route continuity and the cost per square kilometer |
+| P4. Metropolitan corridors | Connected streets reach Rechnoy Vokzal, Mikhailovskaya Embankment, Gagarinskaya and Kalinina Square | Connect the central district to Tolmachevo, Krasnoobsk, Akademgorodok, Berdsk, Koltsovo, Pashino, and the northern bypass. Check route continuity and the cost per square kilometer |
 | P5. Full territory and annual cycle | Planned | Verify the agreed territory and both shores of the reservoir, 100 models, all confirmed passenger options, and the transition through all four seasons |
 | P6. Full release | Planned | Complete final journeys on both platforms and target laptops. Verify offline installation, updates, migrations, and rollback |
 
-## Acceptance criteria for 0.3.0
+## Acceptance criteria for 0.4.0
 
-The current map covers 54 downtown cells and connects the metro exit to the continuous street surface. The checks below cover the new extent, updated art, and player and vehicle behavior.
+The current map covers 241 cells and connects the metro exit to the continuous street surface. The checks below cover the new extent, updated art, and player and vehicle behavior.
 
 | Area | Verification |
 | --- | --- |
@@ -26,4 +26,4 @@ The current map covers 54 downtown cells and connects the metro exit to the cont
 
 After downtown, expansion follows metropolitan transit corridors into Novosibirsk Oblast. Neighboring regions and multiplayer sessions for several dozen players belong to later stages.
 
-[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Changelog](CHANGELOG.md) · [Production stages and acceptance criteria](docs/spec/08-production.md) · [0.2.0 gameplay verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46198438788).
+[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Changelog](CHANGELOG.md) · [0.4.0 gameplay verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46294484951) · [Production stages](docs/spec/08-production.md) · [0.2.0 gameplay verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46198438788).

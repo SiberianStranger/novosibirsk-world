@@ -1,15 +1,29 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — From the city center to the Ob and Kalinina Square
 
-- Connected the main railway station, State Circus, Central Market and Aura to the central surface, with public exterior approach markers and a 5.5 km reference road route.
-- Expanded the grid to 120 cells while retaining the former 54 cell IDs and URLs, legacy save anchors and the original road circuits. The new cells arrive in four shared packages.
-- Added 58 connected cells toward Rechnoy Vokzal metro and Mikhailovskaya Embankment. The atlas shows the playable perimeter and the Ob River has mapped water and bridge collision.
-- Added 63 connected cells up Krasny Prospekt to Gagarinskaya and Kalinina Square, with a 3.37 km directed road reference and verified exterior approaches.
-- Reduced startup map downloads for the north and south variants by sharing feature records within each package and moving the full directed road graph out of the startup queue.
-- Added bilingual Atlas destinations up to Kalinina Square and documented verified station and Kalinina sightlines. [Camera references](docs/research/station-kalinina-sightlines.md)
+Released November 29, 2026. [Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows release](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.4.0) · [Route and browser checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46294484951) · [Windows checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46295621368).
 
-The player can jump onto the bonnet of a slow-moving traffic car and hop from there to its roof. The car carries the player until they jump off or lose their footing under hard acceleration, braking, a skid or higher speed. Saving on a moving car preserves the position and height for a fall when the save is loaded. [Vehicle riding](docs/research/traffic-riding.md)
+### Added
+
+- Connected 241 cells covering 15.79 km². The streets reach the main railway station, State Circus, Central Market, Aura, Rechnoy Vokzal, Mikhailovskaya Embankment, Gagarinskaya and Kalinina Square. The atlas shows the playable perimeter and bilingual destination markers. [Map provenance](data/derived/p2-world.md) · [Camera references](docs/research/station-kalinina-sightlines.md)
+- Added the left driver door of the street bus, with handover at the curb. Players can jump onto the bonnet and roof of a slow-moving traffic car, then jump off or lose their footing as it moves. [Bus routes and controls](data/derived/p3-transit.md) · [Vehicle riding](docs/research/traffic-riding.md)
+- Added separately adjustable sound volume and map transparency, with controls for movement while the atlas is open.
+
+### Changed
+
+- Reduced startup map downloads by sharing feature records across cells and moving the full directed road graph outside the startup load. The previous cell IDs, object anchors and saved coordinates are retained. [Delivery measurements](docs/research/corridor-delivery.md)
+- Refined the avatar's gait, idle and hand motion and the fit of the indigo polo. Updated paving, shopfronts and glazing around Lenin Square, the Opera House roof and the park walks. [Character measurements](docs/research/player-locomotion.md) · [Polo fit](assets/source/russian-man.md) · [Square frontage](assets/source/square-perimeter.md)
+- Revised the camera and street audio, road-speed steering, surface braking and tire contact. Vehicle impacts transfer speed and yaw between cars and excite the chassis pitch and roll. [Driving measurements](docs/research/car-dynamics.md)
+
+### Fixed
+
+- An unloaded wheel retains finite rotation after a curb or body impact. The control routes and the browser's checkpoint test exercise driving and restoration through the regular game controls.
+
+### Known limitations
+
+- Street geometry uses an approximate terrain plane with local curb and bridge levels. The playable bus and metro routes each operate in one direction. [Map evidence](data/derived/p2-world.md) · [Transit scope](data/derived/p3-transit.md)
+
 
 ## 0.3.0 — Downtown streets and vehicle handling
 
@@ -19,7 +33,7 @@ The map covers 3.54 km² across 54 downtown cells. It extends the playable stree
 
 The playable character now uses the mature pedestrian model with dedicated run, sprint, jump, and landing animations. Movement adds gradual acceleration and a recoverable sprint, and saves can restore horizontal momentum while airborne. Street audio distinguishes footsteps on pavement, grass, and asphalt, and adds vehicle sounds tied to engine load, shifting, braking, tire slip, and impacts.
 
-Traffic follows four through routes across six lanes. Drivers maintain speed-dependent separation and check the junction exit before entering. Pedestrians wait for a compatible signal at two mapped crossings. Regression checks cover movement and save restoration, both driving loops, and traffic passing the chapel after a blockage clears. [Traffic analysis](docs/research/center-traffic.md) · [Release acceptance criteria](ROADMAP.md#acceptance-criteria-for-030).
+Traffic follows four through routes across six lanes. Drivers maintain speed-dependent separation and check the junction exit before entering. Pedestrians wait for a compatible signal at two mapped crossings. Regression checks cover movement and save restoration, both driving loops, and traffic passing the chapel after a blockage clears. [Traffic analysis](docs/research/center-traffic.md) · [Release acceptance criteria](https://github.com/SiberianStranger/novosibirsk-world/blob/v0.3.0/ROADMAP.md#acceptance-criteria-for-030).
 
 Vehicle handling uses adapted Jolt Physics calculations for wheel slip, tire impulses, automatic shifting, clutch timing, and engine torque. The model follows suspension travel, and the camera eases through turns, braking, and reverse. Shift activates the handbrake. [Vehicle research](docs/research/car-dynamics.md) · [Source and license](ATTRIBUTION.md).
 
