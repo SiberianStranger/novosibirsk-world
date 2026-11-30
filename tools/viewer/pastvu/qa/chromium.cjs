@@ -234,8 +234,11 @@ async function inspect() {
     await shot(mobile, "mobile-annotations");
     await mobile.getByRole("button", { name: "Закрыть" }).click();
     await mobile.getByRole("button", { name: "Карта", exact: true }).click();
+    await mobile.locator("#map-scope").filter({ hasText: /32 из 32/ }).waitFor();
     await mobile.locator("#map-canvas .map-marker").first().waitFor();
     await mobile.locator("#map-canvas img.leaflet-tile-loaded").first().waitFor();
+    const credit = await mobile.locator("#map-canvas").getByRole("link", { name: "OpenStreetMap" }).boundingBox();
+    assert.ok(credit.y + credit.height <= 844, "map credit should be visible in the mobile viewport");
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await shot(mobile, "mobile-map");
     assert.deepEqual(errors, []);
