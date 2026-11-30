@@ -210,6 +210,12 @@ function clippedWalls(owner: Volume, a: Point, b: Point, sign: number, ringIndex
 }
 /** Resolve visible surfaces only; source IDs, ground collision and the atlas retain the public features. */
 export function genericBuildingSurfaces(buildings: Building[], hidden: ReadonlySet<string> = new Set()) {
+  const work = buildGenericSurfaces(buildings, hidden);
+  let item = work.next();
+  while (!item.done) item = work.next();
+  return item.value;
+}
+export function* buildGenericSurfaces(buildings: Building[], hidden: ReadonlySet<string>) {
   const pieces = getVolumes(buildings, hidden), index = new SpatialIndex(pieces), walls: WallStrip[] = [];
   const roofs: {
     rings: Point[][];
@@ -233,6 +239,7 @@ export function genericBuildingSurfaces(buildings: Building[], hidden: ReadonlyS
     for (const rings of faces)
       if (floorArea(rings) > tiny)
         roofs.push({ rings, height: p.top, index: p.index });
+    yield;
   }
   return { walls, roofs };
 }

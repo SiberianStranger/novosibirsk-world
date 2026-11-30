@@ -5,7 +5,7 @@ function installAudioProbe() {
   const connect = AudioNode.prototype.connect;
   const start = AudioBufferSourceNode.prototype.start;
   let context, analyser, samples;
-  const events = { step: 0, brake: 0, impact: 0 };
+  const events = { step: 0, brake: 0, impact: 0, door: 0 };
   AudioNode.prototype.connect = function (destination, ...args) {
     if (destination instanceof AudioDestinationNode && !analyser) {
       context = this.context;
@@ -18,6 +18,7 @@ function installAudioProbe() {
   };
   AudioBufferSourceNode.prototype.start = function (...args) {
     if (this.buffer?.duration < 0.3) events.step++;
+    if (this.buffer?.duration >= 0.68 && this.buffer.duration < 0.69) events.door++;
     if (args[2] === 0.095) events.brake++;
     if (args[2] === 0.21) events.impact++;
     return start.apply(this, args);

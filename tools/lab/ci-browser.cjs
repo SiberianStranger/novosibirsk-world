@@ -292,10 +292,82 @@ async function main() {
     };
 
     if (loading) {
+      const baseline = process.env.NSK_LOADING_BASELINE === '1';
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+        const frames = [], tasks = [];
+        let activeStage = '', lastFrame = 0;
+        const observer = new PerformanceObserver(list => {
+          for (const e of list.getEntries()) tasks.push([e.startTime, e.duration]);
+        });
+        observer.observe({ type: 'longtask', buffered: true });
+        function frame(time) {
+          const stage = document.querySelector('#loading-stage')?.textContent;
+          const screen = document.querySelector('#loading-screen');
+          const counts = document.querySelector('#loading-counts')?.textContent;
+          if (lastFrame) frames.push({ from: lastFrame, to: time, stage: activeStage, counts });
+          if (screen?.hidden) {
+            lastFrame = time;
+            return;
+          }
+          lastFrame = time;
+          activeStage = stage;
+          requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+        window.nskLoadingProfile = () => {
+          const start = frames.find(f => /кварталы/.test(f.stage))?.from ?? 0;
+          const rounded = n => Math.round(n * 10) / 10;
+          for (const e of observer.takeRecords()) tasks.push([e.startTime, e.duration]);
+          observer.disconnect();
+          return {
+            totalMs: rounded(lastFrame - start),
+            longTasks: tasks.filter(([t]) => t >= start).map(([t, ms]) => {
+              const frame = frames.find(f => f.from <= t && t <= f.to);
+              return { stage: frame?.stage, ms: rounded(ms) };
+            }),
+            largestFrameGaps: frames.filter(f => f.from >= start)
+              .map(f => ({ stage: f.stage, ms: rounded(f.to - f.from) })).sort((a, b) => b.ms - a.ms).slice(0, 5),
+            assemblyFrameGapsMs: frames.filter(f => /городскую сцену/.test(f.stage))
+              .map(f => rounded(f.to - f.from)).sort((a, b) => b - a).slice(0, 8),
+            visibleAssemblyCounts: [...new Set(frames.map(f => f.counts).filter(s => /Этапы сборки/.test(s)))],
+            measuresMs: Object.fromEntries(performance.getEntriesByType('measure')
+              .filter(e => e.name.startsWith('nsk:')).map(e => [e.name, rounded(e.duration)])),
+          };
+        };
+      })();` });
+      const captureLoading = async (name) => {
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        assert.ok(data.length > 5000);
+        const directory = process.env.NSK_BROWSER_CAPTURES;
+        if (directory) {
+          await fs.mkdir(directory, { recursive: true });
+          await fs.writeFile(path.join(directory, `loading-${name}.png`), data, 'base64');
+        }
+      };
       await send('Page.navigate', { url });
       await waitFor('loading screen before the game module', () => evaluate(
         "document.querySelector('#loading-screen')?.checkVisibility() && !document.documentElement.dataset.bootStarted"));
       assert.ok(!await visible('start'));
+      if (!baseline) {
+        await captureLoading('bridge-desktop');
+        const selectCard = async (card, year) => {
+          assert.ok(await evaluate(`(() => {
+            document.querySelector('label[for="fact-${card}"]').click();
+            const panels = [...document.querySelectorAll('.loading-fact')].filter(el => el.checkVisibility());
+            return panels.length === 1 && panels[0].querySelector('cite').textContent === '${year}';
+          })()`));
+        };
+        await selectCard('opera', '1945');
+        await captureLoading('opera-desktop');
+        await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 700, deviceScaleFactor: 1, mobile: false });
+        await selectCard('metro', '1986');
+        assert.ok(await evaluate(`(() => {
+          const card = document.querySelector('.fact-metro').getBoundingClientRect();
+          return card.left >= 0 && card.right <= innerWidth;
+        })()`));
+        await captureLoading('metro-mobile');
+        await send('Emulation.clearDeviceMetricsOverride');
+      }
       loading.module.resolve();
       await waitFor('live district stage while its manifest is delayed', () => evaluate(
         "document.querySelector('#loading-stage')?.textContent.includes('кварталы')"));
@@ -304,6 +376,11 @@ async function main() {
       assert.ok(!await visible('loading-screen'));
       assert.ok(await evaluate("document.querySelector('#world').width > 400"));
       assert.deepEqual(issues, []);
+      const bootProfile = await evaluate('window.nskLoadingProfile()');
+      console.log('Loading profile ' + JSON.stringify(bootProfile));
+      if (baseline) return;
+      assert.ok(bootProfile.visibleAssemblyCounts.length >= 2, 'Assembly progress missed a browser frame');
+      assert.equal(Object.keys(bootProfile.measuresMs).filter(name => name.startsWith('nsk:assembly:')).length, 13);
 
       await send('Page.navigate', { url: 'about:blank' });
       await waitFor('unloaded prior document', () => evaluate("location.href === 'about:blank'"));
@@ -341,7 +418,7 @@ async function main() {
       return;
     }
     const target = scenario === 'walking' ? url : url + '?lab=1';
-    if (scenario === 'p2' || scenario === 'city-physics') await send('Page.addScriptToEvaluateOnNewDocument', {
+    if (scenario === 'p2' || scenario === 'city-physics' || scenario === 'metro') await send('Page.addScriptToEvaluateOnNewDocument', {
       source: `(${installAudioProbe.toString()})();`,
     });
     await send('Page.navigate', { url: target });
@@ -1302,6 +1379,8 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
     const p = await ride();
     return p.zone === 'platform' && p.z >= 25.6;
   });
+  const audio = browserAudio(evaluate, waitFor);
+  await audio.signal('metro platform ventilation', 0.001);
   await capture('passenger-lenin-platform');
   // In the station, the door is on the positive-x side (A on the default camera).
   await walk('KeyA', 'a', 65, 'metro boarding door', async () => (await ride()).x >= 3.05);
@@ -1315,10 +1394,13 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
     return p.zone === 'onboard' && p.mode === 'metro' && p.routeId === metro.id;
   });
   await waitFor('metro travelling between stations', async () => (await ride()).elapsed > 3, 90000);
+  await audio.event('door');
+  await audio.signal('moving metro');
   await capture('passenger-metro-onboard');
   await waitFor('metro HUD shows next station, ETA and distance', () => evaluate(
     "/Следующая Красный проспект/.test(document.querySelector('#journey-stops').textContent) && /Двери закрыты.+До прибытия.+Осталось/.test(document.querySelector('#journey-status').textContent)"));
   await pause();
+  await audio.muted();
   const travelling = await save();
   assert.equal(travelling.snapshot.passenger.routeId, metro.id);
   assert.equal(travelling.snapshot.passenger.metroOrigin, 0);

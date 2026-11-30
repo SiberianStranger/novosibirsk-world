@@ -1,3 +1,6 @@
+import { MetroAudio } from './metro-audio';
+import type { PassengerPresentation } from './passenger';
+
 type Ground = 'paving' | 'grass' | 'asphalt';
 
 type VehicleSound = {
@@ -51,6 +54,8 @@ export class StreetAudio {
   private context?: AudioContext;
   private master?: GainNode;
   private traffic?: GainNode;
+  private rustleLevel?: GainNode;
+  private metro?: MetroAudio;
   private bed?: AudioBufferSourceNode;
   private tireFilter?: BiquadFilterNode;
   private tireGain?: GainNode;
@@ -134,20 +139,23 @@ export class StreetAudio {
 
   update(
     dt: number, speed: number, ground: Ground, interior = false, nearbyCars = 0,
-    vehicle?: VehicleSound, impact = 0,
+    vehicle?: VehicleSound, impact = 0, ride?: PassengerPresentation,
   ): void {
     const context = this.context;
     if (!context || context.state !== 'running' || this.paused || !this.enabled || !this.volume) return;
     if (!Number.isFinite(dt) || dt <= 0) return;
     const delta = Math.min(dt, 0.1);
     this.elapsed += delta;
+    const underground = ride?.scene === 'station' || ride?.scene === 'metro';
+    this.metro?.update(delta, ride);
     if (!interior) this.birdIn -= delta;
     if (!interior && this.birdIn <= 0) {
       this.playBird(context);
       this.birdIn = 14 + Math.random() * 23;
     }
     if (this.traffic && Math.floor(this.elapsed * 8) !== Math.floor((this.elapsed - delta) * 8)) {
-      const volume = interior ? 0.006 : 0.018 + 0.048 * Math.min(1, nearbyCars);
+      const volume = underground ? 0 : interior ? 0.006 : 0.018 + 0.048 * Math.min(1, nearbyCars);
+      this.rustleLevel?.gain.setTargetAtTime(underground ? 0 : 0.009, context.currentTime, 0.3);
       this.traffic.gain.setTargetAtTime(volume, context.currentTime, 0.6);
     }
 
@@ -172,6 +180,7 @@ export class StreetAudio {
     if (this.disposed) return;
     this.disposed = true;
     if (this.context) this.stopVehicle(this.context);
+    this.metro?.dispose();
     this.bed?.stop();
     this.master?.disconnect();
     if (this.context) {
@@ -182,6 +191,8 @@ export class StreetAudio {
     this.master = undefined;
     this.bed = undefined;
     this.traffic = undefined;
+    this.rustleLevel = undefined;
+    this.metro = undefined;
     this.tireFilter = undefined;
     this.tireGain = undefined;
     this.engineWave = undefined;
@@ -213,6 +224,7 @@ export class StreetAudio {
     rustle.Q.value = 0.62;
     const rustleLevel = context.createGain();
     rustleLevel.gain.value = 0.009;
+    this.rustleLevel = rustleLevel;
     bed.connect(rustle).connect(rustleLevel).connect(master);
 
     const roadway = context.createBiquadFilter();
@@ -231,6 +243,7 @@ export class StreetAudio {
     this.tireGain = context.createGain();
     this.tireGain.gain.value = 0;
     bed.connect(tires).connect(this.tireGain).connect(master);
+    this.metro = new MetroAudio(context, bed, master);
     bed.start();
   }
 
@@ -242,6 +255,7 @@ export class StreetAudio {
     this.master.gain.setTargetAtTime(audible ? 0.9 * this.volume : 0, time, 0.025);
     if (!audible) {
       this.stopVehicle(this.context);
+      this.metro?.reset();
       this.walking = false;
       this.stepDistance = 0;
     }
