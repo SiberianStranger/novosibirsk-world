@@ -176,11 +176,19 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
         m.quad(mat,[a,archY(a)+rise,z0],[b,archY(b)+rise,z0],[b,archY(b)+rise,z1],[a,archY(a)+rise,z1]);
       let last=vaultStart;
       for(let z=vaultStart+1;z<vaultEnd-1;z+=3.85){
-        panel(shell,last,z-.25,0);
-        for(const lip of [z-.25,z+.25])m.quad(shell,[a,archY(a),lip],[b,archY(b),lip],[b,archY(b)+.22,lip],[a,archY(a)+.22,lip]);
-        panel(shadow,z-.25,z+.25,.22);
-        if(Math.abs((a+b)/2)<6.4)panel(glowing,z-.085,z+.085,.19);
-        last=z+.25;
+        const illuminated=Math.abs((a+b)/2)<5.85;
+        if(illuminated){
+          panel(shell,last,z-.50,0);
+          for(const edge of [-1,1]){
+            const lip=z+edge*.50,back=z+edge*.23;
+            m.quad(metal,[a,archY(a),lip],[b,archY(b),lip],[b,archY(b)+.16,back],[a,archY(a)+.16,back]);
+            const x0=a+(b-a)*.08,x1=b-(b-a)*.08;
+            m.quad(glowing,[x0,archY(x0)+.024,lip-edge*.06],[x1,archY(x1)+.024,lip-edge*.06],
+              [x1,archY(x1)+.12,back+edge*.04],[x0,archY(x0)+.12,back+edge*.04]);
+          }
+          panel(glowing,z-.23,z+.23,.16);
+        }else panel(shell,last,z+.50,0);
+        last=z+.50;
       }
       panel(shell,last,vaultEnd,0);
       for(const z of [vaultStart,vaultEnd])m.quad(shell,[a,flatY,z],[b,flatY,z],[b,archY(b),z],[a,archY(a),z]);
