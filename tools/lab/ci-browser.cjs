@@ -458,6 +458,11 @@ async function main() {
 async function checkRigid({ send, evaluate, holdKey, key }) {
   const probe = () => evaluate('window.nskRigidProbe?.()');
   const vehicle = async id => (await probe()).vehicles.find(item => item.id === id);
+  const select = (id, value) => evaluate(`(() => {
+    const element = document.getElementById(${JSON.stringify(id)});
+    element.value = ${JSON.stringify(value)};
+    element.dispatchEvent(new Event('change'));
+  })()`);
   await waitFor('rigid yard draws', () => evaluate("document.body?.classList.contains('rigid-ready')"), 60000);
   await waitFor('four grounded sedan wheels', async () => (await vehicle('sedan')).wheels.every(wheel => wheel.planted), 30000);
   const initial = await vehicle('sedan');
@@ -467,24 +472,25 @@ async function checkRigid({ send, evaluate, holdKey, key }) {
   }, 30000));
   await holdKey('Space', ' ', 32, () => waitFor('rigid sedan brakes', async () => Math.abs((await probe()).speed) < 0.24, 30000));
   const parked = await vehicle('sedan');
-  await evaluate("const el = document.querySelector('#target'); el.value = 'bus'; el.dispatchEvent(new Event('change'));");
+  await select('target', 'bus');
   const bus = await vehicle('bus');
   assert.ok(bus.mass > parked.mass * 7);
   await holdKey('KeyW', 'w', 87, () => waitFor('rigid bus responds to W', async () =>
     bus.position.z - (await vehicle('bus')).position.z > 2.0, 30000));
   assert.ok(Math.abs((await vehicle('sedan')).position.z - parked.position.z) < 1, 'switching owner did not reset the parked body');
+  await select('target', 'pedestrian');
+  const ped = (await probe()).pedestrian.position;
+  await holdKey('KeyW', 'w', 87, () => waitFor('the dynamic pedestrian responds to W', async () => {
+    const state = (await probe()).pedestrian;
+    return state.mode === 'standing' && Math.hypot(state.position.x - ped.x, state.position.z - ped.z) > 1.2;
+  }, 30000));
   await key('Escape', 'Escape', 27);
   const paused = await probe();
   await delay(100);
   assert.ok(paused.paused && (await probe()).ticks === paused.ticks);
   await key('Escape', 'Escape', 27);
-  await evaluate(`(() => {
-    for (const [id, value] of [['target', 'sedan'], ['layout', 'ramp']]) {
-      const element = document.querySelector('#' + id);
-      element.value = value;
-      element.dispatchEvent(new Event('change'));
-    }
-  })()`);
+  await select('target', 'sedan');
+  await select('layout', 'ramp');
   await holdKey('KeyW', 'w', 87, () => waitFor('W sends the sedan off the physical ramp', async () => {
     const state = await vehicle('sedan');
     return state.position.y > 1.1 && state.wheels.every(wheel => !wheel.planted);

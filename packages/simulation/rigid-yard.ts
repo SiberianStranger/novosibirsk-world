@@ -33,7 +33,7 @@ export function createRigidYard(layout: YardLayout = 'street') {
 
   const car = physics.addVehicle('sedan', { x: 0, y: 0.01, z: -29, yaw: 0 });
   const other = physics.addVehicle('traffic', { x: -21, y: 0, z: 13.5, yaw: Math.PI / 2 });
-  const bus = physics.addVehicle('bus', { x: 4.8, y: 0, z: layout === 'crossing' ? 13 : 29, yaw: Math.PI });
+  const bus = physics.addVehicle('bus', { x: 4.8, y: 0, z: layout === 'crossing' ? 13 : 29, yaw: Math.PI }, rigidBus);
   const pedestrian = physics.addPedestrian('pedestrian', { x: -3.8, y: 0, z: 20.4, yaw: Math.PI / 2 });
   if (layout === 'street' || layout === 'crossing') physics.setRoute(other, [
     { x: 27, z: 13.5 }, { x: 24, z: 19.15 }, { x: -24, z: 19.15 }, { x: -27, z: 13.5 },

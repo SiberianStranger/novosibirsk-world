@@ -128,9 +128,10 @@ test('isolated contact conserves spatial momentum and taking a route preserves s
 });
 
 test('the ramp lifts a driven car clear of all wheels before it lands and settles', t => {
-  const { physics, car } = createRigidYard('ramp');
+  const { physics, car, bus } = createRigidYard('ramp');
   try {
     steps(physics, 0.65);
+    assert.equal(bus.body.mass(), rigidBus.mass, 'use the heavy body in the playable yard');
     car.input = power;
     let air = 0, peak = 0, peakPitch = 0;
     for (let tick = 0; tick < 965; tick++) {
