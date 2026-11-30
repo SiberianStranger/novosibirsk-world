@@ -140,6 +140,13 @@ export class RegionalTile {
       this.heights[center]=Math.min(raw[center],sum/256);
     }
 
+    // With zero correction on the shared boundary and full correction at 64 m,
+    // the intervening 32 m row receives half the estimated ground adjustment.
+    const blend=(i:number)=>{this.heights[i]=(raw[i]+this.heights[i])/2;};
+    for(let i=1;i<count-1;i++){
+      blend(i*count+1);blend(i*count+count-2);
+      if(i>1 && i<count-2){blend(count+i);blend((count-2)*count+i);}
+    }
   }
 
   private resolveOverpasses() {
