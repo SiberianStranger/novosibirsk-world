@@ -689,7 +689,7 @@ test('enumerate mapped pedestrian overpasses and large seam footprints in city c
       cells.add(Math.floor((a[0]+f*(b[0]-a[0]))/2048)+','+Math.floor((a[1]+f*(b[1]-a[1]))/2048));
     }
   }
-  const crossings=new Set<string>(), checkedFootprints=new Set<string>();
+  const crossings=new Set<string>(), checkedFootprints=new Set<string>(),legal=new Set<string>();
   const failures:unknown[]=[],owners=new Set<string>();
   let pathDecks=0,minimum=Infinity,maxFloorIntrusion=0,maxFloatingFoundation=0,edgeSamples=0;
   let worstHouse='';
@@ -697,6 +697,11 @@ test('enumerate mapped pedestrian overpasses and large seam footprints in city c
     const [ix,iz]=cell.split(',').map(Number),x=(ix+.5)*2048,z=(iz+.5)*2048;
     await region.prepare([{x,z}]);
     const tile=region.tileAt(x,z)!,bounds=tile.data.bounds;
+    for(const road of tile.data.roads)for(let i=1;i<road.points.length;i++){
+      const a=road.points[i-1],b=road.points[i];
+      if(road.oneway!=='-1')legal.add(a+'>'+b);
+      if(!['yes','true','1'].includes(road.oneway??''))legal.add(b+'>'+a);
+    }
     const roads=tile.data.roads.filter(w=>!w.bridge && !w.tunnel && (w.layer??0)>=0)
       .flatMap(w=>w.points.slice(1).map((b,i)=>({way:w,a:w.points[i],b})));
     for(const bridge of tile.data.paths){
@@ -759,6 +764,8 @@ test('enumerate mapped pedestrian overpasses and large seam footprints in city c
       }
     }
   }
+  for(const [name,points] of Object.entries(cityCorridors))
+    for(let i=1;i<points.length;i++)assert.ok(legal.has(points[i-1]+'>'+points[i]),name+' violates mapped direction at '+points[i]);
   t.diagnostic(JSON.stringify({corridorTiles:cells.size,pathDecks,crossings:crossings.size,minimum,failures,
     footprintOwners:owners.size,largeFootprints:checkedFootprints.size,edgeSamples,maxFloorIntrusion,maxFloatingFoundation,worstHouse}));
   assert.ok(crossings.size>=6 && checkedFootprints.size>=4 && edgeSamples>50);
