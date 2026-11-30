@@ -34,7 +34,6 @@ function groundTexture(tile:RegionalTile) {
     if (way.tunnel || (way.layer ?? 0)<0 || (way.bridge && way.deckHeightsM)) return;
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();line(way.points);ctx.stroke();
   };
-  for (const way of data.paths) stroke(way,'#c8c4b8',way.width);
   for (const way of data.rail) stroke(way,'#776d66',1.65);
   ctx.globalCompositeOperation='destination-in';
   ctx.fillStyle='#fff';ctx.beginPath();
@@ -92,14 +91,15 @@ function laneTexture(lanes:number) {
   return texture;
 }
 
-function structures(tile:RegionalTile, group:T.Group, wall:T.Material, roof:T.Material, deck:T.Material, pavement:T.Material, track:T.Material, marked:(lanes:number)=>T.Material) {
+function structures(tile:RegionalTile, group:T.Group, wall:T.Material, roof:T.Material, deck:T.Material, pavement:T.Material, track:T.Material, path:T.Material, marked:(lanes:number)=>T.Material) {
   const b=tile.data.bounds, origin:Point=[b.minX,b.minZ];
   const walls=new Faces(origin),plinths=new Faces(origin),roofs=new Faces(origin),bridges=new Faces(origin);
   const roadGroups=new Map<T.Material,Faces>();
-  for (const way of tile.data.roads) {
+  const paths=new Set(tile.data.paths);
+  for (const way of [...tile.data.paths,...tile.data.roads]) {
     const lanes=Number(way.lanes);
     const arterial=['motorway','trunk','primary','secondary','tertiary'].includes(way.kind);
-    const material=arterial && Number.isInteger(lanes) && lanes>=2 && lanes<=8 ? marked(lanes) :
+    const material=paths.has(way) ? path : arterial && Number.isInteger(lanes) && lanes>=2 && lanes<=8 ? marked(lanes) :
       way.kind==='track' ? track : pavement;
     let faces=roadGroups.get(material);
     if(!faces) roadGroups.set(material,faces=new Faces(origin));
@@ -114,7 +114,7 @@ function structures(tile:RegionalTile, group:T.Group, wall:T.Material, roof:T.Ma
     const ring=house.rings[0], cx=ring[0][0],cz=ring[0][1];
     // A crossing building is repeated in its colliding tiles. Draw the copy that owns its first vertex.
     if (cx<b.minX || cx>=b.maxX || cz<b.minZ || cz>=b.maxZ) continue;
-    const base=buildingDatum(ring,(x,z)=>tile.terrain(x,z)), top=base+Math.max(house.height,house.baseHeight+.1);
+    const base=buildingDatum(ring,(x,z)=>tile.terrain(x,z),tile.spacing), top=base+Math.max(house.height,house.baseHeight+.1);
     const loops=house.rings.map(loop=>{
       const pts=loop.map(([x,z])=>new T.Vector2(x,z));
       if (pts.length>2 && pts[0].equals(pts[pts.length-1])) pts.pop();
@@ -160,7 +160,8 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture) {
   const surfaceMaterial=(color:number)=>new T.MeshLambertMaterial({color,side:T.DoubleSide,
     polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
   const pavement=surfaceMaterial(0x777c7b),track=surfaceMaterial(0xa89d7d);
-  const shared=new Set<T.Material>([wall,roof,deck,pavement,track]);
+  const path=surfaceMaterial(0xc8c4b8);path.polygonOffsetFactor=-.5;path.polygonOffsetUnits=-1;
+  const shared=new Set<T.Material>([wall,roof,deck,pavement,track,path]);
   const laneMaterials=new Map<number,T.MeshLambertMaterial>();
   const marked=(lanes:number)=>{
     let material=laneMaterials.get(lanes);
@@ -190,7 +191,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture) {
       const terrain=terrainMesh(tile,world.legacy);
       terrain.onAfterRender=()=>{drawn.add(id);};
       group.add(terrain);
-      structures(tile,group,wall,roof,deck,pavement,track,marked);
+      structures(tile,group,wall,roof,deck,pavement,track,path,marked);
       meshes.set(id,group);root.add(group);
       // Keep mesh construction for separate tiles on separate animation frames.
       if (meshes.size<world.resident.size) return;

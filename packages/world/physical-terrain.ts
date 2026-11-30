@@ -45,14 +45,18 @@ export function bridgeSections(way: BridgeWay, elevation: (segment: number, t: n
 }
 
 /** Horizontal building floor at the uphill wall, with foundations extending to the local ground. */
-export function buildingDatum(ring: readonly Point[], elevation: (x: number,z: number)=>number) {
+export function buildingDatum(ring: readonly Point[], elevation:(x:number,z:number)=>number, spacing:number) {
   let base=-Infinity;
-  for (let i=0;i<ring.length;i++) {
-    const a=ring[i], b=ring[(i+1)%ring.length];
-    const sections=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/16));
-    for(let j=0;j<sections;j++) {
-      const t=j/sections;
-      base=Math.max(base,elevation(a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])));
+  for(let i=0;i<ring.length;i++){
+    const a=ring[i],b=ring[(i+1)%ring.length],dx=b[0]-a[0],dz=b[1]-a[1];
+    base=Math.max(base,elevation(...a));
+    // The ground is linear between crossings of these three grid-line families.
+    for(const [start,delta] of [[a[0],dx],[a[1],dz],[a[0]+a[1],dx+dz]]){
+      const end=start+delta,first=Math.floor(Math.min(start,end)/spacing)+1;
+      for(let k=first;k*spacing<Math.max(start,end);k++){
+        const t=(k*spacing-start)/delta;
+        base=Math.max(base,elevation(a[0]+t*dx,a[1]+t*dz));
+      }
     }
   }
   return base;
