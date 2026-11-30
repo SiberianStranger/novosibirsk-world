@@ -96,7 +96,11 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
     m.box(floor,0,-1.9,(lo+18*.43+hi)/2,r*2,.14,hi-(lo+18*.43));
     m.box(marble,0,-.83,hi,r*2,2.17,.22);
     const transfer=lettering('Transfer destination','ПЕРЕХОД НА СТАНЦИЮ СИБИРСКАЯ','#584844','#f6e5ce');
-    m.add(transfer,new T.PlaneGeometry(2.08,.26).rotateY(Math.PI),[0,.79,hi-.16]);
+    transfer.side=T.FrontSide;
+    for(const side of [-1,1]){
+      const face=new T.PlaneGeometry(2.08,.26).rotateY(side<0?Math.PI:0);
+      m.add(transfer,face,[0,.79,hi-.16+side*.006]);
+    }
   }
   for(const dir of [-1,1]){
     m.box(marble,dir*4.75,.008,middle,.48,.018,end-start);
