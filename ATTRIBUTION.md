@@ -16,3 +16,7 @@
 | Documentation and landmark catalog | SiberianStranger, CC BY 4.0 | Each catalog entry lists a source for identifying the landmark. |
 
 Research catalogs identify candidates for later releases. The distribution excludes 2GIS source files, screenshots, marketplace previews, and texture samples from local research. [Licenses](LICENSE.md).
+
+## Regional data in 0.5.0
+
+Regional geometry and route fixtures derive from © OpenStreetMap contributors, ODbL 1.0. The GLO-30 elevation grid is a modified Copernicus WorldDEM-30 product. Source digests, modifications, the Copernicus attribution and liability notices, and the downloadable derived databases accompany both clients. [Game credits](apps/web/public/licenses/credits.html) · [Geometry and terrain derivation](docs/research/oblast-streaming.md).

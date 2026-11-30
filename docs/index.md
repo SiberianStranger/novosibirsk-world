@@ -1,6 +1,6 @@
 # Novosibirsk 1:1 — Technical specification
 
-Siberian Kino is a third-person city game at 1:1 scale. Version 0.4.1 covers 259 connected city cells and offers walking, driving, and passenger journeys by bus and metro. [Roadmap](../ROADMAP.md) · [Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Published specification overview](https://siberianstranger.github.io/novosibirsk-world/).
+Siberian Kino is a third-person city game at 1:1 scale. Version 0.5.0 retains the 259 detailed central cells and streams 43,443 terrain addresses across Novosibirsk Oblast and the Kamen access road. Walk or drive through the region, ride bus No. 8, and travel between the two modeled metro stations in both directions. [Roadmap](../ROADMAP.md) · [Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Published specification overview](https://siberianstranger.github.io/novosibirsk-world/).
 
 The fourteen chapters describe the full game and its acceptance criteria. The roadmap records which parts are playable today.
 

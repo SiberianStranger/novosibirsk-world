@@ -1,16 +1,20 @@
 # Siberian Kino roadmap
 
-Version 0.4.1 covers 16.97 km² in 259 connected cells. The central district reaches the main railway station, Kalinina Square and the Ob embankment. The right-bank routes reach the river port and Gorodskoye Nachalo Park. The playable bus and metro routes operate in one direction. The full game is planned at 1:1 scale with a wider territory and a four-season cycle.
+Version 0.5.0 preserves the 16.97 km² detailed city centre and streams the rest of Novosibirsk Oblast, both shores of the reservoir and the 01К-02 approach to Kamen-na-Obi. Walking and driving use the same 1:1 coordinates in both clients. Bus No. 8 serves the original two-stop journey, and the metro connects Ploshchad Lenina and Krasny Prospekt in both directions. Four seasons, the full regional passenger network and more individually modeled landmarks remain planned.
 
 | Stage | Available today | Further work and verification |
 | --- | --- | --- |
 | P0. Foundation and specification | Fourteen chapters, a catalog of 100 landmarks, data sources, and acceptance criteria | Revisit the decisions and verification plan whenever scope changes |
 | P1. Lenin Square | Start at the monument, walk to the Opera House and the metro, switch between two languages, and transfer saves between clients | Continue measuring geometry and checking street-level views on a target laptop |
 | P2. City blocks | A drivable car, ambient traffic with signals, collision response, and an expanded central map | Two complete road loops passed in simulation. A browser test crosses cell boundaries. Extend measurements to more integrated GPUs |
-| P3. First passenger journeys | Bus No. 8 from the Lenin House to the Mayakovsky Cinema, and the metro from Lenin Square to Krasny Prospekt with a street exit | Refine interiors, timetables, and return services. Transferring a save mid-journey was checked in Chromium for both journeys |
-| P4. Metropolitan corridors | Connected streets reach Rechnoy Vokzal, Mikhailovskaya Embankment, Gagarinskaya and Kalinina Square | Connect the central district to Tolmachevo, Krasnoobsk, Akademgorodok, Berdsk, Koltsovo, Pashino, and the northern bypass. Check route continuity and the cost per square kilometer |
-| P5. Full territory and annual cycle | Planned | Verify the agreed territory and both shores of the reservoir, 100 models, all confirmed passenger options, and the transition through all four seasons |
+| P3. Passenger journeys | Bus No. 8 and a bidirectional metro segment with distinct stations, entrances, useable coach doors and journey guidance | Extend verified timetables, stops and services beyond the two current passenger journeys |
+| P4. Metropolitan corridors | Roads, terrain, water and building massing connect the city, Tolmachevo, Pashino, Krasnoobsk, Akademgorodok, Koltsovo, Berdsk and the northern bypass | Improve street-level detail, elevation control, lower road decks and integrated-GPU measurements |
+| P5. Region | 43,443 terrain addresses cover the pinned oblast boundary and the Kamen access road. Six directed journeys from Kargat are verified | Add local landmarks, rail passenger services, broader seasonal and land-cover detail; evaluate neighboring regions separately |
 | P6. Full release | Planned | Complete final journeys on both platforms and target laptops. Verify offline installation, updates, migrations, and rollback |
+
+## Acceptance for 0.5.0
+
+The release passes 98 unit tests, both central driving circuits, a full 20.504 km 01К-02 sedan journey and eight Chromium scenarios. The seven-town browser check includes cold start, saves, walking, rendered terrain and memory sampling. The shipping Windows ZIP contains the tested web files and starts offline. [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46387795554) · [Windows verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46389479917).
 
 ## Acceptance criteria for 0.4.1
 
