@@ -663,6 +663,7 @@ test("city restore preserves transit saves and crosses former district edges", a
   assert.equal(district.metrics.fetchedPackages, 62);
   assert.ok(district.metrics.peakInFlight <= 4);
   const street = new StreetLabel(), avenue = "Красный проспект";
+  const atlasStart = spawnWalker(district.streetMap);
   assert.equal(street.update(district.world, atlasStart.x, atlasStart.z, 0), leninSquare);
   assert.equal(street.update(district.world, -13, -263, 100), leninSquare, "a brief position change preserves the title");
   assert.equal(street.update(district.world, -13, -263, 1400), avenue);

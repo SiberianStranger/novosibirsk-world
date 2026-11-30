@@ -19,15 +19,15 @@ type LaneVertex = { point: Point; limit: number; curb: number; transfer: boolean
 // A negative way ID reverses the point order. A tuple selects an inclusive
 // range when the route joins a mapped way between its end nodes.
 const corridors = [
-  { ways: [138097969, 173152690, 173152691, 1026597859, 173152688, 378307480], phase: 1, counts: [8, 8], cruise: 14 },
-  { ways: [91833465, 1026597862, 173302579, 264491952], phase: 1, counts: [8, 8], cruise: 14 },
+  { ways: [138097969, 173152690, 173152691, 1026597859, 173152688, 378307480], phase: 1, counts: [9, 9], cruise: 14 },
+  { ways: [91833465, 1026597862, 173302579, 264491952], phase: 1, counts: [9, 9], cruise: 14 },
   { ways: [[222857786, 17, 14], [38907481, 22, 11], 25926779, 173152694, 55883939,
-    55883785, 55883787, 392111040, 54263765, 392111039], phase: 0, counts: [6], cruise: 13.8 },
+    55883785, 55883787, 392111040, 54263765, 392111039], phase: 0, counts: [7], cruise: 13.8 },
   { ways: [[35135152, 1, 0], [91837653, 1, 0], [417185471, 2, 0], [417185497, 0, 2],
     [673316179, 0, 1], [673316184, 0, 4], [1165036389, 1, 0], [1165036390, 2, 0], [23293096, 2, 0],
     -25786660, 54179104, 173152697, -25657620, -138362440, -138362441, -172805396, -172805394, -172805395,
     -172805393, -132903876, -132903879, -1130684495, -132905065, -25657592, -389191733,
-    26004804, 1026597864, 448085386, 306633437, 26004805, 54672533, 120056209, 25926911], phase: 0, counts: [5], cruise: 11.2 },
+    26004804, 1026597864, 448085386, 306633437, 26004805, 54672533, 120056209, 25926911], phase: 0, counts: [6], cruise: 11.2 },
 ] as const;
 
 const between = (a: Point, b: Point, t: number): Point =>
@@ -248,7 +248,10 @@ function stationAlong(path: TrafficPath, point: Point) {
 
 export interface ScheduledBusRoute {
   path: TrafficPath;
+  routeNumber?: string;
+  relation?: number;
   stations: number[];
+  stopNames?: string[];
   initial: number[];
   destination: string;
 }
@@ -262,19 +265,23 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
       138097968, 1028682513, 93333339, 56179210, 1421789846, 521706066],
       core: ['way/25657592', 'way/264491952'],
       stations: [[-107.42, -207.12], [58.91, 102.43], [112.01, 409.91]] as Point[],
-      near: [-138, -218] as Point, destination: 'Цветной проезд',
+      stopNames: ['Площадь Ленина', 'Дом Ленина', 'Кинотеатр Маяковского'],
+      supplementary: [[211.64, 947.74], [277.51, 1398.77]] as Point[],
+      relation: 1694925, near: [-138, -218] as Point, destination: 'Цветной проезд',
       signals: [{ point: [77, 205] as Point, phase: 1 as const }] },
     { ids: [215285376, 250099448, 250099443, 1026597860, 1028682512, 93333370,
       138097969, 173152690, 173152691, 173152696, -25657620, ...[...western].reverse().map((id) => -id), -389191733, 26004804],
       core: ['way/138097969', 'way/25657592'],
       stations: [[165.39, 529.89], [83.53, 119.05], [-107.42, -207.12]] as Point[],
-      near: [51, -47] as Point, destination: 'Новосибирск-Главный',
+      stopNames: ['Кинотеатр Маяковского', 'Дом Ленина', 'Площадь Ленина'],
+      supplementary: [[237.59, 937.48], [304.78, 1397.26]] as Point[],
+      relation: 1694926, near: [51, -47] as Point, destination: 'Новосибирск-Главный',
       signals: [{ point: [106, 215] as Point, phase: 1 as const }, { point: [0, -210] as Point, phase: 0 as const }] },
   ];
   const available = new Map(roads.map((road) => [road.id, road as Road]));
   const { covered, extendToEdge } = routeBoundary([...available.values()], coverage, 4.4);
   const laneCoverage = coverage && { size: coverage.size, covered };
-  return runs.flatMap(({ ids, core, stations, near, destination, signals }) => {
+  const directions = runs.flatMap(({ ids, core, stations, stopNames, supplementary, relation, near, destination, signals }) => {
     const selected = ids.map((id) => {
       const road = available.get('way/' + Math.abs(id));
       if (!road || road.points.length < 2 || !allowed(road, id < 0)) return undefined;
@@ -297,9 +304,11 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
       const { x, z } = path.at(distance);
       return covered([x, z]);
     })) return [];
-    const stops = stations.map((point) => stationAlong(path, point))
-      .filter(({ station, gap }) => station > 10 && path.length - station > 10 && gap < 14)
-      .map(({ station }) => station).sort((a, b) => a - b);
+    const projectStop = (point: Point, name: string) => ({ ...stationAlong(path, point), name });
+    const inRoute = ({ station, gap }: { station: number; gap: number }) =>
+      station > 10 && path.length - station > 10 && gap < 14;
+    const stops = stations.map((point, index) => projectStop(point, stopNames[index]))
+      .filter(inRoute).sort((a, b) => a.station - b.station);
     if (stops.length !== stations.length) return [];
     for (const { point, phase } of signals) {
       const { station: distance, gap } = stationAlong(path, point);
@@ -312,8 +321,23 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
     const spacing = Math.min(620, path.length / 4);
     const rest = [path.length - spacing, path.length * 0.31, path.length * 0.57];
     const initial = [first, ...rest.map((offset) => (first + offset) % path.length)];
-    return [{ path, stations: stops, initial, destination }];
+    const base = { path, routeNumber: '8', relation, stations: stops.map(stop => stop.station),
+      stopNames: stops.map(stop => stop.name), initial, destination };
+    const expanded = [...stops, ...supplementary.map((point, index) =>
+      projectStop(point, index === 0 ? 'Площадь Свердлова' : 'Колыванская улица')).filter(inRoute)]
+      .sort((a, b) => a.station - b.station);
+    const outbound = relation === 1694925;
+    // The ordered relations for both services share these directed ways and public stops.
+    const added = [
+      { routeNumber: '21', relation: outbound ? 13766528 : 13766533, destination: outbound ? 'УМ-3' : destination, phase: .13 },
+      { routeNumber: '54', relation: outbound ? 13761755 : 13761757, destination: outbound ? 'Улица Твардовского' : destination, phase: .24 },
+    ].map(({ phase, ...service }) => ({
+      ...base, ...service, stations: expanded.map(stop => stop.station), stopNames: expanded.map(stop => stop.name),
+      initial: [phase, phase + .48].map(offset => (first + path.length * offset) % path.length),
+    }));
+    return [{ base, added }];
   });
+  return [...directions.map(direction => direction.base), ...directions.flatMap(direction => direction.added)];
 }
 
 type LineRun = Pick<LaneRun, 'start' | 'length' | 'point' | 'direction'>;

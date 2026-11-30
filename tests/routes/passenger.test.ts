@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Mesh, Raycaster, Vector3 } from 'three';
 import { streetBus } from '../../packages/render/passenger-scene';
-import { createPassenger, stationFloor, type PassengerMotion, type PassengerNetwork } from '../../packages/simulation/passenger.ts';
+import { createPassenger, metroPortalStreetGate, stationFloor, type PassengerMotion, type PassengerNetwork } from '../../packages/simulation/passenger.ts';
 import { busFootprint, busPoint, urbanBus } from '../../packages/simulation/bus-driving.ts';
 import { createCitySession } from '../../packages/simulation/city-session.ts';
 import { makeScheduledBusRoutes } from '../../packages/simulation/city-traffic.ts';
@@ -23,6 +23,10 @@ const network = JSON.parse(readFileSync('apps/web/public/world/p3/transit.json',
 const point = ([x, z]: [number, number]) => ({ x, z });
 const busStop = point(network.bus.stops[0].boarding!);
 const metroEntry = point(network.metro.stops[0].position);
+const metroRide = (p: ReturnType<typeof createPassenger>, patch: Partial<ReturnType<typeof p.snapshot>> = {}) => ({
+  ...p.snapshot(), mode: 'metro' as const, zone: 'onboard' as const, routeId: network.metro.id,
+  station: 0 as const, metroOrigin: 0 as const, elapsed: 28, clock: 30, ...patch,
+});
 
 test('street bus has a hollow saloon, usable door opening and wheel clearance', () => {
   const bus = streetBus('8');
@@ -246,6 +250,151 @@ test('the four numbered Lenin Square exits and both bank stair mouths lead to th
   }
 });
 
+test('all eight coach ends keep finite coordinates and resume at the same boundary while stopped and moving', () => {
+  const L = metroLayout;
+  for (let car = 0; car < L.carCount; car++) {
+    const center = -L.cabinDoorOffset - car * L.carPitch;
+    for (const direction of [-1, 1]) for (const elapsed of [-12, 40]) {
+      const p = createPassenger(network);
+      assert.ok(p.restore(metroRide(p, { z: center + direction * (L.cabinWalkHalfLength - 0.45), elapsed })));
+      advance(p, 1, { side: 0, forward: direction, run: true });
+      const state = p.snapshot(), edge = center + direction * L.cabinWalkHalfLength;
+      assert.equal(state.z, edge);
+      assert.ok([state.x, state.z, state.yaw, ...Object.values(p.presentation().vehiclePose!)].every(Number.isFinite));
+      const restored = createPassenger(network);
+      assert.ok(restored.restore(JSON.parse(JSON.stringify(state))));
+      advance(restored, 0.5, { side: 0, forward: -direction, run: true });
+      assert.ok((edge - restored.snapshot().z) * direction > 1.23);
+    }
+  }
+});
+
+test('walking through each metro coach door requires the open platform side and preserves the physical crossing', () => {
+  const L = metroLayout;
+  for (let car = 0; car < L.carCount; car++) for (const offset of L.doorOffsets) {
+    const z = L.firstCarZ + car * L.carPitch - offset;
+    const p = createPassenger(network);
+    const platform = { ...metroRide(p), zone: 'platform' as const, metroOrigin: undefined,
+      clock: 20, elapsed: 0, x: 4.36, z };
+    assert.ok(p.restore(platform));
+    advance(p, 1, { side: -1, forward: 0 });
+    assert.equal(p.snapshot().zone, 'platform', 'a closed door cannot be crossed');
+    assert.ok(p.snapshot().x <= L.platformWalkHalfWidth);
+    assert.ok(p.restore({ ...platform, clock: 0, z: z + L.clearDoorWidth }));
+    advance(p, 1, { side: -1, forward: 0 });
+    assert.equal(p.snapshot().zone, 'platform', 'a coach wall stops an off-centre approach');
+    assert.ok(p.restore({ ...platform, clock: 0, x: -4.35 }));
+    advance(p, 1, { side: 1, forward: 0 });
+    assert.equal(p.snapshot().zone, 'platform', 'the opposite platform edge does not board the train');
+    assert.ok(p.restore({ ...platform, clock: 0 }));
+    for (let step = 0; step < 40 && p.snapshot().zone === 'platform'; step++) {
+      const before = p.snapshot();
+      p.step(0.05, { side: -1, forward: 0 });
+      const after = p.snapshot();
+      const actualX = after.zone === 'onboard' ? L.trackX - after.x : after.x;
+      assert.ok(actualX - before.x <= 1.57 * 0.05 + 1e-8);
+    }
+    assert.equal(p.snapshot().zone, 'onboard');
+    assert.ok(Math.abs(L.firstDoorZ - p.snapshot().z - z) < 1e-8);
+    const moving = createPassenger(network);
+    assert.ok(moving.restore({ ...p.snapshot(), elapsed: 40, x: 0.64 }));
+    advance(moving, 1, { side: -1, forward: 0, run: true });
+    assert.equal(moving.snapshot().zone, 'onboard', 'the same door stays closed during travel');
+    assert.equal(moving.snapshot().x, L.cabinWalkHalfWidth);
+    const copy = createPassenger(network);
+    assert.ok(copy.restore(JSON.parse(JSON.stringify(p.snapshot()))), 'an open coach doorway is portable');
+    for (let step = 0; step < 12 && copy.snapshot().zone === 'onboard'; step++)
+      copy.step(0.05, { side: -1, forward: 0 });
+    assert.equal(copy.snapshot().zone, 'platform', 'walking back out uses the same open door');
+    assert.equal(copy.presentation().doorsOpen, true);
+  }
+});
+
+test('each mapped street entrance requires a directed walk through its real mouth and supports walking out', () => {
+  for (const stop of network.metro.stops) for (const portal of stop.portals!) {
+    const gate = metroPortalStreetGate(portal, stop.portals!)!;
+    assert.ok(gate, portal.id);
+    const p = createPassenger(network);
+    const atGate = (distance: number, lateral = 0) => ({
+      x: gate.x + Math.sin(gate.yaw) * distance + Math.cos(gate.yaw) * lateral,
+      z: gate.z + Math.cos(gate.yaw) * distance - Math.sin(gate.yaw) * lateral,
+    });
+    assert.equal(p.enterMetroOnFoot(atGate(0.2), atGate(-0.2)), undefined);
+    assert.equal(p.enterMetroOnFoot(atGate(-0.2, gate.halfWidth + 0.25), atGate(0.2, gate.halfWidth + 0.25)), undefined);
+    assert.equal(p.enterMetroOnFoot(atGate(-0.2), atGate(-0.06)), undefined);
+    const rotation = p.enterMetroOnFoot(atGate(-0.06), atGate(0.06));
+    assert.ok(Number.isFinite(rotation), portal.id);
+    assert.equal(p.snapshot().zone, 'passage');
+    assert.equal(p.isMetroStreetAnchor(atGate(0.06)), true);
+    assert.ok(Math.abs(stationFloor(p.snapshot().z, p.snapshot().x, stop.portals, p.snapshot().station) - gate.height) < 0.08,
+      `${portal.id} preserves the step level across the opening`);
+    const before = p.snapshot();
+    p.step(0.08, { side: Math.sin(before.yaw), forward: -Math.cos(before.yaw) });
+    const exit = p.exitMetroOnFoot(before);
+    assert.ok(exit && Math.hypot(exit.pose.x - gate.x, exit.pose.z - gate.z) < 0.1, portal.id);
+    assert.equal(p.snapshot().zone, 'street');
+  }
+});
+
+test('the stationary service bus shows the passenger prompt along its right doorway', () => {
+  const p = createPassenger(network);
+  const pose = p.presentation().busPose!;
+  const doorApproach = busPoint(pose, -2.65, urbanBus.passengerDoor + 1.2);
+  assert.equal(p.presentation(doorApproach).action, 'board');
+  assert.equal(p.presentation(busPoint(pose, 2.65, urbanBus.passengerDoor)).action, 'none');
+  assert.equal(p.presentation(busPoint(pose, -2.65, urbanBus.passengerDoor + 1.8)).action, 'none');
+  assert.equal(p.interact(doorApproach, [{ ...busPoint(pose, -1.9, 0.5), radius: 0.5 }]).result, 'none');
+  assert.equal(p.interact(doorApproach).result, 'board');
+});
+
+test('an open fleet bus carries the passenger in its own body, resumes from a file and stops at the next curb', () => {
+  const path: TrafficPath = { length: 200, at: (z) => ({ x: 0, z, yaw: 0 }), crossings: [] };
+  const routes = [{ path, routeNumber: '21', stations: [15, 113], stopNames: ['First Stop', 'Next Stop'],
+    initial: [0], destination: 'Terminal' }];
+  const ground = { isBlocked: () => false, isRoad: (x: number) => Math.abs(x) < 1.75 };
+  const fleet = createScheduledBusTraffic(routes, ground.isBlocked);
+  const p = createPassenger(network, ground, undefined, fleet);
+  const tick = (traffic: typeof fleet, passenger: typeof p) => {
+    traffic.step(0.125, [], undefined, undefined, passenger.ambientReservation());
+    passenger.step(0.125);
+  };
+  for (let i = 0; i < 300 && !fleet.frames()[0].open; i++) tick(fleet, p);
+  const bus = fleet.frames()[0];
+  assert.equal(bus.open, true);
+  const door = busPoint(bus.pose, -2, urbanBus.passengerDoor);
+  assert.equal(p.presentation(door).action, 'board');
+  assert.equal(p.presentation(busPoint(bus.pose, 2, urbanBus.passengerDoor)).action, 'none');
+  assert.equal(p.presentation(door).ambientJourney?.target, 'Next Stop');
+  assert.equal(p.presentation(door).route, '21');
+  assert.equal(p.interact(door, fleet.obstacles(p.ambientDoorSlot(door))).result, 'board');
+  assert.deepEqual(p.presentation().vehiclePose, bus.pose);
+  assert.equal(p.presentation().ambientBusSlot, 0);
+  for (let i = 0; i < 400 && fleet.frames()[0].pose.z < 45; i++) tick(fleet, p);
+  assert.ok(fleet.frames()[0].pose.z >= 45 && !p.presentation().doorsOpen);
+  assert.equal(p.interact().result, 'request-stop');
+  const initial = parseSave(readFileSync('tests/fixtures/p1.nsk-save.json', 'utf8'));
+  const checkpoint = parseSave(exportSave(createSnapshot({ ...initial, passenger: p.snapshot() })));
+  const restoredFleet = createScheduledBusTraffic(routes, ground.isBlocked);
+  const restored = createPassenger(network, ground, undefined, restoredFleet);
+  assert.ok(restored.restore(checkpoint.passenger!));
+  assert.equal(restoredFleet.frames()[0].active, false, 'preparing a save does not mutate the fleet');
+  restored.resumeAmbient();
+  assert.deepEqual(restored.presentation().vehiclePose, p.presentation().vehiclePose);
+  assert.equal(restored.presentation().route, '21');
+  assert.equal(restored.snapshot().stopRequested, true);
+  for (let i = 0; i < 600 && restored.snapshot().zone !== 'arrived'; i++) tick(restoredFleet, restored);
+  assert.equal(restored.snapshot().zone, 'arrived');
+  assert.equal(restoredFleet.frames()[0].pose.z, 113);
+  for (let i = 0; i < 75; i++) tick(restoredFleet, restored);
+  assert.equal(restoredFleet.frames()[0].open, true, 'the actual arrived bus waits for the passenger');
+  assert.equal(restored.interact(undefined, [{ x: -1.58, z: 113, radius: 0.5 }]).result, 'cannot-exit-bus');
+  const off = restored.interact();
+  assert.equal(off.result, 'alight');
+  assert.deepEqual(off.position, { x: -1.8, z: 113 });
+  assert.equal(off.snapshot.ambientBus, undefined);
+  assert.equal(restoredFleet.frames()[0].active, true);
+});
+
 test('portable metro checkpoints preserve mapped position across old and new movement curves', () => {
   const p = createPassenger(network);
   const file = parseSave(readFileSync('tests/fixtures/p1.nsk-save.json', 'utf8'));
@@ -453,7 +602,11 @@ test('both verified directions of route 8 bring separate buses through the squar
   const { world, streetMap } = await loadStreamedSquare(new URL('p2/manifest.json', base), {
     fetch: async (input) => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
   });
-  const routes = makeScheduledBusRoutes(world.roads, world.playableCells);
+  const services = makeScheduledBusRoutes(world.roads, world.playableCells);
+  assert.deepEqual(services.map(route => [route.routeNumber, route.relation]), [
+    ['8', 1694925], ['8', 1694926], ['21', 13766528], ['54', 13761755], ['21', 13766533], ['54', 13761757],
+  ]);
+  const routes = services.filter(route => route.routeNumber === '8');
   assert.deepEqual(routes.map(({ destination }) => destination), ['Цветной проезд', 'Новосибирск-Главный']);
   assert.ok(routes.every(({ stations }) => stations.length === 3));
   for (const { path } of routes) for (const distance of [0, path.length]) {

@@ -533,7 +533,7 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
   const { seeds, signals } = makeCityTraffic(world.roads, world.paths, world.playableCells);
   const paths = [...new Set(seeds.map(({ path }) => path))];
   assert.equal(paths.length, 6);
-  assert.equal(seeds.length, 43);
+  assert.equal(seeds.length, 49);
   assert.equal(signals.length, 8);
   for (const path of paths) {
     assert.equal(path.crossings.length, 2);
@@ -674,7 +674,7 @@ test('published pedestrian links keep stripes on asphalt and hold at their banks
   assert.ok(sites.vehicles.length >= 4);
   assert.equal(sites.pedestrians.length, crossings.length * 2);
   const allSites = [...sites.vehicles, ...sites.pedestrians];
-  const visiblePoles = makeStreetProps(world, undefined, undefined, streetMap).root
+  const visiblePoles = (await makeStreetProps(world, () => Promise.resolve(), undefined, undefined, streetMap)).root
     .getObjectByName('Traffic signals')!.children;
   assert.equal(visiblePoles.length, allSites.length);
   for (const [i, { pose: { x, z, yaw } }] of allSites.entries()) {
