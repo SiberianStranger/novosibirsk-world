@@ -87,7 +87,18 @@ export class CityRigidPhysics {
     if (current) return current;
     if (!this.map.covered(value.x, value.z)) return undefined;
     const profile = kind === 'bus' ? rigidBus : rigidSedan;
-    const y = value.rigid ? value.rigid.y - profile.centerHeight : this.map.elevation(value.x, value.z);
+    const ground = this.map.elevation(value.x, value.z);
+    let y = value.rigid ? value.rigid.y - profile.centerHeight : ground;
+    // A legacy checkpoint can contain a stationary, upright chassis buried below the city road.
+    // Only repair that unsupported pose on a flat, driveable legacy footprint.
+    if (value.rigid && value.rigid.y < ground + 0.10 && rotate(value.rigid.orientation, vector(0, 1, 0)).y > 0.98 &&
+        Math.hypot(value.rigid.velocity.x, value.rigid.velocity.y, value.rigid.velocity.z) < 0.35 &&
+        this.map.legacyCovered(value.x, value.z, profile.length / 2) && this.map.drivingOpen(value.x, value.z, profile.width / 2)) {
+      const sin = Math.sin(value.yaw), cos = Math.cos(value.yaw);
+      const supports = [-profile.wheelbase / 2, profile.wheelbase / 2].flatMap(z => [-profile.track / 2, profile.track / 2]
+        .map(x => this.map.elevation(value.x + x * cos + z * sin, value.z - x * sin + z * cos)));
+      if (supports.every(height => Math.abs(height - ground) < 0.075)) y = ground;
+    }
     const car = this.engine.addVehicle(id, { ...this.local(vector(value.x, y, value.z)), yaw: value.yaw }, profile);
     if (value.rigid) {
       car.body.setRotation(value.rigid.orientation, true);
@@ -138,25 +149,31 @@ export class CityRigidPhysics {
     if (!this.person) {
       const saved = position.rigidWalker;
       const legacyFlight = { jumpElapsed: priorFlight, jumpOrigin: position.jumpOrigin, flightBase: position.flightBase, dropping: position.dropping };
-      const height = saved ? saved.y - pedestrianHalfHeight :
+      const oldExtent = saved?.mode === 'standing'
+        ? 0.28 + Math.abs(rotate(saved.orientation, vector(0, 1, 0)).y) * (pedestrianHalfHeight - 0.28) : pedestrianHalfHeight;
+      const height = saved ? saved.y - oldExtent :
         walkerFeetHeight(legacyFlight, this.map.elevation(position.x, position.z));
       this.person = this.engine.addPedestrian('player', { ...this.local(vector(position.x, height, position.z)), yaw: position.yaw });
       if (saved) {
-        this.person.body.setRotation(saved.orientation, true);
         this.person.body.setLinvel(saved.velocity, true);
-        this.person.body.setAngvel(saved.angularVelocity, true);
+        if (saved.mode !== 'standing') {
+          this.person.body.lockRotations(false, true);
+          this.person.body.setRotation(saved.orientation, true);
+          this.person.body.setAngvel(saved.angularVelocity, true);
+        }
         this.person.mode = saved.mode;
         this.person.age = saved.age;
       } else {
         this.person.body.setLinvel(vector(position.velocityX ?? 0, walkerVerticalSpeed(legacyFlight), position.velocityZ ?? 0), true);
         this.person.grounded = priorFlight === 0;
       }
+      this.person.airborne = priorFlight > 0 && this.person.mode === 'standing';
+      this.person.launched = this.person.airborne;
     }
     const actor = this.person;
     actor.target = velocity;
     actor.yaw = position.yaw;
-    if (jump && actor.mode === 'standing' && actor.grounded)
-      actor.body.applyImpulse(vector(0, actor.body.mass() * Math.sqrt(2 * 9.81 * JUMP_APEX), 0), true);
+    if (jump) this.engine.jumpPedestrian(actor, JUMP_APEX);
     return actor;
   }
 
@@ -167,11 +184,11 @@ export class CityRigidPhysics {
 
   pedestrianFrame() {
     if (!this.person) return;
-    const { body, mode, age, contactImpulse, grounded } = this.person;
+    const { body, mode, age, contactImpulse, grounded, airborne } = this.person;
     const position = this.absolute(body.translation()), rotation = body.rotation();
     const foot = rotate(rotation, vector(0, -pedestrianHalfHeight, 0));
     return { position, rotation, foot: vector(position.x + foot.x, position.y + foot.y, position.z + foot.z),
-      velocity: body.linvel(), angularVelocity: body.angvel(), mode, age, contactImpulse, grounded };
+      velocity: body.linvel(), angularVelocity: body.angvel(), mode, age, contactImpulse, grounded, airborne };
   }
 
   pedestrianSupportedBy(id: string) {
@@ -211,7 +228,7 @@ export class CityRigidPhysics {
     const physical = rigidVehicleFrame(car), position = this.absolute(physical.position);
     const forward = rotate(physical.rotation, vector(0, 0, 1));
     const sideways = rotate(physical.rotation, vector(1, 0, 0));
-    return { ...physical, position, steering: car.steering, impact: car.contactImpulse / car.profile.mass,
+    return { id, ...physical, position, steering: car.steering, impact: car.contactImpulse / car.profile.mass,
       yaw: Math.atan2(forward.x, forward.z),
       speed: forward.x * physical.velocity.x + forward.y * physical.velocity.y + forward.z * physical.velocity.z,
       lateralSpeed: sideways.x * physical.velocity.x + sideways.y * physical.velocity.y + sideways.z * physical.velocity.z };
@@ -226,7 +243,7 @@ export class CityRigidPhysics {
   report() {
     return { ticks: this.engine.ticks, origin: this.origin, actors: this.vehicles.size,
       terrain: { ...this.terrain.stats }, ...this.stats, vehicles: [...this.vehicles].map(([id, entry]) => ({
-        id, mass: entry.body.mass(), sleeping: entry.body.isSleeping(), impulse: entry.impactImpulse, ...this.frame(id),
+        mass: entry.body.mass(), sleeping: entry.body.isSleeping(), impulse: entry.impactImpulse, ...this.frame(id), id,
       })) };
   }
 

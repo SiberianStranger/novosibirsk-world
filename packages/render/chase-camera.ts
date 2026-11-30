@@ -12,6 +12,7 @@ const { clamp, damp } = MathUtils;
 export function createChaseCamera() {
   let previous: { x: number; z: number; driving: boolean } | undefined;
   let yaw = 0, pitch = 0, arm = 0, height = 0, lead = 0, reverse = 0, clearance = 1;
+  let reverseActive = false, reverseDelay = 0;
   let offsetX = 0, offsetZ = 0;
   let walkTransition = 0;
 
@@ -22,7 +23,8 @@ export function createChaseCamera() {
     const snap = !previous || Math.hypot(previous.x - pose.x, previous.z - pose.z) > 12;
     if (snap) {
       offsetX = offsetZ = walkTransition = 0;
-      reverse = 0;
+      reverse = reverseDelay = 0;
+      reverseActive = false;
       clearance = 1;
     } else if (previous && previous.driving !== inCar) {
       offsetX += previous.x - pose.x;
@@ -34,14 +36,24 @@ export function createChaseCamera() {
     offsetZ = damp(offsetZ, 0, 9, frame);
     walkTransition = damp(walkTransition, 0, 11, frame);
 
-    const lateral = car?.dynamics?.lateralSpeed ?? 0;
+    const lateral = car?.physical?.lateralSpeed ?? car?.dynamics?.lateralSpeed ?? 0;
     const forward = car?.speed ?? 0;
     const speed = Math.hypot(lateral, forward);
-    const backing = car?.telemetry.gear === -1 ? MathUtils.smoothstep(-forward, 0.75, 3.2) : 0;
-    reverse = snap ? backing : damp(reverse, backing, 3.4, frame);
+    if (!car) {
+      reverseActive = false;
+      reverseDelay = reverse = 0;
+    } else {
+      const switching = reverseActive ? forward > -0.3 : car.telemetry.gear === -1 && forward < -1.15;
+      reverseDelay = switching ? reverseDelay + frame : 0;
+      if (reverseDelay >= (reverseActive ? 0.48 : 0.36)) {
+        reverseActive = !reverseActive;
+        reverseDelay = 0;
+      }
+      reverse = damp(reverse, reverseActive ? 1 : 0, 2.5, frame);
+    }
     const orbit = car ? angle(pose.cameraYaw - car.yaw) : 0;
     const center = 1 - MathUtils.smoothstep(Math.abs(orbit), 0.2, 1.15);
-    const drift = Math.atan2(lateral, Math.max(2.5, Math.abs(forward))) * (forward < 0 ? -1 : 1);
+    const drift = Math.atan2(lateral, Math.max(2.5, Math.abs(forward))) * (1 - 2 * reverse);
     const yawTarget = pose.cameraYaw + (inCar ? center * (reverse * Math.PI + drift * 0.45) : 0);
     const pitchTarget = pose.cameraPitch;
     const armTarget = pose.cameraDistance + (inCar ? 3 + Math.min(1.6, speed * 0.072) : 0);

@@ -335,10 +335,9 @@ test("three cold-start approaches land on the actual parked starter bonnet and i
   }
 });
 
-test("normal jumps reach the bonnet and roof of a moving traffic car and braking throws the rider clear", () => {
-  let leftBlocked = false;
+test("normal jumps reach the bonnet and roof of a moving traffic car and a route slowdown keeps its rider", () => {
   const track = Object.assign(Object.create(map) as StreetMap, {
-    walkingOpen: (x: number) => !leftBlocked || x > -1.05,
+    walkingOpen: () => true,
     elevation: () => 0,
   });
   let speedLimit = 5;
@@ -379,16 +378,11 @@ test("normal jumps reach the bonnet and roof of a moving traffic car and braking
   assert.equal(actor.vehicleRide?.deck, "roof");
   assert.ok(actor.vehicleRide!.height > 1.25);
   assert.ok(actor.x < 0, "the nearest shoulder is on the left");
-  leftBlocked = true;
+  const beforeBraking = traffic.states()[0].speed;
   speedLimit = 1;
-  tick(still);
-  assert.equal(actor.vehicleRide, undefined);
-  assert.equal(actor.dropping, true);
-  for (let frame = 0; frame < 60 && actor.jumpElapsed > 0; frame++) tick(still);
-  assert.equal(jumpHeight(actor), 0);
-  assert.equal(actor.dropping, undefined);
-  assert.ok(actor.x > 1.1, "the rider falls towards the clear shoulder");
-  assert.equal(trafficBodyTop(traffic.states()[0], 0, actor.x, actor.z, 0.28), 0);
+  for (let frame = 0; frame < 17; frame++) tick(still);
+  assert.ok(traffic.states()[0].speed < beforeBraking - 0.25);
+  assert.equal(actor.vehicleRide?.deck, "roof");
 });
 
 test("a ground-level jump cannot go through the side or windshield of a traffic car", () => {
@@ -428,16 +422,48 @@ test("a street jump stays outside a moving low-floor bus and below its roof", ()
   assert.ok(frame.active && frame.speed > 0 && frame.pose.z > 42);
 });
 
-test("traffic-car footing tolerates ordinary acceleration and breaks under speed, load or lateral slip", () => {
+test("traffic-car footing tolerates straight-line speed and gives way under hard acceleration, braking or turn", () => {
   const before = { x: 0, z: 0, yaw: 0, speed: 5, active: true };
   const next = { ...before, z: 5 * dt };
   assert.equal(unstableTrafficRide(before, { ...next, speed: before.speed + 1.8 * dt }, dt), false);
-  assert.equal(unstableTrafficRide(before, { ...next, speed: before.speed + 3.5 * dt }, dt), true);
-  assert.equal(unstableTrafficRide(before, { ...next, speed: before.speed - 4.2 * dt }, dt), true);
-  assert.equal(unstableTrafficRide(before, { ...next, x: 1.05 * dt }, dt), true);
-  assert.equal(unstableTrafficRide(before, { ...next, yaw: 0.012 }, dt), true);
-  const fast = { ...before, speed: 8.3 };
-  assert.equal(unstableTrafficRide(fast, { ...fast, z: fast.speed * dt }, dt), true);
+  assert.equal(unstableTrafficRide(before, { ...next, speed: before.speed + 6.4 * dt }, dt), true);
+  assert.equal(unstableTrafficRide(before, { ...next, speed: before.speed - 7.2 * dt }, dt), true);
+  assert.equal(unstableTrafficRide(before, { ...next, yaw: 0.012 }, dt), false);
+  assert.equal(unstableTrafficRide(before, { ...next, yaw: 0.032 }, dt), true);
+  const fast = { ...before, speed: 16 };
+  assert.equal(unstableTrafficRide(fast, { ...fast, z: fast.speed * dt }, dt), false);
+});
+
+test("a standing or squatting rider keeps bonnet support at steady road speed and carries it into a fall", () => {
+  let leftBlocked = false;
+  const track = Object.assign(Object.create(map) as StreetMap, { walkingOpen: (x: number) => !leftBlocked || x > -1.05, elevation: () => 0 });
+  for (const squatting of [false, true]) {
+    leftBlocked = false;
+    const riding = createTrafficRiding(track);
+    const actor = Object.assign(spawnWalker(track), { x: -0.2, z: 11.58, squatting });
+    const car = { x: 0, z: 10, yaw: 0, speed: 16, active: true };
+    assert.ok(riding.attachAmbient(actor, car, 0));
+    for (let frame = 0; frame < 120; frame++) {
+      car.z += car.speed * dt;
+      riding.update(actor, still, dt, [car], []);
+      assert.equal(actor.vehicleRide?.deck, "bonnet");
+      assert.ok(Math.abs(actor.z - car.z - 1.58) < 1e-5);
+    }
+    leftBlocked = true;
+    for (let frame = 0; frame < 16 && actor.vehicleRide; frame++) {
+      car.speed -= 8.8 * dt;
+      car.z += car.speed * dt;
+      riding.update(actor, still, dt, [car], []);
+    }
+    assert.equal(actor.vehicleRide, undefined);
+    assert.ok(riding.released()?.knockedOff && riding.released()!.z > 11);
+    for (let frame = 0; frame < 60 && actor.jumpElapsed > 0; frame++) {
+      car.z += car.speed * dt;
+      riding.update(actor, still, dt, [car], []);
+    }
+    assert.ok(actor.x > 1.1, "the rider falls towards the clear shoulder");
+    assert.equal(trafficBodyTop(car, 0, actor.x, actor.z, 0.28), 0);
+  }
 });
 
 test("the player rig plays captured gaits and grounds the mesh during walk and landing", async () => {

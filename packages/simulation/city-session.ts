@@ -149,8 +149,13 @@ export function createCitySession(
       const map = surfaceAt(save);
       const ground = map.elevation(save.x, save.z);
       if (save.flightBase !== undefined && Math.abs(save.flightBase - ground) > 5) return null;
-      const feet = walkerFeetHeight(save, ground);
-      if (!map.walkingOpen(save.x, save.z, deck ? deck.height : feet) || (ride.zone !== 'street' && save.jumpElapsed > 0) ||
+      const native = physics && map === surface && ride.zone === 'street' ? save.rigidWalker : undefined;
+      const upright = native ? 1 - 2 * (native.orientation.x ** 2 + native.orientation.z ** 2) : 1;
+      const feet = native ? native.y - 0.28 - 0.54 * (native.mode === 'standing' ? 1 : Math.abs(upright))
+        : walkerFeetHeight(save, ground);
+      const contactSkin = native && !deck ? 0.032 : 0;
+      if (!map.walkingOpen(save.x, save.z, deck ? deck.height : feet + contactSkin, 0.28 - contactSkin) ||
+          (ride.zone !== 'street' && save.jumpElapsed > 0) ||
           (ride.zone === 'street' && map === surface &&
           (!clearOfVehicles(save.x, save.z, 0.28, nextPassenger.busObstacles()) ||
             !deck && walkerMeetsCarBody(parked, -1, save.x, save.z, feet)))) return null;
@@ -351,28 +356,43 @@ export function createCitySession(
     if (bus?.occupied) passenger.driveBus(dt, input, obstacles);
 
     const oldX = actor.x, oldZ = actor.z;
+    if (!walking || !street) actor.squatting = false;
+    if (motion.squat && walking && street) {
+      const capsule = world.pedestrianFrame();
+      if (actor.vehicleRide || (capsule ? capsule.mode === 'standing' && capsule.grounded : actor.jumpElapsed === 0))
+        actor.squatting = !actor.squatting;
+    }
+    const crouched = actor.squatting === true;
     const nativePerson = walking && street && !actor.vehicleRide;
     if (nativePerson) {
       const priorFlight = actor.jumpElapsed;
-      advanceWalker(actor, motion, dt);
+      advanceWalker(actor, { ...motion, jump: false, sprint: !crouched && motion.sprint }, dt);
       const magnitude = Math.hypot(motion.side, motion.forward);
       const burst = Math.min(1, actor.sprintRemaining / SPRINT_TAPER), base = motion.run ? RUN_SPEED : WALK_SPEED;
-      const gain = magnitude < 0.025 ? 0 : (base + (SPRINT_SPEED - base) * burst) / Math.max(1, magnitude);
+      const speed = crouched ? 0 : base + (SPRINT_SPEED - base) * burst;
+      const gain = magnitude < 0.025 ? 0 : speed / Math.max(1, magnitude);
       const s = Math.sin(actor.cameraYaw), c = Math.cos(actor.cameraYaw);
       const vx = (s * motion.forward - c * motion.side) * gain, vz = (c * motion.forward + s * motion.side) * gain;
-      if (magnitude > 0.025) actor.yaw = Math.atan2(vx, vz);
-      const person = world.pedestrian(actor, { x: vx, y: 0, z: vz }, !!motion.jump, priorFlight);
-      if (motion.jump && person.grounded && person.body.linvel().y > 2) actor.flightBase = surface.elevation(actor.x, actor.z);
+      if (!crouched && magnitude > 0.025) actor.yaw = Math.atan2(vx, vz);
+      const person = world.pedestrian(actor, { x: vx, y: 0, z: vz }, !!motion.jump && !crouched, priorFlight);
+      if (motion.jump && !crouched && person.launched && priorFlight === 0)
+        actor.flightBase = surface.elevation(actor.x, actor.z);
     } else {
       removeStreetBody(actor);
       if (walking && street) {
         const onDeck = !!actor.vehicleRide;
-        riding.update(actor, motion, dt, traffic.trafficCars?.() ?? [], [...passenger.busObstacles(), ...obstacles], driving.frame());
+        riding.update(actor, crouched ? { ...motion, side: 0, forward: 0, jump: false, sprint: false } : motion, dt,
+          traffic.trafficCars?.() ?? [], [...passenger.busObstacles(), ...obstacles], driving.frame());
         if (onDeck && !actor.vehicleRide) {
+          actor.squatting = false;
+          const release = riding.released();
+          const vx = release?.x ?? actor.velocityX, vz = release?.z ?? actor.velocityZ;
+          const roll = release?.knockedOff ? 2.1 / Math.max(1, Math.hypot(vx, vz)) : 0;
           const y = walkerFeetHeight(actor, surface.elevation(actor.x, actor.z)) + 0.82;
           actor.rigidWalker = { y, orientation: { x: 0, y: Math.sin(actor.yaw / 2), z: 0, w: Math.cos(actor.yaw / 2) },
-            velocity: { x: actor.velocityX, y: motion.jump ? Math.sqrt(2 * 9.81 * 1.06) : 0, z: actor.velocityZ },
-            angularVelocity: { x: 0, y: 0, z: 0 }, mode: 'standing', steering: 0, age: 0 };
+            velocity: { x: vx, y: motion.jump && !crouched ? Math.sqrt(2 * 9.81 * 1.06) : 0, z: vz },
+            angularVelocity: { x: vz * roll, y: 0, z: -vx * roll }, mode: release?.knockedOff ? 'falling' : 'standing',
+            steering: 0, age: 0 };
         }
       } else if (walking) step(actor, motion, surfaceAt(actor), dt);
       else {
@@ -396,17 +416,25 @@ export function createCitySession(
           rigidWalker: { y: p.position.y, orientation: p.rotation, velocity: p.velocity, angularVelocity: p.angularVelocity,
             steering: 0, mode: p.mode, age: Math.min(120, p.age) } });
         const starterFrame = driving.frame();
-        const deck = actor.jumpElapsed > 0 && p.mode === 'standing' && p.velocity.y < 0.4 &&
-          !starterFrame.occupied && driven && driven.upright > 0.9 && starterDeck(starterFrame, actor.x, actor.z);
-        if (deck && world.pedestrianSupportedBy(starterId)) {
-          riding.restoreStarter(actor, starterFrame);
+        if (p.airborne && p.mode === 'standing' && p.velocity.y < 0.42) {
+          if (!starterFrame.occupied && driven && driven.upright > 0.9 && starterDeck(starterFrame, actor.x, actor.z) &&
+              world.pedestrianSupportedBy(starterId)) riding.restoreStarter(actor, starterFrame);
+          if (!actor.vehicleRide) {
+            for (const [index, frame] of (traffic.trafficCars?.() ?? []).entries()) {
+              const body = frame.physical;
+              if (frame.active && body && body.upright > 0.9 && Math.hypot(frame.x - actor.x, frame.z - actor.z) < 3 &&
+                  world.pedestrianSupportedBy(body.id) && riding.attachAmbient(actor, frame, index)) break;
+            }
+          }
           if (actor.vehicleRide) removeStreetBody(actor);
         }
-        if (p.grounded) clearFlight(actor);
-        else if (p.mode === 'standing' && !actor.vehicleRide) actor.jumpElapsed = Math.max(dt, actor.jumpElapsed);
+        if (!p.airborne || actor.vehicleRide) clearFlight(actor);
+        else actor.jumpElapsed = Math.max(dt, actor.jumpElapsed);
         pedestrianImpact = p.contactImpulse / pedestrianMass;
+        if (p.mode !== 'standing') actor.squatting = false;
         pedestrianFall = p.mode === 'standing' ? undefined : { direction: Math.atan2(p.velocity.x, p.velocity.z),
-          age: p.age, speed: Math.min(18, Math.hypot(p.velocity.x, p.velocity.z) + 3) };
+          age: p.age, speed: Math.min(18, Math.hypot(p.velocity.x, p.velocity.z) + 3), bodyDriven: true,
+          ...(p.mode === 'rising' ? { recovering: true as const } : {}) };
       }
     } else if (controlled.occupied) {
       const live = passenger.busFrame()?.occupied ? passenger.busFrame()! : driving.frame();

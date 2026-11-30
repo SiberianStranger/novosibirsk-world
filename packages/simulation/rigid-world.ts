@@ -3,6 +3,7 @@ import { clamp, starterCar } from './car-physics';
 import { sedan } from './car-ground';
 import { urbanBus } from './bus-driving';
 import type { DriveInput } from './driving';
+import { starterShell } from './traffic-car-body';
 
 export const rigidStep = 1 / 120;
 const gravity = 9.81;
@@ -25,8 +26,16 @@ export function rotate(q: Quaternion, v: Vector3): Vector3 {
 const course = (yaw: number) => ({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) });
 const magnitude = ({ x, y, z }: Vector3) => Math.hypot(x, y, z);
 const dot = (a: Vector3, b: Vector3) => a.x * b.x + a.y * b.y + a.z * b.z;
+const cross = (a: Vector3, b: Vector3): Vector3 => ({ x: a.y * b.z - a.z * b.y,
+  y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+const subtract = (a: Vector3, b: Vector3): Vector3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+const scale = (v: Vector3, k: number): Vector3 => ({ x: v.x * k, y: v.y * k, z: v.z * k });
 const forward = { x: 0, y: 0, z: 1 };
 const up = { x: 0, y: 1, z: 0 };
+const down = { x: 0, y: -1, z: 0 };
+const stopped = { x: 0, y: 0, z: 0 };
+const finite = (value: number | null | undefined, fallback: number) =>
+  typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 
 type VehicleProfile = {
   mass: number; width: number; length: number; height: number; centerHeight: number;
@@ -54,11 +63,14 @@ export const rigidBus: VehicleProfile = {
 export type RigidVehicle = {
   id: string; body: RigidBody; profile: VehicleProfile; input: DriveInput;
   controller: DynamicRayCastVehicleController; steering: number; rotation: Quaternion;
+  suspensionSolved: boolean; wheelRoll: number[];
   wheelMounts: Vector3[]; impactImpulse: number; contactImpulse: number; propulsion?: number; route?: Route;
 };
 export type RigidPedestrian = {
   id: string; body: RigidBody; mode: 'standing' | 'falling' | 'rising';
   age: number; quiet: number; target: Vector3; yaw: number; impactImpulse: number; contactImpulse: number; grounded: boolean;
+  airborne: boolean; launched: boolean; unsupported: number; stepTime: number; stepY: number;
+  heading: number; before: Vector3;
 };
 type Route = { points: readonly { x: number; z: number }[]; speed: number; next: number };
 export const pedestrianHalfHeight = 0.82;
@@ -130,7 +142,7 @@ export class RigidWorld {
     const wheelMounts = [profile.wheelbase / 2, -profile.wheelbase / 2]
       .flatMap(z => [profile.track / 2, -profile.track / 2].map(x => ({ x, y: mountY, z })));
     const car: RigidVehicle = { id, body, controller, profile, steering: 0, rotation, wheelMounts, impactImpulse: 0,
-      contactImpulse: 0, input: { ...zeroDrive } };
+      contactImpulse: 0, input: { ...zeroDrive }, suspensionSolved: false, wheelRoll: [0, 0, 0, 0] };
     this.vehicles.push(car);
     // The sill and bumpers leave open wheel arches below the continuous upper band.
     const lower = profile.driveFront ? 0.36 : 0.32;
@@ -142,10 +154,23 @@ export class RigidWorld {
       this.dynamicCollider(Rapier.ColliderDesc.cuboid(wide / 2, (top - bottom) / 2, (finish - start) / 2)
         .setTranslation(0, (bottom + top) / 2 - centerHeight, (start + finish) / 2), car);
     };
-    shellBox(width, archTop, belt, -end, end);
-    shellBox(width * 0.76, lower, archTop, -end, end);
-    for (const [start, finish] of [[-end, -profile.wheelbase / 2 - arch], [-profile.wheelbase / 2 + arch,
-      profile.wheelbase / 2 - arch], [profile.wheelbase / 2 + arch, end]]) shellBox(width, lower, archTop, start, finish);
+    const sillEnd = profile.driveFront ? profile.wheelbase / 2 + arch : end;
+    shellBox(width, archTop, belt, -sillEnd, sillEnd);
+    shellBox(width * 0.76, lower, archTop, -sillEnd, sillEnd);
+    for (const [start, finish] of [[-sillEnd, -profile.wheelbase / 2 - arch], [-profile.wheelbase / 2 + arch,
+      profile.wheelbase / 2 - arch], [profile.wheelbase / 2 + arch, sillEnd]]) shellBox(width, lower, archTop, start, finish);
+    if (profile.driveFront) {
+      // The overhangs follow the drawn bonnet and trunk slopes, including the lowered nose.
+      for (const direction of [-1, 1]) {
+        const edge = sillEnd * direction;
+        const profileEnd = starterShell.filter(([z]) => z * direction >= sillEnd);
+        const outline = [[edge, lower], [edge, belt], ...profileEnd];
+        const vertices = Float32Array.from(outline.flatMap(([z, y]) => [-width / 2, width / 2]
+          .flatMap(x => [x, y - centerHeight, z])));
+        const hull = Rapier.ColliderDesc.convexHull(vertices);
+        if (hull) this.dynamicCollider(hull, car);
+      }
+    }
     this.dynamicCollider(Rapier.ColliderDesc.cuboid(width * (profile.driveFront ? 0.40 : 0.49),
       (height - belt) / 2, length * (profile.driveFront ? 0.28 : 0.49))
       .setTranslation(0, (belt + height) / 2 - centerHeight, profile.driveFront ? -0.10 : 0), car);
@@ -158,6 +183,7 @@ export class RigidWorld {
       controller.setWheelMaxSuspensionForce(index, mass * gravity * 1.05);
       controller.setWheelSideFrictionStiffness(index, 1.0);
     });
+    body.recomputeMassPropertiesFromColliders();
     return car;
   }
 
@@ -165,14 +191,24 @@ export class RigidWorld {
     const body = this.world.createRigidBody(Rapier.RigidBodyDesc.dynamic()
       .setTranslation(pose.x, pose.y + pedestrianHalfHeight, pose.z).setRotation(course(pose.yaw))
       .setAdditionalMassProperties(pedestrianMass, { x: 0, y: 0, z: 0 }, { x: 19, y: 3.1, z: 19 }, identity)
-      .setCcdEnabled(true).setLinearDamping(0.12).setAngularDamping(0.2));
+      .lockRotations().setCcdEnabled(true).setLinearDamping(0.12).setAngularDamping(0.2));
     const pedestrian: RigidPedestrian = { id, body, mode: 'standing', age: 0, quiet: 0, grounded: false,
-      impactImpulse: 0, contactImpulse: 0, target: { x: 0, y: 0, z: 0 }, yaw: pose.yaw };
+      impactImpulse: 0, contactImpulse: 0, target: stopped, yaw: pose.yaw, heading: pose.yaw, airborne: false,
+      launched: false, unsupported: 0, stepTime: 0, stepY: 0, before: stopped };
     this.dynamicCollider(Rapier.ColliderDesc.capsule(pedestrianHalfHeight - 0.28, 0.28), pedestrian);
     // A portable save can receive its first jump before the integration pipeline has run.
     body.recomputeMassPropertiesFromColliders();
     this.pedestrians.push(pedestrian);
     return pedestrian;
+  }
+
+  jumpPedestrian(p: RigidPedestrian, apex: number) {
+    if (p.mode !== 'standing' || !p.grounded || p.launched) return false;
+    p.grounded = false;
+    p.launched = p.airborne = true;
+    p.stepTime = 0;
+    p.body.applyImpulse({ x: 0, y: p.body.mass() * Math.sqrt(2 * gravity * apex), z: 0 }, true);
+    return true;
   }
 
   remove(actor: Movable) {
@@ -210,7 +246,8 @@ export class RigidWorld {
     const { body, controller, profile } = car;
     car.rotation = body.rotation();
     if (car.route) this.guide(car, car.route);
-    const { throttle, steer, brake, handbrake = 0 } = car.input;
+    const throttle = finite(car.input.throttle, 0), steer = finite(car.input.steer, 0);
+    const brake = finite(car.input.brake, 0), handbrake = finite(car.input.handbrake, 0);
     if (body.isSleeping()) {
       // The native controller applies suspension impulses with wake_up=false.
       // Skip them until motion resumes so an idle car cannot bank hidden velocity.
@@ -228,8 +265,8 @@ export class RigidWorld {
     const opposing = throttle * speed < -0.15;
     const pedal = Math.max(clamp(brake, 0, 1), opposing ? 0.62 : 0);
     const limiter = throttle < 0 ? profile.reverseLimit : profile.forwardLimit;
-    const engineForce = !pedal ? (car.propulsion ?? clamp(throttle, -1, 1) *
-      Math.min(profile.driveForce, profile.power / Math.max(2, Math.abs(speed)))) *
+    const requested = clamp(throttle, -1, 1) * Math.min(profile.driveForce, profile.power / Math.max(2, Math.abs(speed)));
+    const engineForce = !pedal ? finite(car.propulsion, requested) *
       clamp((limiter - Math.abs(speed)) / 1.2, 0, 1) : 0;
     const coasting = Math.abs(speed) < 0.2 ? 0 : Math.min(profile.mass * 0.20, Math.abs(speed) * profile.mass / rigidStep);
     for (let index = 0; index < car.wheelMounts.length; index++) {
@@ -244,65 +281,118 @@ export class RigidWorld {
       controller.setWheelFrictionSlip(index, grip * (front ? 1 : 1 - 0.68 * handbrake));
     }
     controller.updateVehicle(rigidStep, Rapier.QueryFilterFlags.EXCLUDE_DYNAMIC);
+    car.suspensionSolved = true;
+    for (let i = 0; i < car.wheelRoll.length; i++) car.wheelRoll[i] = finite(controller.wheelRotation(i), car.wheelRoll[i]);
   }
 
-  private balance(p: RigidPedestrian) {
+  private floor(position: Vector3, reach = 1.42) {
+    const hit = this.world.castRayAndGetNormal(new Rapier.Ray(position, down), reach, true,
+      Rapier.QueryFilterFlags.EXCLUDE_DYNAMIC);
+    return hit && hit.normal.y > 0.60 ? hit : undefined;
+  }
+
+  private upright(p: RigidPedestrian) {
+    p.body.setAngvel(stopped, true);
+    p.body.setRotation(course(p.yaw), true);
+    p.body.lockRotations(true, true);
+    p.heading = p.yaw;
+    p.mode = 'standing';
+    p.age = 0;
+  }
+
+  private recover(p: RigidPedestrian) {
     const { body } = p;
     const velocity = body.linvel(), spin = body.angvel(), position = body.translation();
     const upright = rotate(body.rotation(), up);
-    const ground = this.world.castRay(new Rapier.Ray(position, { x: 0, y: -1, z: 0 }), 1.35, true,
-      Rapier.QueryFilterFlags.EXCLUDE_DYNAMIC);
-    p.grounded = Boolean(ground && ground.timeOfImpact <= pedestrianHalfHeight + 0.13 && upright.y > 0.75 && Math.abs(velocity.y) < 0.6);
-    p.age += rigidStep;
+    const floor = this.floor(position);
+    const restingDepth = 0.28 + Math.abs(upright.y) * (pedestrianHalfHeight - 0.28);
+    const close = floor && floor.timeOfImpact < restingDepth + 0.10;
+    if (magnitude(spin) > 8) body.setAngvel(scale(spin, 8 / magnitude(spin)), true);
     if (p.mode === 'falling') {
-      p.quiet = ground && magnitude(velocity) < 0.55 && magnitude(spin) < 1 ? p.quiet + rigidStep : 0;
-      if (p.age > 0.65 && p.quiet > 0.32) {
+      if (close && (p.age > 0.68 || p.age > 0.24 && upright.y < 0.84)) {
+        body.setAngvel(scale(body.angvel(), Math.exp(-7 * rigidStep)), true);
+        body.applyImpulse({ x: -velocity.x * pedestrianMass * rigidStep * 6, y: 0,
+          z: -velocity.z * pedestrianMass * rigidStep * 6 }, true);
+      }
+      p.quiet = close && magnitude(velocity) < 0.72 && magnitude(spin) < 1.2 ? p.quiet + rigidStep : 0;
+      if (close && p.age > 0.62 && (p.quiet > 0.18 || p.age > 1.9)) {
         p.mode = 'rising';
         p.age = 0;
       } else return;
     }
-    const recover = p.mode === 'rising';
-    const tiltX = upright.y < -0.98 ? 1 : -upright.z;
-    const torqueLimit = recover ? 270 : ground ? 1850 : 160;
-    const spring = recover ? 640 : 3200, damping = recover ? 124 : 275;
-    const heading = rotate(body.rotation(), forward);
-    const yaw = p.yaw - Math.atan2(heading.x, heading.z);
-    body.applyTorqueImpulse({
-      x: rigidStep * clamp(tiltX * spring - spin.x * damping, -torqueLimit, torqueLimit),
-      y: rigidStep * clamp(Math.atan2(Math.sin(yaw), Math.cos(yaw)) * 35 - spin.y * 15, -32, 32),
-      z: rigidStep * clamp(upright.x * spring - spin.z * damping, -torqueLimit, torqueLimit),
-    }, true);
-    if (!ground) return;
+    if (!floor) return;
+    const yError = pedestrianHalfHeight + 0.008 - floor.timeOfImpact;
+    const lift = clamp(gravity + yError * 56 - velocity.y * 12, 0, 32);
+    body.applyImpulse({ x: -velocity.x * pedestrianMass * rigidStep * 7,
+      y: pedestrianMass * rigidStep * lift, z: -velocity.z * pedestrianMass * rigidStep * 7 }, true);
+    const tilt = upright.y < -0.98 ? 1 : -upright.z;
+    body.applyTorqueImpulse({ x: rigidStep * clamp(tilt * 820 - spin.x * 147, -310, 310),
+      y: -rigidStep * spin.y * 22, z: rigidStep * clamp(upright.x * 820 - spin.z * 147, -310, 310) }, true);
+    if (upright.y > 0.985 && Math.abs(yError) < 0.07 && Math.abs(velocity.y) < 0.55) this.upright(p);
+    else if (p.age > 1.4 && Math.abs(yError) < 0.025) {
+      // Near a wall the last few degrees can stall. Check the vertical capsule has clearance.
+      let clear = true;
+      this.world.intersectionsWithShape({ ...position, y: position.y + yError + 0.02 }, identity,
+        new Rapier.Capsule(pedestrianHalfHeight - 0.28, 0.28), () => { clear = false; return false; },
+        undefined, undefined, undefined, body);
+      if (clear) this.upright(p);
+    }
+  }
+
+  private balance(p: RigidPedestrian) {
+    p.age += rigidStep;
+    if (p.mode !== 'standing') { this.recover(p); return; }
+    const { body } = p;
+    const velocity = body.linvel(), position = body.translation();
+    if (Math.abs(p.yaw - p.heading) > 1e-4) {
+      body.setRotation(course(p.yaw), false);
+      p.heading = p.yaw;
+    }
     const pace = Math.hypot(p.target.x, p.target.z);
-    if (!recover && p.grounded && pace > 0.1) {
-      const reach = 0.36 / pace, probeHeight = 0.26;
-      const ahead = this.world.castRay(new Rapier.Ray({ x: position.x + p.target.x * reach,
-        y: position.y + probeHeight, z: position.z + p.target.z * reach }, { x: 0, y: -1, z: 0 }),
-        pedestrianHalfHeight + probeHeight + 0.23, true, Rapier.QueryFilterFlags.EXCLUDE_DYNAMIC);
-      const rise = ahead ? ground.timeOfImpact + probeHeight - ahead.timeOfImpact : 0;
+    p.stepTime = Math.max(0, p.stepTime - rigidStep);
+    const floor = this.floor(position);
+    if (p.grounded && !p.launched && !p.stepTime && pace > 0.1 && floor) {
+      const reach = 0.38 / pace, probeHeight = 0.26;
+      const ahead = this.floor({ x: position.x + p.target.x * reach,
+        y: position.y + probeHeight, z: position.z + p.target.z * reach });
+      const rise = ahead ? floor.timeOfImpact + probeHeight - ahead.timeOfImpact : 0;
       if (rise > 0.055 && rise < 0.25) {
-        // A walking step raises the body over a low riser without moving its position directly.
-        const stepVelocity = Math.sqrt(2 * gravity * (rise + 0.035));
-        body.applyImpulse({ x: 0, y: pedestrianMass * Math.max(0, stepVelocity - velocity.y), z: 0 }, true);
+        p.stepY = position.y - floor.timeOfImpact + rise + pedestrianHalfHeight + 0.014;
+        p.stepTime = 0.30;
       }
     }
-    const lift = recover ? clamp(gravity + (pedestrianHalfHeight - ground.timeOfImpact) * 25 - velocity.y * 7, 0, 18) : 0;
-    const advance = recover ? 0 : 17;
+    const stepVelocity = clamp((p.stepY - position.y) * 16, -0.38, 1.82);
+    const lift = p.stepTime > 0 ? clamp(gravity + (stepVelocity - velocity.y) * 54, -18, 80) : 0;
+    const advance = p.grounded || p.stepTime > 0 ? 17 : 3.6;
     const supportDrive = p.grounded && pace > 0.1 ? 3.4 / pace : 0;
     const accelerateX = (p.target.x - velocity.x) * 40 + p.target.x * supportDrive;
     const accelerateZ = (p.target.z - velocity.z) * 40 + p.target.z * supportDrive;
     body.applyImpulse({ x: rigidStep * pedestrianMass * clamp(accelerateX, -advance, advance),
       y: rigidStep * pedestrianMass * lift,
       z: rigidStep * pedestrianMass * clamp(accelerateZ, -advance, advance) }, true);
-    if (recover && upright.y > 0.987 && Math.abs(pedestrianHalfHeight - ground.timeOfImpact) < 0.08 && Math.abs(velocity.y) < 0.45) {
-      p.mode = 'standing';
-      p.age = 0;
+  }
+
+  private updateSupport(p: RigidPedestrian) {
+    if (p.mode !== 'standing') { p.grounded = p.airborne = p.launched = false; return; }
+    const position = p.body.translation(), velocity = p.body.linvel();
+    const floor = this.floor(position);
+    const clearance = (floor?.timeOfImpact ?? Infinity) - pedestrianHalfHeight;
+    p.grounded = clearance < (p.grounded ? 0.085 : 0.05) && Math.abs(velocity.y) < 0.65;
+    if (p.grounded) {
+      p.unsupported = 0;
+      p.airborne = p.launched = false;
+    } else {
+      p.unsupported += rigidStep;
+      p.airborne = p.launched || (!p.stepTime && p.unsupported > 0.12 && clearance > 0.17 && velocity.y < -0.44);
     }
   }
 
   private solve() {
     for (const vehicle of this.vehicles) this.drive(vehicle);
-    for (const pedestrian of this.pedestrians) this.balance(pedestrian);
+    for (const pedestrian of this.pedestrians) {
+      this.balance(pedestrian);
+      pedestrian.before = pedestrian.body.linvel();
+    }
     this.world.step(this.contacts);
     this.ticks++;
     this.contacts.drainContactForceEvents(event => {
@@ -316,13 +406,28 @@ export class RigidWorld {
         if (!('mode' in actor) || actor.mode === 'falling' || impulse <= 44) continue;
         const other = actor === a ? b : a;
         if (!other || !('profile' in other)) continue;
-        const speed = magnitude(other.body.linvel()), swing = magnitude(other.body.angvel()) * other.profile.length / 2;
-        if (Math.max(speed, swing) < 1.1) continue;
+        const capsule = actor.body.collider(0), otherCollider = this.world.getCollider(actor === a ? event.collider2() : event.collider1());
+        let point: Vector3 | undefined;
+        this.world.contactPair(capsule, otherCollider, contact => {
+          point ??= contact.numSolverContacts() ? contact.solverContactPoint(0) ?? undefined : undefined;
+        });
+        const center = actor.body.translation();
+        point ??= { ...center, y: center.y - 0.22 };
+        if (magnitude(other.body.velocityAtPoint(point)) < 1.1) continue;
+        const received = scale(subtract(actor.body.linvel(), actor.before), pedestrianMass);
+        const contactTorque = cross(subtract(point, center), received);
+        // A struck standing capsule also pivots over its supported foot during the first impact.
+        const footTorque = actor.grounded ? cross({ x: 0, y: -0.42, z: 0 }, scale(received, -0.36)) : stopped;
+        const torque = { x: contactTorque.x + footTorque.x, y: contactTorque.y, z: contactTorque.z + footTorque.z };
+        actor.body.lockRotations(false, true);
+        actor.body.applyTorqueImpulse(scale(torque, Math.min(1, 116 / (magnitude(torque) || 1))), true);
         actor.mode = 'falling';
         actor.age = actor.quiet = 0;
+        actor.stepTime = 0;
       }
     });
     for (const p of this.pedestrians) {
+      this.updateSupport(p);
       if (p.mode !== 'standing' || !p.grounded || p.target.x || p.target.z || p.contactImpulse > 22) continue;
       const speed = p.body.linvel();
       if (Math.hypot(speed.x, speed.z) < 0.12) p.body.setLinvel({ x: 0, y: speed.y, z: 0 }, false);
@@ -356,9 +461,11 @@ export function rigidVehicleFrame(car: RigidVehicle) {
   const { controller, profile } = car;
   return { ...rigidPose(car.body), brake: car.input.brake,
     wheels: car.wheelMounts.map((mount, i) => ({
-      x: mount.x, z: mount.z, y: mount.y - (controller.wheelSuspensionLength(i) ?? profile.suspension),
-      steering: controller.wheelSteering(i) ?? 0, roll: controller.wheelRotation(i) ?? 0,
-      planted: controller.wheelIsInContact(i), load: controller.wheelSuspensionForce(i) ?? 0,
+      x: mount.x, z: mount.z,
+      y: mount.y - clamp(car.suspensionSolved ? finite(controller.wheelSuspensionLength(i), profile.suspension) : profile.suspension,
+        Math.max(0.035, profile.suspension - 0.27), profile.suspension + 0.27),
+      steering: finite(controller.wheelSteering(i), 0), roll: car.wheelRoll[i],
+      planted: car.suspensionSolved && controller.wheelIsInContact(i), load: finite(controller.wheelSuspensionForce(i), 0),
     })) };
 }
 

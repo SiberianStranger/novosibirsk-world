@@ -2,7 +2,7 @@ name: City Rapier integration
 
 on:
   push:
-    branches: [verify/city-rapier]
+    branches: [verify/city-rapier, fix/0.5.2-native-physics]
 
 permissions:
   contents: read
@@ -51,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [p3, metro]
+        scenario: [p2, p3, metro]
     steps:
       - uses: actions/checkout@v6
         with:

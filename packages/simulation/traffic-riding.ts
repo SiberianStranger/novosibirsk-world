@@ -1,12 +1,27 @@
 import type { StreetMap } from '../world/area';
 import type { DrivePoint, DrivingFrame, DrivingObstacle } from './driving';
+import type { RigidCheckpoint } from './rigid-checkpoint';
 import { sedan } from './car-ground';
-import { fromTrafficLocal, rideBodyTop, rideDeck, starterDeck, toTrafficLocal, trafficBodyScale, trafficShellHalfWidth,
+import { fromTrafficLocal, rideBodyTop, rideDeck, starterDeck, toTrafficLocal, trafficBodyScale, trafficDeck, trafficShellHalfWidth,
   type RideCarFrame, type TrafficCarFrame, type VehicleDeck } from './traffic-car-body';
 import { advanceWalker, angle, clearFlight, JUMP_DURATION, jumpLimit, SPRINT_SPEED, step, walkerFeetHeight, WALK_SPEED, type Motion, type Walker } from './walk';
 
-export const TRAFFIC_RIDE_SPEED = 8.2;
 const radius = 0.28;
+const standingGrip = 5.1;
+const squatGrip = 6.4;
+
+function carrierVelocity(frame: TrafficCarFrame & { rigid?: RigidCheckpoint }, point: DrivePoint = frame, height = 0, yawRate = 0): DrivePoint {
+  const dx = point.x - frame.x, dz = point.z - frame.z;
+  if (frame.physical) {
+    const { velocity, spin, position } = frame.physical, dy = height - position.y;
+    return { x: velocity.x + spin.y * dz - spin.z * dy, z: velocity.z + spin.x * dy - spin.y * dx };
+  }
+  if (frame.rigid) {
+    const { velocity, angularVelocity: spin, y } = frame.rigid, dy = height - y;
+    return { x: velocity.x + spin.y * dz - spin.z * dy, z: velocity.z + spin.x * dy - spin.y * dx };
+  }
+  return { x: frame.speed * Math.sin(frame.yaw) + yawRate * dz, z: frame.speed * Math.cos(frame.yaw) - yawRate * dx };
+}
 
 export function walkerMeetsCarBody(frame: RideCarFrame, index: number, x: number, z: number, feet: number, clearance = radius) {
   const top = rideBodyTop(frame, index, x, z, clearance);
@@ -20,15 +35,13 @@ export function walkerMeetsCarBody(frame: RideCarFrame, index: number, x: number
 }
 
 export function unstableTrafficRide(previous: TrafficCarFrame, frame: TrafficCarFrame, dt: number) {
-  const dx = frame.x - previous.x, dz = frame.z - previous.z;
-  const lateral = Math.abs((dx * Math.cos(frame.yaw) - dz * Math.sin(frame.yaw)) / dt);
-  const turning = Math.abs(angle(frame.yaw - previous.yaw)) * frame.speed / dt;
-  return frame.speed > TRAFFIC_RIDE_SPEED || Math.abs(frame.speed - previous.speed) / dt > 3.25 ||
-    turning > 2.75 || lateral > 0.9;
+  const before = carrierVelocity(previous), after = carrierVelocity(frame);
+  return Math.hypot(after.x - before.x, after.z - before.z) > standingGrip * dt;
 }
 
 export function createTrafficRiding(map: StreetMap) {
-  let contact: { index: number; x: number; z: number; frame: RideCarFrame; unstable: boolean } | undefined;
+  let contact: { index: number; x: number; z: number; frame: RideCarFrame; velocity: DrivePoint; unstableFor: number } | undefined;
+  let release: (DrivePoint & { knockedOff: boolean }) | undefined;
   let departing: number | undefined;
   let lastClear: DrivePoint | undefined;
 
@@ -57,7 +70,7 @@ export function createTrafficRiding(map: StreetMap) {
   function attach(p: Walker, frame: RideCarFrame, index: number, deck: { deck: VehicleDeck; height: number }) {
     clearFlight(p);
     p.velocityX = p.velocityZ = 0;
-    contact = { index, ...toTrafficLocal(frame, p.x, p.z), frame: { ...frame }, unstable: false };
+    contact = { index, ...toTrafficLocal(frame, p.x, p.z), frame: { ...frame }, velocity: carrierVelocity(frame, p, deck.height), unstableFor: 0 };
     p.vehicleRide = { index, ...deck, ...('telemetry' in frame ? { vehicleId: frame.vehicleId } : {}) };
     departing = undefined;
   }
@@ -67,7 +80,15 @@ export function createTrafficRiding(map: StreetMap) {
     if (deck) attach(p, { ...frame, active: true }, -1, deck);
   }
 
-  function setVelocity(p: Walker, vx: number, vz: number) {
+  function attachAmbient(p: Walker, frame: TrafficCarFrame, index: number) {
+    const deck = trafficDeck(frame, index, p.x, p.z);
+    if (!deck) return false;
+    attach(p, frame, index, deck);
+    return true;
+  }
+
+  function setVelocity(p: Walker, vx: number, vz: number, knockedOff = false) {
+    release = { x: vx, z: vz, knockedOff };
     const limit = Math.min(1, SPRINT_SPEED / (Math.hypot(vx, vz) || 1));
     p.velocityX = vx * limit;
     p.velocityZ = vz * limit;
@@ -87,6 +108,7 @@ export function createTrafficRiding(map: StreetMap) {
   }
 
   function update(p: Walker, input: Motion, dt: number, ambient: readonly TrafficCarFrame[], obstacles: readonly DrivingObstacle[], starter?: DrivingFrame) {
+    release = undefined;
     const frames: readonly RideCarFrame[] = starter && !starter.occupied && Math.hypot(starter.x - p.x, starter.z - p.z) < 6
       ? [...ambient, { ...starter, active: true }] : ambient;
     const fixed = obstacles.filter(body => body.trafficIndex === undefined || !ambient[body.trafficIndex]?.active);
@@ -102,34 +124,42 @@ export function createTrafficRiding(map: StreetMap) {
       const frame = frames[index];
       const height = p.vehicleRide.height;
       const next = frame?.active ? fromTrafficLocal(frame, x, z) : undefined;
-      const close = next && Math.hypot(next.x - p.x, next.z - p.z) <= 2 * TRAFFIC_RIDE_SPEED * dt + 0.08;
+      const close = next && Math.hypot(next.x - p.x, next.z - p.z) <= Math.max(1.4, 2 * Math.abs(frame.speed) * dt + 0.3);
       if (!next || !close || !sweep(p, next, (px, pz) => clearAtGrade(px, pz, index))) {
+        const carried = contact.velocity;
         beginFlight(p, height, true);
-        setVelocity(p, 0, 0);
+        setVelocity(p, carried.x, carried.z, true);
       } else {
         const yawChange = angle(frame.yaw - previous.yaw);
-        const ddx = frame.x - previous.x, ddz = frame.z - previous.z;
-        contact.unstable ||= unstableTrafficRide(previous, frame, dt);
+        const deck = rideDeck(frame, index, next.x, next.z);
+        const deckHeight = deck?.height ?? height;
+        const carried = carrierVelocity(frame, next, deckHeight, yawChange / dt);
+        const acceleration = Math.hypot(carried.x - contact.velocity.x, carried.z - contact.velocity.z) / dt;
+        const grip = p.squatting ? squatGrip : standingGrip;
+        contact.unstableFor = acceleration > grip ? contact.unstableFor + dt : Math.max(0, contact.unstableFor - 3 * dt);
+        const sliding = acceleration > grip * 1.85 || contact.unstableFor > 0.10 ||
+          (frame.physical?.upright ?? 1) < 0.84;
         Object.assign(p, next);
         p.yaw = angle(p.yaw + yawChange);
-        const deckHeight = rideDeck(frame, index, p.x, p.z)!.height;
         p.vehicleRide.index = index;
         p.vehicleRide.height = deckHeight;
         contact.frame = { ...frame };
+        contact.velocity = carried;
         if (input.jump) {
           beginFlight(p, deckHeight, false);
           const direction = Math.hypot(input.forward, input.side);
           const impulse = direction > 0.025 ? WALK_SPEED / Math.max(1, direction) : 0;
           const sin = Math.sin(p.cameraYaw), cos = Math.cos(p.cameraYaw);
-          setVelocity(p, ddx / dt + (sin * input.forward - cos * input.side) * impulse,
-            ddz / dt + (cos * input.forward + sin * input.side) * impulse);
+          setVelocity(p, carried.x + (sin * input.forward - cos * input.side) * impulse,
+            carried.z + (cos * input.forward + sin * input.side) * impulse);
         } else {
-          const dropTime = jumpLimit(deckHeight - ground(p.x, p.z), true);
-          const drop = contact.unstable && sideExit(p, frame, index, Math.min(frame.speed, 4) * dropTime,
+          const dropTime = Math.max(0.18, jumpLimit(deckHeight - ground(p.x, p.z), true));
+          const drop = sliding && sideExit(p, frame, index, 0,
             (px, pz) => clearAtGrade(px, pz, index));
           if (drop) {
             beginFlight(p, deckHeight, true);
-            setVelocity(p, (drop.x - p.x) / dropTime * 1.12, (drop.z - p.z) / dropTime * 1.12);
+            setVelocity(p, carried.x + (drop.x - p.x) / dropTime * 1.12,
+              carried.z + (drop.z - p.z) / dropTime * 1.12, true);
           } else {
             advanceWalker(p, { ...input, jump: false }, dt);
             return 0;
@@ -145,7 +175,9 @@ export function createTrafficRiding(map: StreetMap) {
     if (clearAtGrade(p.x, p.z)) lastClear = { x: p.x, z: p.z };
     function landingOn(frame: RideCarFrame, index: number, x: number, z: number) {
       const deck = rideDeck(frame, index, x, z);
-      if (!deck || willDrop || !wasAirborne || frame.speed > TRAFFIC_RIDE_SPEED) return null;
+      if (!deck || willDrop || !wasAirborne) return null;
+      const carried = carrierVelocity(frame, { x, z }, deck.height);
+      if (Math.hypot(p.velocityX - carried.x, p.velocityZ - carried.z) > 7.8) return null;
       const feet = walkerFeetHeight(p, ground(x, z));
       const top = rideBodyTop(frame, index, x, z, radius * 0.62) ?? deck.height;
       // The capsule reaches the higher side of the sloped plate first. Settle
@@ -206,5 +238,6 @@ export function createTrafficRiding(map: StreetMap) {
     return speed;
   }
 
-  return { update, restoreStarter, reset() { contact = departing = lastClear = undefined; } };
+  return { update, restoreStarter, attachAmbient, released: () => release,
+    reset() { contact = departing = lastClear = release = undefined; } };
 }

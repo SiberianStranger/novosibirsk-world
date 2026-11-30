@@ -14,6 +14,7 @@ const jumpCurvature = 4 * JUMP_APEX / JUMP_DURATION ** 2;
 export const SPRINT_TAPER = 0.45;
 
 export interface Walker {
+  squatting?: boolean;
   rigidFeet?: number;
   rigidWalker?: import('./rigid-checkpoint').RigidWalkerCheckpoint;
   x: number;
@@ -41,6 +42,7 @@ export interface Motion {
   // Actions are requests for one simulation tick, even when the key stays held.
   sprint?: boolean;
   jump?: boolean;
+  squat?: boolean;
 }
 export function spawnWalker(map: StreetMap): Walker {
   const { position, headingDeg } = map.data.spawn;

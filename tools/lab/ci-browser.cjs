@@ -489,7 +489,20 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   const opening = (await save()).snapshot;
   const car = opening.driving;
   const near = { x: car.x + Math.cos(car.yaw) * 1.68, z: car.z - Math.sin(car.yaw) * 1.68 };
-  await importFile(await writeSave('city-native-door', { ...opening, ...near, velocityX: 0, velocityZ: 0 }));
+  const { rigidWalker: _initialWalker, flightBase: _base, jumpOrigin: _jump, dropping: _drop, ...withoutWalker } = opening;
+  const street = { ...withoutWalker, velocityX: 0, velocityZ: 0, jumpElapsed: 0 };
+  const low = { y: -0.23, steering: 0,
+    orientation: { x: 0, y: Math.sin(car.yaw / 2), z: 0, w: Math.cos(car.yaw / 2) },
+    velocity: { x: 0, y: 0, z: 0 }, angularVelocity: { x: 0, y: 0, z: 0 } };
+  await importFile(await writeSave('city-native-low-parked-car', { ...street, ...near, cameraYaw: car.yaw - Math.PI / 2,
+    driving: { ...car, speed: 0, occupied: false, rigid: low } }));
+  const parked = await waitFor('the low imported car recovers four finite wheels before entering', async () => {
+    const { cityPhysics } = await probe();
+    const body = cityPhysics.vehicles.find(vehicle => vehicle.id === `owned/${car.vehicleId}`);
+    return body?.wheels.length === 4 && body.wheels.every(wheel => wheel.planted && wheel.y > -0.55 && wheel.y < -0.08 &&
+      [wheel.x, wheel.y, wheel.z, wheel.roll, wheel.steering].every(Number.isFinite)) && body;
+  }, 30000);
+  await capture('city-rigid-wheels');
   await key('KeyE', 'e', 69);
   await waitFor('seat in the city starter sedan', async () => (await probe()).driving.occupied, 30000);
   const moved = await holdKey('KeyW', 'w', 87, () => waitFor('normal city W moves a native chassis', async () => {
@@ -514,13 +527,38 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   const restored = await probe();
   assert.deepEqual(restored.restoredDriving.rigid, checkpoint.snapshot.driving.rigid);
   await pause();
+  const operaYaw = 0.154, localX = -82.7, localZ = 1.1, wallYaw = Math.PI / 2 + operaYaw;
+  const wallStart = { x: 288.6633 + localX * Math.cos(operaYaw) + localZ * Math.sin(operaYaw),
+    z: -155.0322 - localX * Math.sin(operaYaw) + localZ * Math.cos(operaYaw), yaw: wallYaw, cameraYaw: wallYaw };
+  await importFile(await writeSave('city-native-wall-jump', { ...street, ...wallStart }));
+  await waitFor('capsule stands on the Opera entrance landing', async () => (await probe()).pedestrianPhysics?.grounded, 25000);
+  await key('KeyR', 'r', 82);
+  const wallJump = await holdKey('KeyW', 'w', 87, async () => {
+    await key('Space', ' ', 32);
+    const jump = await waitFor('normal Space starts a sprint jump', async () => {
+      const state = await probe();
+      return state.pedestrianPhysics?.airborne && state.walkingFeet > 1.12 && state;
+    }, 25000);
+    const grounded = await waitFor('contact with the entrance wall ends in an upright grounded player', async () => {
+      const state = await probe(), body = state.pedestrianPhysics;
+      return body?.grounded && body.mode === 'standing' && state.tick > jump.tick + 18 &&
+        separation(state, wallStart) > 2 && state;
+    }, 35000);
+    for (const state of [jump, grounded]) {
+      const { angularVelocity, rotation } = state.pedestrianPhysics;
+      assert.ok(Math.hypot(angularVelocity.x, angularVelocity.y, angularVelocity.z) < 0.01);
+      assert.ok(Math.hypot(rotation.x, rotation.z) < 0.001);
+    }
+    return grounded;
+  });
+  await capture('city-rigid-wall-jump');
+  await pause();
   const { bus } = await readAsset('world/p3/transit.json');
   const [[x,z],[nextX,nextZ]] = bus.path;
   const yaw = Math.atan2(nextX - x, nextZ - z), [exitX, exitZ] = bus.stops[0].boarding;
   const rear = { x: x - 11.4 * Math.sin(yaw), z: z - 11.4 * Math.cos(yaw), yaw };
   const { rigid: _initialRigid, ...legacyCar } = car;
-  const { rigidWalker: _initialWalker, ...withoutWalker } = opening;
-  const hitSave = { ...withoutWalker, ...rear, cameraYaw: yaw, velocityX: 0, velocityZ: 0,
+  const hitSave = { ...street, ...rear, cameraYaw: yaw,
     driving: { ...legacyCar, ...rear, occupied: true, speed: 13.8 },
     passenger: { ...opening.passenger, bus: { x, z, yaw, speed: 0, steer: 0, remainder: 0, occupied: false, handover: 1,
       signal: 0, driverExit: { x: exitX, z: exitZ, yaw } } } };
@@ -562,6 +600,7 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   }, 60000));
   await capture('city-rigid-bypass-ob');
   console.log('CITY_RIGID_RUNTIME ' + JSON.stringify({ ticks: moved.cityPhysics.ticks, vehicles: moved.cityPhysics.actors,
+    parkedWheels: parked.wheels, wallJump: { foot: wallJump.walkingFeet, mode: wallJump.pedestrianPhysics.mode },
     peakVehicles: moved.cityPhysics.peakVehicles, terrain: moved.cityPhysics.terrain, speed: moved.physicalDrive.speed,
     suspension: moved.physicalDrive.wheels, bus: { mass: struck.mass, impulse: struck.impulse,
       displaced: Math.hypot(struck.position.x - x, struck.position.z - z), rotation: struck.rotation },
@@ -913,7 +952,11 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   });
   await pause();
   const terrace = await save();
-  await importFile(terrace.filename);
+  await importFile(terrace.filename).catch(async error => {
+    const state = await probe();
+    throw new Error(`${error.message}: ${JSON.stringify({ x: terrace.snapshot.x, z: terrace.snapshot.z,
+      rigid: terrace.snapshot.rigidWalker, ground: state.walkingGround, feet: state.walkingFeet })}`, { cause: error });
+  });
   await waitFor('portable save reopens at terrace height', async () => {
     const state = await probe();
     return state.phase === 'walk' && state.walkingGround === 0.63 && Math.abs(state.walkingFeet - 0.63) < 0.025;
