@@ -169,6 +169,8 @@ export class RigidWorld {
     const pedestrian: RigidPedestrian = { id, body, mode: 'standing', age: 0, quiet: 0, grounded: false,
       impactImpulse: 0, contactImpulse: 0, target: { x: 0, y: 0, z: 0 }, yaw: pose.yaw };
     this.dynamicCollider(Rapier.ColliderDesc.capsule(pedestrianHalfHeight - 0.28, 0.28), pedestrian);
+    // A portable save can receive its first jump before the integration pipeline has run.
+    body.recomputeMassPropertiesFromColliders();
     this.pedestrians.push(pedestrian);
     return pedestrian;
   }
@@ -311,10 +313,13 @@ export class RigidWorld {
         if (!actor) continue;
         actor.impactImpulse = Math.max(actor.impactImpulse, impulse);
         actor.contactImpulse = Math.max(actor.contactImpulse, impulse);
-        if (a && b && 'mode' in actor && actor.mode !== 'falling' && impulse > 44) {
-          actor.mode = 'falling';
-          actor.age = actor.quiet = 0;
-        }
+        if (!('mode' in actor) || actor.mode === 'falling' || impulse <= 44) continue;
+        const other = actor === a ? b : a;
+        if (!other || !('profile' in other)) continue;
+        const speed = magnitude(other.body.linvel()), swing = magnitude(other.body.angvel()) * other.profile.length / 2;
+        if (Math.max(speed, swing) < 1.1) continue;
+        actor.mode = 'falling';
+        actor.age = actor.quiet = 0;
       }
     });
     for (const p of this.pedestrians) {
