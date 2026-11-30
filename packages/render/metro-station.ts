@@ -227,6 +227,11 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
       for(const wall of [-1,1])m.box(shadow,x+wall*1.76,1.00,tunnelZ,.14,4.9,depth);
       for(const off of [-.76,.76])m.box(metal,x+off,-L.railHeadBelowPlatform,tunnelZ+side*1.5,.07,.12,depth-3);
       for(let i=1;i<depth;i+=.84)m.box(charcoal,x,-1.26,z+side*i,2.1,.13,.22);
+      for(let d=3;d<depth;d+=7.5){
+        const wallX=x+track*1.66;
+        m.box(metal,wallX,1.62,z+side*d,.09,.24,.36);
+        m.box(glowing,wallX-track*.055,1.62,z+side*d,.035,.10,.24);
+      }
       m.box(charcoal,x,1,z+side*depth,3.62,4.9,.15);
       m.box(lower,x,4.94,z,3.57,2.68,.45);
       if(track===side){
