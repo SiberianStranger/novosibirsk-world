@@ -326,7 +326,8 @@ test('the city capsule jumps from a legacy running save onto the parked starter 
         for (let tick = 0; tick < 12; tick++)
           city.tick(actor, { side: 0, forward: 0, turn: 0, run: false }, controls, 1 / 60, traffic);
         const restoredDeck = actor.vehicleRide as typeof actor.vehicleRide | undefined;
-        assert.ok(restoredDeck?.deck === 'bonnet' && Math.abs(restoredDeck.height - deckHeight) < 0.015);
+        assert.ok(restoredDeck?.deck === 'bonnet' && Math.abs(restoredDeck.height - deckHeight) < 0.015,
+          JSON.stringify({ deckHeight, restoredDeck, rigid: city.starterDriving().rigid, saved: file.driving.rigid }));
         t.diagnostic(JSON.stringify({ landedTick: i, peak, deckHeight, restoredHeight: restoredDeck.height }));
         return;
       }

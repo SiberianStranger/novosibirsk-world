@@ -1,5 +1,6 @@
 import type { StreetMap } from '../world/area';
 import type { DrivePoint, DrivingFrame, DrivingObstacle } from './driving';
+import type { RigidCheckpoint } from './rigid-checkpoint';
 import { sedan } from './car-ground';
 import { fromTrafficLocal, rideBodyTop, rideDeck, starterDeck, toTrafficLocal, trafficBodyScale, trafficDeck, trafficShellHalfWidth,
   type RideCarFrame, type TrafficCarFrame, type VehicleDeck } from './traffic-car-body';
@@ -9,10 +10,14 @@ const radius = 0.28;
 const standingGrip = 5.1;
 const squatGrip = 6.4;
 
-function carrierVelocity(frame: TrafficCarFrame, point: DrivePoint = frame, height = 0, yawRate = 0): DrivePoint {
+function carrierVelocity(frame: TrafficCarFrame & { rigid?: RigidCheckpoint }, point: DrivePoint = frame, height = 0, yawRate = 0): DrivePoint {
   const dx = point.x - frame.x, dz = point.z - frame.z;
   if (frame.physical) {
     const { velocity, spin, position } = frame.physical, dy = height - position.y;
+    return { x: velocity.x + spin.y * dz - spin.z * dy, z: velocity.z + spin.x * dy - spin.y * dx };
+  }
+  if (frame.rigid) {
+    const { velocity, angularVelocity: spin, y } = frame.rigid, dy = height - y;
     return { x: velocity.x + spin.y * dz - spin.z * dy, z: velocity.z + spin.x * dy - spin.y * dx };
   }
   return { x: frame.speed * Math.sin(frame.yaw) + yawRate * dz, z: frame.speed * Math.cos(frame.yaw) - yawRate * dx };

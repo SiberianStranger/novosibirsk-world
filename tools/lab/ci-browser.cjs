@@ -917,7 +917,11 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   });
   await pause();
   const terrace = await save();
-  await importFile(terrace.filename);
+  await importFile(terrace.filename).catch(async error => {
+    const state = await probe();
+    throw new Error(`${error.message}: ${JSON.stringify({ x: terrace.snapshot.x, z: terrace.snapshot.z,
+      rigid: terrace.snapshot.rigidWalker, ground: state.walkingGround, feet: state.walkingFeet })}`, { cause: error });
+  });
   await waitFor('portable save reopens at terrace height', async () => {
     const state = await probe();
     return state.phase === 'walk' && state.walkingGround === 0.63 && Math.abs(state.walkingFeet - 0.63) < 0.025;

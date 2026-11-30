@@ -149,8 +149,13 @@ export function createCitySession(
       const map = surfaceAt(save);
       const ground = map.elevation(save.x, save.z);
       if (save.flightBase !== undefined && Math.abs(save.flightBase - ground) > 5) return null;
-      const feet = walkerFeetHeight(save, ground);
-      if (!map.walkingOpen(save.x, save.z, deck ? deck.height : feet) || (ride.zone !== 'street' && save.jumpElapsed > 0) ||
+      const native = physics && map === surface && ride.zone === 'street' ? save.rigidWalker : undefined;
+      const upright = native ? 1 - 2 * (native.orientation.x ** 2 + native.orientation.z ** 2) : 1;
+      const feet = native ? native.y - 0.28 - 0.54 * (native.mode === 'standing' ? 1 : Math.abs(upright))
+        : walkerFeetHeight(save, ground);
+      const contactSkin = native && !deck ? 0.032 : 0;
+      if (!map.walkingOpen(save.x, save.z, deck ? deck.height : feet + contactSkin, 0.28 - contactSkin) ||
+          (ride.zone !== 'street' && save.jumpElapsed > 0) ||
           (ride.zone === 'street' && map === surface &&
           (!clearOfVehicles(save.x, save.z, 0.28, nextPassenger.busObstacles()) ||
             !deck && walkerMeetsCarBody(parked, -1, save.x, save.z, feet)))) return null;
