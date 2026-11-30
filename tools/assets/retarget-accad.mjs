@@ -22,7 +22,7 @@ const rad = MathUtils.degToRad;
 const legLimits = {
   squat: { knee: 132, down: 25, up: 31, yaw: 28, swing: 24 },
   idle: { knee: 26, down: 18, up: 16, yaw: 18, swing: 18 },
-  walk: { knee: 83, down: 33, up: 23, yaw: 20, swing: 25 },
+  walk: { knee: 83, down: 33, up: 23, yaw: 20, swing: 17 },
   run: { knee: 119, down: 42, up: 26, yaw: 22, swing: 25 },
   sprint: { knee: 123, down: 45, up: 26, yaw: 22, swing: 25 },
   jump: { knee: 126, down: 44, up: 28, yaw: 24, swing: 32 },
@@ -347,7 +347,7 @@ function retarget(stage) {
       const foot = direction(s + 'Foot', s + 'ToeBase');
       const pitch = pitchOf(foot) + referencePitch[s];
       const capturedYaw = Math.atan2(foot.x, foot.z);
-      const openToes = loop ? leg.sign * rad(MathUtils.clamp((name === 'walk' ? 6.5 : 4.3) + leg.sign * capturedYaw / rad(1) * 0.18, 2, 11)) :
+      const openToes = loop ? leg.sign * rad(MathUtils.clamp((name === 'walk' ? 9.5 : 4.3) + leg.sign * capturedYaw / rad(1) * 0.18, 2, name === 'walk' ? 14 : 11)) :
         MathUtils.clamp(capturedYaw, -rad(22), rad(22));
       const horizontal = Math.cos(pitch);
       foot.set(Math.sin(openToes) * horizontal, Math.sin(pitch), Math.cos(openToes) * horizontal);
@@ -361,7 +361,9 @@ function retarget(stage) {
         ankle.x = MathUtils.lerp(ankle.x, leg.sign * MathUtils.clamp(leg.sign * (toe.x - pivot.x) + 0.025, 0.109, 0.20), contact);
         ankle.z = MathUtils.lerp(ankle.z, toe.z - pivot.z, contact);
       }
-      return { leg, ankle, foot, contact, knee: direction(s + 'UpLeg', s + 'Leg').normalize() };
+      const knee = direction(s + 'UpLeg', s + 'Leg').normalize();
+      if (name === 'walk') knee.lerp(new Vector3(leg.sign * 0.12, 0, 1), 0.37);
+      return { leg, ankle, foot, contact, knee };
     });
     const sourceClearance = Math.min(pose.LeftToeBase.y, pose.RightToeBase.y) - expectedFloor - removedJump;
     const gap = name === 'run' || name === 'sprint' ? MathUtils.clamp((sourceClearance - 9) * scale, 0, 0.069) :
