@@ -1,5 +1,5 @@
-export type LoadStage = 'startup' | 'district' | 'transit' | 'assemble' | 'assets' | 'savedSlot' | 'firstFrame';
-export type LoadCounter = 'packages' | 'records' | 'textures' | 'models';
+export type LoadStage = 'startup' | 'district' | 'transit' | 'region' | 'simulation' | 'assemble' | 'assets' | 'savedSlot' | 'firstFrame';
+export type LoadCounter = 'packages' | 'records' | 'geometry' | 'textures' | 'models';
 export type LoadCounts = Partial<Record<LoadCounter, { loaded: number; total: number }>>;
 
 export function createLoadingMonitor(notify: (stage: LoadStage, counts: LoadCounts) => void, stallMs = 60_000) {
@@ -7,6 +7,7 @@ export function createLoadingMonitor(notify: (stage: LoadStage, counts: LoadCoun
   let timer: number | undefined;
   let stage: LoadStage = 'startup';
   let counts: LoadCounts = {};
+  let stageStarted = performance.now();
   let timedOut = false;
   let closed = false;
   const deadline = new Promise<never>((_, reject) => {
@@ -16,7 +17,12 @@ export function createLoadingMonitor(notify: (stage: LoadStage, counts: LoadCoun
 
   function update(nextStage: LoadStage, kind?: LoadCounter, loaded = 0, total = 0) {
     if (closed || controller.signal.aborted) return;
-    if (nextStage !== stage) counts = {};
+    if (nextStage !== stage) {
+      const now = performance.now();
+      performance.measure('nsk:boot:' + stage, { start: stageStarted, end: now });
+      stageStarted = now;
+      counts = {};
+    }
     stage = nextStage;
     if (kind && total > 0) counts[kind] = { loaded, total };
     clearTimeout(timer);
@@ -33,7 +39,11 @@ export function createLoadingMonitor(notify: (stage: LoadStage, counts: LoadCoun
     get timedOut() { return timedOut; },
     wait<T>(operation: Promise<T>) { return Promise.race([operation, deadline]); },
     cancel(reason: Error) { controller.abort(reason); },
-    close() { closed = true; clearTimeout(timer); },
+    close() {
+      performance.measure('nsk:boot:' + stage, { start: stageStarted, end: performance.now() });
+      closed = true;
+      clearTimeout(timer);
+    },
   };
 }
 

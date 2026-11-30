@@ -10,15 +10,114 @@
       #loading-screen[hidden], #loading-error[hidden], #loading-retry[hidden], #loading-bar[hidden] { display: none; }
       #loading-screen {
         position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
-        padding: 24px; overflow: auto; color: #f6f3e8;
+        padding: clamp(14px, 4vw, 42px); overflow: auto; color: #f6f3e8;
         font: 16px/1.4 'Segoe UI', Arial, sans-serif;
         background: radial-gradient(ellipse at 73% 8%, #647071 0%, transparent 55%),
                     linear-gradient(155deg, #263633, #131a17 75%);
       }
-      #loading-card { width: min(100%, 560px); border-top: 2px solid #eadd8c; padding-top: 20px; }
+      #loading-card {
+        display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1fr);
+        align-items: center; gap: clamp(25px, 6vw, 84px); width: min(100%, 1080px);
+      }
+      .loading-status { border-top: 2px solid #eadd8c; padding-top: 20px; min-width: 0; }
       #loading-brand { color: #eadd8c; font-size: 12px; font-weight: 700; letter-spacing: .18em; }
-      #loading-title { font: 800 clamp(36px, 7vw, 74px)/1 'Segoe UI', Arial, sans-serif;
+      #loading-title { font: 800 clamp(35px, 5.5vw, 72px)/.97 'Segoe UI', Arial, sans-serif;
                        letter-spacing: -.055em; margin: 14px 0 22px; }
+      .loading-facts {
+        min-width: 0; position: relative; display: grid;
+        background: #e9e2d2; color: #182521; border-radius: 3px; overflow: hidden;
+        box-shadow: 0 18px 48px #101a1760;
+      }
+      .loading-facts [lang="en"], html[lang="en"] .loading-facts [lang="ru"] { display: none; }
+      html[lang="en"] .loading-facts [lang="en"] { display: revert; }
+      .loading-facts input {
+        position: absolute; width: 1px; height: 1px; opacity: 0;
+      }
+      .loading-fact { display: none; grid-row: 1; grid-column: 1; margin: 0; }
+      #fact-bridge:checked ~ .fact-bridge, #fact-opera:checked ~ .fact-opera,
+      #fact-metro:checked ~ .fact-metro { display: block; }
+      .loading-fact figcaption { padding: 13px clamp(15px, 4vw, 30px) 16px; min-height: 108px; }
+      .loading-fact h2 { font: 700 clamp(21px, 3vw, 32px)/1.1 Georgia, serif; margin: 0 0 7px; }
+      .loading-fact p { font-size: 15px; margin: 0; }
+      .loading-fact-nav {
+        display: grid; grid-template-columns: repeat(3, 1fr);
+        margin: 0 clamp(15px, 4vw, 30px) 18px; border-block: 1px solid #a9a897;
+      }
+      .loading-fact-nav label {
+        text-align: center; padding: 8px 2px; cursor: pointer; font-size: 13px; font-weight: 650;
+      }
+      .loading-fact-nav label:hover { background: #d9d2bf; }
+      #fact-bridge:checked ~ .loading-fact-nav [for="fact-bridge"],
+      #fact-opera:checked ~ .loading-fact-nav [for="fact-opera"],
+      #fact-metro:checked ~ .loading-fact-nav [for="fact-metro"] { background: #263a33; color: #fff7de; }
+      #fact-bridge:focus-visible ~ .loading-fact-nav [for="fact-bridge"],
+      #fact-opera:focus-visible ~ .loading-fact-nav [for="fact-opera"],
+      #fact-metro:focus-visible ~ .loading-fact-nav [for="fact-metro"] { outline: 2px solid #a25736; outline-offset: 2px; }
+      .fact-art {
+        position: relative; height: clamp(124px, 23vw, 230px); overflow: hidden;
+        border: 6px solid #e9e2d2; border-bottom: 0;
+      }
+      .fact-art::before, .fact-art::after, .fact-art i, .fact-art b { position: absolute; content: ''; }
+      .fact-art cite {
+        position: absolute; z-index: 1; top: 7%; left: 6%; color: #fff5db;
+        font: 700 clamp(22px, 4vw, 42px)/1 Georgia, serif; letter-spacing: -.035em;
+      }
+      .fact-bridge .fact-art {
+        background: repeating-linear-gradient(172deg, transparent 0 13px, #cde1d416 14px 15px),
+                    linear-gradient(#314c47, #527b74 62%, #243f46 62%, #50727a);
+      }
+      .fact-bridge .fact-art::before {
+        inset: 15% 6% auto auto; width: 12%; aspect-ratio: 1; border-radius: 50%; background: #e7b977;
+      }
+      .fact-bridge .fact-art i {
+        inset: 47% -3% 23%; color: #eed5a2; transform: skewY(-4deg);
+        border-block: 4px solid; background:
+          repeating-linear-gradient(128deg, transparent 0 21px, currentColor 22px 24px, transparent 25px 39px),
+          repeating-linear-gradient(52deg, transparent 0 21px, currentColor 22px 24px, transparent 25px 39px);
+      }
+      .fact-bridge .fact-art b {
+        inset: 73% 0 5%; transform: skewY(-4deg);
+        background: repeating-linear-gradient(90deg, transparent 0 19%, #c3a37a 19% 22%, transparent 22% 30%);
+        clip-path: polygon(0 0, 100% 0, 100% 68%, 84% 71%, 75% 55%, 54% 83%, 36% 70%, 21% 100%, 0 78%);
+      }
+      .fact-opera .fact-art {
+        background: radial-gradient(circle at 79% 22%, #ecbd7d 0 7%, transparent 7.4%),
+                    repeating-linear-gradient(0deg, transparent 0 7px, #f6dcb517 8px 9px),
+                    linear-gradient(#633d4d, #a75f54);
+      }
+      .fact-opera .fact-art::before {
+        inset: 28% 29% 35%; border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+        background: repeating-linear-gradient(98deg, transparent 0 8px, #573a4150 9px 10px), #d49676;
+      }
+      .fact-opera .fact-art i {
+        inset: 55% 11% 17%; border-top: 7px solid #f0c99c; border-bottom: 8px solid #cf967a;
+        background: repeating-linear-gradient(90deg, #70464a 0 7%, #ebbb93 7.2% 10.5%, #b47464 10.6% 12%);
+      }
+      .fact-opera .fact-art b {
+        inset: 83% 5% 6%; background: repeating-linear-gradient(#e7b28d 0 3px, #996057 4px 5px);
+        clip-path: polygon(8% 0, 92% 0, 100% 100%, 0 100%);
+      }
+      .fact-metro .fact-art {
+        background: repeating-radial-gradient(ellipse at 53% 87%, #2a474c 0 21px, #1b2f36 22px 25px, #60888a 26px 27px);
+      }
+      .fact-metro .fact-art::before {
+        inset: 77% 8% 0; background: #c2ad87;
+        clip-path: polygon(0 98%, 40% 0, 45% 0, 22% 100%, 78% 100%, 57% 0, 62% 0, 100% 98%, 100% 100%, 0 100%);
+      }
+      .fact-metro .fact-art i {
+        inset: 25% 34% 13%; border: 3px solid #adcfca; border-radius: 28% 28% 12% 12%;
+        background: linear-gradient(#c8ccba 0 12%, #244d59 12% 68%, #8fbdaf 68% 75%, #335d69 75%);
+      }
+      .fact-metro .fact-art b {
+        inset: 40% 38% 42%; border-radius: 14% 14% 8% 8%;
+        background: linear-gradient(90deg, #172f38 0 47%, transparent 47% 53%, #172f38 53%);
+        box-shadow: 0 34px 0 -12px #f5d49b;
+      }
+      @media (max-width: 660px) {
+        #loading-card { grid-template-columns: 1fr; width: min(100%, 440px); }
+        .loading-fact figcaption { min-height: 0; }
+        #loading-title { margin-bottom: 14px; }
+      }
       #loading-stage { margin: 0 0 9px; font-size: 18px; }
       #loading-counts { margin: 0 0 12px; min-height: 1.4em; color: #eadd8c; font-variant-numeric: tabular-nums; }
       #loading-bar { display: block; width: 100%; height: 6px; accent-color: #eadd8c; }
@@ -51,14 +150,50 @@
   <body>
     <section id="loading-screen" aria-labelledby="loading-title">
       <div id="loading-card">
-        <div id="loading-brand">NOVOSIBIRSK 1:1 / SIBERIAN KINO</div>
-        <h1 id="loading-title">Открываем город</h1>
-        <p id="loading-stage" role="status">Запуск игры</p>
-        <p id="loading-counts"></p>
-        <progress id="loading-bar" aria-labelledby="loading-stage"></progress>
-        <p id="loading-error" role="alert" hidden>Не удалось запустить игру. Проверьте соединение и повторите запуск.</p>
-        <button id="loading-retry" type="button" onclick="location.reload()" hidden>Повторить</button>
-        <p id="loading-hint">Нажмите M, чтобы открыть Атлас и выбрать ориентир.</p>
+        <div class="loading-status">
+          <div id="loading-brand">NOVOSIBIRSK 1:1 / SIBERIAN KINO</div>
+          <h1 id="loading-title">Открываем город</h1>
+          <p id="loading-stage" role="status">Запуск игры</p>
+          <p id="loading-counts"></p>
+          <progress id="loading-bar" aria-labelledby="loading-stage"></progress>
+          <p id="loading-error" role="alert" hidden>Не удалось запустить игру. Проверьте соединение и повторите запуск.</p>
+          <button id="loading-retry" type="button" onclick="location.reload()" hidden>Повторить</button>
+          <p id="loading-hint">Нажмите M, чтобы открыть Атлас и выбрать ориентир.</p>
+        </div>
+        <div class="loading-facts">
+          <input type="radio" name="loading-fact" id="fact-bridge" checked />
+          <input type="radio" name="loading-fact" id="fact-opera" />
+          <input type="radio" name="loading-fact" id="fact-metro" />
+          <figure class="loading-fact fact-bridge">
+            <div class="fact-art"><cite>1893</cite><i></i><b></b></div>
+            <figcaption>
+              <h2 lang="ru">Мост через Обь</h2><h2 lang="en">The Ob railway bridge</h2>
+              <p lang="ru">Новосибирск вырос из посёлка строителей железнодорожного моста через Обь.</p>
+              <p lang="en">Novosibirsk grew from a settlement for workers building the railway bridge over the Ob.</p>
+            </figcaption>
+          </figure>
+          <figure class="loading-fact fact-opera">
+            <div class="fact-art"><cite>1945</cite><i></i><b></b></div>
+            <figcaption>
+              <h2 lang="ru">Оперный театр</h2><h2 lang="en">The Opera and Ballet Theatre</h2>
+              <p lang="ru">Театр открылся 12 мая оперой Михаила Глинки «Иван Сусанин».</p>
+              <p lang="en">The theatre opened on 12 May with Mikhail Glinka’s opera Ivan Susanin.</p>
+            </figcaption>
+          </figure>
+          <figure class="loading-fact fact-metro">
+            <div class="fact-art"><cite>1986</cite><i></i><b></b></div>
+            <figcaption>
+              <h2 lang="ru">Новосибирское метро</h2><h2 lang="en">The Novosibirsk Metro</h2>
+              <p lang="ru">7 января метро приняло первых пассажиров. «Студенческая» тогда была единственной станцией на левом берегу.</p>
+              <p lang="en">The metro opened to passengers on 7 January. Studencheskaya was its only station on the left bank at the time.</p>
+            </figcaption>
+          </figure>
+          <div class="loading-fact-nav">
+            <label for="fact-bridge"><span lang="ru">Мост</span><span lang="en">Bridge</span></label>
+            <label for="fact-opera"><span lang="ru">Театр</span><span lang="en">Theatre</span></label>
+            <label for="fact-metro"><span lang="ru">Метро</span><span lang="en">Metro</span></label>
+          </div>
+        </div>
       </div>
     </section>
     <canvas id="world" aria-label="Трёхмерная игровая сцена" tabindex="0"></canvas>

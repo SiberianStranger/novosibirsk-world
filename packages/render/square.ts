@@ -8,7 +8,7 @@ import type { RegionalWorld } from '../world/regional-world';
 import { loadStreamedSquare, type DistrictZone } from '../world/streamed-square';
 import { curbExtraWidth, memorialPlacement, operaApproach, operaApproachRing, operaPlacement, plazaPavingId, streetLevels } from '../world/street-levels';
 import { makeDistrictDetail, setDistrictDetailVisibility } from './district-detail';
-import { facadeBands, genericBuildingSurfaces, hiddenGenericBuildingIds } from './generic-buildings';
+import { buildGenericSurfaces, facadeBands, hiddenGenericBuildingIds } from './generic-buildings';
 import { makePlazaLandscape } from './plaza-landscape';
 import { makeCrownCaps, parkIds, parkPlanting } from './park-canopy';
 import { makePlazaPaving } from './plaza-paving';
@@ -31,6 +31,8 @@ interface CityOptions {
   physics?: CityRigidPhysics;
   pocket: StreetMap;
   network: PassengerNetwork;
+  signal?: AbortSignal;
+  onAssembly?: (loaded: number, total: number) => void;
   onAssets?: (kind: 'textures' | 'models', loaded: number, total: number) => void;
 }
 interface Activity {
@@ -214,7 +216,10 @@ function facade(seed: number, base: string): T.CanvasTexture {
   t.anisotropy = 4;
   return t;
 }
-function addBuildings(group: T.Group, world: Square, loader: T.TextureLoader, replacements: ReadonlySet<string> = new Set()) {
+type YieldIfBusy = () => Promise<void> | undefined;
+
+async function addBuildings(group: T.Group, world: Square, loader: T.TextureLoader, yieldIfBusy: YieldIfBusy,
+  replacements: ReadonlySet<string> = new Set()) {
   const brick = new Batch(
     new T.MeshLambertMaterial({ map: photo(loader, 'nsk-brick.webp', true), side: T.DoubleSide }),
   );
@@ -224,8 +229,17 @@ function addBuildings(group: T.Group, world: Square, loader: T.TextureLoader, re
   const roofs = new Batch(new T.MeshLambertMaterial({ color: 0x858982, side: T.DoubleSide }));
   const trim = new Batch(new T.MeshLambertMaterial({ color: 0xbfb8a8, side: T.DoubleSide }));
   const hidden=hiddenGenericBuildingIds(world.buildings,replacements);
-  const surfaces=genericBuildingSurfaces(world.buildings,hidden);
+  const work = buildGenericSurfaces(world.buildings, hidden);
+  let item = work.next();
+  while (!item.done) {
+    const pause = yieldIfBusy();
+    if (pause) await pause;
+    item = work.next();
+  }
+  const surfaces = item.value;
   for(const w of surfaces.walls){
+    const pause = yieldIfBusy();
+    if (pause) await pause;
     const [ax,az]=w.a,[bx,bz]=w.b,dx=bx-ax,dz=bz-az;
     const x0=ax+w.start*dx,z0=az+w.start*dz,x1=ax+w.end*dx,z1=az+w.end*dz;
     for(const band of facadeBands(w)){
@@ -235,10 +249,18 @@ function addBuildings(group: T.Group, world: Square, loader: T.TextureLoader, re
       target.tri([x0,lo,z0],[x1,hi,z1],[x0,hi,z0],[u0,v0],[u1,v1],[u0,v1]);
     }
   }
-  for(const roof of surfaces.roofs) flat(roofs,roof.rings,roof.height,4);
-  for (const b of [...walls, roofs, trim, brick]) b.finish(group, true);
+  for (const roof of surfaces.roofs) {
+    const pause = yieldIfBusy();
+    if (pause) await pause;
+    flat(roofs, roof.rings, roof.height, 4);
+  }
+  for (const batch of [...walls, roofs, trim, brick]) {
+    const pause = yieldIfBusy();
+    if (pause) await pause;
+    batch.finish(group, true);
+  }
 }
-function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
+async function addGround(group: T.Group, world: Square, loader: T.TextureLoader, yieldIfBusy: YieldIfBusy) {
   const mat = (color: number, map?: T.Texture) =>
     new T.MeshLambertMaterial({ color, map: map ?? null, side: T.DoubleSide });
   const grass = photo(loader, 'grass.jpg', true),
@@ -271,6 +293,8 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
       ['water', 'park', 'wood', 'grass', 'parking', 'paving', 'memorial'].indexOf(b.kind),
   );
   for (const s of sorted) {
+    const pause = yieldIfBusy();
+    if (pause) await pause;
     if (s.id === plazaPavingId) {
       group.add(makePlazaPaving(s, photo(loader, 'plaza-slabs.webp', true),
         photo(loader, 'plaza-bond.webp', true), photo(loader, 'square-stone.jpg', true)));
@@ -291,6 +315,8 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
   if (world.buildings.some((building) => building.id === OPERA_ID)) flat(walk, [operaApproachRing], operaApproach.height, 3);
   if (avenue.length > 3) flat(street, [avenue], streetLevels.avenue, 3);
   for (const way of world.roads) {
+    const pause = yieldIfBusy();
+    if (pause) await pause;
     if ((way.layer ?? 0) < 0) continue;
     drawWay(curb, way, streetLevels.curb, curbExtraWidth);
     drawWay(street, way, streetLevels.road);
@@ -315,12 +341,19 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
   }
   // Footway edges run under the road ribbon. The shared graph still joins
   // both banks, while the visible surface inside the carriageway is asphalt.
-  for (const p of world.paths) if ((p.layer ?? 0) >= 0) drawWay(walk, p, streetLevels.path);
+  for (const path of world.paths) {
+    const pause = yieldIfBusy();
+    if (pause) await pause;
+    if ((path.layer ?? 0) >= 0) drawWay(walk, path, streetLevels.path);
+  }
   const lenina = leninaStreet(world.roads);
   for (const apron of lenina.aprons) flat(street, [apron], streetLevels.road, 3);
   for (const [a,b] of lenina.lines) stripe(paint, a, b, .085, .066);
-  for (const bucket of [core, river, garden, woodland, yard, parked, street, curb, walk, paint])
+  for (const bucket of [core, river, garden, woodland, yard, parked, street, curb, walk, paint]) {
+    const pause = yieldIfBusy();
+    if (pause) await pause;
     bucket.finish(group);
+  }
 }
 function shadeTexture() {
   const c = document.createElement('canvas');
@@ -432,6 +465,23 @@ export async function createSquare(
   survey: SurveyView | null,
   options: CityOptions,
 ) {
+  const assemblySteps = 8;
+  let assembled = 0;
+  let sliceStarted = performance.now();
+  let stepStarted = sliceStarted;
+  async function yieldToBrowser() {
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    options.signal?.throwIfAborted();
+    sliceStarted = performance.now();
+  }
+  const yieldIfBusy = () => performance.now() - sliceStarted >= 12 ? yieldToBrowser() : undefined;
+  async function assembledStep(name: string) {
+    performance.measure('nsk:assembly:' + name, { start: stepStarted, end: performance.now() });
+    options.onAssembly?.(++assembled, assemblySteps);
+    await yieldToBrowser();
+    stepStarted = sliceStarted;
+  }
+  options.onAssembly?.(0, assemblySteps);
   const world = map.data,
     scene = new T.Scene(),
     camera = new T.PerspectiveCamera(56, 1, 0.15, 1400);
@@ -449,9 +499,16 @@ export async function createSquare(
     ready = ok;
     fail = no;
   });
+  // Keep the batch open across yields while new texture requests are registered.
+  const registration = 'startup-texture-registration';
+  let registered = false;
+  manager.itemStart(registration);
   manager.onLoad = ready;
   manager.onError = (url) => fail(new Error('Texture: ' + url));
-  manager.onProgress = (_url, loaded, total) => options.onAssets?.('textures', loaded, total);
+  manager.onProgress = (_url, loaded, total) => {
+    if (registered) options.onAssets?.('textures', loaded - 1, total - 1);
+  };
+  void texturesReady.catch(() => {});
   const sky = photo(loader, 'sky.jpg');
   sky.mapping = T.EquirectangularReflectionMapping;
   scene.background = sky;
@@ -478,14 +535,21 @@ export async function createSquare(
   scene.add(root);
   const regional = options.region && regionalScene(options.region, facade(731, "#bdb09c"));
   if (regional) root.add(regional.root);
-  addGround(root, world, loader);
+  await assembledStep('renderer');
+  await addGround(root, world, loader, yieldIfBusy);
+  await assembledStep('district-ground');
   root.add(makeRoadscape(world));
+  await assembledStep('roadscape');
   const detail = makeDistrictDetail(world, loader);
   root.add(detail.root, makePlazaLandscape(world));
-  addBuildings(root, world, loader, detail.replacedIds);
+  await assembledStep('district-detail');
+  await addBuildings(root, world, loader, yieldIfBusy, detail.replacedIds);
+  await assembledStep('district-buildings');
   const pocketRoot = new T.Group();
-  addGround(pocketRoot, options.pocket.data, loader);
-  addBuildings(pocketRoot, options.pocket.data, loader);
+  await addGround(pocketRoot, options.pocket.data, loader, yieldIfBusy);
+  await assembledStep('metro-neighborhood-ground');
+  await addBuildings(pocketRoot, options.pocket.data, loader, yieldIfBusy);
+  await assembledStep('metro-neighborhood-buildings');
   pocketRoot.visible = false;
   scene.add(pocketRoot);
   const car = createDrivableCar();
@@ -515,7 +579,9 @@ export async function createSquare(
   const foliage = trees(root, world, map, loader, planting);
   const props = makeStreetProps(world, (x, z, radius) => !map.ambientDrivingOpen(x, z, radius), options.physics);
   root.add(props.root);
-  // Register the full texture batch before yielding to I/O.
+  await assembledStep('landmarks-and-props');
+  registered = true;
+  manager.itemEnd(registration);
   let modelsLoaded = 0;
   options.onAssets?.('models', modelsLoaded, 3);
   const model = <T,>(job: Promise<T>) => job.then((value) => {
@@ -525,7 +591,11 @@ export async function createSquare(
   const [actor, firPack, busDriver] = await Promise.all([
     model(createMaturePedestrian()), model(preloadFir()), model(createPedestrian(2)), texturesReady,
   ]);
+  options.signal?.throwIfAborted();
+  const transitStarted = performance.now();
   const transport = createPassengerScene(options.network, busDriver.root, (dt, speed) => busDriver.update(dt, speed));
+  performance.measure('nsk:assembly:passenger-geometry', { start: transitStarted, end: performance.now() });
+  await yieldToBrowser();
   scene.add(transport.root);
   for (const [x,z,height] of planting.firs) {
     const tree = makeFir(firPack, height);

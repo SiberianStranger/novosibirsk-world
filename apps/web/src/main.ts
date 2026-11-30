@@ -249,7 +249,7 @@ function renderLoading() {
   show('loading-bar', !error);
   const bar = $<HTMLProgressElement>('loading-bar');
   const { textures, models } = loadCounts;
-  const selected = loadCounts.packages ?? loadCounts.records ?? (textures && models && {
+  const selected = loadCounts.packages ?? loadCounts.records ?? loadCounts.geometry ?? (textures && models && {
     loaded: textures.loaded + models.loaded, total: textures.total + models.total,
   });
   if (selected) {
@@ -914,9 +914,9 @@ function frame(time: number) {
   lastFrame = time;
   const playing = phase === 'walk';
   let speed = lastSpeed;
+  let vehicleImpact = 0;
   if (playing) {
     region.update(actor.x, actor.z);
-    let vehicleImpact = 0;
     accumulator += dt;
     while (accumulator >= tickLength) {
       if (interactQueued) {
@@ -961,12 +961,6 @@ function frame(time: number) {
       streetTrafficProximity = 1 - Math.sqrt(nearest)/45;
       groundAt = time;
     }
-    const passengerZone=city.passenger().zone;
-    const driving = city.driving();
-    const inVehicle=driving.occupied || passengerZone==='onboard' || passengerZone==='arrived';
-    const vehicleSound = driving.occupied ? { ...city.drivingTelemetry(), speed: driving.speed } : undefined;
-    audio.update(dt, actor.jumpElapsed>0 || inVehicle ? 0 : speed, lastSoundGround,
-      inVehicle || passengerZone!=='street', streetTrafficProximity, vehicleSound, vehicleImpact);
     if (time - lastMap > 125) {
       lastMap = time;
       refreshMap(overlay !== 'atlas');
@@ -979,6 +973,13 @@ function frame(time: number) {
   }
   if (playing || redraw) {
     const activity = city.activity(actor);
+    if (playing) {
+      const { passenger, driving } = activity;
+      const inVehicle = driving.occupied || passenger.scene === 'bus' || passenger.scene === 'metro';
+      const vehicleSound = driving.occupied ? { ...city.drivingTelemetry(), speed: driving.speed } : undefined;
+      audio.update(dt, actor.jumpElapsed > 0 || inVehicle ? 0 : speed, lastSoundGround,
+        inVehicle || passenger.scene === 'station', streetTrafficProximity, vehicleSound, vehicleImpact, passenger);
+    }
     view.draw(actor, speed, playing ? dt : 0, phase === 'title', activity);
     if (overlay === 'atlas' && time - lastAtlasFrame >= 32) {
       lastAtlasFrame = time;
@@ -1047,11 +1048,13 @@ async function boot() {
     }).starterCar;
     if (!starter?.id || starter.position.length !== 2 || !starter.position.every(Number.isFinite) ||
         !Number.isFinite(starter.headingDeg)) throw new Error('Starter vehicle pose');
-    monitor.update('assemble');
+    monitor.update('region');
     await allowLoadingPaint();
     const pocket = new StreetMap(pocketData);
     region = await monitor.wait(loadRegionalWorld(worldUrl('region/manifest.json'), district.streetMap, monitor.signal));
     district.streetMap.regional = region;
+    monitor.update('simulation');
+    await allowLoadingPaint();
     const query = new URLSearchParams(location.search);
     const survey = readSurvey(query, district.world.bounds);
     const native = !survey && !query.has('planar') ? await monitor.wait((async () => {
@@ -1067,7 +1070,11 @@ async function boot() {
     actor = spawnWalker(district.streetMap);
     const slotTask = survey ? Promise.resolve(null) :
       loadSlot(WORLD_RELEASE, async (save) => Boolean(await prepareSave(save))).catch(() => null);
+    monitor.update('assemble');
+    await allowLoadingPaint();
     const scene = await monitor.wait(createSquare(canvas, district.streetMap, survey, { district, pocket, network, region, physics: city.physics,
+      signal: monitor.signal,
+      onAssembly: (loaded, total) => monitor.update('assemble', 'geometry', loaded, total),
       onAssets: (kind, loaded, total) => monitor.update('assets', kind, loaded, total),
     }));
     if (!survey) monitor.update('savedSlot');
