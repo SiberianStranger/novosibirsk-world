@@ -24,6 +24,7 @@ const publicFiles = [
   'scenery/city-hall-stone.webp',
   'scenery/grass.jpg',
   'scenery/metro-platform-stone.webp',
+  'scenery/metro-torch-frieze.webp',
   'scenery/nsk-brick.webp',
   'scenery/paving.jpg',
   'scenery/park-branches.webp',

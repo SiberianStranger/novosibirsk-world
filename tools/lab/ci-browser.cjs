@@ -1213,7 +1213,7 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   // Both ordinary platform views come from a standing save, before any ride.
   for(const [label,clock] of [['left-arrival',metro.headway/2-7],['right-departure',metro.dwell+2]]){
     await importFile(await writeSave('standing-platform-'+label,{
-      ...standing,cameraYaw:Math.PI,yaw:Math.PI,velocityX:0,velocityZ:0,
+      ...standing,x,z,cameraYaw:Math.PI,yaw:Math.PI,velocityX:0,velocityZ:0,
       passenger:{...opening.passenger,mode:'metro',zone:'platform',routeId:metro.id,station:0,x:0,z:31,yaw:Math.PI,clock}
     }));
     await waitFor('ordinary platform observer '+label,async()=>(await ride()).zone==='platform');
