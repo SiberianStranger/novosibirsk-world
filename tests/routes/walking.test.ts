@@ -895,7 +895,7 @@ test("street label points stay in world space across panning and reversed way ge
   const road = { id: "straight-avenue", kind: "primary", name: "Красный проспект", width: 15,
     points: [[-300, 25], [0, 25], [300, 25]] as Point[] };
   const anchors = streetAnchors(road);
-  assert.equal(anchors.length, 9);
+  assert.equal(anchors.length, 15);
   assert.deepEqual(anchors, streetAnchors({ ...road, points: [...road.points].reverse() }));
   const seen: Point[] = [];
   const context = new Proxy({
@@ -924,14 +924,14 @@ test("a northbound label keeps one world position and angle, or hides as the pla
     translate: (x: number, y: number) => painted.push([x, y]),
     rotate: (angle: number) => angles.push(angle),
   }, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) });
-  for (const [centerX, centerZ] of [[0, 0], [3, 3], [-21, 3], [-42, -2]]) {
+  for (const [centerX, centerZ] of [[0, 0], [3, 3], [-31, 3], [-62, -2]]) {
     painted.length = 0;
     angles.length = 0;
     paintStreetLabels(context as unknown as CanvasRenderingContext2D, [road],
       ([x, z]) => [122 + (x - centerX) * 1.28, 82 + (z - centerZ) * 1.28], [122, 82], [], 244, 164, 1.28, "ru");
-    assert.equal(painted.length, centerX === -21 ? 0 : 1);
+    assert.equal(painted.length, centerX === -31 ? 0 : 1);
     for (const [i, [x, y]] of painted.entries()) {
-      assert.ok(Math.abs((x - 122) / 1.28 + centerX + 21) < 1e-8);
+      assert.ok(Math.abs((x - 122) / 1.28 + centerX + 31) < 1e-8);
       assert.ok(Math.abs((y - 82) / 1.28 + centerZ) < 1e-8);
       assert.equal(angles[i], Math.PI / 2);
     }

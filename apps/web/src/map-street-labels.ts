@@ -49,8 +49,8 @@ export function streetAnchors(road: Way): readonly StreetAnchor[] {
   });
   const length = segments.reduce((sum, segment) => sum + segment.length, 0);
   if (length >= 6) {
-    const setback = Math.max(21, road.width / 2 + 6);
-    const count = Math.ceil(length / 70);
+    const setback = Math.max(31, road.width / 2 + 6);
+    const count = Math.ceil(length / 42);
     const interval = length / count;
     let distance = interval / 2, start = 0;
     for (const segment of segments) {
