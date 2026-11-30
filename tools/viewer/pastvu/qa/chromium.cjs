@@ -26,6 +26,7 @@ async function inspect() {
   assert.ok(url, line);
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.setDefaultTimeout(12000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
@@ -134,14 +135,19 @@ async function inspect() {
     await map.getByRole("link", { name: "OpenStreetMap" }).waitFor();
     assert.ok(tiles.length > 0 && tiles.every(headers => headers.referer === url));
     await shot(page, "desktop-map");
-    const cluster = map.getByRole("button", { name: "Карточек 4" });
+    await search.fill("Совпадающие координаты");
+    await page.getByRole("button", { name: "Найти" }).click();
+    await scope.filter({ hasText: /4 из 4/ }).waitFor();
+    const cluster = map.getByRole("button", { name: "Карточек 4", exact: true });
     await cluster.click();
     const group = map.locator(".map-group");
     await group.getByRole("button", { name: "Речной театр", exact: true }).waitFor();
     await group.getByRole("button", { name: "Речной театр", exact: true }).click();
     await page.getByRole("heading", { name: "Речной театр", exact: true }).waitFor();
     await page.getByRole("button", { name: "Закрыть" }).click();
-    await map.click({ position: { x: 110, y: 100 } });
+    await page.getByRole("button", { name: "Сбросить поиск" }).click();
+    await scope.filter({ hasText: /32 из 32/ }).waitFor();
+    await page.getByRole("button", { name: "Показать все метки" }).click();
 
     const beforePan = mapResponses.at(-1).get("bbox");
     const viewport = await map.boundingBox();
@@ -193,7 +199,7 @@ async function inspect() {
     await page.getByText("Подложка недоступна. Видны метки и координатная сетка.", { exact: true }).waitFor();
     await map.locator(".map-grid-tile").first().waitFor();
     await map.locator(".leaflet-overlay-pane path").first().waitFor();
-    await cluster.waitFor();
+    await map.locator(".map-cluster").first().waitFor();
     await shot(page, "offline-map");
     assert.deepEqual(await page.evaluate(() => window.cspErrors), []);
 

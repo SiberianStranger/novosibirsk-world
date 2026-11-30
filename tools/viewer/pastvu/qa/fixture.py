@@ -120,6 +120,8 @@ def card(root, connection, cid, i, distance, title):
         "address": "Центральная улица, " + str(i + 1),
         "desc": "Условный городской вид для проверки каталога.",
     }
+    if i in (0, 1):
+        photo["desc"] += " Совпадающие координаты."
     path = f"images/{cid}.png"
     (root / path).write_bytes((root / f"fixture-{i % 3}.png").read_bytes())
     connection.execute("INSERT INTO asset VALUES(?,?,?,?,?,?,?,?,?,?,?)",
