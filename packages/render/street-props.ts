@@ -55,64 +55,6 @@ function outline(points: Point[], depth: number, bevel: number) {
   });
 }
 
-function metroEntrance(position: Point, paths: Road[]): THREE.Group {
-  const group = new THREE.Group();
-  group.name = 'Ploshchad Lenina entrance 2';
-  group.position.set(position[0], 0, position[1]);
-  for (const path of paths) {
-    if (path.kind !== 'steps' || path.points.length < 2) continue;
-    const last = path.points.length - 1;
-    const adjacent = segmentDistance(position, path.points[0], path.points[0]) < 0.2 ? path.points[1]
-      : segmentDistance(position, path.points[last], path.points[last]) < 0.2 ? path.points[last - 1] : undefined;
-    if (adjacent) {
-      group.rotation.y = Math.atan2(position[0] - adjacent[0], position[1] - adjacent[1]);
-      break;
-    }
-  }
-
-  const sideWalls = [-1.65, 1.65].flatMap((x) => [
-    box(x, 0.31, -2.5, 0.32, 0.62, 5.0),
-    box(x, 0.645, -2.5, 0.46, 0.10, 5.10),
-  ]);
-  const granite = joined([...sideWalls, box(0, 0.39, -5.02, 3.6, 0.78, 0.30)]);
-  group.add(new THREE.Mesh(granite, surface(0x827571)));
-
-  // The P1 surface stays continuous here. Low treads and a shadowed recess mark the entrance.
-  const treads = Array.from({ length: 8 }, (_, i) => {
-    const top = 0.18 - i * 0.014;
-    return box(0, top * 0.5, -0.88 - i * 0.42, 2.97, top, 0.42);
-  });
-  group.add(new THREE.Mesh(joined(treads), surface(0x6d6561)));
-  group.add(new THREE.Mesh(joined([
-    box(0, 0.045, -4.46, 2.96, 0.08, 1.08),
-    box(0, 0.38, -4.85, 2.95, 0.64, 0.11),
-  ]), surface(0x24262a)));
-  group.add(new THREE.Mesh(joined([-1.46, 1.46].flatMap((x) => [
-    box(x, 0.88, -2.72, 0.047, 0.045, 4.46),
-    ...[-0.65, -1.93, -3.28, -4.66].map((z) => box(x, 0.73, z, 0.042, 0.31, 0.042)),
-  ])), surface(0x303b3c)));
-
-  const sign = new THREE.Group();
-  sign.position.set(2.1, 2.52, -1.1);
-  sign.add(new THREE.Mesh(cylinder(0, -1.29, 0, 0.037, 0.065, 2.48), surface(0x374444)));
-  const rim = new THREE.CylinderGeometry(0.51, 0.51, 0.10, 32).rotateX(Math.PI / 2);
-  const disc = new THREE.CylinderGeometry(0.45, 0.45, 0.109, 32).rotateX(Math.PI / 2);
-  sign.add(new THREE.Mesh(rim, surface(0x2c7854)), new THREE.Mesh(disc, surface(0xf7eee1)));
-  const letter = outline([
-    [-0.33, -0.26], [-0.33, 0.27], [-0.23, 0.27], [0, -0.025], [0.23, 0.27], [0.33, 0.27],
-    [0.33, -0.26], [0.219, -0.26], [0.219, 0.091], [0, -0.18], [-0.219, 0.091], [-0.219, -0.26],
-  ], 0.026, 0.008);
-  const red = surface(0xb52429);
-  const front = new THREE.Mesh(letter, red);
-  front.position.z = 0.052;
-  const back = new THREE.Mesh(letter, red);
-  back.position.z = -0.052;
-  back.rotation.y = Math.PI;
-  sign.add(front, back);
-  group.add(sign);
-  return group;
-}
-
 function segmentDistance(point: Point, a: Point, b: Point) {
   const dx = b[0] - a[0], dz = b[1] - a[1];
   const lengthSq = dx * dx + dz * dz;
@@ -340,7 +282,6 @@ function addSignals(root: THREE.Group, signals: ReturnType<typeof makeCityTraffi
 export function makeStreetProps(world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean) {
   const root = new THREE.Group();
   root.name = 'Lenin Square street props';
-  root.add(metroEntrance(world.landmarks.metro.position, world.paths));
   furniture(root, world);
   return { root, ...traffic(root, world, terrainBlocked) };
 }

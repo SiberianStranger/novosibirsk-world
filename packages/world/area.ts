@@ -1,3 +1,4 @@
+import { metroStreetLevel, touchesMetroParapet } from './metro-entrances';
 import { theatreGardenPaths } from './theatre-paths';
 import { containsGroundBox, curbExtraWidth, landmarkLocal, memorialApron, memorialApronHeight, memorialDais,
   memorialDaisNosing, memorialPedestals, memorialPlacement, operaDoorWallX, operaLampPlinths, operaLanding,
@@ -141,7 +142,15 @@ function streetElevation(world: Square) {
 
 const operaColumnBases = [...operaPierPlinths, ...operaLampPlinths];
 
+export interface RegionalSurface {
+  covered(x: number, z: number, radius: number): boolean;
+  open(x: number, z: number, radius: number): boolean;
+  ground(x: number, z: number): 'asphalt' | 'paving' | 'grass';
+  elevation(x: number, z: number): number;
+}
+
 export class StreetMap {
+  regional?: RegionalSurface;
   private solids = new Map<string, Solid[]>();
   private street: Way[];
   private green: Surface[];
@@ -178,6 +187,9 @@ export class StreetMap {
     this.bridges = [...data.roads, ...data.paths].filter(way => way.bridge);
   }
   covered(x: number, z: number, r = 0): boolean {
+    return this.legacyCovered(x, z, r) || Boolean(this.regional?.covered(x, z, r));
+  }
+  legacyCovered(x: number, z: number, r = 0): boolean {
     const b = this.data.bounds;
     if (
       !Number.isFinite(x) ||
@@ -215,7 +227,12 @@ export class StreetMap {
     return this.openAt(x, z, r, 'walker') && (feetLimit === Infinity || this.elevation(x, z) <= feetLimit + 1e-6);
   }
   private openAt(x: number, z: number, r: number, mode: 'planar' | 'car' | 'walker', requireCoverage = true): boolean {
+    if(touchesMetroParapet(x,z,r))return false;
+    if(mode==='car' && metroStreetLevel(x,z)!==undefined)return false;
     if (!Number.isFinite(x) || !Number.isFinite(z) || (requireCoverage && !this.covered(x, z, r))) return false;
+    if (requireCoverage && this.regional && !this.legacyCovered(x, z, r)) {
+      if (!this.regional.open(x, z, r)) return false;
+    }
     const inRiver = this.rivers.some(({ surface, box }) =>
       x >= box.minX - r && x <= box.maxX + r && z >= box.minZ - r && z <= box.maxZ + r &&
       (insideSurface(x, z, surface) || r > 0 && surface.rings.some(ring =>
@@ -252,6 +269,9 @@ export class StreetMap {
     return true;
   }
   elevation(x: number, z: number) {
+    const entrance=metroStreetLevel(x,z);
+    if(entrance!==undefined)return entrance;
+    if (this.regional && !this.legacyCovered(x, z)) return this.regional.elevation(x, z);
     this.levelAt ??= streetElevation(this.data);
     let height = this.levelAt(x, z);
     if (this.hasOpera) height = Math.max(height, operaPavement(x, z));
@@ -268,6 +288,7 @@ export class StreetMap {
       Math.abs(x - memorialPlacement.x) < 17 && Math.abs(z - memorialPlacement.z) < 24;
   }
   ground(x: number, z: number): 'grass' | 'paving' | 'asphalt' {
+    if (this.regional && !this.legacyCovered(x, z)) return this.regional.ground(x, z);
     const near = (w: Way) =>
       w.points.slice(1).some((p, i) => segmentDistance(x, z, w.points[i], p) < w.width / 2);
     if (this.street.some(near)) return 'asphalt';

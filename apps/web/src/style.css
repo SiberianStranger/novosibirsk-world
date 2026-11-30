@@ -337,6 +337,25 @@ footer a {
   color: var(--gold);
   font-size: 12px;
 }
+#journey {
+  display: grid;
+  gap: 4px;
+  width: fit-content;
+  max-width: min(52vw, 400px);
+  margin-top: 5px;
+  padding: 8px 11px;
+  border-left: 2px solid var(--gold);
+  background: var(--glass);
+  font-size: 12px;
+  line-height: 1.3;
+}
+#journey-route,
+#journey-status {
+  color: var(--gold);
+}
+#journey :empty {
+  display: none;
+}
 #interaction {
   position: absolute;
   left: 50%;
@@ -372,8 +391,8 @@ footer a {
 }
 #minimap {
   display: block;
-  width: 166px;
-  height: 108px;
+  width: 184px;
+  height: 124px;
 }
 #map-caption {
   display: block;
@@ -561,8 +580,8 @@ footer a {
     left: auto;
   }
   #minimap {
-    width: 108px;
-    height: 73px;
+    width: 140px;
+    height: 94px;
   }
   .target {
     bottom: 119px;

@@ -1,0 +1,235 @@
+import assert from 'node:assert/strict';
+import { open, readFile } from 'node:fs/promises';
+import { OblastStream, type OblastCatalog } from '../../packages/world/oblast-stream';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { loadStreamedSquare } from '../../packages/world/streamed-square';
+import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
+import { StreetMap, type Point } from '../../packages/world/area';
+import { createDriving } from '../../packages/simulation/driving';
+import { createDrivingGround } from '../../packages/simulation/city-session';
+import { spawnWalker, step } from '../../packages/simulation/walk';
+import { createSnapshot, parseSave, exportSave } from '../../packages/simulation/save';
+
+const base = new URL('https://regression.test/world/');
+const manifest = JSON.parse(readFileSync('apps/web/public/world/region/manifest.json','utf8')) as RegionalManifest;
+const files:typeof fetch = async (input, init) => {
+  init?.signal?.throwIfAborted();
+  const url=new URL(input instanceof Request ? input.url : input);
+  return new Response(await readFile('apps/web/public'+url.pathname));
+};
+const old = await loadStreamedSquare(new URL('p2/manifest.json',base), {fetch:files});
+const size=(n:number)=>Math.round(n/1048576*100)/100;
+function create(get=files) {
+  const map = new StreetMap(old.world);
+  const region = new RegionalWorld(manifest,new URL('region/manifest.json',base),map,get);
+  map.regional=region;
+  return {region,map};
+}
+
+test('real airport and Akademgorodok roads stream through bounded residency with shared DEM seams', async t=>{
+  const {region,map}=create();
+  const traces=JSON.parse(readFileSync('tests/fixtures/regional-routes.json','utf8')) as
+    Record<string,{lengthM:number;endpointGapM:number;points:Point[]}>;
+  const baseline=process.memoryUsage().rss;
+  let peak=baseline, observations=0, seamPairs=0;
+  for (const [id, route] of Object.entries(traces)) {
+    assert.ok(route.lengthM>15000 && route.endpointGapM<2500,id);
+    let previous:Point|undefined, lastKey='';
+    for (const [x,z] of route.points) {
+      const key=Math.floor(x/128)+','+Math.floor(z/128);
+      if (key===lastKey) continue;
+      lastKey=key;
+      region.update(x,z);
+      await region.settled();
+      assert.ok(map.covered(x,z),id+' uncovered '+[x,z]);
+      assert.ok(Number.isFinite(map.elevation(x,z)));
+      if (!map.legacyCovered(x,z)) assert.ok(region.tileAt(x,z),id+' missing physics');
+      if (previous) {
+        const [px,pz]=previous, a=region.tileAt(px,pz), b=region.tileAt(x,z);
+        if (a && b && a!==b) {
+          const aa=a.data.bounds,bb=b.data.bounds;
+          if (aa.minZ===bb.minZ || aa.minX===bb.minX) {
+            const sx=aa.minX===bb.minX?x:Math.max(aa.minX,bb.minX);
+            const sz=aa.minZ===bb.minZ?z:Math.max(aa.minZ,bb.minZ);
+            assert.ok(Math.abs(a.terrain(sx,sz)-b.terrain(sx,sz))<.02,id+' terrain seam');
+            seamPairs++;
+          }
+        }
+      }
+      peak=Math.max(peak,process.memoryUsage().rss);
+      previous=[x,z];observations++;
+    }
+  }
+  assert.ok(seamPairs>=10);
+  assert.equal(region.metrics.peakInFlight,2);
+  assert.ok(region.metrics.peakResident<=4 && region.metrics.evictions>=20);
+  assert.equal(region.metrics.failures,0);
+  t.diagnostic(JSON.stringify({observations,seamPairs,metrics:region.metrics,baselineRssMiB:size(baseline),peakRssMiB:size(peak)}));
+});
+
+test('normal walking and sedan collision cross a real former district boundary on the airport route',async t=>{
+  const {region,map}=create();
+  const route:Point[]=JSON.parse(readFileSync('tests/fixtures/regional-routes.json','utf8')).tolmachevo.points;
+  let seam:Point|undefined, yaw=0;
+  for(let i=1;i<route.length;i++){
+    const a=route[i-1],b=route[i];
+    if(!map.legacyCovered(...a) || map.legacyCovered(...b))continue;
+    let lo=0,hi=1;
+    for(let j=0;j<22;j++){
+      const mid=(lo+hi)/2;
+      if(map.legacyCovered(a[0]+mid*(b[0]-a[0]),a[1]+mid*(b[1]-a[1])))lo=mid;else hi=mid;
+    }
+    const x=a[0]+lo*(b[0]-a[0]),z=a[1]+lo*(b[1]-a[1]);
+    region.update(x,z);await region.settled();
+    yaw=Math.atan2(b[0]-a[0],b[1]-a[1]);
+    if (Array.from({length:16},(_,j)=>j-5).every(d=>map.drivingOpen(x+Math.sin(yaw)*d,z+Math.cos(yaw)*d,1))) {
+      seam=[x,z];break;
+    }
+  }
+  assert.ok(seam,'no traversable legacy crossing');
+  const x=seam[0]-Math.sin(yaw)*4,z=seam[1]-Math.cos(yaw)*4;
+  const actor={...spawnWalker(map),x,z,cameraYaw:yaw,yaw};
+  for(let i=0;i<200;i++) step(actor,{turn:0,side:0,forward:1,run:true},map,1/60);
+  assert.ok(!map.legacyCovered(actor.x,actor.z) && Math.hypot(actor.x-x,actor.z-z)>10);
+  const car=createDriving({vehicle:{vehicleId:'route-test',x,z,yaw},isBlocked:(cx,cz,r)=>!map.drivingOpen(cx,cz,r),
+    ...createDrivingGround(map,[])});
+  assert.ok(car.restore({...car.snapshot(),occupied:true,speed:0}));
+  for(let i=0;i<140;i++)car.step(1/60,{throttle:1,steer:0,brake:0});
+  const parked=car.snapshot();
+  assert.ok(!map.legacyCovered(parked.x,parked.z));
+  assert.ok(Math.hypot(parked.x-x,parked.z-z)>6);
+  t.diagnostic(JSON.stringify({oldBoundary:seam,walker:[actor.x,actor.z],car:[parked.x,parked.z],speed:parked.speed}));
+});
+
+test('corrupt remote tile blocks entry, explicit retry repairs it, regional jump height survives save',async ()=>{
+  let damaged=true;
+  const {region,map}=create(async(input,init)=>{
+    if(damaged && String(input).includes('/geometry/'))return new Response('corrupt');
+    return files(input,init);
+  });
+  const [x,z]=manifest.anchors.find(a=>a.id==='akademgorodok')!.position;
+  await assert.rejects(region.prepare([{x,z}]));
+  assert.equal(map.covered(x,z),false);
+  damaged=false;
+  await region.prepare([{x,z}]);
+  assert.ok(map.covered(x,z));
+  const tile=region.tileAt(x,z)!;
+  const road=tile.data.roads.find(way=>!way.bridge && way.points.length>1)!;
+  const actor={...spawnWalker(map),x:road.points[0][0],z:road.points[0][1],jumpElapsed:.1,
+    flightBase:map.elevation(...road.points[0])};
+  const save=createSnapshot({...actor,worldRelease:'lenin-square-p1.1',locale:'ru'});
+  assert.equal(parseSave(exportSave(save)).flightBase,actor.flightBase);
+});
+
+test('northern bypass bridge carries the car over blocked Ob water at its modeled deck height',async t=>{
+  const {region,map}=create();
+  const [x,z]=manifest.anchors.find(a=>a.id==='bypass-ob')!.position;
+  await region.prepare([{x,z}]);
+  const tile=region.tileAt(x,z)!;
+  const deck=tile.data.roads.find(w=>w.id.startsWith('way/26446929@'));
+  assert.ok(deck?.bridge && deck.deckHeightsM?.length===deck.points.length);
+  assert.ok(map.drivingOpen(x,z,.9));
+  assert.equal(map.ground(x,z),'asphalt');
+  const height=map.elevation(x,z), water=tile.terrain(x,z);
+  assert.ok(height>water+.5,'positive bridge clearance '+[height,water]);
+  const banks=Array.from({length:64},(_,i)=>[x+40*Math.cos(i*Math.PI/32),z+40*Math.sin(i*Math.PI/32)] as Point);
+  assert.ok(banks.some(p=>!map.drivingOpen(...p,.9)),'river collision beside deck');
+  t.diagnostic(JSON.stringify({bridge:deck.id,terrainM:water,deckM:height,clearanceM:height-water}));
+});
+
+test('long relocation cancels stale HTTP requests and prevents late installation', async ()=>{
+  const airport=manifest.anchors.find(a=>a.id==='tolmachevo')!, akadem=manifest.anchors.find(a=>a.id==='akademgorodok')!;
+  let delay=true, cancelled=0;
+  const {region,map}=create(async (input,init)=>{
+    if (delay) {
+      return new Promise<Response>((_resolve,reject)=>{
+        init!.signal!.addEventListener('abort',()=>{cancelled++;reject(new DOMException('Aborted','AbortError'));},{once:true});
+      });
+    }
+    return files(input,init);
+  });
+  region.update(...airport.position);
+  assert.equal(map.covered(...airport.position),false);
+  delay=false;
+  region.update(...akadem.position);
+  await region.settled();
+  assert.ok(cancelled>=2);
+  assert.ok(map.covered(...akadem.position));
+  assert.equal(map.covered(...airport.position),false);
+  assert.equal(region.resident.has(airport.tileId),false);
+  assert.equal(region.metrics.failures,0);
+});
+
+const oblastUrl=new URL('oblast/catalog.json',base);
+function province(get:typeof fetch) {
+  const map=new StreetMap(old.world);
+  const catalog=JSON.parse(readFileSync('apps/web/public/world/oblast/catalog.json','utf8')) as OblastCatalog;
+  const stream=new OblastStream(catalog,oblastUrl,get);
+  const region=new RegionalWorld(manifest,new URL('region/manifest.json',base),map,get,stream);
+  map.regional=region;
+  return {region,stream,map,catalog};
+}
+const ranges:typeof fetch=async(input,init)=>{
+  const range=new Headers(init?.headers).get('Range');
+  if (!range) return files(input,init);
+  const match=/^bytes=(\d+)-(\d+)$/.exec(range)!;
+  const a=Number(match[1]),b=Number(match[2]);
+  const file=await open('apps/web/public'+new URL(String(input)).pathname);
+  try {
+    const data=Buffer.alloc(b-a+1);
+    const [{size},{bytesRead}]=await Promise.all([file.stat(),file.read(data,0,data.length,a)]);
+    assert.equal(bytesRead,data.length);
+    return new Response(data,{status:206,headers:{'Content-Range':'bytes '+a+'-'+b+'/'+size}});
+  } finally {await file.close();}
+};
+type OblastControl={tileId:string;position:Point;yaw:number;fromKargatM:number|null;samples:Point[]};
+const oblastControls=()=>JSON.parse(readFileSync('tests/fixtures/oblast-routes.json','utf8')) as Record<string,OblastControl>;
+
+test('directed province road traces remain covered, seven settlements load safe walking and vehicle surfaces',async t=>{
+  const {region,stream,map}=province(ranges);
+  const controls=oblastControls();
+  const drivingGround=createDrivingGround(map,[]);
+  assert.equal(stream.metrics.indexesFetched,0);
+  let observations=0;
+  for (const [id,control] of Object.entries(controls)) {
+    for (const [x,z] of control.samples) {
+      region.update(x,z);
+      await region.settled();
+      assert.ok(map.covered(x,z),id+' uncovered road '+[x,z]);
+      observations++;
+    }
+    const [x,z]=control.position;
+    region.update(x,z);await region.settled();
+    assert.ok(map.open(x,z,.5),id+' blocked city checkpoint');
+    assert.ok(map.drivingOpen(x,z,.9),id+' blocked road');
+    assert.equal(map.ground(x,z),'asphalt',id);
+    const initial=map.elevation(x,z);
+    const actor={...spawnWalker(map), x,z, yaw:control.yaw,cameraYaw:control.yaw};
+    for(let i=0;i<45;i++)step(actor,{turn:0,side:0,forward:1,run:true},map,1/60);
+    assert.ok(Math.hypot(actor.x-x,actor.z-z)>1,id+' ordinary walk');
+    assert.ok(Math.abs(map.elevation(actor.x,actor.z)-initial)<2,id+' terrain discontinuity');
+    const car=createDriving({vehicle:{vehicleId:'oblast-road-check',x,z,yaw:control.yaw},
+      isBlocked:(cx,cz,r)=>!map.drivingOpen(cx,cz,r),...drivingGround});
+    assert.ok(car.restore({...car.snapshot(),occupied:true,speed:0}),id+' vehicle restore');
+    for(let i=0;i<80;i++)car.step(1/60,{throttle:1,steer:0,brake:0});
+    assert.ok(Math.hypot(car.snapshot().x-x,car.snapshot().z-z)>1,id+' ordinary sedan movement');
+  }
+  assert.ok(observations>400);
+  assert.ok(region.metrics.peakResident<=4 && stream.metrics.peakIndexPages<=8);
+  assert.ok(stream.metrics.rangeResponses>100 && stream.metrics.fullResponses===0);
+  assert.equal(region.metrics.failures,0);
+  t.diagnostic(JSON.stringify({observations,province:stream.metrics,tiles:region.metrics}));
+});
+
+test('two nearby tiles share one verified full page on HTTP 200-only hosts',async()=>{
+  const {stream,catalog}=province(files);
+  const [px,pz,mask]=catalog.pages.find(p=>p[2]==='ffffffffffffffff')!;
+  assert.ok(mask);
+  const first=await stream.load(px*8,pz*8,new AbortController().signal);
+  const second=await stream.load(px*8+1,pz*8,new AbortController().signal);
+  assert.notEqual(first.data.id,second.data.id);
+  assert.equal(stream.metrics.indexesFetched,1);
+  assert.equal(stream.metrics.fullResponses,1);
+  assert.equal(stream.metrics.rangeResponses,0);
+});
