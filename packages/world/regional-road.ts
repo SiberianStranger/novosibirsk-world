@@ -20,7 +20,7 @@ function clip(points: Point[], distance: (point: Point) => number) {
   return output;
 }
 
-export function roadFaces(tile: RegionalTile, way: RegionWay, emit: (polygon: Point[]) => void) {
+export function roadFaces(tile: RegionalTile, way: RegionWay, emit: (polygon: Point[], uv:(x:number,z:number)=>Point) => void) {
   if (way.tunnel || (way.layer ?? 0) < 0 || way.bridge) return;
   const points = way.points.filter((p, i, all) => !i || p[0] !== all[i-1][0] || p[1] !== all[i-1][1]);
   if (points.length < 2) return;
@@ -35,7 +35,13 @@ export function roadFaces(tile: RegionalTile, way: RegionWay, emit: (polygon: Po
     return [[x+dx,z+dz],[x-dx,z-dz]] as [Point,Point];
   });
   const {bounds}=tile.data, step=tile.spacing;
+  let distance=0;
   for (let i=1;i<sides.length;i++) {
+    const [ax,az]=points[i-1], [bx,bz]=points[i],length=Math.hypot(bx-ax,bz-az);
+    const [nx,nz]=normals[i-1],start=distance;
+    const uv=(x:number,z:number):Point=>[.5+((x-ax)*nx+(z-az)*nz)/way.width,
+      (start+(x-ax)*nz-(z-az)*nx)/12];
+    distance+=length;
     const quad=[sides[i-1][0],sides[i][0],sides[i][1],sides[i-1][1]];
     const xs=quad.map(p=>p[0]-bounds.minX), zs=quad.map(p=>p[1]-bounds.minZ);
     const startX=Math.max(0,Math.floor(Math.min(...xs)/step)), startZ=Math.max(0,Math.floor(Math.min(...zs)/step));
@@ -49,7 +55,7 @@ export function roadFaces(tile: RegionalTile, way: RegionWay, emit: (polygon: Po
       if (patch.length<3) continue;
       const diagonal=(p:Point)=>x+z+step-p[0]-p[1];
       for (const triangle of [clip(patch,diagonal),clip(patch,p=>-diagonal(p))]) {
-        if (triangle.length>=3) emit(triangle);
+        if (triangle.length>=3) emit(triangle,uv);
       }
     }
   }

@@ -105,7 +105,7 @@ export class RegionalTile {
     const junctions=new Map<string,number>();
     for (const way of bridges) {
       if (way.kind==='steps') continue;
-      let lift=0;
+      let lift=0,crossesRoad=false;
       for (let i=1;i<way.points.length;i++) {
         const a=way.points[i-1], b=way.points[i];
         const samples=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/2));
@@ -115,12 +115,13 @@ export class RegionalTile {
             if(road.path || road.way.bridge || (road.way.layer??0)>=(way.layer??1) ||
                segmentDistance(x,z,road.a,road.b)>road.radius+1) continue;
             // A modeled vehicle envelope for mapped grade separation without a surveyed deck.
+            crossesRoad=true;
             const clearance=5;
             lift=Math.max(lift,this.terrain(x,z)+clearance-this.deckAt(way,i,t,x,z));
           }
         }
       }
-      if(lift<=0) continue;
+      if(!crossesRoad) continue;
       this.deckOffsets.set(way,way.points.map(()=>lift));
       for(const point of [way.points[0],way.points[way.points.length-1]]) {
         const key=point.join(',');

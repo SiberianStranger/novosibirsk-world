@@ -3,7 +3,7 @@ import polygonClipping from 'polygon-clipping';
 import { ShapeUtils, Vector2 } from 'three';
 import { insideSurface, OPERA_ID, polyBounds, type Point, type StreetMap, type Surface, type Way } from '../world/area';
 import { metroParapets, metroStreetLevel, metroStreetTreads, mouthRings, streetMetroMouths } from '../world/metro-entrances';
-import { bridgeSections, buildingDatum, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
+import { bridgeSections, footbridgeStructure, buildingDatum, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
 import { landmarkLocal, landmarkWorld, memorialApron, memorialApronHeight, memorialDais, memorialDaisNosing, memorialPedestals,
   memorialPlacement, operaApproach, operaDoorWallX, operaLampPlinths, operaLanding, operaPierPlinths, operaPlacement, operaTreads,
   type GroundBox } from '../world/street-levels';
@@ -179,6 +179,10 @@ export class CityPhysicalTerrain {
           left = nextL;
           right = nextR;
         });
+      if(tile.data.paths.includes(way)) footbridgeStructure(way,
+        (i,t,x,z)=>Math.max(tile.terrain(x,z),tile.deckAt(way,i,t,x,z))+.035,
+        (x,z)=>tile.terrain(x,z),tile.data.roads,
+        (a,b,c,d)=>mesh.quad(mesh.point(...a),mesh.point(...b),mesh.point(...c),mesh.point(...d)));
     }
     this.install(mesh, result, origin);
     return result;
