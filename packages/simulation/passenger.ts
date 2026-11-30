@@ -4,7 +4,8 @@ import type { DriveInput, DrivingObstacle, DrivingOptions } from './driving';
 import type { CityRigidFrame, CityRigidPhysics } from './city-rigid-physics';
 import { readRigidVehicle, rigidVehicleCheckpoint, type RigidVehicleCheckpoint } from './rigid-checkpoint';
 import { projectingDistance } from './route-projection';
-import { metroBenchPositions, metroLayout as metro } from '../world/metro-layout';
+import { metroBenchPositions, metroCabinCoordinate, metroCabinPoint, metroCabinRotation, metroLayout as metro,
+  metroTrackSide, type MetroTrackSide } from '../world/metro-layout';
 import { metroStreetStair, streetMetroGate } from '../world/metro-entrances';
 import { RUN_SPEED } from './walk';
 import { readAmbientBus, type AmbientBusCheckpoint, type AmbientBusSeat, type ScheduledBusTraffic } from './scheduled-buses';
@@ -36,6 +37,7 @@ export interface PassengerTrip {
   reverseDirection?: string;
   stops: [PassengerStop, PassengerStop];
   path: TransitPoint[];
+  reversePath?: TransitPoint[];
   headway: number;
   dwell: number;
   travelSeconds: number;
@@ -95,6 +97,8 @@ export interface PassengerPresentation {
   busSpeed: number;
   busPhysical?: NonNullable<CityRigidFrame>;
   metroJourney?: MetroJourney;
+  metroBerthOrigin?: 0 | 1;
+  metroDepartureSeconds?: number;
   ambientBusSlot?: number;
   ambientJourney?: { start: string; target: string };
 }
@@ -232,8 +236,9 @@ const metroDoorClearance = metro.clearDoorWidth / 2 - 0.28;
 const metroCabinDoorX = metro.carWidth / 2;
 const metroPlatformDoorX = metro.trackX - metroCabinDoorX;
 const fitsMetroDoor = (z: number) => Math.abs(z - closestMetroDoor(z)) <= metroDoorClearance;
-const metroBridge = (x: number, z: number) => x > metro.platformWalkHalfWidth &&
-  x <= metroPlatformDoorX && isPlatform(z) && fitsMetroDoor(metro.firstDoorZ - z);
+const metroBridge = (x: number, z: number, side: MetroTrackSide = x < 0 ? -1 : 1) =>
+  x * side > metro.platformWalkHalfWidth && x * side <= metroPlatformDoorX &&
+    isPlatform(z) && fitsMetroDoor(metroCabinCoordinate(z, side));
 const normalizeYaw = (yaw: number) => Math.atan2(Math.sin(yaw), Math.cos(yaw));
 const metroAcceleration = 0.85;
 
@@ -268,8 +273,9 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
   physics?: CityRigidPhysics, fleet?: ScheduledBusTraffic) {
   const { at: busAt, length: busLength } = pathSampler(network.bus.path);
   const busPath = { length: busLength, at: (distance: number) => busAt(distance / busLength) };
-  const { at: metroAt, length: metroLength } = pathSampler(network.metro.path);
-  const metroTravel = metroMotion(metroLength, network.metro.travelSeconds);
+  const metroRoutes = [pathSampler(network.metro.path),
+    pathSampler(network.metro.reversePath ?? [...network.metro.path].reverse())] as const;
+  const metroProfiles = metroRoutes.map(({ length }) => metroMotion(length, network.metro.travelSeconds));
   const portals = (station: 0 | 1): readonly MetroPortal[] => {
     const stop = network.metro.stops[station];
     return stop.portals?.length ? stop.portals : [{
@@ -295,6 +301,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
   };
   let state: PassengerSnapshot = { ...initial };
   let metroStationHoldUntil = 0;
+  let arrivalBerthOrigin: 0 | 1 | undefined;
   let ambientSeat: AmbientBusSeat | undefined;
   let savedAmbient: AmbientBusCheckpoint | undefined;
   let busClock = 0;
@@ -314,11 +321,16 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
   const trip = () => network[state.mode ?? 'bus'];
   const cycle = (mode: TransitMode) => (mode === 'bus' ? busClock : state.clock) % network[mode].headway;
   const waiting = (mode: TransitMode) => cycle(mode) < network[mode].dwell ? 0 : network[mode].headway - cycle(mode);
-  const platformDoorsOpen = () => !waiting('metro') || state.clock < metroStationHoldUntil;
+  const departingArrival = () => arrivalBerthOrigin !== undefined && arrivalBerthOrigin !== state.station &&
+    state.clock >= metroStationHoldUntil && state.clock < metroStationHoldUntil + 9;
+  const platformDoorsOpen = () => state.clock < metroStationHoldUntil || !departingArrival() && !waiting('metro');
+  const berthOrigin = () => state.clock < metroStationHoldUntil || departingArrival()
+    ? arrivalBerthOrigin ?? state.station : state.station;
+  const readyToBoard = () => platformDoorsOpen() && berthOrigin() === state.station;
   const cabinDoorsOpen = () => state.zone === 'arrived' || (state.zone === 'onboard' && state.elapsed < 0);
-  const stationDoor = () => closestMetroDoor(metro.firstDoorZ - state.z);
+  const stationDoor = () => closestMetroDoor(metroCabinCoordinate(state.z, 1));
   const boardable = () => state.x >= metro.boardingX - 1.1 &&
-    Math.abs(metro.firstDoorZ - state.z - stationDoor()) <= metroDoorTolerance;
+    Math.abs(metroCabinCoordinate(state.z, 1) - stationDoor()) <= metroDoorTolerance;
   const metroExit = () => stationPortals[state.station].find(portal => {
     const [x, z] = portal.corridor[0];
     return Math.hypot(state.x - x, state.z - z) <= 1.3;
@@ -337,6 +349,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
   };
   const alightMetro = (pose: PassengerPose) => {
     const station = state.station;
+    arrivalBerthOrigin = state.metroOrigin!;
     metroStationHoldUntil = state.clock + 1.5;
     state = { ...initial, clock: state.clock, zone: 'platform', mode: 'metro', routeId: network.metro.id,
       station, ...pose };
@@ -434,7 +447,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
   function prompt(person?: PassengerPoint): PassengerAction {
     if (state.zone === 'street') return streetAction(person);
     if (state.zone === 'passage' && metroExit()) return 'exit-street';
-    if (state.zone === 'platform' && boardable()) return platformDoorsOpen() ? 'board' : 'wait';
+    if (state.zone === 'platform' && boardable()) return readyToBoard() ? 'board' : 'wait';
     if (state.mode === 'metro') {
       return cabinDoorsOpen() && atCabinDoor() ? 'alight' : 'none';
     }
@@ -527,7 +540,11 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
           position = street(network.bus.stops[arrived]);
         }
       }
-      else alightMetro({ x: metro.boardingX, z: metro.firstDoorZ - closestMetroDoor(state.z), yaw: -Math.PI / 2 });
+      else {
+        const side = metroTrackSide(state.station, state.metroOrigin!);
+        alightMetro({ ...metroCabinPoint(metro.trackX - metro.boardingX, closestMetroDoor(state.z), side),
+          yaw: -Math.PI / 2 * side });
+      }
     }
     return { result, position, snapshot: snapshot() };
   }
@@ -607,8 +624,9 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       }
     }
     if (state.mode === 'metro') {
-      if (state.zone === 'platform' && !platformDoorsOpen() && state.x > metro.platformWalkHalfWidth)
-        state.x = metro.platformWalkHalfWidth;
+      if (state.zone === 'platform' && Math.abs(state.x) > metro.platformWalkHalfWidth &&
+          (!platformDoorsOpen() || !metroBridge(state.x, state.z, metroTrackSide(state.station, berthOrigin()))))
+        state.x = Math.sign(state.x) * metro.platformWalkHalfWidth;
       if (state.zone === 'onboard' && !cabinDoorsOpen() && state.x > metro.cabinWalkHalfWidth)
         state.x = metro.cabinWalkHalfWidth;
     }
@@ -624,13 +642,14 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       const routes = stationPortals[state.station];
       const increments = Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / .10);
       const open = state.zone === 'platform' && platformDoorsOpen();
+      const side = metroTrackSide(state.station, berthOrigin());
       const stationWalkOpen = (sx: number, sz: number) =>
-        stationOpen(sx, sz, routes, state.station) || open && metroBridge(sx, sz);
+        stationOpen(sx, sz, routes, state.station) || open && metroBridge(sx, sz, side);
       for (let i = 0; i < increments; i++) {
         const nextX = state.x + dx / increments;
-        if (open && state.x > metro.platformWalkHalfWidth && nextX > metroPlatformDoorX &&
-            fitsMetroDoor(metro.firstDoorZ - state.z)) {
-          boardMetro({ x: metro.trackX - nextX, z: metro.firstDoorZ - state.z, yaw: nextFrameYaw });
+        if (open && readyToBoard() && state.x > metro.platformWalkHalfWidth && nextX > metroPlatformDoorX &&
+            fitsMetroDoor(metroCabinCoordinate(state.z, 1))) {
+          boardMetro({ x: metro.trackX - nextX, z: metroCabinCoordinate(state.z, 1), yaw: nextFrameYaw });
           return snapshot();
         }
         if (stationWalkOpen(nextX, state.z)) state.x = nextX;
@@ -644,8 +663,9 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       if (!span) return snapshot();
       const openDoor = !bus && cabinDoorsOpen() && fitsMetroDoor(z);
       if (openDoor && x + dx > metroCabinDoorX) {
-        alightMetro({ x: Math.max(metro.platformWalkHalfWidth, metro.trackX - x - dx),
-          z: metro.firstDoorZ - z, yaw: nextFrameYaw });
+        const side = metroTrackSide(state.station, state.metroOrigin!);
+        const at = metroCabinPoint(Math.min(x + dx, metro.trackX - metro.platformWalkHalfWidth), z, side);
+        alightMetro({ ...at, yaw: normalizeYaw(Math.atan2(dx, dz) + metroCabinRotation(side)) });
         return snapshot();
       }
       state.x = limit(x + dx, -halfWidth, openDoor ? metroCabinDoorX : halfWidth);
@@ -703,7 +723,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
           // Retain the old checkpoint's distance rather than the clock time
           // from its original sinusoidal movement curve.
           if (value.zone === 'onboard' && elapsed >= 0)
-            elapsed = metroTravel.time(metroLength * easing(elapsed / service.travelSeconds));
+            elapsed = metroProfiles[0].time(metroRoutes[0].length * easing(elapsed / service.travelSeconds));
         } else {
           const limitX = (value.zone === 'arrived' || value.elapsed < 0) && fitsMetroDoor(z)
             ? metroCabinDoorX : metro.cabinWalkHalfWidth;
@@ -716,6 +736,8 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       elapsed, x, z, yaw: value.yaw, stopRequested: value.stopRequested,
       ...(metroOrigin !== undefined ? { metroOrigin } : {}) };
     metroStationHoldUntil = value.zone === 'platform' && metroBridge(x, z) ? value.clock + 1.5 : 0;
+    arrivalBerthOrigin = value.zone === 'platform' && metroBridge(x, z)
+      ? (x < 0 ? otherStation(value.station) : value.station) : undefined;
     ambientSeat = fleetBus && { slot: fleetBus.slot, origin: fleetBus.origin };
     savedAmbient = fleetBus;
     busClock = clock;
@@ -739,14 +761,13 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     const isMetro = selected === network.metro;
     const origin = state.metroOrigin ?? stopIndex;
     const target = otherStation(origin);
+    const { at: metroAt, length: metroLength } = metroRoutes[origin];
+    const metroTravel = metroProfiles[origin];
     const distance = isMetro ? metroTravel.distance(state.elapsed) : 0;
     const progress = isMetro ? distance / metroLength : fleetTrip?.progress ?? limit(state.elapsed / selected.travelSeconds, 0, 1);
     const bus = manual?.snapshot();
     const busPose = liveBus();
-    const vehiclePose = scene === 'metro' ? metroAt(origin === 0 ? progress : 1 - progress)
-      : scene === 'bus' ? fleetTrip?.frame.pose ?? busPose : null;
-    if (scene === 'metro' && origin === 1 && vehiclePose)
-      vehiclePose.yaw = Math.atan2(-Math.sin(vehiclePose.yaw), -Math.cos(vehiclePose.yaw));
+    const vehiclePose = scene === 'metro' ? metroAt(progress) : scene === 'bus' ? fleetTrip?.frame.pose ?? busPose : null;
     const doorsOpen = fleetTrip ? fleetTrip.open : (state.zone === 'platform' && platformDoorsOpen()) ||
       state.zone === 'arrived' || (state.zone === 'onboard' &&
         (state.elapsed < 0 || state.mode === 'bus' && Boolean(bus && !bus.occupied)));
@@ -767,6 +788,8 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       busPhysical: physics?.frame(physicalId),
       ...(fleetTrip ? { ambientJourney: { start: fleetTrip.start, target: fleetTrip.target } } : {}),
       ...(ambientSeat ? { ambientBusSlot: ambientSeat.slot } : {}),
+      ...(scene === 'station' ? { metroBerthOrigin: berthOrigin() } : {}),
+      ...(scene === 'station' && departingArrival() ? { metroDepartureSeconds: state.clock - metroStationHoldUntil } : {}),
       ...(isMetro ? { metroJourney: {
         phase, current: moving ? null : stop.label,
         next: phase === 'arrived' ? null : selected.stops[target].label,
