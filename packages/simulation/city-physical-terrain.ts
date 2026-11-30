@@ -21,6 +21,7 @@ type RegionalSource = { resident: ReadonlyMap<string, PhysicalTile>; revision: n
 type BodyRegion = { colliders: Collider[]; triangles: number };
 const cellSize = 32;
 const activeDistance = 112;
+const continuationDistance = 64;
 
 class Mesh {
   vertices: number[] = [];
@@ -36,8 +37,9 @@ class Mesh {
 
 export class CityPhysicalTerrain {
   private active = new Map<string, BodyRegion>();
+  private tiles = new Map<string, PhysicalTile>();
   private last = '';
-  readonly stats = { colliders: 0, triangles: 0, rebuilds: 0 };
+  readonly stats = { colliders: 0, triangles: 0, rebuilds: 0, retainedTiles: 0 };
   private buildings = new Map<string, PhysicalBuilding[]>();
   private readonly water: Surface[];
 
@@ -162,10 +164,29 @@ export class CityPhysicalTerrain {
     return result;
   }
 
-  sync(focus: Vector3, origin: Vector3) {
+  sync(focus: Vector3, origin: Vector3, vehicles: readonly Vector3[]) {
     const minX = Math.floor((focus.x - activeDistance) / cellSize), maxX = Math.floor((focus.x + activeDistance) / cellSize);
     const minZ = Math.floor((focus.z - activeDistance) / cellSize), maxZ = Math.floor((focus.z + activeDistance) / cellSize);
-    const signature = `${minX},${maxX},${minZ},${maxZ},${this.region?.revision ?? 0}`;
+    const regional = this.region?.resident;
+    for (const [id, tile] of regional ?? []) this.tiles.set(id, tile);
+    for (const [id, tile] of this.tiles) {
+      if (regional?.has(id)) continue;
+      const bounds = tile.data.bounds;
+      if (!vehicles.some(({ x, z }) => x >= bounds.minX - continuationDistance && x <= bounds.maxX + continuationDistance &&
+          z >= bounds.minZ - continuationDistance && z <= bounds.maxZ + continuationDistance)) this.tiles.delete(id);
+    }
+    const extra = new Map<string, [number, number]>();
+    for (const { x, z } of vehicles) {
+      const left = Math.floor((x - continuationDistance) / cellSize), right = Math.floor((x + continuationDistance) / cellSize);
+      const near = Math.floor((z - continuationDistance) / cellSize), far = Math.floor((z + continuationDistance) / cellSize);
+      if (left >= minX && right <= maxX && near >= minZ && far <= maxZ) continue;
+      for (let cx = left; cx <= right; cx++) for (let cz = near; cz <= far; cz++) {
+        if (cx < minX || cx > maxX || cz < minZ || cz > maxZ) extra.set(`legacy/${cx}/${cz}`, [cx, cz]);
+      }
+    }
+    const atLandmarks = ({ x, z }: Vector3) => Math.hypot(x - 170, z + 140) < 275;
+    const landmarks = atLandmarks(focus) || vehicles.some(atLandmarks);
+    const signature = `${minX},${maxX},${minZ},${maxZ},${landmarks},${this.region?.revision ?? 0},${[...this.tiles.keys()].sort()},${[...extra.keys()].sort()}`;
     if (signature === this.last) return;
     this.last = signature;
     this.stats.rebuilds++;
@@ -178,14 +199,18 @@ export class CityPhysicalTerrain {
       if (this.legacy((x + 0.5) * cellSize, (z + 0.5) * cellSize))
         retain(`legacy/${x}/${z}`, () => this.oldSurface(x, z, origin));
     }
-    if (Math.hypot(focus.x - 170, focus.z + 140) < 275) retain('landmarks', () => this.landmarks(origin));
-    for (const tile of this.region?.resident.values() ?? []) retain(tile.id, () => this.tileSurface(tile, origin));
+    for (const [key, [x, z]] of extra) {
+      if (this.legacy((x + 0.5) * cellSize, (z + 0.5) * cellSize)) retain(key, () => this.oldSurface(x, z, origin));
+    }
+    if (landmarks) retain('landmarks', () => this.landmarks(origin));
+    for (const tile of this.tiles.values()) retain(tile.id, () => this.tileSurface(tile, origin));
     for (const [key, region] of this.active) if (!wanted.has(key)) {
       region.colliders.forEach(collider => this.physics.removeTerrain(collider));
       this.active.delete(key);
     }
     this.stats.colliders = 0;
     this.stats.triangles = 0;
+    this.stats.retainedTiles = this.tiles.size - (regional?.size ?? 0);
     for (const data of this.active.values()) {
       this.stats.colliders += data.colliders.length;
       this.stats.triangles += data.triangles;

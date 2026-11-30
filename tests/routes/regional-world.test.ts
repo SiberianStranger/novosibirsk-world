@@ -141,7 +141,7 @@ test('northern bypass bridge carries the car over blocked Ob water at its modele
   t.diagnostic(JSON.stringify({bridge:deck.id,terrainM:water,deckM:height,clearanceM:height-water}));
 });
 
-test('native city suspension lands on the streamed bypass deck and a coordinate rebase preserves motion', async t => {
+test('native bypass deck remains under a moving body across tile eviction and coordinate rebase', async t => {
   await initRigidPhysics();
   const { region, map } = create();
   const [x, z] = manifest.anchors.find(anchor => anchor.id === 'bypass-ob')!.position;
@@ -171,14 +171,32 @@ test('native city suspension lands on the streamed bypass deck and a coordinate 
     car.body.setLinvel({ x: 2.5, y: 1.3, z: -3.2 }, true);
     car.body.setAngvel({ x: 0.5, y: -0.3, z: 0.2 }, true);
     const before = world.frame('bridge-car')!;
-    world.begin({ x: x + 400, z });
+    const [farX, farZ] = manifest.anchors.find(anchor => anchor.id === 'tolmachevo')!.position;
+    await region.prepare([{ x: farX, z: farZ }]);
+    assert.ok(!region.resident.has(tile.id), 'the street renderer released the original bridge tile');
+    world.begin({ x: farX, z: farZ });
     const after = world.frame('bridge-car')!;
     assert.deepEqual(after.velocity, before.velocity);
     assert.deepEqual(after.spin, before.spin);
     assert.deepEqual(after.rotation, before.rotation);
     assert.ok(Math.hypot(before.position.x - after.position.x, before.position.y - after.position.y,
-      before.position.z - after.position.z) < 0.001);
-    t.diagnostic(JSON.stringify({ groundY, contactWheels: standing.wheels.length, centerY: standing.position.y, ...world.terrain.stats }));
+      before.position.z - after.position.z) < 0.003);
+    assert.ok(world.terrain.stats.retainedTiles >= 1);
+    car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    car.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    for (let i = 0; i < 90; i++) {
+      world.begin({ x: farX, z: farZ });
+      world.drive('bridge-car', seed, stop);
+      world.step(1 / 60);
+    }
+    const separated = world.frame('bridge-car')!;
+    assert.equal(separated.wheels.filter(wheel => wheel.planted).length, 4);
+    assert.ok(Math.abs(separated.position.y - standing.position.y) < 0.025);
+    t.diagnostic(JSON.stringify({ groundY, contactWheels: standing.wheels.length, centerY: standing.position.y,
+      separationM: Math.hypot(x - farX, z - farZ), ...world.terrain.stats }));
+    world.remove('bridge-car');
+    world.begin({ x: farX, z: farZ });
+    assert.equal(world.terrain.stats.retainedTiles, 0);
   } finally { world.engine.dispose(); }
 });
 

@@ -52,7 +52,8 @@ export class CityRigidPhysics {
       this.stats.rebases++;
     }
     this.focus = vector(x, y, z);
-    this.terrain.sync(this.focus, this.origin);
+    const positions = Array.from(this.vehicles.values(), car => this.absolute(car.body.translation()));
+    this.terrain.sync(this.focus, this.origin, positions);
     this.present.clear();
   }
 
