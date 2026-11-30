@@ -18,6 +18,7 @@ import { createMaturePedestrian } from './mature-pedestrian';
 import { createChaseCamera } from './chase-camera';
 import { createDrivableCar } from './drivable-car';
 import { createPassengerScene } from './passenger-scene';
+import type { presentDriverExit } from '../simulation/car-takeover';
 import type { DrivingFrame, DrivingObstacle } from '../simulation/driving';
 import type { PassengerPresentation, PassengerNetwork } from '../simulation/passenger';
 import type { ScheduledBusFrame } from '../simulation/scheduled-buses';
@@ -36,6 +37,9 @@ interface CityOptions {
 interface Activity {
   driving: DrivingFrame; car: DrivingFrame; passenger: PassengerPresentation; pocket: boolean; grid: DistrictZone;
   scheduledBuses: readonly ScheduledBusFrame[];
+  starterCar?: DrivingFrame;
+  acquiredCars?: readonly { index: number; frame: DrivingFrame }[];
+  departingDriver?: ReturnType<typeof presentDriverExit>;
   pedestrianFall?: PedestrianFall;
   pedestrianPhysics?: ReturnType<CityRigidPhysics['pedestrianFrame']>;
 }
@@ -517,16 +521,18 @@ export async function createSquare(
   root.add(props.root);
   // Register the full texture batch before yielding to I/O.
   let modelsLoaded = 0;
-  options.onAssets?.('models', modelsLoaded, 3);
+  options.onAssets?.('models', modelsLoaded, 4);
   const model = <T,>(job: Promise<T>) => job.then((value) => {
-    options.onAssets?.('models', ++modelsLoaded, 3);
+    options.onAssets?.('models', ++modelsLoaded, 4);
     return value;
   });
-  const [actor, firPack, busDriver] = await Promise.all([
-    model(createMaturePedestrian()), model(preloadFir()), model(createPedestrian(2)), texturesReady,
+  const [actor, firPack, busDriver, carDriver] = await Promise.all([
+    model(createMaturePedestrian()), model(preloadFir()), model(createPedestrian(2)), model(createPedestrian(4)), texturesReady,
   ]);
   const transport = createPassengerScene(options.network, busDriver.root, (dt, speed) => busDriver.update(dt, speed));
   scene.add(transport.root);
+  root.add(carDriver.root);
+  carDriver.root.visible = false;
   for (const [x,z,height] of planting.firs) {
     const tree = makeFir(firPack, height);
     tree.position.set(x,.08,z); tree.rotation.y=(x+z)*.71;root.add(tree);
@@ -657,8 +663,17 @@ export async function createSquare(
     if (root.visible) regional?.sync();
     pocketRoot.visible = !belowStreet && pocket;
     if(activity){
-      if (activity.car.physical) car.updateRigid(activity.car.physical);
-      else car.update(activity.car, dt);
+      const starter = activity.starterCar ?? activity.car;
+      if (starter.physical) car.updateRigid(starter.physical);
+      else car.update(starter, dt);
+      props.presentAcquired(activity.acquiredCars ?? []);
+      const driver = activity.departingDriver;
+      carDriver.root.visible = Boolean(driver && !interior && !pocket);
+      if (driver) {
+        carDriver.root.position.set(driver.x, map.elevation(driver.x, driver.z) + driver.height, driver.z);
+        carDriver.root.rotation.y = driver.yaw;
+        carDriver.update(dt, driver.speed);
+      }
       const busPose=ride?.scene==='bus'?ride.vehiclePose:null;
       transport.update(activity.passenger, dt, activity.scheduledBuses,busPose?activeMap.elevation(busPose.x,busPose.z):0);
       setDistrictDetailVisibility(detail,activity.grid,options.district.featureCells);
@@ -759,6 +774,8 @@ export async function createSquare(
     trafficGreen: props.isGreen,
     trafficObstacles:()=>props.getObstacles(),
     trafficCars: props.cars,
+    claimTraffic: props.claimTraffic,
+    restoreTrafficClaims: props.restoreTrafficClaims,
     pedestrianObstacles: () => walkerObstacles,
     reseatTraffic(obstacles: readonly DrivingObstacle[]) {
       for (const npc of pedestrians) {

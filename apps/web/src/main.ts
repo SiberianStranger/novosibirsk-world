@@ -5,6 +5,8 @@ import { readSurvey } from '../../../packages/world/survey';
 import { StreetMap, WORLD_RELEASE, goal, type Square, type Point } from '../../../packages/world/area';
 import { loadStreamedSquare, type DistrictDestination } from '../../../packages/world/streamed-square';
 import { CAMERA_DISTANCE, spawnWalker, angle, jumpHeight, walkerFeetHeight, type Walker } from '../../../packages/simulation/walk';
+import { canTakeTrafficCar, driverSide } from '../../../packages/simulation/car-takeover';
+import { fromTrafficLocal } from '../../../packages/simulation/traffic-car-body';
 import { createCitySession, type DrivingRoad } from '../../../packages/simulation/city-session';
 import type { PassengerNetwork } from '../../../packages/simulation/passenger';
 import {
@@ -27,7 +29,8 @@ import { allowLoadingPaint, createLoadingMonitor, type LoadCounts, type LoadStag
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('world'),
   file = $<HTMLInputElement>('file');
-const labEnabled = new URLSearchParams(location.search).has('lab');
+const labMode = new URLSearchParams(location.search).get('lab');
+const labEnabled = labMode !== null;
 type Phase = 'loading' | 'title' | 'walk' | 'pause' | 'error';
 let phase: Phase = 'loading',
   overlay: 'atlas' | 'credits' | null = null;
@@ -418,13 +421,16 @@ function refreshMovement() {
     $('speed-needle').style.transform = 'rotate(' + (-135 + Math.min(kmh, 200) * 1.35) + 'deg)';
   }
   const labels = l.passengerActions;
+  const carAction = passenger.scene === 'street' ? city.carAction(actor, view) : undefined;
   const action = driving.occupied ? (passenger.action === 'exit-bus' ? labels['exit-bus'] : l.exitCar)
     : passenger.action !== 'none' ? labels[passenger.action]
-    : passenger.scene === 'street' && city.carNear(actor) ? l.enterCar : '';
+    : carAction === 'handover' ? l.waitCarDriver : carAction === 'takeover' ? l.takeCar
+    : carAction === 'enter' ? l.enterCar : '';
   const waiting = passenger.action === 'wait' ? `${action} ${passenger.waitSeconds} ${l.second}` : action;
+  const readyToInteract = !!action && passenger.action !== 'wait' && carAction !== 'handover';
   show('interact-hint', !!action);
-  label('interact-hint', action && !coarse && passenger.action !== 'wait' ? 'E  ' + action : waiting);
-  show('interact', !!action && passenger.action !== 'wait');
+  label('interact-hint', readyToInteract && !coarse ? 'E  ' + action : waiting);
+  show('interact', readyToInteract);
   label('interact', action);
   const journey = !driving.occupied && journeyHud(passenger, city.network, locale, [actor.x, actor.z]);
   show('journey', Boolean(journey));
@@ -454,7 +460,7 @@ function wheelFactor(e: WheelEvent) {
 }
 function snap() {
   return createSnapshot({
-    ...actor, locale, worldRelease: WORLD_RELEASE, driving: city.starterDriving(), passenger: city.passenger(),
+    ...actor, locale, worldRelease: WORLD_RELEASE, ...city.saveCars(), passenger: city.passenger(),
   });
 }
 function saveLocal() {
@@ -536,9 +542,9 @@ function closeOverlay() {
   if (phase === 'walk') canvas.focus({ preventScroll: true });
 }
 async function prepareSave(s: SaveSnapshot) {
-  const vehicles = [s.driving, s.passenger?.bus, s.passenger?.serviceBus].filter((v): v is NonNullable<typeof v> => v != null);
+  const vehicles = [s.driving, ...(s.parkedCars ?? []), s.passenger?.bus, s.passenger?.serviceBus].filter((v): v is NonNullable<typeof v> => v != null);
   await region.prepare([s, ...vehicles]);
-  return city.prepare(s);
+  return city.prepare(s, view);
 }
 function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.prepare>>) {
   actor = {
@@ -1110,7 +1116,19 @@ async function boot() {
       Object.defineProperty(window, 'nskProbe', {
         value: () => {
           const walkingGround = city.surfaceAt(actor).elevation(actor.x, actor.z);
+          const takeover = labMode === 'takeover' && view ? {
+            driver: city.activity(actor).departingDriver,
+            starter: city.starterDriving(),
+            offered: view.trafficCars().flatMap((frame, index) => {
+              if (!frame.steeringSide || !canTakeTrafficCar(frame)) return [];
+              const door = fromTrafficLocal(frame, driverSide(frame.steeringSide) * 1.72, 0.28);
+              const approach = { ...actor, ...door, jumpElapsed: 0, dropping: undefined, vehicleRide: undefined, squatting: false };
+              return city.carAction(approach, view) === 'takeover' ? [{ ...door, yaw: frame.yaw, index,
+                steeringSide: frame.steeringSide }] : [];
+            }),
+          } : undefined;
           return {
+            takeover,
             regional: { ...region.metrics, oblast: region.oblast?.metrics, resident: [...region.resident.keys()] },
             phase, overlay, locale, ...actor, ...view?.stats(), selected,
             jumpHeight: jumpHeight(actor), walkingGround, walkingFeet: walkerFeetHeight(actor, walkingGround),

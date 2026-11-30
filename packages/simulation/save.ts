@@ -35,6 +35,7 @@ export interface SaveState {
   tick: number;
   locale: SaveLocale;
   driving?: DrivingSnapshot | null;
+  parkedCars?: DrivingSnapshot[];
   passenger?: PassengerSnapshot | null;
 }
 
@@ -123,6 +124,9 @@ function drivingSnapshot(value: unknown): DrivingSnapshot | null {
   const rigid = record.rigid === undefined ? undefined : readRigidCheckpoint(record.rigid);
   if (record.rigid !== undefined && !rigid) throw new SaveError("data", "Invalid rigid-body state.");
   if (record.dynamics !== undefined && !dynamics) throw new SaveError("data", "Invalid vehicle dynamics.");
+  const { steeringSide } = record;
+  if (steeringSide !== undefined && steeringSide !== 'left' && steeringSide !== 'right')
+    throw new SaveError("data", "Invalid steering side.");
   const speed = inRange(record.speed, dynamics ? -starterCar.maxSpeed : -4.2, dynamics ? starterCar.maxSpeed : 15, "driving.speed");
   if (!record.occupied && (speed !== 0 || (dynamics && (dynamics.lateralSpeed !== 0 || dynamics.yawRate !== 0))))
     throw new SaveError("data", "Invalid parked vehicle motion.");
@@ -133,9 +137,22 @@ function drivingSnapshot(value: unknown): DrivingSnapshot | null {
     yaw: boundedNumber(record.yaw, Math.PI, "driving.yaw"),
     speed,
     occupied: record.occupied,
+    ...(steeringSide ? { steeringSide } : {}),
     ...(dynamics ? { dynamics } : {}),
     ...(rigid ? { rigid } : {}),
   };
+}
+
+function parkedCarSnapshots(value: unknown, active: DrivingSnapshot | null) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 128) throw new SaveError("data", "Invalid parked vehicles.");
+  const ids = new Set(active ? [active.vehicleId] : []);
+  return value.map((item) => {
+    const car = drivingSnapshot(item);
+    if (!car || car.occupied || ids.has(car.vehicleId)) throw new SaveError("data", "Invalid parked vehicle.");
+    ids.add(car.vehicleId);
+    return car;
+  });
 }
 
 function passengerSnapshot(value: unknown): PassengerSnapshot | null {
@@ -230,6 +247,7 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
       (sprintRemaining > 0 && sprintRecovery > 0))
     throw new SaveError("data", "Invalid movement state.");
   const driving = legacy ? null : drivingSnapshot(record.driving);
+  const parkedCars = parkedCarSnapshots(record.parkedCars, driving);
   const passenger = legacy ? null : passengerSnapshot(record.passenger);
   const rigidWalker = legacy || record.rigidWalker === undefined ? undefined : readRigidWalker(record.rigidWalker);
   if ((!legacy && record.rigidWalker !== undefined && !rigidWalker) ||
@@ -274,6 +292,7 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
     sprintRemaining,
     sprintRecovery,
     driving,
+    ...(parkedCars.length ? { parkedCars } : {}),
     passenger,
     locale,
   };
@@ -304,6 +323,7 @@ export function createSnapshot(state: SaveState & Pick<Walker, "vehicleRide">): 
     sprintRemaining: state.sprintRemaining,
     sprintRecovery: state.sprintRecovery,
     driving: state.driving,
+    parkedCars: state.parkedCars,
     passenger: state.passenger,
     tick: state.tick,
     locale: state.locale,

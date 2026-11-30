@@ -10,7 +10,7 @@ const { browserAudio, installAudioProbe } = require('./browser-audio.cjs');
 const basename = '/novosibirsk-world/play/';
 const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
-assert.ok(['walking', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['walking', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -340,7 +340,7 @@ async function main() {
       assert.deepEqual(issues, []);
       return;
     }
-    const target = scenario === 'walking' ? url : url + '?lab=1';
+    const target = scenario === 'walking' ? url : url + (scenario === 'car-takeover' ? '?lab=takeover' : '?lab=1');
     if (scenario === 'p2' || scenario === 'city-physics') await send('Page.addScriptToEvaluateOnNewDocument', {
       source: `(${installAudioProbe.toString()})();`,
     });
@@ -378,6 +378,7 @@ async function main() {
       };
       if (scenario === 'p2') await checkDriving(session);
       else if (scenario === 'city-physics') await checkCityPhysics(session, memory);
+      else if (scenario === 'car-takeover') await checkCarTakeover(session);
       else if (scenario === 'p3') await checkPassenger(session);
       else if (scenario === 'region') await checkRegion(session);
       else if (scenario === 'oblast') await checkOblast(session,memory);
@@ -480,6 +481,58 @@ async function main() {
     browser.kill();
     server.close();
   }
+}
+
+async function checkCarTakeover({ probe, begin, pause, save, writeSave, importFile, key, holdKey, capture, evaluate }) {
+  await begin();
+  await pause();
+  const template = (await save()).snapshot;
+  await begin();
+  const first = await waitFor('eligible real traffic at a city stop', async () => {
+    const state = await probe();
+    const candidates = state.takeover.offered
+      .filter(car => Math.hypot(car.x - state.x, car.z - state.z) < 120);
+    return candidates[0];
+  }, 55000);
+  await pause();
+  const { rigidWalker, ...outside } = template;
+  const near = await writeSave('approach-real-driver-door', { ...outside, x: first.x, z: first.z, yaw: first.yaw,
+    cameraYaw: first.yaw, velocityX: 0, velocityZ: 0 });
+  await importFile(near);
+  await waitFor('driver-side takeover prompt', () => evaluate(
+    "document.querySelector('#interact-hint').textContent.includes('Забрать машину')"), 30000);
+  await key('KeyE', 'e', 69);
+  const exit = await waitFor('driver steps onto the street', async () => {
+    const state = await probe();
+    return state.takeover.driver && !state.driving.occupied && state;
+  });
+  await capture('car-takeover-driver-exit');
+  const occupied = await waitFor('control reaches same ambient body', async () => {
+    const state = await probe();
+    return state.driving.occupied && state.driving.vehicleId.startsWith('ambient:') && state;
+  });
+  const index = Number(occupied.driving.vehicleId.split(':')[1]);
+  assert.equal(index, first.index);
+  assert.equal(occupied.physicalDrive?.id, `ambient/${index}`);
+  assert.equal(occupied.takeover.starter.vehicleId, template.driving.vehicleId);
+  assert.ok(Math.hypot(exit.x - occupied.x, exit.z - occupied.z) < 3);
+  await holdKey('KeyW', 'w', 87, () => waitFor('same car responds to normal throttle', async () => {
+    const state = await probe();
+    return state.driving.vehicleId === occupied.driving.vehicleId &&
+      Math.hypot(state.x - occupied.x, state.z - occupied.z) > 0.6 && state.driving.speed > 0.5;
+  }));
+  await capture('car-takeover-driving');
+  await pause();
+  const exported = await save();
+  assert.equal(exported.snapshot.driving.vehicleId, occupied.driving.vehicleId);
+  assert.equal(exported.snapshot.parkedCars[0].vehicleId, template.driving.vehicleId);
+  await importFile(exported.filename);
+  await waitFor('the acquired vehicle restores as active', async () => {
+    const state = await probe();
+    return state.driving.vehicleId === occupied.driving.vehicleId && state.driving.occupied &&
+      state.physicalDrive?.id === `ambient/${index}`;
+  });
+  console.log(`Real traffic takeover passed for ${first.steeringSide}-hand drive, ${occupied.driving.vehicleId}`);
 }
 
 async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFile, key, holdKey, capture, evaluate }, memory) {

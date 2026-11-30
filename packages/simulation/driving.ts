@@ -3,6 +3,7 @@ import {
   powertrain, starterCar, suspension, tireForces, type DrivingDynamics, type DrivingSurface, type DrivingTelemetry,
 } from './car-physics';
 import type { CityRigidFrame, CityRigidPhysics } from './city-rigid-physics';
+import { ambientNativeId, canTakeTrafficCar, driverDoorReach, driverSide, type SteeringSide } from './car-takeover';
 import { projectingDistance } from './route-projection';
 import type { RigidCheckpoint } from './rigid-checkpoint';
 import { sampleCarGround, type CarGroundContact } from './car-ground';
@@ -29,6 +30,7 @@ export interface DrivingSnapshot extends DrivePose {
   vehicleId: string;
   speed: number;
   occupied: boolean;
+  steeringSide?: SteeringSide;
   dynamics?: DrivingDynamics;
   rigid?: RigidCheckpoint;
 }
@@ -45,6 +47,7 @@ export interface DrivingOptions {
   surfaceAt?(x: number, z: number): DrivingSurface;
   elevationAt?(x: number, z: number): number;
   isLoaded?(x: number, z: number): boolean;
+  steeringSide?: SteeringSide;
 }
 
 const carRadius = 0.97;
@@ -74,6 +77,7 @@ export function createDriving(options: DrivingOptions) {
   const ground = createCarGround(options);
   let state: DrivingSnapshot & { dynamics: DrivingDynamics } = {
     ...options.vehicle, yaw: angle(options.vehicle.yaw), speed: 0, occupied: false, dynamics: initialDynamics(),
+    ...(options.steeringSide ? { steeringSide: options.steeringSide } : {}),
   };
   let physical: CityRigidFrame;
   const groundAt = (pose: DrivePose, steering = state.dynamics.steeringAngle) => sampleCarGround(pose, ground.elevationAt, steering);
@@ -142,6 +146,7 @@ export function createDriving(options: DrivingOptions) {
       if (!options.isLoaded(value.x, value.z) || value.rigid.y < terrain.height - 3) return false;
     } else if (!validPose({ ...value, yaw }, obstacles, terrain)) return false;
     state = { vehicleId: value.vehicleId, x: value.x, z: value.z, yaw, speed: value.speed, occupied: value.occupied, dynamics,
+      ...(options.steeringSide ? { steeringSide: options.steeringSide } : {}),
       ...(value.rigid ? { rigid: value.rigid } : {}) };
     physical = undefined;
     contact = terrain;
@@ -154,6 +159,12 @@ export function createDriving(options: DrivingOptions) {
   function enter(person: DrivePoint, vehicleId = state.vehicleId) {
     if (state.occupied || (physical && physical.upright < 0.62) || Math.hypot(state.speed, state.dynamics.lateralSpeed) > 0.45 ||
         vehicleId !== state.vehicleId || !Number.isFinite(person.x) || !Number.isFinite(person.z)) return false;
+    if (options.steeringSide) {
+      if (!driverDoorReach(person, state, options.steeringSide, isAccessBlocked)) return false;
+      state.occupied = true;
+      state.dynamics.remainder = 0;
+      return true;
+    }
     const dx = person.x - state.x, dz = person.z - state.z;
     const lateral = dx * Math.cos(state.yaw) - dz * Math.sin(state.yaw);
     const longitudinal = dx * Math.sin(state.yaw) + dz * Math.cos(state.yaw);
@@ -175,7 +186,7 @@ export function createDriving(options: DrivingOptions) {
     if (physical && (physical.upright < 0.65 || physical.wheels.filter(wheel => wheel.planted).length < 2)) return null;
     if (!state.occupied || Math.hypot(state.speed, state.dynamics.lateralSpeed) > 0.45 ||
         Math.abs(state.dynamics.yawRate) > 0.22) return null;
-    for (const side of [-1, 1]) {
+    for (const side of options.steeringSide ? [driverSide(options.steeringSide)] : [-1, 1]) {
       const dx = Math.cos(state.yaw) * side, dz = -Math.sin(state.yaw) * side;
       const landing = { x: state.x + dx * 1.49, z: state.z + dz * 1.49, radius: 0.3 };
       const door = { x: state.x + dx * 1.12, z: state.z + dz * 1.12, radius: 0.26 };
@@ -404,6 +415,7 @@ export interface TrafficSeed {
   distance: number;
   cruise: number;
   speed?: number;
+  steeringSide?: SteeringSide;
 }
 
 export type SignalAspect = 'red' | 'amber' | 'green';
@@ -425,12 +437,13 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
   const parkedPoses = parked.map((pose) => ({ ...pose }));
   const parkedContacts = parkedPoses.map((pose) => createVehicleContact(pose, vehicleFootprint, terrainBlocked, mass, inertia, 0.15));
   const parkedFootprints = parkedContacts.map((contact) => contact.obstacles());
-  const trafficId = (index: number) => `ambient/${index}`;
+  const trafficId = ambientNativeId;
+  const claimed = new Set<number>();
   const parkedId = (index: number) => `parked/${index}`;
   const rest = { offsetX: 0, offsetZ: 0, sideX: 0, sideZ: 0, offsetYaw: 0, yawRate: 0, pitch: 0, roll: 0, pitchRate: 0, rollRate: 0 };
-  const cars = seeds.map((seed) => {
+  const cars = seeds.map((seed, index) => {
     const pose = seed.path.at(seed.distance);
-    return { ...seed, speed: clamp(seed.speed ?? 0, 0, seed.cruise), returnAt: 0, active: true, ...pose, laneYaw: pose.yaw, ...rest };
+    return { ...seed, steeringSide: seed.steeringSide ?? (index % 4 === 2 ? 'right' : 'left') as SteeringSide, speed: clamp(seed.speed ?? 0, 0, seed.cruise), returnAt: 0, active: true, ...pose, laneYaw: pose.yaw, ...rest };
   });
   const localObstacles: (readonly DrivingObstacle[])[] = cars.map(() => []);
   const merging = cars.flatMap((car, index) => car.path.merge ? [{ car, index, zone: car.path.merge }] : []);
@@ -480,6 +493,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
   /** Clear a newly restored player car from ambient traffic's spawn lanes. */
   function reseat(external: readonly DrivingObstacle[]) {
     cars.forEach((car, index) => {
+      if (claimed.has(index)) return;
       if (!footprints[index].some((disc) => external.some((obstacle) => overlaps(disc, obstacle)))) return;
       const other = [...external, ...parkedFootprints.flat(), ...footprints.flatMap((body, i) => i === index ? [] : body)];
       for (let offset = 5; offset < car.path.length; offset += 5) {
@@ -537,6 +551,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
       });
       if (parkingMoved) fixed = [...external, ...parkedFootprints.flat()];
       cars.forEach((car, index) => {
+        if (claimed.has(index)) return;
         const { path, distance } = car;
         if (!car.active && elapsed < car.returnAt) return;
         const origin = car.active ? car : path.at(0);
@@ -705,7 +720,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
     if (!physics) return;
     cars.forEach((car, index) => {
       const frame = physics.frame(trafficId(index));
-      if (!frame || !car.active) return;
+      if (!frame || !car.active || claimed.has(index)) return;
       car.distance = projectingDistance(car.path, car.distance, frame.position);
       const lane = car.path.at(car.distance);
       Object.assign(car, { x: frame.position.x, z: frame.position.z, yaw: frame.yaw, laneYaw: lane.yaw,
@@ -725,14 +740,44 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
 
   const cRotation = (x: number) => clamp(2 * x, -0.3, 0.3);
 
+  function vehicleState(index: number) {
+    const { x, z, yaw, pitch, roll, speed, active, steeringSide } = cars[index];
+    return { x, z, yaw, pitch, roll, speed, steeringSide, active: active && !claimed.has(index),
+      ...(physics ? { physical: physics.frame(trafficId(index)) } : {}) };
+  }
+  function restoreClaims(indices: readonly number[]) {
+    const next = new Set(indices);
+    for (const index of claimed) {
+      if (next.has(index)) continue;
+      const car = cars[index], pose = car.path.at(car.distance);
+      Object.assign(car, pose, rest, { speed: 0, laneYaw: pose.yaw, active: true });
+      footprints[index] = trafficFootprint(car, index);
+    }
+    claimed.clear();
+    for (const index of indices) {
+      if (!cars[index]) continue;
+      cars[index].active = false;
+      claimed.add(index);
+      footprints[index] = [];
+    }
+  }
+  function claim(index: number) {
+    if (!cars[index] || !canTakeTrafficCar(vehicleState(index))) return false;
+    cars[index].active = false;
+    claimed.add(index);
+    footprints[index] = [];
+    return true;
+  }
+
   return {
     step,
     reseat,
     syncPhysical,
     isGreen: (phase: 0 | 1) => junctionGreen(elapsed, phase),
     aspect: (phase: 0 | 1) => junctionSignal(elapsed, phase),
-    states: () => cars.map(({ x, z, yaw, pitch, roll, speed, active }, index) => ({ x, z, yaw, pitch, roll, speed, active,
-      ...(physics ? { physical: physics.frame(trafficId(index)) } : {}) })),
+    states: () => cars.map((_, index) => vehicleState(index)),
+    claim,
+    restoreClaims,
     parkedStates: () => parkedPoses.map((pose, index) => ({ ...pose, ...(physics ? { physical: physics.frame(parkedId(index)) } : {}) })),
     obstacles: () => [...footprints.flat(), ...parkedFootprints.flat()],
   };
