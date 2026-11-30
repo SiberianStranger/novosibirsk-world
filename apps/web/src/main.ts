@@ -5,7 +5,6 @@ import { readSurvey } from '../../../packages/world/survey';
 import { StreetMap, WORLD_RELEASE, goal, type Square, type Point } from '../../../packages/world/area';
 import { loadStreamedSquare, type DistrictDestination } from '../../../packages/world/streamed-square';
 import { CAMERA_DISTANCE, spawnWalker, angle, jumpHeight, walkerFeetHeight, type Walker } from '../../../packages/simulation/walk';
-import { canTakeTrafficCar, driverSide } from '../../../packages/simulation/car-takeover';
 import { fromTrafficLocal } from '../../../packages/simulation/traffic-car-body';
 import { createCitySession, type DrivingRoad } from '../../../packages/simulation/city-session';
 import type { PassengerNetwork } from '../../../packages/simulation/passenger';
@@ -1073,7 +1072,8 @@ async function boot() {
     actor = spawnWalker(district.streetMap);
     const slotTask = survey ? Promise.resolve(null) :
       loadSlot(WORLD_RELEASE, async (save) => Boolean(await prepareSave(save))).catch(() => null);
-    const scene = await monitor.wait(createSquare(canvas, district.streetMap, survey, { district, pocket, network, region, physics: city.physics,
+    const scene = await monitor.wait(createSquare(canvas, district.streetMap, survey, { district, pocket, network, region,
+      physics: city.physics, takeoverFixture: labMode === 'takeover',
       onAssets: (kind, loaded, total) => monitor.update('assets', kind, loaded, total),
     }));
     if (!survey) monitor.update('savedSlot');
@@ -1116,19 +1116,13 @@ async function boot() {
       Object.defineProperty(window, 'nskProbe', {
         value: () => {
           const walkingGround = city.surfaceAt(actor).elevation(actor.x, actor.z);
-          const takeover = labMode === 'takeover' && view ? {
+          const fixture = labMode === 'takeover' && view?.trafficCars().at(-1);
+          const takeover = fixture && view ? {
+            fixture: { ...fromTrafficLocal(fixture, -1.65, 0.28), yaw: fixture.yaw, index: view.trafficCars().length - 1 },
             driver: city.activity(actor).departingDriver,
             starter: city.starterDriving(),
             action: city.carAction(actor, view),
             transitAction: city.activity(actor).passenger.action,
-            offered: view.trafficCars().flatMap((frame, index) => {
-              if (!frame.physical || !frame.steeringSide || !canTakeTrafficCar(frame)) return [];
-              const door = fromTrafficLocal(frame, driverSide(frame.steeringSide) * 1.72, 0.28);
-              const approach = { ...actor, ...door, jumpElapsed: 0, dropping: undefined, vehicleRide: undefined, squatting: false };
-              return city.activity(approach).passenger.action === 'none' && city.carAction(approach, view) === 'takeover'
-                ? [{ ...door, yaw: frame.yaw, index,
-                steeringSide: frame.steeringSide }] : [];
-            }),
           } : undefined;
           return {
             takeover,

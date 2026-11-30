@@ -18,8 +18,8 @@ import { createMaturePedestrian } from './mature-pedestrian';
 import { createChaseCamera } from './chase-camera';
 import { createDrivableCar } from './drivable-car';
 import { createPassengerScene } from './passenger-scene';
-import type { presentDriverExit } from '../simulation/car-takeover';
-import type { DrivingFrame, DrivingObstacle } from '../simulation/driving';
+import { driverDoorReach, planTrafficDriverExit, type presentDriverExit } from '../simulation/car-takeover';
+import { vehicleFootprint, type DrivePose, type DrivingFrame, type DrivingObstacle } from '../simulation/driving';
 import type { PassengerPresentation, PassengerNetwork } from '../simulation/passenger';
 import type { ScheduledBusFrame } from '../simulation/scheduled-buses';
 import { createPedestrianContact, type PedestrianFall } from '../simulation/pedestrian-contact';
@@ -30,6 +30,7 @@ interface CityOptions {
   district: District;
   region?: RegionalWorld;
   physics?: CityRigidPhysics;
+  takeoverFixture?: boolean;
   pocket: StreetMap;
   network: PassengerNetwork;
   onAssets?: (kind: 'textures' | 'models', loaded: number, total: number) => void;
@@ -46,7 +47,7 @@ interface Activity {
 
 import type { SurveyView } from '../world/survey';
 import { JUMP_DURATION, walkerFeetHeight, walkerFlightTime, type Walker } from '../simulation/walk';
-import { starterDeck, trafficDeck } from '../simulation/traffic-car-body';
+import { fromTrafficLocal, starterDeck, trafficDeck } from '../simulation/traffic-car-body';
 import { makeOpera, makeMonument } from './landmarks';
 import { makeStreetProps } from './street-props';
 import { centralAvenuePavement, hasCentralLaneMarkings, makeRoadscape } from './roadscape';
@@ -517,7 +518,23 @@ export async function createSquare(
     });
   const planting = parkPlanting(world);
   const foliage = trees(root, world, map, loader, planting);
-  const props = makeStreetProps(world, (x, z, radius) => !map.ambientDrivingOpen(x, z, radius), options.physics);
+  let takeoverFixture: DrivePose | undefined;
+  if (options.takeoverFixture) {
+    const blocked = (x: number, z: number, radius: number) => !map.open(x, z, radius);
+    const candidates = [8, 12, 16, 20].flatMap(radius => Array.from({ length: 8 }, (_, index) => {
+      const radians = index * Math.PI / 4;
+      return { x: parkedX + Math.cos(radians) * radius, z: parkedZ + Math.sin(radians) * radius, yaw: 0 };
+    }));
+    takeoverFixture = candidates.find(pose => {
+      if (map.ground(pose.x, pose.z) === 'asphalt' ||
+          vehicleFootprint(pose).some(disc => !map.drivingOpen(disc.x, disc.z, disc.radius))) return false;
+      const door = fromTrafficLocal(pose, -1.65, 0.28);
+      return driverDoorReach(door, pose, 'right', blocked) &&
+        Boolean(planTrafficDriverExit(pose, 'right', door, blocked, []));
+    });
+    if (!takeoverFixture) throw new Error('Takeover browser fixture could not find accessible paving');
+  }
+  const props = makeStreetProps(world, (x, z, radius) => !map.ambientDrivingOpen(x, z, radius), options.physics, takeoverFixture);
   root.add(props.root);
   // Register the full texture batch before yielding to I/O.
   let modelsLoaded = 0;

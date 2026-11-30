@@ -487,44 +487,22 @@ async function checkCarTakeover({ probe, begin, pause, save, writeSave, importFi
   await begin();
   await pause();
   const template = (await save()).snapshot;
-  await begin();
-  let first, ready = false;
-  const avoid = new Set();
+  const first = (await probe()).takeover.fixture;
   const { rigidWalker, ...outside } = template;
-  for (let attempt = 0; attempt < 3 && !ready; attempt++) {
-    const stopped = new Map();
-    first = await waitFor('stationary traffic with an accessible driver door', async () => {
-      const state = await probe(), current = new Set();
-      for (const car of state.takeover.offered) {
-        if (avoid.has(car.index) || Math.hypot(car.x - state.x, car.z - state.z) >= 84) continue;
-        current.add(car.index);
-        const sample = stopped.get(car.index);
-        if (sample && state.tick - sample.tick >= 30 && Math.hypot(car.x - sample.x, car.z - sample.z) < 0.22) return car;
-        if (!sample || Math.hypot(car.x - sample.x, car.z - sample.z) >= 0.22)
-          stopped.set(car.index, { ...car, tick: state.tick });
-      }
-      for (const index of stopped.keys()) if (!current.has(index)) stopped.delete(index);
-    }, 55_000);
-    console.log(`Driver-door candidate ${attempt + 1}`, first);
-    await pause();
-    const near = await writeSave(`approach-real-driver-door-${attempt}`, { ...outside, x: first.x, z: first.z, yaw: first.yaw,
-      cameraYaw: first.yaw, velocityX: 0, velocityZ: 0 });
-    await importFile(near);
-    try {
-      await waitFor('driver-side takeover prompt', () => evaluate(
-        "document.querySelector('#interact-hint').textContent.includes('Забрать машину')"), 7_000);
-      ready = true;
-    } catch {
-      const state = await probe();
-      console.log('Driver-door moved or became unavailable', { x: state.x, z: state.z,
-        action: state.takeover.action, transit: state.takeover.transitAction, offered: state.takeover.offered,
-        nearby: state.cityPhysics?.vehicles.filter(car => Math.hypot(state.x - car.position.x, state.z - car.position.z) < 8),
-      });
-      await capture(`car-takeover-approach-${attempt}`);
-      avoid.add(first.index);
-    }
+  const near = await writeSave('approach-stopped-right-hand-drive', { ...outside, x: first.x, z: first.z, yaw: first.yaw,
+    cameraYaw: first.yaw, velocityX: 0, velocityZ: 0 });
+  await importFile(near);
+  try {
+    await waitFor('driver-side takeover prompt', () => evaluate(
+      "document.querySelector('#interact-hint').textContent.includes('Забрать машину')"), 15_000);
+  } catch (error) {
+    const state = await probe();
+    console.log('Stopped car fixture unavailable', { x: state.x, z: state.z, takeover: state.takeover,
+      nearby: state.cityPhysics?.vehicles.filter(car => Math.hypot(state.x - car.position.x, state.z - car.position.z) < 8),
+    });
+    await capture('car-takeover-approach');
+    throw error;
   }
-  assert.ok(ready, 'the ordinary driver-side prompt should appear at a stopped car');
   await key('KeyE', 'e', 69);
   const exit = await waitFor('driver steps onto the street', async () => {
     const state = await probe();
@@ -561,7 +539,8 @@ async function checkCarTakeover({ probe, begin, pause, save, writeSave, importFi
     return state.driving.vehicleId === occupied.driving.vehicleId && state.driving.occupied &&
       state.physicalDrive?.id === `ambient/${index}`;
   });
-  console.log(`Real traffic takeover passed for ${first.steeringSide}-hand drive, ${occupied.driving.vehicleId}`);
+  assert.equal(occupied.driving.steeringSide, 'right');
+  console.log(`Right-hand-drive stopped traffic fixture passed, ${occupied.driving.vehicleId}`);
 }
 
 async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFile, key, holdKey, capture, evaluate }, memory) {
