@@ -351,8 +351,16 @@ export function createCitySession(
       world.removePedestrian();
       delete actor.rigidFeet;
       delete actor.rigidWalker;
-      if (walking && street) riding.update(actor, motion, dt, traffic.trafficCars?.() ?? [], [...passenger.busObstacles(), ...obstacles], driving.frame());
-      else if (walking) step(actor, motion, surfaceAt(actor), dt);
+      if (walking && street) {
+        const onDeck = !!actor.vehicleRide;
+        riding.update(actor, motion, dt, traffic.trafficCars?.() ?? [], [...passenger.busObstacles(), ...obstacles], driving.frame());
+        if (onDeck && !actor.vehicleRide) {
+          const y = walkerFeetHeight(actor, surface.elevation(actor.x, actor.z)) + 0.82;
+          actor.rigidWalker = { y, orientation: { x: 0, y: Math.sin(actor.yaw / 2), z: 0, w: Math.cos(actor.yaw / 2) },
+            velocity: { x: actor.velocityX, y: motion.jump ? Math.sqrt(2 * 9.81 * 1.06) : 0, z: actor.velocityZ },
+            angularVelocity: { x: 0, y: 0, z: 0 }, mode: 'standing', steering: 0, age: 0 };
+        }
+      } else if (walking) step(actor, motion, surfaceAt(actor), dt);
       else {
         actor.velocityX = actor.velocityZ = 0;
         advanceWalker(actor, { side: 0, forward: 0, turn: motion.turn, run: false }, dt);
@@ -374,8 +382,19 @@ export function createCitySession(
           rigidWalker: { y: p.position.y, orientation: p.rotation, velocity: p.velocity, angularVelocity: p.angularVelocity,
             steering: 0, mode: p.mode, age: Math.min(120, p.age) } });
         const ground = surface.elevation(actor.x, actor.z);
+        const starterFrame = driving.frame();
+        const deck = actor.jumpElapsed > 0 && p.mode === 'standing' && p.velocity.y < 0.4 &&
+          !starterFrame.occupied && driven && driven.upright > 0.9 && starterDeck(starterFrame, actor.x, actor.z);
+        if (deck && Math.abs(p.foot.y - deck.height) < 0.14) {
+          riding.restoreStarter(actor, starterFrame);
+          if (actor.vehicleRide) {
+            world.removePedestrian();
+            delete actor.rigidWalker;
+            delete actor.rigidFeet;
+          }
+        }
         if (p.foot.y - ground < 0.12 && Math.abs(p.velocity.y) < 0.5) clearFlight(actor);
-        else if (p.mode === 'standing') actor.jumpElapsed = Math.max(dt, actor.jumpElapsed);
+        else if (p.mode === 'standing' && !actor.vehicleRide) actor.jumpElapsed = Math.max(dt, actor.jumpElapsed);
         pedestrianImpact = p.contactImpulse / pedestrianMass;
         pedestrianFall = p.mode === 'standing' ? undefined : { direction: Math.atan2(p.velocity.x, p.velocity.z),
           age: p.age, speed: Math.min(18, Math.hypot(p.velocity.x, p.velocity.z) + 3) };

@@ -223,7 +223,7 @@ function traffic(root: THREE.Group, world: World, terrainBlocked?: (x: number, z
   }
   function step(dt: number, externalObstacles?: readonly DrivingObstacle[]) {
     simulation.step(dt, externalObstacles);
-    sync();
+    if (!physics) sync();
   }
   function reseat(obstacles: readonly DrivingObstacle[]) {
     simulation.reseat(obstacles);

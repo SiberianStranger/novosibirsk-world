@@ -120,7 +120,7 @@ async function main() {
     '--enable-gpu', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
     'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
-  const memory=scenario==='oblast' ? require('./browser-process-memory.cjs').trackProcessTree(browser.pid) : null;
+  const memory=scenario==='oblast'||scenario==='city-physics' ? require('./browser-process-memory.cjs').trackProcessTree(browser.pid) : null;
   let browserError;
   let diagnostics = '';
   browser.once('error', (error) => { browserError = error; });
@@ -336,7 +336,7 @@ async function main() {
       return;
     }
     const target = scenario === 'walking' ? url : url + '?lab=1';
-    if (scenario === 'p2') await send('Page.addScriptToEvaluateOnNewDocument', {
+    if (scenario === 'p2' || scenario === 'city-physics') await send('Page.addScriptToEvaluateOnNewDocument', {
       source: `(${installAudioProbe.toString()})();`,
     });
     await send('Page.navigate', { url: target });
@@ -372,7 +372,7 @@ async function main() {
         reset: () => cleanStart(target),
       };
       if (scenario === 'p2') await checkDriving(session);
-      else if (scenario === 'city-physics') await checkCityPhysics(session);
+      else if (scenario === 'city-physics') await checkCityPhysics(session, memory);
       else if (scenario === 'p3') await checkPassenger(session);
       else if (scenario === 'region') await checkRegion(session);
       else if (scenario === 'oblast') await checkOblast(session,memory);
@@ -477,7 +477,8 @@ async function main() {
   }
 }
 
-async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFile, key, holdKey, capture, evaluate }) {
+async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFile, key, holdKey, capture, evaluate }, memory) {
+  const audio = browserAudio(evaluate, waitFor);
   await begin();
   await pause();
   const opening = (await save()).snapshot;
@@ -497,6 +498,7 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   assert.ok(moved.cityPhysics.ticks > 0);
   assert.ok(moved.cityPhysics.terrain.triangles > 1000);
   assert.ok(moved.cityPhysics.vehicles.some(body => body.id.startsWith('ambient/')));
+  const engineAudio = await audio.signal('native city engine');
   await capture('city-rigid-driving');
   await holdKey('Space', ' ', 32, () => waitFor('the native sedan brakes through its supports', async () =>
     Math.abs((await probe()).driving.speed) < 0.25, 35000));
@@ -518,17 +520,31 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
     passenger: { ...opening.passenger, bus: { x, z, yaw, speed: 0, steer: 0, remainder: 0, occupied: false, handover: 1,
       signal: 0, driverExit: { x: exitX, z: exitZ, yaw } } } };
   await importFile(await writeSave('city-native-bus-contact', hitSave));
+  const beforeImpact = (await audio.read()).impact;
   const struck = await holdKey('KeyW', 'w', 87, () => waitFor('a dynamic city bus receives a collision impulse', async () => {
     const state = await probe();
     const body = state.cityPhysics.vehicles.find(vehicle => vehicle.id === `service/${bus.id}`);
     return body?.mass === 11200 && body.impulse > 200 && Math.hypot(body.position.x - x, body.position.z - z) > 0.045 && body;
   }, 45000));
+  const impactAudio = await audio.event('impact', beforeImpact);
   await capture('city-rigid-bus-contact');
+  await pause();
+  const settled = checkpoint.snapshot.driving;
+  const lift = { ...settled.rigid, y: settled.rigid.y + 3.2,
+    velocity: { x: 0, y: 0.8, z: 0 }, angularVelocity: { x: 0.1, y: 0.2, z: 6.2 } };
+  await importFile(await writeSave('city-native-airborne', { ...checkpoint.snapshot, driving: { ...settled, rigid: lift } }));
+  const airborne = await waitFor('ordinary city continues a saved roll in free flight', async () => {
+    const state = await probe(), frame = state.physicalDrive;
+    return frame && frame.upright < 0.25 && frame.position.y > settled.rigid.y + 0.8 && !frame.wheels.some(wheel => wheel.planted) && frame;
+  }, 35000);
+  await capture('city-rigid-airborne');
   console.log('CITY_RIGID_RUNTIME ' + JSON.stringify({ ticks: moved.cityPhysics.ticks, vehicles: moved.cityPhysics.actors,
     peakVehicles: moved.cityPhysics.peakVehicles, terrain: moved.cityPhysics.terrain, speed: moved.physicalDrive.speed,
     suspension: moved.physicalDrive.wheels, bus: { mass: struck.mass, impulse: struck.impulse,
       displaced: Math.hypot(struck.position.x - x, struck.position.z - z), rotation: struck.rotation },
-    jsHeapBytes: await evaluate('performance.memory?.usedJSHeapSize ?? null') }));
+    airborne: { position: airborne.position, rotation: airborne.rotation, spin: airborne.spin },
+    engineRms: engineAudio.rms, impactRms: impactAudio.rms,
+    jsHeapBytes: await evaluate('performance.memory?.usedJSHeapSize ?? null'), browserMemory: await memory?.report() }));
 }
 
 async function checkRigid({ send, evaluate, holdKey, key }) {
