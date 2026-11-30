@@ -353,6 +353,7 @@ export function createCitySession(
     const oldX = actor.x, oldZ = actor.z;
     const nativePerson = walking && street && !actor.vehicleRide;
     if (nativePerson) {
+      const priorFlight = actor.jumpElapsed;
       advanceWalker(actor, motion, dt);
       const magnitude = Math.hypot(motion.side, motion.forward);
       const burst = Math.min(1, actor.sprintRemaining / SPRINT_TAPER), base = motion.run ? RUN_SPEED : WALK_SPEED;
@@ -360,7 +361,8 @@ export function createCitySession(
       const s = Math.sin(actor.cameraYaw), c = Math.cos(actor.cameraYaw);
       const vx = (s * motion.forward - c * motion.side) * gain, vz = (c * motion.forward + s * motion.side) * gain;
       if (magnitude > 0.025) actor.yaw = Math.atan2(vx, vz);
-      world.pedestrian(actor, { x: vx, y: 0, z: vz }, !!motion.jump);
+      const person = world.pedestrian(actor, { x: vx, y: 0, z: vz }, !!motion.jump, priorFlight);
+      if (motion.jump && person.grounded && person.body.linvel().y > 2) actor.flightBase = surface.elevation(actor.x, actor.z);
     } else {
       removeStreetBody(actor);
       if (walking && street) {

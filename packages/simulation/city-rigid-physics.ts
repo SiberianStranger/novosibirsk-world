@@ -2,7 +2,8 @@ import type { StreetMap } from '../world/area';
 import { CityPhysicalTerrain } from './city-physical-terrain';
 import { clamp, type DrivingSurface } from './car-physics';
 import type { DriveInput, DrivePose } from './driving';
-import type { RigidCheckpoint, RigidWalkerCheckpoint } from './rigid-checkpoint';
+import type { RigidCheckpoint } from './rigid-checkpoint';
+import { JUMP_APEX, walkerFeetHeight, walkerVerticalSpeed, type Walker } from './walk';
 import { RigidWorld, rigidBus, rigidSedan, pedestrianHalfHeight, rigidVehicleFrame, rotate, zeroDrive,
   type RigidPedestrian, type RigidVehicle, type Vector3 } from './rigid-world';
 
@@ -132,10 +133,13 @@ export class CityRigidPhysics {
     return car;
   }
 
-  pedestrian(position: DrivePose & { rigidWalker?: RigidWalkerCheckpoint }, velocity: Vector3, jump: boolean) {
+  pedestrian(position: DrivePose & Partial<Pick<Walker, 'rigidWalker' | 'jumpElapsed' | 'jumpOrigin' | 'flightBase' | 'dropping' |
+    'velocityX' | 'velocityZ'>>, velocity: Vector3, jump: boolean, priorFlight = position.jumpElapsed ?? 0) {
     if (!this.person) {
       const saved = position.rigidWalker;
-      const height = saved ? saved.y - pedestrianHalfHeight : this.map.elevation(position.x, position.z);
+      const legacyFlight = { jumpElapsed: priorFlight, jumpOrigin: position.jumpOrigin, flightBase: position.flightBase, dropping: position.dropping };
+      const height = saved ? saved.y - pedestrianHalfHeight :
+        walkerFeetHeight(legacyFlight, this.map.elevation(position.x, position.z));
       this.person = this.engine.addPedestrian('player', { ...this.local(vector(position.x, height, position.z)), yaw: position.yaw });
       if (saved) {
         this.person.body.setRotation(saved.orientation, true);
@@ -143,13 +147,16 @@ export class CityRigidPhysics {
         this.person.body.setAngvel(saved.angularVelocity, true);
         this.person.mode = saved.mode;
         this.person.age = saved.age;
+      } else {
+        this.person.body.setLinvel(vector(position.velocityX ?? 0, walkerVerticalSpeed(legacyFlight), position.velocityZ ?? 0), true);
+        this.person.grounded = priorFlight === 0;
       }
     }
     const actor = this.person;
     actor.target = velocity;
     actor.yaw = position.yaw;
     if (jump && actor.mode === 'standing' && actor.grounded)
-      actor.body.applyImpulse(vector(0, actor.body.mass() * Math.sqrt(2 * 9.81 * 1.06), 0), true);
+      actor.body.applyImpulse(vector(0, actor.body.mass() * Math.sqrt(2 * 9.81 * JUMP_APEX), 0), true);
     return actor;
   }
 

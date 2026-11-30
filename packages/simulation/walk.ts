@@ -80,6 +80,10 @@ function flightOffset(p: Flight): number {
   return (p.jumpOrigin ?? 0) + jumpCurvature * time * ((p.dropping ? 0 : JUMP_DURATION) - time);
 }
 
+export function walkerVerticalSpeed(p: Flight) {
+  return p.jumpElapsed > 0 ? jumpCurvature * ((p.dropping ? 0 : JUMP_DURATION) - 2 * p.jumpElapsed) : 0;
+}
+
 export function walkerFeetHeight(p: Flight & Pick<Walker, 'vehicleRide' | 'rigidFeet'>, elevation: number) {
   if (p.vehicleRide) return p.vehicleRide.height;
   if (p.rigidFeet !== undefined) return p.rigidFeet;

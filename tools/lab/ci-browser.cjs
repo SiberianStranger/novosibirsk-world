@@ -730,7 +730,7 @@ async function checkOblast({probe,begin,pause,save,writeSave,importFile,holdKey,
   const opening=await probe();
   assert.equal(opening.regional.oblast.indexesFetched,0,'fresh start fetched a province index');
   await begin();await pause();
-  const template=(await save()).snapshot;
+  const { rigidWalker: _nativeWalker, ...template }=(await save()).snapshot;
   const frames=new Set();
   for (const [id,control] of Object.entries(controls)) {
       const [x,z]=control.position, pose={...template,x,z,yaw:control.yaw,cameraYaw:control.yaw,velocityX:0,velocityZ:0};
@@ -760,7 +760,7 @@ async function checkRegion({ probe, begin, holdKey, pause, save, writeSave, impo
   assert.equal(opening.regional.fetchedBytes, 0, 'fresh title should only need the region index');
   await begin();
   await pause();
-  const template = (await save()).snapshot;
+  const { rigidWalker: _nativeWalker, ...template } = (await save()).snapshot;
   const frames = new Set();
   for (const id of ['tolmachevo', 'akademgorodok', 'bypass-ob']) {
     const anchor = manifest.anchors.find(a => a.id === id);
@@ -824,12 +824,17 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
     yaw: Math.PI / 2 + opera.yaw,
     cameraYaw: Math.PI / 2 + opera.yaw,
   });
-  await importFile(await writeSave('opera-stair-approach', { ...opening, ...operaApproach(-90), velocityX: 0, velocityZ: 0 }));
+  const { rigidWalker: _nativeWalker, ...streetCheckpoint } = opening;
+  await importFile(await writeSave('opera-stair-approach', { ...streetCheckpoint, ...operaApproach(-90), velocityX: 0, velocityZ: 0 }));
   assert.ok((await probe()).walkingGround < 0.2);
   await holdKey('KeyW', 'w', 87, async () => {
     await waitFor('walker climbs the Opera House steps to the landing', async () => {
       const state = await probe();
-      return state.walkingFeet === 0.98 && state.walkingGround === 0.98 && state.jumpElapsed === 0;
+      return Math.abs(state.walkingFeet - 0.98) < 0.025 && state.walkingGround === 0.98 && state.jumpElapsed === 0;
+    }, 55000).catch(async error => {
+      const state = await probe();
+      throw new Error(`${error.message}: ${JSON.stringify({ x: state.x, z: state.z, feet: state.walkingFeet,
+        mapY: state.walkingGround, body: state.pedestrianPhysics })}`, { cause: error });
     });
     await waitFor('Opera House entrance wall stops the walker', async () => {
       const state = await probe();
@@ -846,12 +851,12 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   const memorial = { x: 78.2491 + along * east + sideways * north, z: -115.3351 - along * north + sideways * east,
     yaw: Math.PI / 2 + bearing, cameraYaw: Math.PI / 2 + bearing };
   const depthAt = ({ x, z }) => (x - 78.2491) * east - (z + 115.3351) * north;
-  await importFile(await writeSave('memorial-walk', { ...opening, ...memorial, velocityX: 0, velocityZ: 0 }));
+  await importFile(await writeSave('memorial-walk', { ...streetCheckpoint, ...memorial, velocityX: 0, velocityZ: 0 }));
   assert.ok((await probe()).walkingGround < 0.28);
   await holdKey('KeyW', 'w', 87, async () => {
     await waitFor('walking on the memorial apron', async () => {
       const state = await probe();
-      return state.walkingGround === 0.28 && state.walkingFeet === 0.28 && depthAt(state) >= -6.3;
+      return state.walkingGround === 0.28 && Math.abs(state.walkingFeet - 0.28) < 0.025 && depthAt(state) >= -6.3;
     }, 30000).catch(async (error) => {
       const { walkingGround, walkingFeet, x, z, tick } = await probe();
       throw new Error(`${error.message}: ${JSON.stringify({ walkingGround, walkingFeet, x, z, tick })}`, { cause: error });
@@ -863,7 +868,7 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
     });
     await waitFor('jump lands on the raised memorial terrace', async () => {
       const state = await probe();
-      return state.jumpElapsed === 0 && state.walkingGround === 0.63 && state.walkingFeet === 0.63;
+      return state.jumpElapsed === 0 && state.walkingGround === 0.63 && Math.abs(state.walkingFeet - 0.63) < 0.025;
     });
   });
   await pause();
@@ -871,7 +876,7 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   await importFile(terrace.filename);
   await waitFor('portable save reopens at terrace height', async () => {
     const state = await probe();
-    return state.phase === 'walk' && state.walkingGround === 0.63 && state.walkingFeet === 0.63;
+    return state.phase === 'walk' && state.walkingGround === 0.63 && Math.abs(state.walkingFeet - 0.63) < 0.025;
   });
   await pause();
 
@@ -880,7 +885,7 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   const cs = Math.sin(parked.yaw), cc = Math.cos(parked.yaw);
   const towardBonnet = Math.atan2(-cs, -cc);
   const front = { x: parked.x + cs * 3.17, z: parked.z + cc * 3.17, yaw: towardBonnet, cameraYaw: towardBonnet };
-  const launch = await writeSave('starter-bonnet-approach', { ...opening, ...front, velocityX: -cs * 4.2, velocityZ: -cc * 4.2 });
+  const launch = await writeSave('starter-bonnet-approach', { ...streetCheckpoint, ...front, velocityX: -cs * 4.2, velocityZ: -cc * 4.2 });
   // File Apply focuses the canvas after restore and input reset, before its next tick.
   await evaluate(`(() => {
     const canvas = document.querySelector('#world');
@@ -930,7 +935,7 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
 
   // A normal portable save places the walker next to the real GIS starter car.
   const door = { x: spawn.x + Math.cos(spawn.yaw) * 1.7, z: spawn.z - Math.sin(spawn.yaw) * 1.7 };
-  await importFile(await writeSave('starter-car-door', { ...opening, ...door }));
+  await importFile(await writeSave('starter-car-door', { ...streetCheckpoint, ...door }));
   await key('KeyE', 'e', 69);
   await waitFor('starter car occupied after E', async () => (await probe()).driving.occupied);
   const idle = await audio.signal('idle');
@@ -1003,7 +1008,7 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   })()`);
   const avenue = { x: -13, z: -263, yaw: 0, cameraYaw: 0 };
   await importFile(await writeSave('krasny-minimap-labels', {
-    ...opening, ...avenue, velocityX: 0, velocityZ: 0,
+    ...streetCheckpoint, ...avenue, velocityX: 0, velocityZ: 0,
   }));
   await waitFor('road title painted in the minimap', () => evaluate("window.ciMinimapNames.some(name => /^Красный (проспект|пр-т)$/.test(name))"));
   await capture('krasny-minimap-road-labels', '#map-button');
@@ -1013,7 +1018,7 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   const yaw = Math.atan2(bx - ax, bz - az), speed = 100 / 3.6;
   const omega = speed / 0.325;
   const fastSnapshot = {
-    ...opening, x, z, yaw, cameraYaw: yaw, velocityX: 0, velocityZ: 0,
+    ...streetCheckpoint, x, z, yaw, cameraYaw: yaw, velocityX: 0, velocityZ: 0,
     driving: { ...spawn, occupied: true, x, z, yaw, speed,
       dynamics: { ...spawn.dynamics, gear: 4, rpm: 3200,
         frontRightOmega: omega, frontLeftOmega: omega, rearRightOmega: omega, rearLeftOmega: omega } },

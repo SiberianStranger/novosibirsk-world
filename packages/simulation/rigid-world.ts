@@ -271,6 +271,19 @@ export class RigidWorld {
       z: rigidStep * clamp(upright.x * spring - spin.z * damping, -torqueLimit, torqueLimit),
     }, true);
     if (!ground) return;
+    const pace = Math.hypot(p.target.x, p.target.z);
+    if (!recover && p.grounded && pace > 0.1) {
+      const reach = 0.36 / pace, probeHeight = 0.26;
+      const ahead = this.world.castRay(new Rapier.Ray({ x: position.x + p.target.x * reach,
+        y: position.y + probeHeight, z: position.z + p.target.z * reach }, { x: 0, y: -1, z: 0 }),
+        pedestrianHalfHeight + probeHeight + 0.23, true, Rapier.QueryFilterFlags.EXCLUDE_DYNAMIC);
+      const rise = ahead ? ground.timeOfImpact + probeHeight - ahead.timeOfImpact : 0;
+      if (rise > 0.055 && rise < 0.25) {
+        // A walking step raises the body over a low riser without moving its position directly.
+        const stepVelocity = Math.sqrt(2 * gravity * (rise + 0.035));
+        body.applyImpulse({ x: 0, y: pedestrianMass * Math.max(0, stepVelocity - velocity.y), z: 0 }, true);
+      }
+    }
     const lift = recover ? clamp(gravity + (pedestrianHalfHeight - ground.timeOfImpact) * 25 - velocity.y * 7, 0, 18) : 0;
     const advance = recover ? 0 : 17;
     body.applyImpulse({ x: rigidStep * pedestrianMass * clamp((p.target.x - velocity.x) * 22, -advance, advance),
@@ -301,6 +314,11 @@ export class RigidWorld {
         }
       }
     });
+    for (const p of this.pedestrians) {
+      if (p.mode !== 'standing' || !p.grounded || p.target.x || p.target.z || p.contactImpulse > 22) continue;
+      const speed = p.body.linvel();
+      if (Math.hypot(speed.x, speed.z) < 0.12) p.body.setLinvel({ x: 0, y: speed.y, z: 0 }, false);
+    }
   }
 
   step(dt = rigidStep) {

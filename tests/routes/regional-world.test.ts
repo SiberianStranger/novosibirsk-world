@@ -7,6 +7,7 @@ import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
 import { StreetMap, type Point } from '../../packages/world/area';
 import { entranceRuns, streetMetroMouths } from '../../packages/world/metro-entrances';
+import { landmarkLocal, landmarkWorld, operaDoorWallX, operaPlacement } from '../../packages/world/street-levels';
 import { createDriving } from '../../packages/simulation/driving';
 import { createCitySession, createDrivingGround } from '../../packages/simulation/city-session';
 import type { PassengerNetwork } from '../../packages/simulation/passenger';
@@ -227,6 +228,32 @@ test('the native pedestrian descends the real Lenin Square entrance steps below 
       return;
     }
     assert.fail('The street capsule did not cross the opening: ' + JSON.stringify(world.pedestrianFrame()));
+  } finally { world.engine.dispose(); }
+});
+
+test('the native pedestrian climbs the Opera House stairs and stops against the recessed wall', async t => {
+  await initRigidPhysics();
+  const { region, map } = create();
+  const ground = createDrivingGround(map, old.runtimeRoads ?? []);
+  const world = new CityRigidPhysics(map, (u, v) => map.legacyCovered(u, v), region, ground.surfaceAt);
+  const [x, z] = landmarkWorld(operaPlacement, -90, 1.1);
+  const yaw = Math.PI / 2 + operaPlacement.yaw;
+  let actor = { x, z, yaw };
+  try {
+    for (let i = 0; i < 18 * 60; i++) {
+      world.begin(actor);
+      const speed = i < 17 * 60 ? 1.52 : 0;
+      world.pedestrian(actor, { x: Math.sin(yaw) * speed, y: 0, z: Math.cos(yaw) * speed }, false);
+      world.step(1 / 60);
+      const { position } = world.pedestrianFrame()!;
+      actor = { ...position, yaw };
+    }
+    const frame = world.pedestrianFrame()!, where = landmarkLocal(operaPlacement, actor.x, actor.z);
+    const detail = JSON.stringify({ where, foot: frame.foot, velocity: frame.velocity, grounded: frame.grounded });
+    assert.ok(frame.grounded && Math.abs(frame.foot.y - 0.98) < 0.025, detail);
+    assert.ok(where.x > operaDoorWallX - 0.38 && where.x < operaDoorWallX - 0.20, detail);
+    assert.equal(Math.hypot(frame.velocity.x, frame.velocity.z), 0, detail);
+    t.diagnostic(detail);
   } finally { world.engine.dispose(); }
 });
 

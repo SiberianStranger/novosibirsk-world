@@ -1,11 +1,11 @@
 import type { Collider } from 'rapier-rigid';
 import polygonClipping from 'polygon-clipping';
 import { ShapeUtils, Vector2 } from 'three';
-import { insideSurface, polyBounds, type Point, type StreetMap, type Surface, type Way } from '../world/area';
+import { insideSurface, OPERA_ID, polyBounds, type Point, type StreetMap, type Surface, type Way } from '../world/area';
 import { metroParapets, metroStreetLevel, metroStreetTreads, mouthRings, streetMetroMouths } from '../world/metro-entrances';
 import { bridgeSections, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
-import { landmarkWorld, memorialApron, memorialApronHeight, memorialDais, memorialDaisNosing, memorialPedestals,
-  memorialPlacement, operaApproach, operaLampPlinths, operaLanding, operaPierPlinths, operaPlacement, operaTreads,
+import { landmarkLocal, landmarkWorld, memorialApron, memorialApronHeight, memorialDais, memorialDaisNosing, memorialPedestals,
+  memorialPlacement, operaApproach, operaDoorWallX, operaLampPlinths, operaLanding, operaPierPlinths, operaPlacement, operaTreads,
   type GroundBox } from '../world/street-levels';
 import type { RigidWorld, Vector3 } from './rigid-world';
 
@@ -82,12 +82,19 @@ export class CityPhysicalTerrain {
     for (const house of houses) {
       const [x, z] = house.rings[0][0];
       const base = elevation(x, z), top = base + Math.max(house.height, house.baseHeight + 0.10);
-      for (const ring of house.rings) for (let j = 0; j < ring.length; j++) {
-        const a = ring[j], b = ring[(j + 1) % ring.length];
-        if (a[0] === b[0] && a[1] === b[1]) continue;
-        const low = (p: Point) => house.baseHeight > 0 ? base + house.baseHeight : elevation(p[0], p[1]) - 0.25;
-        mesh.quad(mesh.point(a[0], low(a), a[1]), mesh.point(b[0], low(b), b[1]),
-          mesh.point(b[0], top, b[1]), mesh.point(a[0], top, a[1]));
+      for (const original of house.rings) {
+        const ring = house.id === OPERA_ID ? original.map(point => {
+          const local = landmarkLocal(operaPlacement, ...point);
+          return local.x < operaDoorWallX && Math.abs(local.z - operaLanding.z) < operaLanding.depth / 2
+            ? landmarkWorld(operaPlacement, operaDoorWallX, local.z) : point;
+        }) : original;
+        for (let j = 0; j < ring.length; j++) {
+          const a = ring[j], b = ring[(j + 1) % ring.length];
+          if (a[0] === b[0] && a[1] === b[1]) continue;
+          const low = (p: Point) => house.baseHeight > 0 ? base + house.baseHeight : elevation(p[0], p[1]) - 0.25;
+          mesh.quad(mesh.point(a[0], low(a), a[1]), mesh.point(b[0], low(b), b[1]),
+            mesh.point(b[0], top, b[1]), mesh.point(a[0], top, a[1]));
+        }
       }
     }
   }
