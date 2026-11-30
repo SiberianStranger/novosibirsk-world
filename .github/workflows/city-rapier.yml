@@ -8,6 +8,19 @@ permissions:
   contents: read
 
 jobs:
+  units:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
   city:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
@@ -21,7 +34,6 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run build
-      - run: npm test
       - run: node tools/lab/ci-browser.cjs docs/play city-physics
         env:
           NSK_BROWSER_CAPTURES: ${{ runner.temp }}/city-physics

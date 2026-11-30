@@ -8,6 +8,11 @@ export interface RigidCheckpoint {
   steering: number;
 }
 
+export interface RigidWalkerCheckpoint extends RigidCheckpoint {
+  mode: 'standing' | 'falling' | 'rising';
+  age: number;
+}
+
 const record = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
   ? value as Record<string, unknown> : undefined;
 const number = (value: unknown, limit: number): value is number =>
@@ -29,4 +34,11 @@ export function readRigidCheckpoint(value: unknown): RigidCheckpoint | undefined
   const { x, y, z, w } = orientation;
   if (Math.abs(Math.hypot(x, y, z, w) - 1) > 0.002) return undefined;
   return { y: data.y, orientation: { x, y, z, w }, velocity, angularVelocity, steering: data.steering };
+}
+
+export function readRigidWalker(value: unknown): RigidWalkerCheckpoint | undefined {
+  const body = readRigidCheckpoint(value), data = record(value);
+  if (!data || !body || (data.mode !== 'standing' && data.mode !== 'falling' && data.mode !== 'rising') ||
+      !number(data.age, 120) || data.age < 0) return undefined;
+  return { ...body, mode: data.mode, age: data.age };
 }

@@ -2,7 +2,7 @@ import type { StreetMap } from '../world/area';
 import { CityPhysicalTerrain } from './city-physical-terrain';
 import { clamp, type DrivingSurface } from './car-physics';
 import type { DriveInput, DrivePose } from './driving';
-import type { RigidCheckpoint } from './rigid-checkpoint';
+import type { RigidCheckpoint, RigidWalkerCheckpoint } from './rigid-checkpoint';
 import { RigidWorld, rigidBus, rigidSedan, pedestrianHalfHeight, rigidVehicleFrame, rotate, zeroDrive,
   type RigidPedestrian, type RigidVehicle, type Vector3 } from './rigid-world';
 
@@ -70,6 +70,16 @@ export class CityRigidPhysics {
     return true;
   }
 
+  hibernateParked(id: string) {
+    const car = this.vehicles.get(id), focus = this.focus;
+    if (!car || !focus) return false;
+    const p = this.absolute(car.body.translation());
+    if (Math.hypot(p.x - focus.x, p.z - focus.z) < 103 || !car.body.isSleeping()) return false;
+    this.remove(id);
+    this.stats.evictions++;
+    return true;
+  }
+
   private ready(id: string, value: Registration, kind: 'sedan' | 'bus') {
     const current = this.vehicles.get(id);
     if (current) return current;
@@ -121,10 +131,19 @@ export class CityRigidPhysics {
     return car;
   }
 
-  pedestrian(position: DrivePose, velocity: Vector3, jump: boolean) {
-    if (!this.person) this.person = this.engine.addPedestrian('player', {
-      ...this.local(vector(position.x, this.map.elevation(position.x, position.z), position.z)), yaw: position.yaw,
-    });
+  pedestrian(position: DrivePose & { rigidWalker?: RigidWalkerCheckpoint }, velocity: Vector3, jump: boolean) {
+    if (!this.person) {
+      const saved = position.rigidWalker;
+      const height = saved ? saved.y - pedestrianHalfHeight : this.map.elevation(position.x, position.z);
+      this.person = this.engine.addPedestrian('player', { ...this.local(vector(position.x, height, position.z)), yaw: position.yaw });
+      if (saved) {
+        this.person.body.setRotation(saved.orientation, true);
+        this.person.body.setLinvel(saved.velocity, true);
+        this.person.body.setAngvel(saved.angularVelocity, true);
+        this.person.mode = saved.mode;
+        this.person.age = saved.age;
+      }
+    }
     const actor = this.person;
     actor.target = velocity;
     actor.yaw = position.yaw;
@@ -147,7 +166,7 @@ export class CityRigidPhysics {
     const position = this.absolute(body.translation()), rotation = body.rotation();
     const foot = rotate(rotation, vector(0, -pedestrianHalfHeight, 0));
     return { position, rotation, foot: vector(position.x + foot.x, position.y + foot.y, position.z + foot.z),
-      velocity: body.linvel(), mode, age, contactImpulse };
+      velocity: body.linvel(), angularVelocity: body.angvel(), mode, age, contactImpulse };
   }
 
   step(dt: number) {

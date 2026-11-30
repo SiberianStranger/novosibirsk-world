@@ -15,6 +15,7 @@ export const SPRINT_TAPER = 0.45;
 
 export interface Walker {
   rigidFeet?: number;
+  rigidWalker?: import('./rigid-checkpoint').RigidWalkerCheckpoint;
   x: number;
   z: number;
   velocityX: number;

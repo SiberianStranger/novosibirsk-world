@@ -552,6 +552,7 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
     ...(s.flightBase === undefined ? {} : { flightBase: s.flightBase }),
     ...(s.jumpOrigin === undefined ? {} : { jumpOrigin: s.jumpOrigin }),
     ...(s.dropping ? { dropping: true as const } : {}),
+    ...(s.rigidWalker ? { rigidWalker: s.rigidWalker } : {}),
     sprintRemaining: s.sprintRemaining,
     sprintRecovery: s.sprintRecovery,
     tick: s.tick,

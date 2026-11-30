@@ -10,6 +10,9 @@ import { createDriving } from '../../packages/simulation/driving';
 import { createDrivingGround } from '../../packages/simulation/city-session';
 import { spawnWalker, step } from '../../packages/simulation/walk';
 import { createSnapshot, parseSave, exportSave } from '../../packages/simulation/save';
+import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
+import { initRigidPhysics, rigidSedan } from '../../packages/simulation/rigid-world';
+import { segmentDistance } from '../../packages/world/area';
 
 const base = new URL('https://regression.test/world/');
 const manifest = JSON.parse(readFileSync('apps/web/public/world/region/manifest.json','utf8')) as RegionalManifest;
@@ -136,6 +139,47 @@ test('northern bypass bridge carries the car over blocked Ob water at its modele
   const banks=Array.from({length:64},(_,i)=>[x+40*Math.cos(i*Math.PI/32),z+40*Math.sin(i*Math.PI/32)] as Point);
   assert.ok(banks.some(p=>!map.drivingOpen(...p,.9)),'river collision beside deck');
   t.diagnostic(JSON.stringify({bridge:deck.id,terrainM:water,deckM:height,clearanceM:height-water}));
+});
+
+test('native city suspension lands on the streamed bypass deck and a coordinate rebase preserves motion', async t => {
+  await initRigidPhysics();
+  const { region, map } = create();
+  const [x, z] = manifest.anchors.find(anchor => anchor.id === 'bypass-ob')!.position;
+  await region.prepare([{ x, z }]);
+  const tile = region.tileAt(x, z)!;
+  const candidates = tile.data.roads.flatMap(way => way.bridge && way.deckHeightsM ? way.points.slice(1).map((b, i) => {
+    const a = way.points[i];
+    return { gap: segmentDistance(x, z, a, b), yaw: Math.atan2(b[0] - a[0], b[1] - a[1]) };
+  }) : []);
+  const lane = candidates.sort((a, b) => a.gap - b.gap)[0];
+  assert.ok(lane && lane.gap < 5);
+  const ground = createDrivingGround(map, old.runtimeRoads ?? []);
+  const world = new CityRigidPhysics(map, (u, v) => map.legacyCovered(u, v), region, ground.surfaceAt);
+  try {
+    const seed = { x, z, yaw: lane.yaw, speed: 0 }, stop = { throttle: 0, steer: 0, brake: 1 };
+    for (let i = 0; i < 120; i++) {
+      world.begin(seed);
+      world.drive('bridge-car', seed, stop);
+      world.step(1 / 60);
+    }
+    const standing = world.frame('bridge-car')!;
+    const groundY = map.elevation(standing.position.x, standing.position.z);
+    assert.ok(groundY - tile.terrain(x, z) > 12, 'the draped road and river bed are separate surfaces');
+    assert.equal(standing.wheels.filter(wheel => wheel.planted).length, 4);
+    assert.ok(Math.abs(standing.position.y - rigidSedan.centerHeight - groundY) < 0.12, JSON.stringify({ standing, groundY }));
+    const car = world.drive('bridge-car', seed, stop)!;
+    car.body.setLinvel({ x: 2.5, y: 1.3, z: -3.2 }, true);
+    car.body.setAngvel({ x: 0.5, y: -0.3, z: 0.2 }, true);
+    const before = world.frame('bridge-car')!;
+    world.begin({ x: x + 400, z });
+    const after = world.frame('bridge-car')!;
+    assert.deepEqual(after.velocity, before.velocity);
+    assert.deepEqual(after.spin, before.spin);
+    assert.deepEqual(after.rotation, before.rotation);
+    assert.ok(Math.hypot(before.position.x - after.position.x, before.position.y - after.position.y,
+      before.position.z - after.position.z) < 0.001);
+    t.diagnostic(JSON.stringify({ groundY, contactWheels: standing.wheels.length, centerY: standing.position.y, ...world.terrain.stats }));
+  } finally { world.engine.dispose(); }
 });
 
 test('long relocation cancels stale HTTP requests and prevents late installation', async ()=>{

@@ -508,7 +508,8 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   const yaw = Math.atan2(nextX - x, nextZ - z), [exitX, exitZ] = bus.stops[0].boarding;
   const rear = { x: x - 11.4 * Math.sin(yaw), z: z - 11.4 * Math.cos(yaw), yaw };
   const { rigid: _initialRigid, ...legacyCar } = car;
-  const hitSave = { ...opening, ...rear, cameraYaw: yaw, velocityX: 0, velocityZ: 0,
+  const { rigidWalker: _initialWalker, ...withoutWalker } = opening;
+  const hitSave = { ...withoutWalker, ...rear, cameraYaw: yaw, velocityX: 0, velocityZ: 0,
     driving: { ...legacyCar, ...rear, occupied: true, speed: 13.8 },
     passenger: { ...opening.passenger, bus: { x, z, yaw, speed: 0, steer: 0, remainder: 0, occupied: false, handover: 1,
       signal: 0, driverExit: { x: exitX, z: exitZ, yaw } } } };

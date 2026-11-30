@@ -328,7 +328,8 @@ export function createCitySession(
       side: cos * motion.side - sin * motion.forward, forward: cos * motion.forward + sin * motion.side };
     passenger.step(dt, !controlled.occupied ? passengerMotion : undefined, [...obstacles, ...owned, ...people]);
     const input = { ...controls, steer: -controls.steer };
-    if (car.occupied || world.near(car) || world.frame(starterId)) {
+    const removedParked = !car.occupied && world.hibernateParked(starterId);
+    if (!removedParked && (car.occupied || world.near(car) || world.frame(starterId))) {
       const demand = car.occupied ? input : zeroDrive;
       world.drive(starterId, { ...car, sideways: car.dynamics?.lateralSpeed, yawRate: car.dynamics?.yawRate },
         demand, 'sedan', driving.driveForce(demand, dt));
@@ -349,6 +350,7 @@ export function createCitySession(
     } else {
       world.removePedestrian();
       delete actor.rigidFeet;
+      delete actor.rigidWalker;
       if (walking && street) riding.update(actor, motion, dt, traffic.trafficCars?.() ?? [], [...passenger.busObstacles(), ...obstacles], driving.frame());
       else if (walking) step(actor, motion, surfaceAt(actor), dt);
       else {
@@ -365,8 +367,12 @@ export function createCitySession(
     if (nativePerson) {
       const p = world.pedestrianFrame();
       if (p) {
+        const factor = Math.min(1, SPRINT_SPEED / Math.max(0.001, Math.hypot(p.velocity.x, p.velocity.z)));
         Object.assign(actor, { x: p.position.x, z: p.position.z, rigidFeet: p.foot.y,
-          velocityX: p.velocity.x, velocityZ: p.velocity.z });
+          velocityX: Math.abs(p.velocity.x) < 0.001 ? 0 : p.velocity.x * factor,
+          velocityZ: Math.abs(p.velocity.z) < 0.001 ? 0 : p.velocity.z * factor,
+          rigidWalker: { y: p.position.y, orientation: p.rotation, velocity: p.velocity, angularVelocity: p.angularVelocity,
+            steering: 0, mode: p.mode, age: Math.min(120, p.age) } });
         const ground = surface.elevation(actor.x, actor.z);
         if (p.foot.y - ground < 0.12 && Math.abs(p.velocity.y) < 0.5) clearFlight(actor);
         else if (p.mode === 'standing') actor.jumpElapsed = Math.max(dt, actor.jumpElapsed);
