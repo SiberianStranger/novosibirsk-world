@@ -128,3 +128,19 @@ test('each clock faces the island over the right-hand departure bore at its end'
     }
   }
 });
+
+test('standing passengers see a train enter from the left and leave to the right at the torch end',()=>{
+  const rider=createPassenger(net),world=createPassengerScene(net);
+  const initial=rider.snapshot(),headway=net.metro.headway,dwell=net.metro.dwell;
+  function leadingCar(clock:number){
+    assert.ok(rider.restore({...initial,zone:'platform',mode:'metro',routeId:net.metro.id,station:0,x:0,z:31,clock}));
+    world.update(rider.presentation());
+    const consist=world.root.getObjectByName('Four-car blue 81-series consist')!;
+    assert.ok(consist.visible);const car=consist.children.find(o=>o.name==='81-series end car')!;
+    return car.getWorldPosition(new T.Vector3());
+  }
+  const arriving=leadingCar(headway/2-7),later=leadingCar(headway/2-6);
+  assert.ok(arriving.x<0&&later.x<0&&later.z>arriving.z+5);
+  const departing=leadingCar(dwell+1),away=leadingCar(dwell+2);
+  assert.ok(departing.x>0&&away.x>0&&away.z<departing.z-3);
+});

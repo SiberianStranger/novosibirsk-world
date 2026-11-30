@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { stationFloor, stationOpen, type PassengerNetwork, type PassengerPresentation } from '../simulation/passenger';
-import { metroCabinPoint, metroCabinRotation, metroLayout as L, metroTrackSide, metroTrackZ, type MetroTrackSide } from '../world/metro-layout';
+import { metroCabinPoint, metroCabinRotation, metroLayout as L, metroTrackSide, metroTrackZ, metroPlatformPhase, type MetroTrackSide } from '../world/metro-layout';
 import { createMetroStation } from './metro-station';
 import { createMetroTrain } from './metro-train';
 import { finish, MetroMesh } from './metro-mesh';
@@ -53,7 +53,19 @@ export function createMetroInterior(network:PassengerNetwork) {
       else if(p.metroDepartureSeconds!==undefined)train.position.z=metroTrackZ(-1.6*p.metroDepartureSeconds**2,track);
       else if(phase<dwell+9)train.position.z=metroTrackZ(-1.6*(phase-dwell)**2,track);
       else if(phase>network.metro.headway-9)train.position.z=metroTrackZ(1.6*(network.metro.headway-phase)**2,track);
-      else train.visible=false;
+      else{
+        // Between outbound services the opposite working enters from the other
+        // bore, stands on the far track, then continues beyond this route.
+        const opposite=metroPlatformPhase(p.state.clock,network.metro.headway,-1);
+        const entering=opposite>network.metro.headway-9;
+        train.visible=entering||opposite<dwell+9;
+        if(train.visible){
+          const offset=entering?1.6*(network.metro.headway-opposite)**2:
+            opposite<dwell?0:-1.6*(opposite-dwell)**2;
+          train.rotation.y=Math.PI;train.position.z=metroTrackZ(offset,-1);
+          consist.direction(p.state.station===0?1:0);
+        }
+      }
     }else{
       const destination=origin===0?1:0;
       const length=p.metroJourney?.lengthMeters??1285;

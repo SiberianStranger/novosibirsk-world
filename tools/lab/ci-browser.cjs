@@ -1210,6 +1210,15 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   await pause();
   const opening = (await save()).snapshot;
   const { rigidWalker: _rigidWalker, ...standing } = opening;
+  // Both ordinary platform views come from a standing save, before any ride.
+  for(const [label,clock] of [['left-arrival',metro.headway/2-7],['right-departure',metro.dwell+2]]){
+    await importFile(await writeSave('standing-platform-'+label,{
+      ...standing,cameraYaw:Math.PI,yaw:Math.PI,velocityX:0,velocityZ:0,
+      passenger:{...opening.passenger,mode:'metro',zone:'platform',routeId:metro.id,station:0,x:0,z:31,yaw:Math.PI,clock}
+    }));
+    await waitFor('ordinary platform observer '+label,async()=>(await ride()).zone==='platform');
+    await capture('passenger-standing-'+label);
+  }
   // This clock leaves time to walk from the entrance to the scheduled train's door.
   await importFile(await writeSave('lenin-square-metro-entrance', {
     ...standing, x, z, yaw: approach, cameraYaw: approach, velocityX: 0, velocityZ: 0,

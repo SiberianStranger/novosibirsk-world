@@ -45,3 +45,8 @@ export const metroCabinPoint = (x: number, z: number, side: MetroTrackSide) =>
 
 /** Positive x runs toward decreasing z, negative x toward increasing z. */
 export const metroDepartureEnd = (trackSide:number) => trackSide>0 ? -1 : 1;
+
+/** Opposing services use the same headway, staggered by half an interval. */
+export function metroPlatformPhase(clock:number,headway:number,track:MetroTrackSide){
+  return ((clock-(track<0?headway/2:0))%headway+headway)%headway;
+}
