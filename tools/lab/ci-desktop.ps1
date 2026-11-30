@@ -17,33 +17,39 @@ Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type @"
 using System;
-using System.Runtime.InteropServices;
 using System.Text;
-
-public static class GameFileDialog
-{
-    private delegate bool Visit(IntPtr window, IntPtr data);
-    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr window, Visit callback, IntPtr data);
-    [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr window);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int count);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr parameter, string text);
-    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr parameter, IntPtr data);
-
-    public static void SelectFile(IntPtr dialog, string path)
-    {
-        IntPtr edit = IntPtr.Zero, button = IntPtr.Zero;
-        EnumChildWindows(dialog, (window, unused) => {
-            var type = new StringBuilder(128);
-            GetClassName(window, type, type.Capacity);
-            int id = GetDlgCtrlID(window);
-            if (id == 1001 && type.ToString().Equals("Edit", StringComparison.OrdinalIgnoreCase)) edit = window;
-            if (id == 1 && type.ToString().Equals("Button", StringComparison.OrdinalIgnoreCase)) button = window;
-            return true;
-        }, IntPtr.Zero);
-        if (edit == IntPtr.Zero || button == IntPtr.Zero) throw new Exception("The file picker controls were not found.");
-        // WM_SETTEXT sets the filename. WM_COMMAND/IDOK confirms on the dialog's UI thread.
-        if (SendMessage(edit, 0x000c, IntPtr.Zero, path) == IntPtr.Zero ||
-            !PostMessage(dialog, 0x0111, new IntPtr(1), button)) throw new Exception("Could not choose the file.");
+using System.Runtime.InteropServices;
+public static class NativeFixtureInput {
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageW")] static extern IntPtr ReadText(IntPtr hwnd, uint message, IntPtr w, StringBuilder l);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+    [StructLayout(LayoutKind.Sequential)] struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct Mouse { public int x,y; public uint data,flags,time; public UIntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] struct Input { public uint type; public Mouse mouse; }
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
+    [DllImport("user32.dll",SetLastError=true)] static extern uint SendInput(uint n,Input[] inputs,int bytes);
+    public static void ClickGame(IntPtr game,int x,int y) {
+        SetForegroundWindow(game);
+        if(GetAncestor(WindowFromPoint(new Point{X=x,Y=y}),2)!=game) throw new Exception("Save button is not on the owned game window");
+        if(!SetCursorPos(x,y)) throw new Exception("Could not position pointer on hosted test desktop");
+        var inputs=new Input[]{new Input{mouse=new Mouse{flags=2}},new Input{mouse=new Mouse{flags=4}}};
+        if(SendInput(2,inputs,Marshal.SizeOf(typeof(Input)))!=2) throw new Exception("Could not click the game save button");
+    }
+    public static void TypeFilename(IntPtr dialog, IntPtr edit, IntPtr button, string value) {
+        if (dialog == IntPtr.Zero || edit == IntPtr.Zero || button == IntPtr.Zero)
+            throw new Exception("File picker handle missing");
+        SetForegroundWindow(dialog);
+        SendMessage(edit,0x00b1,IntPtr.Zero,new IntPtr(-1)); // EM_SETSEL
+        foreach(char c in value) SendMessage(edit,0x0102,new IntPtr(c),new IntPtr(1)); // WM_CHAR
+        var verify = new StringBuilder(value.Length + 128);
+        ReadText(edit,0x000d,new IntPtr(verify.Capacity),verify); // WM_GETTEXT
+        if (!String.Equals(verify.ToString(),value,StringComparison.Ordinal))
+            throw new Exception("Native edit after typing: " + verify.ToString());
+        if(!PostMessage(button,0x00f5,IntPtr.Zero,IntPtr.Zero)) // BM_CLICK
+            throw new Exception("Could not click native confirmation");
     }
 }
 "@
@@ -72,7 +78,12 @@ function Press-GameButton([string]$Label) {
         $match = Find-Child $window ([Windows.Automation.AutomationElement]::NameProperty) $Label
         if ($match -and $match.Current.IsEnabled -and -not $match.Current.IsOffscreen) { $match }
     }
-    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    if ($Label -in @('Сохранить в файл…','Save game to file…')) {
+        $rect = $button.Current.BoundingRectangle
+        [NativeFixtureInput]::ClickGame([IntPtr]$process.MainWindowHandle,[int]($rect.X+$rect.Width/2),[int]($rect.Y+$rect.Height/2))
+    } else {
+        $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }
 }
 
 function Press-Pause([string]$Language) {
@@ -98,9 +109,26 @@ function Set-DialogFile([string]$FilePath) {
             Where-Object { $ownedIds -contains $_.Current.ProcessId -and $_.Current.Name -in @('Open','Save As') -and $_.Current.IsEnabled } |
             Select-Object -First 1
     }
-    $handle = [IntPtr]$dialog.Current.NativeWindowHandle
-    if ($handle -eq [IntPtr]::Zero) { throw 'Native file picker has no window handle.' }
-    [GameFileDialog]::SelectFile($handle, $FilePath)
+    if ($dialog.Current.Name -eq 'Save As') {
+        $fileHost = Wait-For 'FileNameControlHost' { Find-Child $dialog ([Windows.Automation.AutomationElement]::AutomationIdProperty) 'FileNameControlHost' }
+        $edit = Wait-For 'native save name' { Find-Child $fileHost ([Windows.Automation.AutomationElement]::ClassNameProperty) 'Edit' }
+    } else {
+        $edit = Wait-For 'native open filename' {
+            $filter = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'Edit')
+            $dialog.FindAll([Windows.Automation.TreeScope]::Descendants, $filter) |
+                Where-Object { $_.Current.AutomationId -eq '1148' -and $_.Current.IsEnabled } |
+                Select-Object -First 1
+        }
+    }
+    $confirm = Wait-For 'native file confirmation button' {
+        $buttonFilter = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'Button')
+        $dialog.FindAll([Windows.Automation.TreeScope]::Descendants, $buttonFilter) |
+            Where-Object { $_.Current.AutomationId -eq '1' -and $_.Current.Name -in @('Open','Save') -and $_.Current.IsEnabled } |
+            Select-Object -First 1
+    }
+    Write-Host "Native picker: $($dialog.Current.Name), edit $($edit.Current.ClassName)/$($edit.Current.AutomationId), confirm $($confirm.Current.Name), path $FilePath"
+    [NativeFixtureInput]::TypeFilename([IntPtr]$dialog.Current.NativeWindowHandle,[IntPtr]$edit.Current.NativeWindowHandle,
+        [IntPtr]$confirm.Current.NativeWindowHandle,$FilePath)
 
 }
 
@@ -128,6 +156,14 @@ try {
     if ($save.format -cne 'novosibirsk-world.save' -or $save.locale -cne 'ru') { throw 'Unexpected native export.' }
     $savedX = $save.x
     $savedZ = $save.z
+    $regional = Test-Path -LiteralPath (Join-Path $work 'Siberian Kino/content/world/oblast/catalog.json')
+    if ($regional) {
+        # Verified Tatarsk road checkpoint; the offline package must supply its local tiles.
+        $savedX = -443081.924
+        $savedZ = -30761.421
+        $save.x = $savedX
+        $save.z = $savedZ
+    }
     $save.locale = 'en'
     $save.yaw = 0.72
     $import = Join-Path $work 'english.nsk-save.json'
@@ -139,6 +175,7 @@ try {
     $roundtrip = Join-Path $work 'roundtrip.nsk-save.json'
     Press-GameButton 'Save game to file…'
     Set-DialogFile $roundtrip
+    Write-Host 'Second native save dialog opened in the same game session.'
     $loaded = Wait-For 'a fresh export of the imported game' {
         if (Test-Path -LiteralPath $roundtrip) { Get-Content -Raw -LiteralPath $roundtrip | ConvertFrom-Json }
     }
@@ -146,8 +183,16 @@ try {
         [Math]::Abs($loaded.x - $savedX) -gt 0.1 -or [Math]::Abs($loaded.z - $savedZ) -gt 0.1) {
         throw 'Native save import did not restore the expected state.'
     }
-    Write-Host 'PASS: native file export, load preview, English HUD, position and heading verified by a second exported file.'
+    if ($regional) { Write-Host 'PASS: offline regional save restored at the Tatarsk street checkpoint.' }
+    Write-Host 'PASS: native export and import, English HUD, position and heading verified by a second export.'
 } catch {
+    foreach ($folder in @($work, (Join-Path $env:USERPROFILE 'Downloads'), [Environment]::GetFolderPath('MyDocuments'), (Split-Path $game))) {
+        if ($folder -and (Test-Path -LiteralPath $folder)) {
+            Get-ChildItem -LiteralPath $folder -File -Filter '*.json' -ErrorAction SilentlyContinue |
+                Where-Object LastWriteTimeUtc -gt $process.StartTime.ToUniversalTime().AddMinutes(-1) |
+                Select-Object -First 20 | ForEach-Object { Write-Host "Recent candidate file $($_.FullName), $($_.Length) bytes" }
+        }
+    }
     Write-Host "Exited: $($process.HasExited). Window: $($process.MainWindowTitle)"
     if ($window) {
         $elements = $window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
