@@ -2,6 +2,7 @@ import { busDoorAccess, busFootprint, busLanding, busSpaceOpen, createBusContact
   nearBusDoor, planDriverEgress, readBusDriveState, urbanBus, type BusDriveState, type BusSignal } from './bus-driving';
 import type { DriveInput, DrivingObstacle, DrivingOptions } from './driving';
 import type { CityRigidFrame, CityRigidPhysics } from './city-rigid-physics';
+import { projectingDistance } from './route-projection';
 import { metroBenchPositions, metroLayout as metro } from '../world/metro-layout';
 import { metroStreetStair } from '../world/metro-entrances';
 
@@ -201,7 +202,8 @@ type PassengerGround = Omit<DrivingOptions, 'vehicle'> & {
 };
 
 export function createPassenger(network: PassengerNetwork, ground: PassengerGround = { isBlocked: () => false }, physics?: CityRigidPhysics) {
-  const { at: busAt } = pathSampler(network.bus.path);
+  const { at: busAt, length: busLength } = pathSampler(network.bus.path);
+  const busPath = { length: busLength, at: (distance: number) => busAt(distance / busLength) };
   const { at: metroAt, length: metroLength } = pathSampler(network.metro.path);
   const metroTravel = metroMotion(metroLength, network.metro.travelSeconds);
   const portals = (station: 0 | 1): readonly MetroPortal[] => {
@@ -222,6 +224,8 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
   };
   let state: PassengerSnapshot = { ...initial };
   let busClock = 0;
+  let busDistance: number | undefined;
+  let busPhysicalElapsed: number | undefined;
   let manual: ReturnType<typeof createBusDriving> | null = null;
   const physicalId = 'service/' + network.bus.id;
   const stopControls = { throttle: 0, steer: 0, brake: 1 };
@@ -242,9 +246,20 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     Math.abs(state.z - closestMetroDoor(state.z)) <= metroDoorTolerance;
   const curb = (stop: PassengerTrip['stops'][number]) => stop.boarding ?? stop.position;
   const easing = (t: number) => t - Math.sin(2 * Math.PI * t) / (2 * Math.PI);
+  const distanceAtPhase = (phase: number) => busLength * easing(limit(phase / network.bus.travelSeconds, 0, 1));
+  const phaseAtDistance = (distance: number) => {
+    const fraction = distance / busLength;
+    let low = 0, high = 1;
+    for (let i = 0; i < 18; i++) {
+      const middle = (low + high) / 2;
+      if (easing(middle) < fraction) low = middle;
+      else high = middle;
+    }
+    return (low + high) * network.bus.travelSeconds / 2;
+  };
   const busPoseAt = (phase: number) => busAt(easing(limit(phase / network.bus.travelSeconds, 0, 1)));
   const phaseAt = (clock: number) => clock % network.bus.headway - network.bus.dwell;
-  const busPhase = () => state.mode === 'bus' ? state.elapsed : phaseAt(busClock);
+  const busPhase = () => state.mode === 'bus' ? state.elapsed : busPhysicalElapsed ?? phaseAt(busClock);
   const scheduledPose = busPoseAt(-network.bus.dwell);
   const scheduledBus = createBusContact(scheduledPose, ground.isBlocked);
   const busSpeed = () => {
@@ -406,21 +421,26 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       const difference = target.yaw - base.yaw;
       if (physics && (physics.frame(physicalId) || physics.near(base))) {
         const end = network.bus.travelSeconds;
-        const stage = state.mode === 'bus' && state.zone === 'arrived' ? end : currentPhase;
-        if (stage > end + 5 && state.mode !== 'bus') {
+        if (currentPhase > end + 5 && state.mode !== 'bus') {
           physics.remove(physicalId);
           scheduledBus.reset(target);
+          busDistance = busPhysicalElapsed = undefined;
           busClock += dt;
         } else {
-          const goal = busPoseAt(stage + 0.85);
-          const pace = Math.hypot(goal.x - base.x, goal.z - base.z) / 0.85;
-          if (pace > 0.08) physics.guide(physicalId, { ...scheduledPose, speed: busSpeed() }, { ...goal, speed: pace }, 'bus');
-          else physics.drive(physicalId, { ...scheduledPose, speed: busSpeed() }, stopControls, 'bus');
-          const live = physics.frame(physicalId);
-          if (!live || Math.hypot(live.position.x - base.x, live.position.z - base.z) < 3.5) {
-            busClock += dt;
-            busDelta = dt;
+          const registration = { ...scheduledPose, speed: busSpeed() };
+          busDistance ??= distanceAtPhase(currentPhase);
+          const remaining = busLength - busDistance;
+          if (currentPhase < 0 || currentPhase >= end || remaining < 0.65) {
+            physics.drive(physicalId, registration, stopControls, 'bus');
+            if (currentPhase >= end && state.mode !== 'bus') busPhysicalElapsed = currentPhase + dt;
+          } else {
+            const lookAhead = 4.5 + 0.52 * busSpeed();
+            const goal = busPath.at(busDistance + lookAhead);
+            const speed = Math.min(8.6, Math.sqrt(2 * 1.25 * remaining));
+            physics.guide(physicalId, registration, { ...goal, speed }, 'bus');
           }
+          busClock += dt;
+          if (currentPhase < 0) busDelta = dt;
         }
       } else if (state.mode === 'bus' && state.zone === 'arrived') {
         scheduledBus.move({ x: 0, z: 0, yaw: 0 }, dt, obstacles, base);
@@ -526,6 +546,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       elapsed, x, z, yaw: value.yaw, stopRequested: value.stopRequested,
       ...(metroOrigin !== undefined ? { metroOrigin } : {}) };
     busClock = clock;
+    busDistance = busPhysicalElapsed = undefined;
     manual = bus ? createBusDriving(bus, ground, network.bus.id) : null;
     scheduledBus.reset(busPoseAt(busPhase()));
     return true;
@@ -597,6 +618,18 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     else {
       Object.assign(scheduledPose, { x: frame.position.x, z: frame.position.z, yaw: frame.yaw });
       scheduledBus.restoreMotion(frame.speed);
+      if (busDistance === undefined || busPhase() < 0 || busPhase() >= network.bus.travelSeconds) return;
+      busDistance = Math.max(busDistance, projectingDistance(busPath, busDistance, frame.position));
+      const end = network.bus.travelSeconds;
+      const arrived = busLength - busDistance < 1.15 && Math.hypot(frame.velocity.x, frame.velocity.z) < 0.42;
+      busPhysicalElapsed = arrived ? end : Math.min(end - 0.00001, phaseAtDistance(busDistance));
+      if (state.mode === 'bus' && state.zone === 'onboard') {
+        state.elapsed = busPhysicalElapsed;
+        if (arrived) {
+          state.zone = 'arrived';
+          state.station = 1;
+        }
+      }
     }
   }
 

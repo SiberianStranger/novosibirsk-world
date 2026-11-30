@@ -248,7 +248,7 @@ export class RigidWorld {
     const { body } = p;
     const velocity = body.linvel(), spin = body.angvel(), position = body.translation();
     const upright = rotate(body.rotation(), up);
-    const ground = this.world.castRay(new Rapier.Ray(position, { x: 0, y: -1, z: 0 }), 1.1, true,
+    const ground = this.world.castRay(new Rapier.Ray(position, { x: 0, y: -1, z: 0 }), 1.35, true,
       Rapier.QueryFilterFlags.EXCLUDE_DYNAMIC);
     p.age += rigidStep;
     if (p.mode === 'falling') {
@@ -258,17 +258,18 @@ export class RigidWorld {
         p.age = 0;
       } else return;
     }
-    if (!ground) return;
     const recover = p.mode === 'rising';
     const tiltX = upright.y < -0.98 ? 1 : -upright.z;
-    const torqueLimit = recover ? 270 : 150;
+    const torqueLimit = recover ? 270 : ground ? 520 : 120;
+    const spring = recover ? 640 : 1100, damping = recover ? 124 : 205;
     const heading = rotate(body.rotation(), forward);
     const yaw = p.yaw - Math.atan2(heading.x, heading.z);
     body.applyTorqueImpulse({
-      x: rigidStep * clamp(tiltX * 640 - spin.x * 124, -torqueLimit, torqueLimit),
+      x: rigidStep * clamp(tiltX * spring - spin.x * damping, -torqueLimit, torqueLimit),
       y: rigidStep * clamp(Math.atan2(Math.sin(yaw), Math.cos(yaw)) * 35 - spin.y * 15, -32, 32),
-      z: rigidStep * clamp(upright.x * 640 - spin.z * 124, -torqueLimit, torqueLimit),
+      z: rigidStep * clamp(upright.x * spring - spin.z * damping, -torqueLimit, torqueLimit),
     }, true);
+    if (!ground) return;
     const lift = recover ? clamp(gravity + (pedestrianHalfHeight - ground.timeOfImpact) * 25 - velocity.y * 7, 0, 18) : 0;
     const advance = recover ? 0 : 17;
     body.applyImpulse({ x: rigidStep * pedestrianMass * clamp((p.target.x - velocity.x) * 12, -advance, advance),

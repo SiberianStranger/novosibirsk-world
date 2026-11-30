@@ -544,8 +544,11 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   const bridge = region.anchors.find(anchor => anchor.id === 'bypass-ob');
   const [bridgeX, bridgeZ] = bridge.position, bridgeYaw = 1.4064;
   const crossing = { x: bridgeX, z: bridgeZ, yaw: bridgeYaw };
+  const bridgeCheckpoint = { y: -34.6152 + 0.54, steering: 0,
+    orientation: { x: 0, y: Math.sin(bridgeYaw / 2), z: 0, w: Math.cos(bridgeYaw / 2) },
+    velocity: { x: 0, y: 0, z: 0 }, angularVelocity: { x: 0, y: 0, z: 0 } };
   await importFile(await writeSave('city-native-bridge', { ...withoutWalker, ...crossing, cameraYaw: bridgeYaw,
-    driving: { ...legacyCar, ...crossing, occupied: true, speed: 0 } }));
+    driving: { ...legacyCar, ...crossing, occupied: true, speed: 0, rigid: bridgeCheckpoint } }));
   const bridgeDrive = await holdKey('KeyW', 'w', 87, () => waitFor('native sedan drives on the visible Ob bridge deck', async () => {
     const state = await probe(), frame = state.physicalDrive;
     if (!frame || !state.drawnRegionalTiles.includes(bridge.tileId) || frame.wheels.some(wheel => !wheel.planted)) return;
@@ -1092,7 +1095,16 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
     const { passenger } = await probe();
     return passenger.zone === 'onboard' && passenger.mode === 'bus' && passenger.routeId === bus.id;
   });
-  await waitFor('ride underway', async () => (await probe()).passenger.elapsed > 1.5, 90000);
+  const boarded = await probe();
+  await waitFor('ride underway', async () => {
+    const state = await probe();
+    if (state.passenger.elapsed > 1.5) return true;
+    if (state.passenger.clock - boarded.passenger.clock > 24) {
+      const physical = state.cityPhysics?.vehicles.find(vehicle => vehicle.id === `service/${bus.id}`);
+      throw new Error('Bus did not depart within 24 simulated seconds ' + JSON.stringify({ carrier: state.passenger, physical }));
+    }
+    return false;
+  }, 240000);
   await holdKey('ArrowRight','ArrowRight',39,()=>waitFor('passenger turns to bus window',async()=>Math.abs((await probe()).cameraYaw)>.95));
   await capture('passenger-bus-street-window');
   await waitFor('bus HUD shows next stop and arrival', () => evaluate(
