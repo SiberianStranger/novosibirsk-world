@@ -358,7 +358,7 @@ async function main() {
       const probe = () => evaluate('window.nskProbe()');
       const session = {
         probe, begin, key, holdKey, pause, save, writeSave, importFile, evaluate, mouse,
-        async capture(name, selector) {
+        async capture(name, selector, includeImage = false) {
           const clip = selector && await evaluate(`(() => {
             const { x, y, width, height } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
             return { x, y, width, height, scale: 2 };
@@ -372,7 +372,8 @@ async function main() {
             await fs.writeFile(path.join(directory, `${name}.png`), bytes);
           }
           return { bytes: bytes.length, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20),
-            sha256: require('node:crypto').createHash('sha256').update(bytes).digest('hex') };
+            sha256: require('node:crypto').createHash('sha256').update(bytes).digest('hex'),
+            ...(includeImage ? { image: frame.data } : {}) };
         },
         reset: () => cleanStart(target),
       };
@@ -1188,11 +1189,14 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
 
 async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, capture }) {
   const { metro } = await readAsset('world/p3/transit.json');
-  const [x, z] = metro.stops[0].position;
   const [exitX, exitZ] = metro.stops[1].streetSpawn;
+  // The lower landing of the published L-shaped stair 2. Start one normal
+  // walking step ahead of its transition plane.
+  const lowerEnd = { x: 42.98, z: -207.8 }, turn = { x: 44.21, z: -201.95 };
+  const approach = Math.atan2(lowerEnd.x - turn.x, lowerEnd.z - turn.z);
+  const x = lowerEnd.x - 1.20 * Math.sin(approach), z = lowerEnd.z - 1.20 * Math.cos(approach);
   assert.equal(metro.stops[1].exitNumber, '6');
   const ride = async () => (await probe()).passenger;
-  const interact = () => key('KeyE', 'e', 69);
   const walk = async (code, character, virtualKey, label, condition) => {
     const start = await probe();
     return holdKey(code, character, virtualKey, () => waitFor(label, condition, 130000)).catch(async error => {
@@ -1208,22 +1212,21 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   const { rigidWalker: _rigidWalker, ...standing } = opening;
   // This clock leaves time to walk from the entrance to the scheduled train's door.
   await importFile(await writeSave('lenin-square-metro-entrance', {
-    ...standing, x, z, yaw: 0, cameraYaw: 0, velocityX: 0, velocityZ: 0,
+    ...standing, x, z, yaw: approach, cameraYaw: approach, velocityX: 0, velocityZ: 0,
     passenger: { ...opening.passenger, clock: metro.headway - 18 },
   }));
   await key('KeyM', 'm', 77);
   await waitFor('atlas lists mapped metro entrances', () => evaluate(
     "document.querySelector('#atlas').checkVisibility() && [1, 2, 3, 4, 6].every(n => document.querySelector('#stops').textContent.includes('Вход № ' + n))"));
   await key('KeyM', 'm', 77);
-  await interact();
-  await waitFor('metro passage after E', async () => {
+  await walk('KeyW', 'w', 87, 'walking through the lower entrance opening', async () => {
     const p = await ride();
     return p.zone === 'passage' && p.mode === 'metro' && p.station === 0;
   });
-  await walk('KeyW', 'w', 87, 'metro platform by public movement', async () => {
+  await holdKey('ShiftLeft', 'Shift', 16, () => walk('KeyW', 'w', 87, 'metro platform by public movement', async () => {
     const p = await ride();
     return p.zone === 'platform' && p.z >= 25.6;
-  });
+  }));
   await capture('passenger-lenin-platform');
   // In the station, the door is on the positive-x side (A on the default camera).
   await walk('KeyA', 'a', 65, 'metro boarding door', async () => (await ride()).x >= 3.05);
@@ -1231,10 +1234,13 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
     const hint = document.querySelector('#interact-hint');
     return hint?.checkVisibility() && hint.textContent.startsWith('E  ');
   })()`), 180000);
-  await interact();
-  await waitFor('metro boarding after E', async () => {
+  await walk('KeyA', 'a', 65, 'walking through the open coach doorway', async () => {
     const p = await ride();
     return p.zone === 'onboard' && p.mode === 'metro' && p.routeId === metro.id;
+  });
+  await walk('KeyA', 'a', 65, 'running inside the coach drives the native animation speed', async () => {
+    const frame = await probe();
+    return frame.passenger.x <= 0.7 && frame.speed >= 3.8 && frame.speed <= 4.201;
   });
   await waitFor('metro travelling between stations', async () => (await ride()).elapsed > 3, 90000);
   await capture('passenger-metro-onboard');
@@ -1255,6 +1261,37 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   await waitFor('legacy rider opens with a destination HUD', () => evaluate(
     "window.nskProbe().passenger.metroOrigin === 0 && /Следующая Красный проспект/.test(document.querySelector('#journey-stops').textContent)"));
 
+  for (let coach = 0; coach < 4; coach++) for (const direction of [-1, 1]) {
+    const center = -2.35 - coach * 19.21, boundary = center + direction * 8.55;
+    const id = `metro-coach-${coach + 1}-${direction < 0 ? 'front' : 'rear'}`;
+    await reset();
+    await importFile(await writeSave(id, {
+      ...travelling.snapshot, cameraYaw: Math.PI,
+      passenger: { ...travelling.snapshot.passenger, x: 0, z: boundary - direction * 0.34, elapsed: 72 },
+    }));
+    let firstContact;
+    await walk(direction < 0 ? 'KeyW' : 'KeyS', direction < 0 ? 'w' : 's', direction < 0 ? 87 : 83, id, async () => {
+      const p = await ride();
+      assert.ok([p.x, p.z, p.yaw].every(Number.isFinite), `${id} must stay finite while held against its end wall`);
+      if (Math.abs(p.z - boundary) > 1e-5) return false;
+      firstContact ??= p.elapsed;
+      return p.elapsed - firstContact >= 0.25;
+    });
+    const frame = await capture('passenger-' + id, undefined, true);
+    const pixels = await evaluate(`(async () => {
+      const bytes = Uint8Array.from(atob('${frame.image}'), character => character.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const canvas = document.createElement('canvas');
+      canvas.width = 64; canvas.height = 36;
+      const context = canvas.getContext('2d');
+      context.drawImage(bitmap, 0, 0, 64, 36);
+      const sample = context.getImageData(21, 13, 28, 16).data;
+      return new Set(Array.from({length: sample.length / 4}, (_, i) =>
+        sample[i * 4] << 16 | sample[i * 4 + 1] << 8 | sample[i * 4 + 2])).size;
+    })()`);
+    assert.ok(pixels >= 12, `${id} should show the coach, not a blank scene behind the HUD (${pixels} colours)`);
+  }
+
   await reset();
   await importFile(travelling.filename);
   const resumed = await ride();
@@ -1268,30 +1305,19 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   }, 400000);
   await waitFor('metro HUD shows arrival and open doors', () => evaluate(
     "/Сейчас Красный проспект/.test(document.querySelector('#journey-stops').textContent) && /Прибыли.+Двери открыты/.test(document.querySelector('#journey-status').textContent)"));
-  await interact();
-  await waitFor('alighted onto destination platform', async () => {
+  await walk('KeyD', 'd', 68, 'walking onto the destination platform', async () => {
     const p = await ride();
     return p.zone === 'platform' && p.station === 1;
   });
-  // Alighting faces into the island (-X). W walks away from the train and D towards the near exit (-Z).
-  await walk('KeyW', 'w', 87, 'aligned with destination passage', async () => Math.abs((await ride()).x) < 0.45);
-  await walk('KeyD', 'd', 68, 'destination street exit', async () => {
-    const p = await ride();
-    return p.zone === 'passage' && p.z < 1.25;
-  });
-  await interact();
+  await walk('KeyD', 'd', 68, 'aligned with destination passage', async () => Math.abs((await ride()).x) < 0.45);
+  await walk('KeyS', 's', 83, 'walking out of Krasny Prospekt exit 6', async () => (await ride()).zone === 'street');
   const arrived = await waitFor('outside Krasny Prospekt exit 6', async () => {
     const p = await probe();
-    return p.passenger.zone === 'street' && p.grid.center === 'c-1_-5' && separation(p, { x: exitX, z: exitZ }) < 0.4 && p;
+    return p.passenger.zone === 'street' && p.grid.center === 'c-1_-5' && separation(p, { x: exitX, z: exitZ }) < 2.5 && p;
   });
-  await walk('KeyW', 'w', 87, 'walk on the exit 6 exterior sidewalk', async () =>
+  await walk('KeyS', 's', 83, 'walk on the exit 6 exterior sidewalk', async () =>
     separation(await probe(), arrived) > 1.1);
-  await walk('KeyS', 's', 83, 'return to the exit 6 entrance', async () =>
-    separation(await probe(), arrived) < 0.4);
-  await waitFor('street-facing entrance offers metro entry', () => evaluate(
-    "document.querySelector('#interact-hint').checkVisibility() && /Войти в метро|Enter the metro/.test(document.querySelector('#interact-hint').textContent)"));
-  await interact();
-  await waitFor('re-entered Krasny Prospekt after E', async () => {
+  await walk('KeyW', 'w', 87, 'walking back through entrance 6', async () => {
     const p = await ride();
     return p.zone === 'passage' && p.mode === 'metro' && p.station === 1;
   }).catch(async error => {

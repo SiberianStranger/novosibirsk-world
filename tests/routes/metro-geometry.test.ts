@@ -96,3 +96,23 @@ test('the real station and bus camera orbit, shorten against walls and follow th
   const hits=ray(saloon,side,direction).filter(h=>h.distance>1.05);
   assert.ok(hits.length>0);assert.ok(hits.every(h=>material(h).name==='Bus passenger glazing'&&material(h).transparent));
 });
+
+test('both crossing galleries clear the train portals and their approaches meet the hall continuously',()=>{
+  const portals=net.metro.stops[0].portals,hall=createMetroStation(0,net.metro.stops[0].label,portals);
+  const base=stationFloor(L.hallStart+1);
+  for(const side of [-1,1]){
+    const end=side<0?L.hallStart:L.hallEnd;
+    for(const track of [-1,1])for(const height of [.5,1.9,2.8]){
+      const hits=ray(hall,new T.Vector3(track*L.trackX,base+height,end+side*.3),new T.Vector3(0,0,side));
+      assert.ok(hits[0]&&hits[0].distance>40,'unobstructed running tunnel '+side+' / '+track);
+    }
+    const crossing=side<0?8:122;
+    let last=stationFloor(crossing,0,portals);
+    for(let z=crossing;side*(z-end)>=0;z-=side*.05){
+      const next=stationFloor(z,0,portals);
+      assert.ok(next<=last+.001 && last-next<.051,'continuous graded approach at '+z);
+      last=next;
+    }
+    assert.ok(Math.abs(last-base)<.06);
+  }
+});

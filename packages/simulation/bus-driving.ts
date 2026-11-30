@@ -50,9 +50,15 @@ function busDoorClear(point: DrivingObstacle, isBlocked: DrivingOptions['isBlock
 }
 
 export function nearBusDoor(person: DrivePoint | undefined, pose: DrivePose, side: -1 | 1) {
-  const door = busPoint(pose, side * 1.95, side > 0 ? urbanBus.driverDoor : urbanBus.passengerDoor);
-  return Boolean(person && Math.hypot(person.x - door.x, person.z - door.z) <= 1.3 &&
-    (Math.cos(pose.yaw) * (person.x - pose.x) - Math.sin(pose.yaw) * (person.z - pose.z)) * side >= 1.34);
+  if (!person) return false;
+  const dx = person.x - pose.x, dz = person.z - pose.z;
+  const c = Math.cos(pose.yaw), s = Math.sin(pose.yaw);
+  const lateral = (c * dx - s * dz) * side;
+  if (lateral < 1.34) return false;
+  if (side === -1)
+    return lateral <= 3.25 && Math.abs(s * dx + c * dz - urbanBus.passengerDoor) <= 1.4;
+  const door = busPoint(pose, 1.95, urbanBus.driverDoor);
+  return Math.hypot(person.x - door.x, person.z - door.z) <= 1.3;
 }
 
 export function busDoorAccess(person: DrivePoint, pose: DrivePose, side: -1 | 1,
