@@ -7,6 +7,7 @@ import { readRigidVehicle, rigidVehicleCheckpoint, type RigidVehicleCheckpoint }
 
 export interface AmbientBusSeat { slot: number; origin: number }
 export interface AmbientBusCheckpoint extends AmbientBusSeat, DrivePose {
+  routeNumber: string;
   destination: string;
   distance: number;
   speed: number;
@@ -16,14 +17,16 @@ export interface AmbientBusCheckpoint extends AmbientBusSeat, DrivePose {
 
 export function readAmbientBus(value: unknown): AmbientBusCheckpoint | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return;
-  const { slot, origin, destination, distance, speed, dwell, x, z, yaw, physical } = value as AmbientBusCheckpoint;
+  const { slot, origin, destination, distance, speed, dwell, x, z, yaw, physical,
+    routeNumber = '8' } = value as AmbientBusCheckpoint;
   const body = physical === undefined ? undefined : readRigidVehicle(physical);
   if (!Number.isSafeInteger(slot) || slot < 0 || !Number.isSafeInteger(origin) || origin < 0 ||
+    typeof routeNumber !== 'string' || !/^\d{1,3}$/.test(routeNumber) ||
     typeof destination !== 'string' || !destination.length || destination.length > 80 ||
     ![distance, speed, dwell, x, z, yaw].every(Number.isFinite) || distance < 0 ||
     speed < 0 || speed > 100 || dwell < 0 || dwell > 7 || Math.abs(yaw) > Math.PI ||
     (physical !== undefined && (!body || Math.hypot(body.x - x, body.z - z) > 0.02))) return;
-  return { slot, origin, destination, distance, speed, dwell, x, z, yaw,
+  return { slot, origin, routeNumber, destination, distance, speed, dwell, x, z, yaw,
     ...(body ? { physical: body } : {}) };
 }
 
@@ -34,6 +37,7 @@ export interface ScheduledBusFrame {
   open: boolean;
   opacity: number;
   destination: string;
+  routeNumber: string;
   physical?: NonNullable<CityRigidFrame>;
 }
 
@@ -56,6 +60,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
     speed: agent.speed + agent.contact.longitudinalRecoil(), open: agent.dwell > 0,
     opacity: Math.min(1, agent.distance / 9, (agent.route.path.length - agent.distance) / 9),
     destination: agent.route.destination,
+    routeNumber: agent.route.routeNumber ?? '8',
     ...(physics ? { physical: physics.frame(busId(index)) } : {}),
   });
   function reset() {
@@ -179,7 +184,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
     const start = route?.stopNames?.[origin], target = route?.stopNames?.[origin + 1];
     if (!route || !start || !target) return;
     const originDistance = route.stations[origin], targetDistance = route.stations[origin + 1];
-    return { start, target, destination: route.destination, frame: frame(agent, slot),
+    return { start, target, destination: route.destination, routeNumber: route.routeNumber ?? '8', frame: frame(agent, slot),
       currentStop: servedStop(agent), startPose: route.path.at(originDistance), open: stoppedAtDoor(agent, slot),
       progress: Math.max(0, Math.min(1, (agent.distance - originDistance) / (targetDistance - originDistance))) };
   }
@@ -205,11 +210,12 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
     const physical = frame ? rigidVehicleCheckpoint(frame) : agent.pending;
     const { x, z, yaw } = physical ?? agent.pose;
     return { ...seat, x, z, yaw, distance: agent.distance, speed: agent.speed,
-      dwell: agent.dwell, destination: agent.route.destination, ...(physical ? { physical } : {}) };
+      dwell: agent.dwell, destination: agent.route.destination, routeNumber: agent.route.routeNumber ?? '8',
+      ...(physical ? { physical } : {}) };
   }
   function accepts(checkpoint: AmbientBusCheckpoint, arrived: boolean) {
     const detail = rideDetails(checkpoint), route = agents[checkpoint.slot]?.route;
-    if (!detail || !route || detail.destination !== checkpoint.destination ||
+    if (!detail || !route || detail.destination !== checkpoint.destination || detail.routeNumber !== checkpoint.routeNumber ||
         checkpoint.distance > route.path.length || (arrived && !checkpoint.dwell)) return false;
     const nominal = route.path.at(checkpoint.distance);
     return Math.hypot(checkpoint.x - nominal.x, checkpoint.z - nominal.z) < 64;
