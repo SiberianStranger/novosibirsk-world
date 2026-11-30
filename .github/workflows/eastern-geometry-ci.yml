@@ -1,0 +1,35 @@
+name: Assemble eastern open geometry
+on:
+  push:
+    branches:
+      - verify/eastern-sector-*
+permissions:
+  contents: read
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install pinned GIS dependencies
+        run: python -m pip install -r tools/geo/requirements-region.txt
+      - name: Fetch the pinned public extracts
+        run: |
+          mkdir -p local/east/sources
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 71370741 https://download.openstreetmap.fr/extracts/russia/siberian_federal_district/novosibirsk_oblast.osm.pbf -o local/east/sources/novosibirsk_oblast.osm.pbf
+          curl -fsSL --retry 2 --max-time 60 --max-filesize 45000000 https://api.openstreetmap.org/api/0.6/relation/140294/full -o local/east/sources/relation-140294.osm
+          curl -fsSL --retry 2 --max-time 60 --max-filesize 2000000 https://api.openstreetmap.org/api/0.6/relation/7602834/full -o local/east/sources/relation-7602834.osm
+      - name: Reproduce the reviewed area and assemble the package
+        run: |
+          python -B tools/geo/eastern_mask.py --boundary-dir local/east/sources --metro-mask data/verification/east/metro-mask.json --metro-manifest data/verification/east/world/manifest.json --output local/east/ci-scope
+          cmp local/east/ci-scope/tile-addresses.json data/verification/east/tile-addresses.json
+          python -B tools/geo/eastern_import.py --boundary-dir local/east/sources --metro-mask data/verification/east/metro-mask.json --metro-manifest data/verification/east/world/manifest.json --reviewed-scope local/east/ci-scope/coverage.json --osm local/east/sources/novosibirsk_oblast.osm.pbf --site-baseline-bytes 17239776 --output local/east/world
+      - uses: actions/upload-artifact@v7
+        with:
+          name: eastern-sector-odbl
+          path: local/east/world
+          if-no-files-found: error
+          retention-days: 2
