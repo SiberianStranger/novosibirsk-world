@@ -133,10 +133,15 @@ test('metro requires the public corridor and the correct platform, then releases
   advance(p, network.metro.dwell + network.metro.travelSeconds + 1 - 72);
   assert.equal(p.interact().result, 'alight');
   assert.equal(p.snapshot().station, 1);
+  assert.ok(p.snapshot().x < 0, 'the arrival is on the opposite platform edge');
+  assert.equal(p.presentation().metroBerthOrigin, 0);
   assert.equal(p.presentation().stop, 'Красный проспект');
   assert.notEqual(p.presentation().action, 'exit-street', 'surface egress requires the destination passage');
-  advance(p, 2, { side: 1, forward: 0 });
-  advance(p, 16, { side: 0, forward: -1 });
+  walkMetro(p, p.snapshot().x, 101);
+  walkMetro(p, -1.76, 101);
+  walkMetro(p, -1.76, 16);
+  walkMetro(p, 0, 16);
+  walkMetro(p, 0, 0.55);
   assert.equal(p.snapshot().zone, 'passage');
   assert.ok(stationFloor(p.snapshot().z) > -0.1);
   const exit = p.interact();
@@ -192,8 +197,17 @@ test('the full platform and last car are usable in both directions, with metric 
     assert.equal(p.presentation().metroJourney!.remainingSeconds, 0);
     assert.equal(p.presentation().doorsOpen, true);
     assert.equal(p.snapshot().station, 1 - origin);
+    const target = (origin === 0 ? network.metro.path : network.metro.reversePath!).at(-1)!;
+    const at = p.presentation().vehiclePose!;
+    assert.ok(Math.hypot(at.x - target[0], at.z - target[1]) < 0.01);
     assert.equal(p.interact().result, 'alight');
-    assert.ok(Math.abs(p.snapshot().z - lastDoor) < 1e-6);
+    assert.ok(p.snapshot().x < 0, 'both destinations put the same coach on the opposite side');
+    assert.equal(p.presentation().metroBerthOrigin, origin);
+    assert.ok(Math.abs(p.snapshot().z - (metroLayout.hallStart + metroLayout.hallEnd - lastDoor)) < 1e-6);
+    advance(p, 2);
+    assert.equal(p.presentation().metroBerthOrigin, origin, 'the departing train stays on the arrival track');
+    assert.equal(p.presentation().doorsOpen, false);
+    assert.ok(p.presentation().metroDepartureSeconds! > 0);
   }
 });
 
@@ -436,6 +450,7 @@ test('published segments and door anchors preserve their direction and metric sc
     .reduce((sum, [x, z], i) => sum + Math.hypot(x - path[i][0], z - path[i][1]), 0);
   assert.ok(length(network.bus.path) > 300 && length(network.bus.path) < 325);
   assert.ok(Math.abs(length(network.metro.path) - 1284.59) < 0.05);
+  assert.ok(Math.abs(length(network.metro.reversePath!) - 1285.33) < 0.05);
   assert.ok(network.bus.path[0][1] < network.bus.path.at(-1)![1]);
   for (const i of [0, 1] as const) {
     const [x] = network.bus.path[i === 0 ? 0 : network.bus.path.length - 1];
