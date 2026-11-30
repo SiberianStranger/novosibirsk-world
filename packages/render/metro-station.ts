@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { metroBenchPositions, metroLayout as L, metroDepartureEnd } from '../world/metro-layout';
+import { metroBenchPositions, metroLayout as L, metroDepartureEnd, metroPlatformPhase } from '../world/metro-layout';
 import { stationFloor, type MetroPortal } from '../simulation/passenger';
 import { addMetroPassages } from './metro-passage';
 import { directionBoard, raisedStationName, stationPylons } from './metro-signs';
@@ -80,8 +80,10 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
     lastSecond=tick;
     const canvas=clock.map.image as HTMLCanvasElement,ctx=canvas.getContext('2d');
     if(!ctx)return;
-    const interval=Math.floor(((seconds-dwell)%headway+headway)%headway);
-    departedAt.set(1,Math.max(departedAt.get(1)??-Infinity,tick-interval));
+    for(const track of [-1,1] as const){
+      const interval=Math.floor(metroPlatformPhase(seconds-dwell,headway,track));
+      departedAt.set(track,Math.max(departedAt.get(track)??-Infinity,tick-interval));
+    }
     if(changed&&departure&&event!==undefined)departedAt.set(departure.track,event);
     ctx.fillStyle='#17191a';ctx.fillRect(0,0,canvas.width,canvas.height);
     ctx.fillStyle='#ff513b';ctx.font='bold 65px monospace';ctx.textBaseline='middle';
