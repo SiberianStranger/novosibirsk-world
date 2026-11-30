@@ -820,5 +820,5 @@ test('conditioned urban seam grades against original DEM profiles',async t=>{
   }
   t.diagnostic(JSON.stringify({seams:reports.length,worstAddedKink,worstAddedGrade,reports}));
   assert.ok(reports.length>=4);
-  assert.ok(worstAddedKink<.05 && worstAddedGrade<.05,JSON.stringify({worstAddedKink,worstAddedGrade}));
+  assert.ok(worstAddedKink<.02 && worstAddedGrade<.02,JSON.stringify({worstAddedKink,worstAddedGrade}));
 });
