@@ -67,23 +67,28 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
   const m=new MetroMesh(), lenin=index===0;
   const clock=graphic('Departure clock',768,192,()=>{});
   const cityTime=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Novosibirsk',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-  let lastSecond=-1;
-  const updateClock=(seconds:number,headway:number,dwell:number)=>{
+  let lastSecond=-1,lastTrack=0;
+  const departedAt=new Map<number,number>();
+  const updateClock=(seconds:number,headway:number,dwell:number,trackSide:number)=>{
+
     const tick=Math.floor(seconds);
-    if(tick===lastSecond||!clock.map)return;
-    lastSecond=tick;
+    if((tick===lastSecond&&trackSide===lastTrack)||!clock.map)return;
+    if(tick<lastSecond)departedAt.clear();
+    lastSecond=tick;lastTrack=trackSide;
     const canvas=clock.map.image as HTMLCanvasElement,ctx=canvas.getContext('2d');
     if(!ctx)return;
     const interval=Math.floor(((seconds-dwell)%headway+headway)%headway);
-    const sinceDeparture=Math.floor(interval/60)+':'+String(interval%60).padStart(2,'0');
+    departedAt.set(trackSide,tick-interval);
     ctx.fillStyle='#17191a';ctx.fillRect(0,0,canvas.width,canvas.height);
     ctx.fillStyle='#ff513b';ctx.font='bold 65px monospace';ctx.textBaseline='middle';
     const time=cityTime.format(new Date());
     for(const [row,track] of [-1,1].entries()){
       ctx.fillText(time,15,48+row*96);
-      // A train is scheduled on the positive-x track in this two-stop service.
-      // Keep the other interval unlit until that direction has a departure.
-      if(track===1)ctx.fillText(sinceDeparture,565,48+row*96);
+      const departure=departedAt.get(track);
+      if(departure!==undefined){
+        const elapsed=tick-departure;
+        ctx.fillText(Math.floor(elapsed/60)+':'+String(elapsed%60).padStart(2,'0'),565,48+row*96);
+      }
     }
     clock.map.needsUpdate=true;
   };

@@ -12,10 +12,10 @@ export function createMetroInterior(network:PassengerNetwork) {
   let consist:ReturnType<typeof createMetroTrain>|null=null,tunnel:T.Group|null=null;
   const railFloor=stationFloor(L.hallStart+.5);
 
-  function showHall(index:0|1,offset:number,seconds=0) {
+  function showHall(index:0|1,offset:number,seconds=0,trackSide=1) {
     let hall=halls.get(index);
     if(!hall){const stop=network.metro.stops[index];hall=createMetroStation(index,stop.label,stop.portals);halls.set(index,hall);root.add(hall);}
-    hall.visible=true;hall.position.z=offset;hall.userData.updateClock(seconds,network.metro.headway,network.metro.dwell);
+    hall.visible=true;hall.position.z=offset;hall.userData.updateClock(seconds,network.metro.headway,network.metro.dwell,trackSide);
   }
   function passingTunnel(){
     if(tunnel)return tunnel;
