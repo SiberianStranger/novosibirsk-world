@@ -90,8 +90,17 @@ function Set-DialogFile([string]$FilePath) {
             Where-Object { $ownedIds -contains $_.Current.ProcessId -and $_.Current.Name -in @('Open','Save As') -and $_.Current.IsEnabled } |
             Select-Object -First 1
     }
-    $fileHost = Wait-For 'FileNameControlHost' { Find-Child $dialog ([Windows.Automation.AutomationElement]::AutomationIdProperty) 'FileNameControlHost' }
-    $edit = Wait-For 'native filename edit' { Find-Child $fileHost ([Windows.Automation.AutomationElement]::ClassNameProperty) 'Edit' }
+    if ($dialog.Current.Name -eq 'Save As') {
+        $fileHost = Wait-For 'FileNameControlHost' { Find-Child $dialog ([Windows.Automation.AutomationElement]::AutomationIdProperty) 'FileNameControlHost' }
+        $edit = Wait-For 'native save name' { Find-Child $fileHost ([Windows.Automation.AutomationElement]::ClassNameProperty) 'Edit' }
+    } else {
+        $edit = Wait-For 'native open filename' {
+            $filter = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'Edit')
+            $dialog.FindAll([Windows.Automation.TreeScope]::Descendants, $filter) |
+                Where-Object { $_.Current.AutomationId -eq '1148' -and $_.Current.IsEnabled } |
+                Select-Object -First 1
+        }
+    }
     $confirm = Wait-For 'native file confirmation' { Find-Child $dialog ([Windows.Automation.AutomationElement]::AutomationIdProperty) '1' }
     Write-Host "Native picker: $($dialog.Current.Name), edit $($edit.Current.ClassName)/$($edit.Current.AutomationId), confirm $($confirm.Current.Name), path $FilePath"
     [NativeFixtureInput]::TypeFilename([IntPtr]$dialog.Current.NativeWindowHandle,[IntPtr]$edit.Current.NativeWindowHandle,
@@ -121,8 +130,12 @@ try {
         if (Test-Path -LiteralPath $export) { Get-Content -Raw -LiteralPath $export | ConvertFrom-Json }
     }
     if ($save.format -cne 'novosibirsk-world.save' -or $save.locale -cne 'ru') { throw 'Unexpected native export.' }
-    $savedX = $save.x
-    $savedZ = $save.z
+    # This actual street was checked with the walking and driving controllers.
+    # With WebView2 network access blocked, the import also exercises packaged region streaming.
+    $savedX = -443081.924
+    $savedZ = -30761.421
+    $save.x = $savedX
+    $save.z = $savedZ
     $save.locale = 'en'
     $save.yaw = 0.72
     $import = Join-Path $work 'english.nsk-save.json'
@@ -141,7 +154,7 @@ try {
         [Math]::Abs($loaded.x - $savedX) -gt 0.1 -or [Math]::Abs($loaded.z - $savedZ) -gt 0.1) {
         throw 'Native save import did not restore the expected state.'
     }
-    Write-Host 'PASS: native file export, load preview, English HUD, position and heading verified by a second exported file.'
+    Write-Host 'PASS: native export and import, offline Tatarsk tile load, English HUD, position and heading verified by a second export.'
 } catch {
     foreach ($folder in @($work, (Join-Path $env:USERPROFILE 'Downloads'), [Environment]::GetFolderPath('MyDocuments'), (Split-Path $game))) {
         if ($folder -and (Test-Path -LiteralPath $folder)) {
