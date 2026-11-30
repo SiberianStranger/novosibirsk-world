@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "novosibirsk-western-sector",
+  "tileSize": 2048,
+  "indexPageSpan": 8,
+  "oblastRelation": 140294,
+  "provinceSha256": "892ac351fa222d2309b69490b853aac7bf1b9e9ced1e625a2ee8cf277b06fa37",
+  "eastMaskSha256": "bd63311ac7d66861a3c5bcc982edb624140b3f49bf9cdd07649ada8fd8c16c91",
+  "eastCatalogSha256": "3df7bcd59476d79cf5c5e56757772c760996020e22416e9d5674b12a4d25a2da",
+  "eastProfileSha256": "acd77713a6d4da8815ed0af65592db871d639a2a6178364791d67bd92f008810",
+  "source": {
+    "file": "novosibirsk_oblast.osm.pbf",
+    "url": "https://download.openstreetmap.fr/extracts/russia/siberian_federal_district/novosibirsk_oblast.osm.pbf",
+    "sha256": "c336c9b2115c7773cc945cfbf87e74dac74051721f74994c530108a0cf488031"
+  },
+  "siteBaselineBytes": 17239776,
+  "metroGeometryBytes": 96785960,
+  "eastGeometryBytes": 126734755,
+  "waterChecks": [
+    {"id":"lake-chany","ru":"Озеро Чаны","en":"Lake Chany","osmId":"relation/1203060"},
+    {"id":"lake-sartlan","ru":"Озеро Сартлан","en":"Lake Sartlan","osmId":"relation/1185173"}
+  ],
+  "anchors": [
+    {"id":"tatarsk","ru":"Татарск","en":"Tatarsk","osmId":"node/278023046","lonLat":[75.962196,55.216961]},
+    {"id":"ust-tarka","ru":"Усть-Тарка","en":"Ust-Tarka","osmId":"node/929414144","lonLat":[75.706017,55.563934]},
+    {"id":"vengerovo","ru":"Венгерово","en":"Vengerovo","osmId":"node/953665409","lonLat":[76.739029,55.681034]},
+    {"id":"kyshtovka","ru":"Кыштовка","en":"Kyshtovka","osmId":"node/958281766","lonLat":[76.624588,56.55957]},
+    {"id":"chany","ru":"Чаны","en":"Chany","osmId":"node/378946490","lonLat":[76.759605,55.308064]},
+    {"id":"chistoozernoye","ru":"Чистоозёрное","en":"Chistoozernoye","osmId":"node/442693826","lonLat":[76.582344,54.712204]},
+    {"id":"kupino","ru":"Купино","en":"Kupino","osmId":"node/312701724","lonLat":[77.2962501,54.3644039]},
+    {"id":"bagan","ru":"Баган","en":"Bagan","osmId":"node/663979337","lonLat":[77.6718776,54.0968728]},
+    {"id":"barabinsk","ru":"Барабинск","en":"Barabinsk","osmId":"node/281431826","lonLat":[78.3430578,55.3506159]},
+    {"id":"kuybyshev","ru":"Куйбышев","en":"Kuybyshev","osmId":"node/1156528460","lonLat":[78.3222294,55.4454258]},
+    {"id":"severnoye","ru":"Северное","en":"Severnoye","osmId":"node/911959278","lonLat":[78.3709536,56.351241]},
+    {"id":"zdvinsk","ru":"Здвинск","en":"Zdvinsk","osmId":"node/290215681","lonLat":[78.667595,54.703968]},
+    {"id":"karasuk","ru":"Карасук","en":"Karasuk","osmId":"node/282914618","lonLat":[78.0452949,53.730973]},
+    {"id":"krasnozyorskoye","ru":"Краснозёрское","en":"Krasnozyorskoye","osmId":"node/280352393","lonLat":[79.2417091,53.977298]},
+    {"id":"polovinnoye","ru":"Половинное","en":"Polovinnoye","osmId":"node/313668719","lonLat":[79.2437986,53.7549237]},
+    {"id":"ubinskoye","ru":"Убинское","en":"Ubinskoye","osmId":"node/378946548","lonLat":[79.679375,55.306721]},
+    {"id":"dovolnoye","ru":"Довольное","en":"Dovolnoye","osmId":"node/663979358","lonLat":[79.667091,54.495785]}
+  ]
+}
