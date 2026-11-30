@@ -12,12 +12,14 @@
 
 ### Changed
 
-- Rebuilt metro entrances, halls, passages, station lighting and train interiors. The two services use separate tracks and directional countdowns. An approaching train can be seen on the opposite track while waiting on the platform.
-- Place street names at fixed map coordinates, show administrative districts from public boundary geometry, and cache the regional atlas during movement.
-- Show startup progress as assets become usable. Refined bus glazing, wheel openings and the placement of traffic lights.
+- Rebuilt metro entrances, halls, passages, station lighting and train interiors. The two services use separate tracks and display the departure interval for each direction. An approaching train can be seen on the opposite track while waiting on the platform.
+- Place street names at fixed map coordinates and show the current street and administrative district in the HUD. Pan and zoom across the oblast atlas, and let the minimap zoom out as the car gains speed. The diagnostics toggle is saved.
+- Show startup progress and three illustrated local-history cards. Asset batches yield during startup so the interface can keep drawing.
+- Refine bus glazing, wheel openings and traffic lights, and add taller firs near the centre. The pedestrian has revised hands, scalp and squat balance.
 
 ### Fixed
 
+- Walk through open metro doors with ordinary movement and run inside all four coaches. The moving train retains working coach-end contacts and plays station ventilation, door and rolling audio.
 - Keep starter-car wheel geometry and suspension available at startup. Prevent normal jumps and steps from triggering endless body rotation, and allow recovery after a hard knockdown.
 - Keep a standing or squatting player on a smoothly moving bonnet and release support under a strong change of motion. Delay and smooth the chase camera’s change of direction when reversing.
 - Align physical ground and building foundations at regional tile edges. Native sedan tests drive 14.302 km over nine streamed seams in five legal directions.

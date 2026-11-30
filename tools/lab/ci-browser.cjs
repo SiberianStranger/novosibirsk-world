@@ -1515,6 +1515,7 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
     }));
     await waitFor('ordinary platform observer '+label,async()=>(await ride()).zone==='platform');
     await capture('passenger-standing-'+label);
+    await pause();
   }
   // This clock leaves time to walk from the entrance to the scheduled train's door.
   await importFile(await writeSave('lenin-square-metro-entrance', {
