@@ -21,7 +21,7 @@ class PastVuMap {
 
   initialize() {
     this.map = L.map(this.canvas, {
-      minZoom: 3, maxZoom: MAP_MAX_ZOOM, zoomControl: false, zoomAnimation: false,
+      minZoom: 3, maxZoom: MAP_MAX_ZOOM, zoomControl: false, zoomAnimation: false, fadeAnimation: false,
       maxBounds: [[-MAP_MAX_LAT, -180], [MAP_MAX_LAT, 180]], maxBoundsViscosity: 1,
     }).setView(MAP_HOME, 13);
     L.control.zoom({ zoomInTitle: "Приблизить", zoomOutTitle: "Отдалить" }).addTo(this.map);
@@ -134,7 +134,6 @@ class PastVuMap {
       if (!this.active || ticket !== this.token) return;
       this.extent = data.bounds;
       this.fit.disabled = !data.bounds;
-      if (!this.map.hasLayer(this.basemap)) this.applyTilePreference();
       this.onData(data);
       this.updateScope(data);
       this.render(data.markers);
@@ -142,6 +141,7 @@ class PastVuMap {
         this.fitFirst = false;
         this.fitArchive(data.bounds);
       }
+      if (!this.map.hasLayer(this.basemap)) this.applyTilePreference();
     } catch {
       if (this.active && ticket === this.token) this.onError();
     } finally {
@@ -152,7 +152,7 @@ class PastVuMap {
   updateScope(data) {
     this.scope.textContent = "В поле зрения " + this.number.format(data.visible) +
       " из " + this.number.format(data.located) + " с координатами. Без координат " +
-      this.number.format(data.unlocated) + ".";
+      this.number.format(data.unlocated) + (data.unlocated ? ", видны в списке карточек." : ".");
   }
 
   asBounds(bounds) {

@@ -70,7 +70,7 @@ legend { padding: 0 0 4px; }
 .map-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 13px; }
 .map-actions label { display: flex; align-items: center; gap: 7px; }
 .map-actions input { accent-color: var(--forest); min-height: auto; margin: 0; width: 16px; height: 16px; }
-#map-canvas { height: clamp(380px, 66vh, 940px); border: 1px solid var(--line); border-radius: 4px; isolation: isolate; background: #eeeddf; }
+#map-canvas { height: clamp(320px, calc(100dvh - 486px), 940px); border: 1px solid var(--line); border-radius: 4px; isolation: isolate; background: #eeeddf; }
 .map-grid-tile { background: #eeeddf; border: 1px solid #cbccbb; border-right: 0; border-bottom: 0; color: #526454; padding: 4px; font: 10px "Segoe UI", sans-serif; }
 .map-marker { display: grid; place-items: center; border-radius: 50%; border: 2px solid white; box-shadow: 0 1px 5px #332f29a0; color: white; background: var(--forest); text-align: center; font-family: "Segoe UI", sans-serif; }
 .map-cluster { background: #395347; font-size: 12px; font-weight: 700; }

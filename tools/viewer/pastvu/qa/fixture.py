@@ -110,7 +110,7 @@ def card(root, connection, cid, i, distance, title):
     year = 1899 if i == 0 else 1928 + i * 2
     geo = (55.012 + (i % 6) * .004, 82.895 + (i // 6) * .011)
     if i in (0, 1):
-        geo = (55.017, 82.917)
+        geo = (55.046, 82.916)
     elif i == 26:
         geo = (None, None)
     kind = 2 if i == 26 else 1
@@ -143,8 +143,8 @@ def main(root, command):
             connection.execute("CREATE TABLE source(key TEXT PRIMARY KEY, raw BLOB)")
             outline = {"osm_type": "relation", "osm_id": 140294, "geojson": {
                 "type": "Polygon",
-                "coordinates": [[[82.89, 55.008], [82.961, 55.007], [82.95, 55.041],
-                                 [82.881, 55.034], [82.89, 55.008]]],
+                "coordinates": [[[82.89, 55.008], [82.961, 55.007], [82.95, 55.054],
+                                 [82.881, 55.050], [82.89, 55.008]]],
             }}
             connection.execute("INSERT INTO source VALUES (?,?)", ("oblast", json.dumps([outline])))
             for i, title in enumerate(SCENES):
