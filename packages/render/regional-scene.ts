@@ -31,7 +31,7 @@ function groundTexture(tile:RegionalTile) {
   }
   ctx.lineJoin=ctx.lineCap='round';
   const stroke=(way:RegionWay,color:string,width:number)=>{
-    if (way.tunnel || (way.layer ?? 0)<0) return;
+    if (way.tunnel || (way.layer ?? 0)<0 || (way.bridge && way.deckHeightsM)) return;
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();line(way.points);ctx.stroke();
   };
   for (const way of data.paths) stroke(way,'#c8c4b8',way.width);

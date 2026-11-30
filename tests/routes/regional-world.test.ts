@@ -1,3 +1,4 @@
+import { roadFaces } from '../../packages/world/regional-road';
 import { buildingDatum } from '../../packages/world/physical-terrain';
 import assert from 'node:assert/strict';
 import { open, readFile } from 'node:fs/promises';
@@ -502,4 +503,28 @@ test('normal sedan controls pass below the Berdsk highway pedestrian bridge',asy
     assert.ok(distance>=18 && under>3 && highestGap<2.2,JSON.stringify({distance,under,highestGap}));
     t.diagnostic(JSON.stringify({distance,under,highestGap}));
   } finally { physics.engine.dispose(); }
+});
+
+test('regional road geometry retains mapped width on every ground triangle',async ()=>{
+  const {region}=create(),a:Point=[2450.02,-5279.21],b:Point=[2399,-5341.74],width=7;
+  await region.prepare([{x:a[0],z:a[1]}]);
+  const tile=region.tileAt(...a)!;
+  const way={id:'surface-profile',kind:'residential',width,points:[a,b]};
+  let area=0,faces=0;
+  roadFaces(tile,way,polygon=>{
+    for(let i=2;i<polygon.length;i++){
+      const [a,b,c]=[polygon[0],polygon[i-1],polygon[i]];
+      const cross=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+      if(Math.abs(cross)<1e-7) continue;
+      const x=(a[0]+b[0]+c[0])/3,z=(a[1]+b[1]+c[1])/3;
+      const painted=(tile.terrain(...a)+tile.terrain(...b)+tile.terrain(...c))/3;
+      assert.ok(Math.abs(tile.terrain(x,z)-painted)<1e-5);
+      area+=Math.abs(cross)/2;faces++;
+    }
+  });
+  assert.ok(faces>=6);
+  assert.ok(Math.abs(area-width*Math.hypot(b[0]-a[0],b[1]-a[1]))<1e-5);
+  for(const variant of [{tunnel:true},{layer:-1},{bridge:true}]) {
+    roadFaces(tile,{...way,...variant},()=>assert.fail('An off-ground way was painted at street level'));
+  }
 });
