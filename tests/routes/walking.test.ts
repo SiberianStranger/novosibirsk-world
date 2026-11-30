@@ -832,6 +832,9 @@ test("the theatre alleys meet mapped walks under the canopy and all trunks clear
   assert.equal(alleys.length, 4);
   const planting = parkPlanting(map.data);
   assert.equal(planting.firs.filter(([x,z]) => x>=60 && x<=77 && z>=-176 && z<=-153).length, 6);
+  const theatreFirs = planting.firs.filter(([x]) => x > 0);
+  assert.equal(theatreFirs.length, 14);
+  assert.ok(theatreFirs.every(([, , height]) => height >= 11 && height <= 18));
   for (const alley of alleys) {
     for (const end of [alley.points[0], alley.points.at(-1)!]) {
       const dist = Math.min(...world.paths.flatMap(p => p.points.slice(1).map((q,i) => segmentDistance(...end,p.points[i],q))));
@@ -841,6 +844,7 @@ test("the theatre alleys meet mapped walks under the canopy and all trunks clear
       const a=alley.points[i-1],b=alley.points[i];
       assert.equal(map.ground((a[0]+b[0])/2,(a[1]+b[1])/2),'paving');
       assert.ok(planting.crowns.every(p => segmentDistance(p.x,p.z,a,b) >= alley.width/2+.84));
+      assert.ok(planting.firs.every(([x,z]) => segmentDistance(x,z,a,b) >= alley.width/2+.84));
     }
   }
   assert.equal(new StreetMap(map.data).data.paths.length,map.data.paths.length);

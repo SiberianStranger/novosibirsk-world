@@ -29,9 +29,11 @@ function batchStatic(group: THREE.Group, dynamic: readonly THREE.Object3D[] = []
   }
   for (const [material, meshes] of materials) {
     if (meshes.length < 2) continue;
+    const indexed = meshes.every(mesh => mesh.geometry.index !== null);
     const transformed = meshes.map((mesh) => {
       mesh.updateMatrix();
-      return mesh.geometry.clone().applyMatrix4(mesh.matrix);
+      const geometry = !indexed && mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+      return geometry.applyMatrix4(mesh.matrix);
     });
     const merged = mergeGeometries(transformed);
     transformed.forEach((geometry) => geometry.dispose());
@@ -64,104 +66,205 @@ function busGlass(){
   glass.name='Bus passenger glazing';return glass;
 }
 
+const busFloor = .59;
+const passengerDoorWidth = 1.42;
+
 function busCabin(route: string) {
   const group = new THREE.Group();
-  group.name='Route bus passenger saloon';
-  const cream = matte(0xd3d5c7, 0.28), grey = matte(0x535b60, 0.24);
-  const upholstery = matte(0x334d69, 0.3), frame = matte(0x323638, 0.25);
-  const window = busGlass(), luminous = matte(0xe8eee2, 1), bars = matte(0xd4a63b, 0.24);
-  const half = 4.65, sideX = 1.24;
-  box(group, grey, 0, -0.1, 0, sideX * 2, 0.2, half * 2);
-  box(group, cream, 0, 2.48, 0, sideX * 2.02, 0.13, half * 2);
-  box(group, luminous, 0, 2.402, 0, 0.21, 0.045, 2 * half - 0.7);
-  for (const side of [-1, 1]) {
-    const x = side * sideX;
-    for (const [center, length] of [[-0.5 * (half + 0.75), half - 0.75], [0.5 * (half + 0.75), half - 0.75]]) {
-      box(group, cream, x, 0.51, center, 0.15, 1.04, length);
-      box(group, window, x, 1.54, center, 0.125, 0.93, length - 0.05);
-      box(group, cream, x, 2.17, center, 0.15, 0.34, length);
-    }
-    const doors=new THREE.Group(); group.add(doors); doors.position.x=x;
-    box(doors,cream,0,.43,0,.14,.86,1.49);
-    box(doors,cream,0,2.14,0,.14,.24,1.49);
-    for(const edge of [-1,1])box(doors,frame,0,1.44,edge*.70,.12,1.17,.088);
-    box(doors,window,0,1.44,0,.022,1.17,1.36);
-    doors.name = side > 0 ? 'doors-plus' : 'doors-minus';
-    for (let z = -half + 1; z < half - 0.7; z += 1.3) {
-      box(group, frame, x - side * 0.064, 1.55, z, 0.053, 0.97, 0.07);
-      if (Math.abs(z) < 1.15) continue;
-      const seatX = side * (sideX - 0.37);
-      box(group, upholstery, seatX, 0.47, z, 0.67, 0.13, 0.63);
-      box(group, upholstery, seatX, 0.88, z - 0.31, 0.64, 0.74, 0.12);
-      box(group, frame, seatX, 0.22, z, 0.135, 0.43, 0.13);
-    }
-    const rail = new THREE.CylinderGeometry(0.029, 0.029, 2 * half - 0.95, 8).rotateX(Math.PI / 2);
-    const pole = new THREE.Mesh(rail, bars);
-    pole.position.set(side * 0.67, 2.15, 0);
-    group.add(pole);
-  }
-  for (const z of [-half + 0.12, half - 0.12]) {
-    box(group, cream, 0, 0.45, z, sideX * 2, 0.9, 0.16);
-    box(group, window, 0, 1.52, z, sideX * 2 - 0.24, 1.19, 0.17);
-  }
-  sign(group, route, 0, 2.12, half - 0.25, 1.75, 0.28).rotation.y = Math.PI;
-  const pulse = new THREE.PointLight(0xdacdd4, 9, 15, 1.6);
-  pulse.position.set(0, 1.78, 0);
-  group.add(pulse);
-  const door = group.getObjectByName('doors-minus')!;
-  batchStatic(group, [door, group.getObjectByName('doors-plus')!]);
-  return { group, door };
+  group.name = 'Route bus passenger saloon';
+  const model = streetBus(route);
+  model.group.position.y = -busFloor;
+  group.add(model.group);
+  const light = new THREE.PointLight(0xdacdd4, 5, 10, 1.6);
+  light.position.set(0, 1.78, 0);
+  group.add(light);
+  return { group, setDoorOpen: model.setDoorOpen };
 }
 
 export function streetBus(route: string, destination?: string) {
   const group = new THREE.Group();
+  group.name = 'Low-floor city bus';
   const body = matte(0xd1d3c6), skirt = matte(0x416168), window = busGlass();
-  const tires = matte(0x272729), headlight = matte(0xbad9d3, 0.3);
-  const doorway = matte(0x242a2b, 0.12);
-  const indicator = [matte(0xab742e, 0.11), matte(0xab742e, 0.11)];
+  const rubber = matte(0x272729), panel = matte(0x343b3b), metal = matte(0x9b9b91);
+  const upholstery = matte(0x334d69, .12), bars = matte(0xd4a63b, .24);
+  const headlight = matte(0xbad9d3, .3), taillight = matte(0x7d2529, .2);
+  const indicator = [matte(0xab742e, .11), matte(0xab742e, .11)];
   const wheels: THREE.Mesh[] = [];
-  box(group, skirt, 0, 0.65, 0, 2.48, 0.61, 10.4);
-  box(group, body, 0, 1.38, 0, 2.45, 1.02, 10.4);
-  box(group, body, 0, urbanBus.roofHeight - 0.13, 0, 2.46, 0.26, 10.38);
+  const half = urbanBus.length / 2, sideX = urbanBus.width / 2;
+  const axle = urbanBus.wheelbase / 2, wheelRadius = .5;
+  const archHalfWidth = .73, archBottom = .35, archShoulder = .60, archTop = 1.23;
+  const windowBottom = 1.77, windowTop = 2.68;
+  const driverWidth = .82;
+  const passengerZ = urbanBus.passengerDoor, driverZ = urbanBus.driverDoor;
+
+  // A continuous aisle with separate wheel tubs, stepwell and end equipment.
+  box(group, panel, 0, busFloor - .06, 0, 1.52, .12, 2 * half - .18);
+  box(group, panel, 0, .42, 0, 1.31, .23, 2 * half - .6);
+  box(group, body, 0, 2.82, 0, 2.43, .32, 2 * half - .07);
+  box(group, panel, 0, 2.645, 0, 2.27, .035, 2 * half - .25);
+  box(group, body, 0, 2.96, -1.45, 1.36, .08, 1.8);
+  const stepX = -(sideX + .76) / 2;
+  box(group, panel, stepX, .30, passengerZ, sideX - .76, .10, passengerDoorWidth);
+  box(group, panel, -.89, .408, passengerZ, .26, .12, passengerDoorWidth);
+  box(group, bars, -sideX + .032, .351, passengerZ, .05, .018, passengerDoorWidth - .03);
+  box(group, bars, -1.01, .469, passengerZ, .035, .018, passengerDoorWidth - .03);
+  box(group, panel, .853, .50, driverZ, .186, .11, driverWidth);
+
+  const rimGeometry = new THREE.CylinderGeometry(.27, .27, .318, 18).rotateZ(Math.PI / 2);
+  const tireGeometry = new THREE.CylinderGeometry(wheelRadius, wheelRadius, .29, 24).rotateZ(Math.PI / 2);
+  const railing = new THREE.CylinderGeometry(.024, .024, 2 * half - 1.9, 8).rotateX(Math.PI / 2);
+  function glaze(parent: THREE.Group, x: number, y: number, z: number, w: number, h: number, side = false) {
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h), window);
+    glass.position.set(x, y, z);
+    glass.rotation.y = side ? Math.PI / 2 : 0;
+    parent.add(glass);
+  }
+
   for (const side of [-1, 1]) {
-    for (let z = -4.63; z < 4.7; z += 1.34){
-      box(group, window, side * 1.22, 2.34, z, 0.085, 0.86, 1.24);
-      box(group, skirt, side*1.22,2.34,z+.64,.087,.88,.074);
-      if(Math.abs(z)>1)box(group,skirt,side*.78,1.98,z-.20,.57,.63,.09);
+    const doorWidth = side < 0 ? passengerDoorWidth : driverWidth;
+    const doorZ = side < 0 ? passengerZ : driverZ;
+    const openStart = doorZ - doorWidth / 2, openEnd = doorZ + doorWidth / 2;
+    const sidePanel = (material: THREE.Material, near: number, far: number, bottom: number, top: number, thickness = .085) => {
+      if (far - near > .008)
+        box(group, material, side * (sideX - thickness / 2), (bottom + top) / 2, (near + far) / 2,
+          thickness, top - bottom, far - near);
+    };
+    sidePanel(body, -half, half, windowTop, 2.87);
+    for (const [start, end] of [[-half, openStart], [openEnd, half]]) {
+      sidePanel(body, start, end, archTop, windowBottom);
+      // Trace the wheel cutouts along the physical axle centers.
+      const shape = new THREE.Shape();
+      shape.moveTo(start, archTop);
+      const outline = [-axle, axle].flatMap(center => Array.from({ length: 13 }, (_, i) => {
+        const angle = Math.PI * i / 12;
+        return { z: center - archHalfWidth * Math.cos(angle),
+          y: archShoulder + (archTop - .035 - archShoulder) * Math.sin(angle) };
+      }));
+      const bottom = (z: number) => {
+        const distance = Math.min(Math.abs(z + axle), Math.abs(z - axle));
+        return distance > archHalfWidth ? archBottom : archShoulder + (archTop - .035 - archShoulder) *
+          Math.sqrt(Math.max(0, 1 - (distance / archHalfWidth) ** 2));
+      };
+      shape.lineTo(start, bottom(start));
+      for (const point of outline) {
+        if (point.z <= start || point.z >= end) continue;
+        const edge = point.y <= archShoulder + .00001;
+        const leading = point.z < (point.z < 0 ? -axle : axle);
+        if (edge && leading) shape.lineTo(point.z, archBottom);
+        shape.lineTo(point.z, point.y);
+        if (edge && !leading) shape.lineTo(point.z, archBottom);
+      }
+      shape.lineTo(end, bottom(end));
+      shape.lineTo(end, archTop);
+      shape.closePath();
+      const sill = new THREE.ExtrudeGeometry(shape, { depth: .085, bevelEnabled: false, steps: 1 })
+        .rotateY(-Math.PI / 2).translate(side > 0 ? sideX : -sideX + .085, 0, 0);
+      group.add(new THREE.Mesh(sill, skirt));
+      for (const [from, to] of [[-half, -axle - archHalfWidth], [-axle + archHalfWidth, axle - archHalfWidth],
+        [axle + archHalfWidth, half]]) {
+        const near = Math.max(start, from), far = Math.min(end, to);
+        const reach = sideX - .083;
+        if (far > near)
+          box(group, panel, side * (.757 + reach) / 2, busFloor - .06, (near + far) / 2,
+            reach - .757, .12, far - near);
+      }
+
+      // Individual panes and upright ribs leave the glazing see-through.
+      const count = Math.max(1, Math.round((end - start) / 1.45));
+      const span = (end - start) / count;
+      for (let i = 0; i < count; i++) {
+        const joint = start + i * span;
+        sidePanel(panel, joint, joint + .075, windowBottom, windowTop);
+        glaze(group, side * (sideX - .039), (windowBottom + windowTop) / 2, joint + span / 2 + .02,
+          span - .075, windowTop - windowBottom, true);
+      }
+      sidePanel(panel, end - .06, end, windowBottom, windowTop);
     }
-    for (const z of [-2.97, 3.0]) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.31, 18).rotateZ(Math.PI / 2), tires);
-      wheel.position.set(side * 1.15, 0.51, z);
+    for (const z of [-axle, axle]) {
+      const wheel = new THREE.Mesh(tireGeometry, rubber);
+      wheel.position.set(side * 1.15, .51, z);
+      wheel.add(new THREE.Mesh(rimGeometry, metal));
       group.add(wheel);
       wheels.push(wheel);
+      box(group, panel, side * .95, 1.175, z, .38, .105, 1.41);
+      box(group, panel, side * .79, .855, z, .07, .64, 1.41);
     }
-    box(group, headlight, side * 0.86, 0.77, 5.22, 0.48, 0.14, 0.06);
-    for (const end of [-1, 1]) box(group, indicator[side > 0 ? 0 : 1], side * 1.02, 0.99, end * 5.22, 0.31, 0.13, 0.06);
+    for (const z of [-4.26, -3.13, -2.04, 1.19, 2.27, 3.5]) {
+      if (z + .48 > openStart && z - .48 < openEnd) continue;
+      const x = side * .89;
+      const y = Math.abs(Math.abs(z) - axle) < .75 ? 1.22 : 1.03;
+      box(group, upholstery, x, y, z, .49, .105, .49);
+      box(group, upholstery, x, y + .29, z - .22, .48, .52, .09);
+      box(group, panel, x, (y + busFloor) / 2, z, .095, y - busFloor, .14);
+    }
+    const rail = new THREE.Mesh(railing, bars);
+    rail.position.set(side * .65, 2.51, -.15);
+    group.add(rail);
+    for (const z of [-2.65, -.84, .84, 2.65]) box(group, bars, side * .68, 1.56, z, .04, 1.89, .04);
+
+    box(group, headlight, side * .85, .81, half + .021, .45, .15, .055);
+    box(group, taillight, side * 1.02, .82, -half - .021, .23, .25, .055);
+    for (const end of [-1, 1])
+      box(group, indicator[side > 0 ? 0 : 1], side * .99, 1.02, end * (half + .021), .34, .11, .055);
+    box(group, panel, side * 1.35, 2.44, half - .18, .26, .047, .063);
+    box(group, panel, side * 1.46, 2.31, half - .20, .125, .28, .175);
+    box(group, metal, side * 1.46, 2.31, half - .295, .09, .22, .025);
+    const wiper = box(group, rubber, side * .55, 1.95, half - .027, .69, .023, .025);
+    wiper.rotation.z = side * .28;
   }
-  box(group, window, 0, 2.28, 5.19, 2.26, 0.93, 0.08);
-  box(group, window, 0, 2.22, -5.19, 2.18, 0.79, 0.08);
+  for (const end of [-1, 1]) {
+    const z = end * (half - .045);
+    box(group, skirt, 0, .57, z, 2.45, .46, .112);
+    box(group, body, 0, 1.28, z, 2.45, .98, .105);
+    box(group, panel, 0, .57, end * (half + .025), 2.40, .18, .085);
+    box(group, body, 0, 2.83, z, 2.45, .34, .1);
+    for (const side of [-1, 1]) box(group, panel, side * 1.155, 2.22, z, .16, .91, .1);
+    glaze(group, 0, 2.22, z, 2.20, .90);
+  }
+  box(group, panel, .58, 1.47, half - .36, 1.23, .24, .50);
+  box(group, upholstery, .58, 1.11, driverZ - .13, .56, .11, .52);
+  box(group, upholstery, .58, 1.40, driverZ - .39, .54, .54, .1);
+  box(group, panel, .58, .89, driverZ - .13, .19, .48, .19);
+  box(group, panel, 0, 1.37, -half - .003, 1.66, .36, .038);
+  for (const y of [1.28, 1.37, 1.46]) box(group, metal, 0, y, -half - .025, 1.48, .018, .018);
   sign(group, destination ? `${route}  ${destination}` : route,
-    0, 2.79, 5.23, 2.17, 0.24);
+    0, 2.817, half + .016, 2.13, .24);
+
+  function leaf(parent: THREE.Group, width: number, center: number) {
+    box(parent, skirt, 0, 1.07, center, .067, 1.19, width);
+    box(parent, panel, 0, 2.63, center, .067, .1, width);
+    for (const side of [-1, 1])
+      box(parent, panel, 0, 2.11, center + side * (width / 2 - .023), .068, .98, .046);
+    glaze(parent, 0, 2.105, center, width - .09, .95, true);
+  }
   const door = new THREE.Group();
-  box(group, doorway, -1.249, 1.6, 0, 0.018, 1.92, 1.3);
-  door.position.set(-1.22, 0, 0);
-  box(door, skirt, 0, 1.22, 0, 0.085, 1.43, 1.37);
-  box(door, window, 0, 2.13, 0, 0.086, 0.91, 1.37);
-  box(door, body, -0.044, 1.73, 0, 0.025, 1.99, 0.045);
+  door.name = 'Passenger entrance';
+  door.position.z = passengerZ;
+  const leaves = [-1, 1].map(direction => {
+    const panel = new THREE.Group();
+    leaf(panel, passengerDoorWidth / 2 - .012, 0);
+    door.add(panel);
+    return { panel, direction };
+  });
+  function setDoorOpen(open: boolean) {
+    for (const { panel, direction } of leaves)
+      panel.position.set(-sideX + (open ? -.052 : .037), 0,
+        direction * passengerDoorWidth * (open ? .77 : .25));
+  }
+  setDoorOpen(false);
   group.add(door);
+
   const driverDoor = new THREE.Group();
-  box(group, doorway, 1.249, 1.6, urbanBus.driverDoor, 0.018, 1.92, 0.75);
-  driverDoor.position.set(1.23, 0, urbanBus.driverDoor);
-  box(driverDoor, skirt, 0, 1.21, 0, 0.074, 1.45, 0.82);
-  box(driverDoor, window, 0.01, 2.16, 0, 0.076, 0.86, 0.77);
-  box(driverDoor, body, 0.05, 1.42, 0.23, 0.019, 0.05, 0.14);
+  driverDoor.position.set(sideX - .035, 0, driverZ + driverWidth / 2);
+  leaf(driverDoor, driverWidth - .014, -driverWidth / 2);
+  box(driverDoor, body, .04, 1.42, -.24, .022, .05, .14);
   group.add(driverDoor);
   batchStatic(group, wheels);
   const materials = new Set<THREE.Material>();
   group.traverse((object) => {
     if (object instanceof THREE.Mesh && !Array.isArray(object.material)) materials.add(object.material);
   });
-  return { group, door, driverDoor, indicator, wheels, materials, opacity: 1 };
+  return { group, door, setDoorOpen, driverDoor, indicator, wheels, materials, opacity: 1 };
 }
 
 export function createPassengerScene(network: PassengerNetwork, driver?: THREE.Object3D, animateDriver?: (dt: number, speed: number) => void) {
@@ -229,13 +332,13 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
     bus.group.visible = scene === 'bus';
     if(bus.group.visible && presentation.vehiclePose){
       const pose=presentation.vehiclePose;
-      bus.group.position.set(pose.x,ground+.59,pose.z);bus.group.rotation.y=pose.yaw;
+      bus.group.position.set(pose.x,ground+busFloor,pose.z);bus.group.rotation.y=pose.yaw;
     }
     placeRoadBus(roadBus, busPose, scene === 'street', presentation.busSpeed, 1, presentation.busPhysical);
     streetStops.visible = scene === 'street'||scene==='bus';
-    roadBus.door.position.z = presentation.busDoorsOpen ? -0.9 : 0;
+    roadBus.setDoorOpen(presentation.busDoorsOpen);
     roadBus.driverDoor.rotation.y = presentation.driverHandover < 0.32
-      ? 0.95 * Math.sin(Math.PI * presentation.driverHandover / 0.32) : 0;
+      ? -0.95 * Math.sin(Math.PI * presentation.driverHandover / 0.32) : 0;
     const blink = Math.floor(state.clock / 0.42) % 2 === 0;
     for (const [i, material] of roadBus.indicator.entries())
       material.emissiveIntensity = blink && presentation.busSignal === (i === 0 ? -1 : 1) ? 2.1 : 0.11;
@@ -259,16 +362,16 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
       }
       const model = extraBuses[index];
       placeRoadBus(model, bus.pose, bus.active && (scene === 'street'||scene==='bus'), bus.speed, bus.opacity, bus.physical);
-      model.door.position.z = bus.open ? -0.9 : 0;
+      model.setDoorOpen(bus.open);
     }
-    bus.door.visible = !doorsOpen;
+    bus.setDoorOpen(doorsOpen);
   }
 
   function getView(presentation: PassengerPresentation, orbit:PassengerOrbit) {
     const { scene, state } = presentation;
     if (scene === 'street') return null;
     if (scene === 'station' || scene === 'metro') return metro.view(presentation, interiorOffset,orbit);
-    const shot=passengerCamera(state.x,0,state.z,state.yaw,orbit,0,(x,y,z)=>Math.abs(x)<1.08&&Math.abs(z)<4.41&&y>.17&&y<2.29);
+    const shot=passengerCamera(state.x,0,state.z,state.yaw,orbit,0,(x,y,z)=>Math.abs(x)<1.08&&Math.abs(z)<4.41&&y>.17&&y<2.03);
     for(const point of [shot.position,shot.target,shot.actor])bus.group.localToWorld(point);
     shot.yaw+=bus.group.rotation.y;
     return shot;

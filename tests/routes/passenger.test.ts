@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { Mesh, Raycaster, Vector3 } from 'three';
+import { streetBus } from '../../packages/render/passenger-scene';
 import { createPassenger, stationFloor, type PassengerMotion, type PassengerNetwork } from '../../packages/simulation/passenger.ts';
 import { busFootprint, busPoint, urbanBus } from '../../packages/simulation/bus-driving.ts';
 import { createCitySession } from '../../packages/simulation/city-session.ts';
@@ -21,6 +23,34 @@ const network = JSON.parse(readFileSync('apps/web/public/world/p3/transit.json',
 const point = ([x, z]: [number, number]) => ({ x, z });
 const busStop = point(network.bus.stops[0].boarding!);
 const metroEntry = point(network.metro.stops[0].position);
+
+test('street bus has a hollow saloon, usable door opening and wheel clearance', () => {
+  const bus = streetBus('8');
+  function cast(x: number, y: number, z: number, dx: number, dy: number, far: number) {
+    bus.group.updateMatrixWorld(true);
+    return new Raycaster(new Vector3(x, y, z), new Vector3(dx, dy, 0), 0, far)
+      .intersectObject(bus.group, true);
+  }
+  const glass = cast(-2, 2.34, -3.98, 1, 0, 1.9);
+  assert.ok(glass.length && glass.every(({ object }) =>
+    object instanceof Mesh && object.material.name === 'Bus passenger glazing' && object.material.transparent));
+  assert.ok(cast(-2, 1.14, urbanBus.passengerDoor + .25, 1, 0, 1.9).length);
+  bus.setDoorOpen(true);
+  for (const offset of [-.56, 0, .56]) {
+    assert.equal(cast(-2, 1.14, urbanBus.passengerDoor + offset, 1, 0, 1.9).length, 0);
+    const floor = cast(0, .9, urbanBus.passengerDoor + offset, 0, -1, .35);
+    assert.ok(floor.length && Math.abs(floor[0].point.y - .59) < 1e-6);
+  }
+  for (const side of [-1, 1]) for (const z of [-urbanBus.wheelbase / 2, urbanBus.wheelbase / 2]) {
+    const wheel = bus.wheels.find(mesh => mesh.position.z === z && Math.sign(mesh.position.x) === side)!;
+    assert.ok(wheel);
+    const seen = cast(side * 2, .65, z, -side, 0, 1);
+    assert.ok(seen.some(({ object }) => object === wheel));
+    assert.ok(seen.every(({ object }) => object === wheel || object.parent === wheel));
+    // Above the tire there must be a visible strip of empty arch before the shell.
+    assert.equal(cast(side * 2, 1.10, z, -side, 0, .83).length, 0);
+  }
+});
 
 function advance(p: ReturnType<typeof createPassenger>, seconds: number, motion?: PassengerMotion) {
   for (let tick = 0; tick < Math.round(seconds * 20); tick++) p.step(0.05, motion);

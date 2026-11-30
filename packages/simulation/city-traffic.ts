@@ -466,7 +466,7 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
       const stop = path.crossings.find((crossing) => crossing.junction === junction)!.stop!;
       const { x, z, yaw } = path.at(stop);
       const curb = curbAt(stop);
-      return { phase, pose: { x: x + Math.cos(yaw) * curb, z: z - Math.sin(yaw) * curb, yaw } };
+      return { phase, pose: { x: x - Math.cos(yaw) * curb, z: z + Math.sin(yaw) * curb, yaw } };
     });
   });
   return { seeds, signals };

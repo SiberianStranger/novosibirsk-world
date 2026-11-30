@@ -513,7 +513,7 @@ export async function createSquare(
     });
   const planting = parkPlanting(world);
   const foliage = trees(root, world, map, loader, planting);
-  const props = makeStreetProps(world, (x, z, radius) => !map.ambientDrivingOpen(x, z, radius), options.physics);
+  const props = makeStreetProps(world, (x, z, radius) => !map.ambientDrivingOpen(x, z, radius), options.physics, map);
   root.add(props.root);
   // Register the full texture batch before yielding to I/O.
   let modelsLoaded = 0;
@@ -528,7 +528,8 @@ export async function createSquare(
   const transport = createPassengerScene(options.network, busDriver.root, (dt, speed) => busDriver.update(dt, speed));
   scene.add(transport.root);
   for (const [x,z,height] of planting.firs) {
-    const tree = makeFir(firPack, height);
+    // The aerial fixes the footprint more tightly than the height of a mature leader.
+    const tree = makeFir(firPack, height, x > 0 ? .68 : 1);
     tree.position.set(x,.08,z); tree.rotation.y=(x+z)*.71;root.add(tree);
   }
   scene.add(actor.root);

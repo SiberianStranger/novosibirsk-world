@@ -30,7 +30,7 @@ export function hasCentralLaneMarkings(way: Way, point: Point): boolean {
   return !!section && point[section.axis] >= section.range[0] && point[section.axis] <= section.range[1];
 }
 
-function roadIndex(world: Square) {
+function roadIndex(world: Pick<Square, 'roads'>) {
   return new Map(world.roads.map((way) => [way.id, way]));
 }
 
@@ -55,7 +55,7 @@ function avenueAt(roads: ReturnType<typeof roadIndex>, ids: string[], z: number,
 }
 
 /** Connected asphalt in the open intersection and along the two centerline ribbons. */
-export function centralAvenuePavement(world: Square): Point[] {
+export function centralAvenuePavement(world: Pick<Square, 'roads'>): Point[] {
   const roads = roadIndex(world);
   const west: Point[] = [], east: Point[] = [];
   for (let z = -220; z <= 184; z += 4) {
