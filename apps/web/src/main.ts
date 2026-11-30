@@ -96,6 +96,7 @@ let lastSpeed = 0,
   walkHeld = false,
   jumpQueued = false,
   sprintQueued = false,
+  squatQueued = false,
   interactQueued = false,
   downPointer: number | null = null,
   stickPointer: number | null = null;
@@ -132,7 +133,7 @@ function clearInput() {
   keys.clear();
   stickX = stickY = 0;
   walkHeld = false;
-  jumpQueued = sprintQueued = false;
+  jumpQueued = sprintQueued = squatQueued = false;
   interactQueued = false;
   downPointer = null;
   stickPointer = null;
@@ -146,8 +147,8 @@ function controls() {
     return;
   }
   const l = t();
-  const labels = [l.runControl, l.walkControl, l.sprint, l.jump, l.interact, l.look, l.zoom, l.map, l.pause];
-  const shortcuts = ['WASD', 'Shift', 'R', l.space, 'E', l.mouse, l.wheel, 'M', 'Esc'];
+  const labels = [l.runControl, l.walkControl, l.sprint, l.jump, l.squat, l.interact, l.look, l.zoom, l.map, l.pause];
+  const shortcuts = ['WASD', 'Shift', 'R', l.space, 'C', 'E', l.mouse, l.wheel, 'M', 'Esc'];
   for (const [i, key] of shortcuts.entries()) {
     const hint = document.createElement('span'),
       cap = document.createElement('kbd');
@@ -220,6 +221,7 @@ function renderUi() {
   label('walk-slow', l.walkControl);
   label('jump', l.jump);
   label('sprint', l.sprint);
+  label('squat', l.squat);
   $('map-zoom-in').setAttribute('aria-label', l.zoomIn);
   $('map-zoom-out').setAttribute('aria-label', l.zoomOut);
   if (pending) {
@@ -395,6 +397,7 @@ function refreshMovement() {
   show('sprint-status', seconds > 0 && !driving.occupied && passenger.scene === 'street');
   if (seconds > 0) label('sprint-status', `${active ? l.sprint : l.recovering} ${seconds} ${l.second}`);
   $<HTMLButtonElement>('sprint').disabled = seconds > 0;
+  $('squat').setAttribute('aria-pressed', String('squatting' in actor && actor.squatting === true));
   show('drive-controls', driving.occupied);
   label('accelerate', l.accelerate);
   label('reverse', l.reverse);
@@ -681,6 +684,7 @@ $('map-zoom-in').onclick = () => zoomMap(true, 1.25);
 $('map-zoom-out').onclick = () => zoomMap(true, 1 / 1.25);
 $('jump').onclick = () => (jumpQueued = true);
 $('sprint').onclick = () => (sprintQueued = true);
+$('squat').onclick = () => (squatQueued = true);
 $('credits-button').onclick = () => openOverlay('credits');
 $('credits-close').onclick = closeOverlay;
 $('lang').onclick = () => {
@@ -822,6 +826,11 @@ document.addEventListener('keydown', (e) => {
   }
   if (phase === 'walk' && !e.repeat && (e.code === 'KeyZ' || e.code === 'KeyX')) {
     city.setBusSignal(e.code === 'KeyZ' ? -1 : 1);
+  }
+  if (phase === 'walk' && !overlay && e.code === 'KeyC') {
+    e.preventDefault();
+    if (!e.repeat) squatQueued = true;
+    return;
   }
   if (phase === 'walk' && e.code === 'KeyE') {
     e.preventDefault();
@@ -1030,8 +1039,9 @@ function frame(time: number) {
         run: !shiftHeld && !walkHeld,
         jump: jumpQueued,
         sprint: sprintQueued,
+        squat: squatQueued,
       };
-      jumpQueued = sprintQueued = false;
+      jumpQueued = sprintQueued = squatQueued = false;
       speed = city.tick(actor, input, {
         throttle: +keys.has('KeyW') - +keys.has('KeyS') + (+keys.has('ArrowUp') - +keys.has('ArrowDown')),
         steer: Math.max(-1, Math.min(1, input.side)),

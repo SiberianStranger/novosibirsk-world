@@ -683,8 +683,9 @@ export async function createSquare(
       actor.root.position.set(foot.x, foot.y, foot.z);
       actor.root.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
     }
-    actor.setFall(physical ? undefined : activity?.pedestrianFall);
-    actor.update(dt, speed, animationTime, p.yaw);
+    const fall = activity?.pedestrianFall;
+    actor.setFall(!physical || (fall && 'bodyDriven' in fall && fall.bodyDriven === true) ? fall : undefined);
+    actor.update(dt, speed, animationTime, p.yaw, 'squatting' in p && p.squatting === true);
     if (!title && !interior && !isDriving && (!physical || physical.mode === 'standing')) {
       const deck = p.vehicleRide;
       if (deck?.vehicleId === activity?.car.vehicleId && activity)
@@ -692,8 +693,10 @@ export async function createSquare(
       else if (deck) {
         const frame = props.cars()[deck.index];
         if (frame) actor.fitSoles((x, z) => trafficDeck(frame, deck.index, x, z)?.height ?? activeMap.elevation(x, z), feet);
-      } else if (activeMap.nearSteps(p.x, p.z)) actor.fitSoles((x, z) => activeMap.elevation(x, z), elevation);
-      else if (p.jumpElapsed === 0) actor.fitSoles(() => elevation, elevation);
+      } else if (p.jumpElapsed === 0) {
+        const ground = activeMap.nearSteps(p.x, p.z) ? (x: number, z: number) => activeMap.elevation(x, z) : () => elevation;
+        actor.fitSoles(ground, elevation);
+      }
     }
     blob.position.set(p.x, 0.012 + elevation, p.z);
     for (const npc of pedestrians) {

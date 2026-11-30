@@ -57,7 +57,7 @@ export interface MaturePedestrian extends Pedestrian {
   /** Camera distance in world metres. Can be called less frequently than update(). */
   setDistance(distance: number): void;
   fitSoles(ground: (x: number, z: number) => number, support: number): void;
-  update(dt: number, speed: number, jumpElapsed?: number, yaw?: number): void;
+  update(dt: number, speed: number, jumpElapsed?: number, yaw?: number, squatting?: boolean): void;
 }
 
 /** The actor faces local +Z. Movement and world translation belong to the simulation. */
@@ -82,9 +82,7 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
   return {
     root,
     setFall(next) {
-      contact.reset();
       fall = next;
-      if (fall) contact.apply(fall);
     },
     setDistance(distance) {
       if (!Number.isFinite(distance)) return;
@@ -96,9 +94,14 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
     fitSoles(ground, support) {
       if (!fall) fitSolesToTerrain(root, body, soles[level], ground, support);
     },
-    update(dt, speed, jumpElapsed = 0, yaw) {
-      if (fall) return;
-      locomotion.update(dt, speed, jumpElapsed, yaw);
+    update(dt, speed, jumpElapsed = 0, yaw, squatting = false) {
+      contact.reset();
+      if (fall) {
+        if ('bodyDriven' in fall && fall.bodyDriven === true) locomotion.update(dt, 0, 0, yaw);
+        contact.apply(fall);
+      } else {
+        locomotion.update(dt, speed, jumpElapsed, yaw, squatting);
+      }
     },
     dispose() {
       locomotion.dispose();

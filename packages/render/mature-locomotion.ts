@@ -6,18 +6,19 @@ const motions = ['walk', 'run', 'sprint', 'jump', 'stop', 'turnLeft', 'turnRight
 type Motion = typeof motions[number];
 type QuantizedClip = { times: number[]; distance: number; hip: number[]; joints: Record<string, number[]> };
 type DecodedClip = { clip: THREE.AnimationClip; distance: number };
-type Mocap = Record<Motion, DecodedClip> & { idle?: DecodedClip };
+type StationaryMotion = 'idle' | 'squat';
+type Mocap = Record<Motion, DecodedClip> & Partial<Record<StationaryMotion, DecodedClip>>;
 
 export function decodeMatureLocomotion(value: unknown): Mocap {
-  const data = value as { format?: string; clips?: Partial<Record<Motion | 'idle', QuantizedClip>> };
+  const data = value as { format?: string; clips?: Partial<Record<Motion | StationaryMotion, QuantizedClip>> };
   if (data?.format !== 'siberian-kino.accad-locomotion.1') throw new Error('Unknown player motion format.');
   const decoded = {} as Mocap;
-  const names: (Motion | 'idle')[] = [...motions];
-  if (data.clips?.idle) names.push('idle');
+  const names: (Motion | StationaryMotion)[] = [...motions];
+  for (const name of ['idle', 'squat'] as const) if (data.clips?.[name]) names.push(name);
   for (const name of names) {
     const entry = data.clips?.[name];
     if (!entry || entry.times.length < 2 || !Number.isFinite(entry.distance) ||
-        !(name === 'idle' ? entry.distance === 0 : entry.distance > 0) || entry.hip.length !== 3 * entry.times.length ||
+        !(name === 'idle' || name === 'squat' ? entry.distance === 0 : entry.distance > 0) || entry.hip.length !== 3 * entry.times.length ||
         !entry.hip.every(Number.isFinite))
       throw new Error(`Player motion is incomplete: ${name}`);
     if (entry.times[0] !== 0 || !entry.times.every((time, i) => Number.isFinite(time) && (!i || time > entry.times[i - 1])))
@@ -56,12 +57,16 @@ export function createMatureLocomotion(model: THREE.Object3D, idleClip: THREE.An
     action.paused = true;
     actions[name] = action;
   }
+  const squat = captures.squat && mixer.clipAction(captures.squat.clip).setLoop(THREE.LoopOnce, 1)
+    .play().setEffectiveWeight(0);
+  if (squat) squat.paused = true;
+  let squatTime = 0;
   let pace = 0, phase = 0, landing = LANDING_DURATION;
   let lastYaw: number | undefined, previousSpeed = 0;
   let stopAge = 1, turnAge = 1, turn: 'turnLeft' | 'turnRight' = 'turnLeft';
 
   return {
-    update(dt: number, speed: number, jumpElapsed: number, yaw?: number) {
+    update(dt: number, speed: number, jumpElapsed: number, yaw?: number, squatting = false) {
       const step = Number.isFinite(dt) ? THREE.MathUtils.clamp(dt, 0, 0.1) : 0;
       speed = Number.isFinite(speed) ? Math.max(0, speed) : 0;
       pace = THREE.MathUtils.damp(pace, speed, 17, step);
@@ -69,12 +74,12 @@ export function createMatureLocomotion(model: THREE.Object3D, idleClip: THREE.An
       const running = THREE.MathUtils.smoothstep(pace, WALK_SPEED, RUN_SPEED);
       const sprinting = THREE.MathUtils.smoothstep(pace, RUN_SPEED, SPRINT_SPEED);
       // A full cycle travels the retargeted distance between two left contacts.
-      // Advancing it by actual metres keeps a planted foot near the same ground point.
+      // Use filtered travel speed to keep cadence smooth across short obstructions.
       const gaitDistance = THREE.MathUtils.lerp(
         THREE.MathUtils.lerp(captures.walk.distance, captures.run.distance, running),
         captures.sprint.distance, sprinting,
       );
-      phase = (phase + step * speed / gaitDistance) % 1;
+      phase = (phase + step * pace / gaitDistance) % 1;
       for (const name of ['walk', 'run', 'sprint'] as const) actions[name].time = phase * captures[name].clip.duration;
 
       landing = jumpElapsed > 0 ? 0 : Math.min(LANDING_DURATION, landing + step);
@@ -103,7 +108,15 @@ export function createMatureLocomotion(model: THREE.Object3D, idleClip: THREE.An
         (1 - THREE.MathUtils.smoothstep(turnAge, 0.23, 0.45)) * moving;
       const stopWeight = 0.68 * THREE.MathUtils.smoothstep(stopAge, 0, 0.065) *
         (1 - THREE.MathUtils.smoothstep(stopAge, 0.14, 0.36));
-      const grounded = 1 - jumpWeight;
+      let squatWeight = 0;
+      if (squat) {
+        const duration = squat.getClip().duration;
+        squatTime = THREE.MathUtils.clamp(squatTime + step * (squatting && jumpElapsed === 0 ? 1 : -1.12), 0, duration);
+        squat.time = squatTime;
+        squatWeight = THREE.MathUtils.smoothstep(squatTime, 0, 0.19) * (1 - jumpWeight);
+        squat.setEffectiveWeight(squatWeight);
+      }
+      const grounded = 1 - jumpWeight - squatWeight;
       const transition = Math.max(stopWeight, turnWeight);
       const gait = grounded * (1 - transition);
       const stopping = stopWeight >= turnWeight;

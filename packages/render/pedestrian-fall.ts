@@ -61,25 +61,33 @@ export function createPedestrianFallPose(root: T.Group, model: T.Object3D, matur
       const down = T.MathUtils.smoothstep(age, 0, landing);
       const recovery = T.MathUtils.smoothstep(age, rise, end);
       const amount = down * (1 - recovery);
-      const yaw = direction - root.rotation.y;
-      const turn = direction - root.rotation.y + 0.21 * Math.sin(yaw);
-      const groundAge = Math.max(0, age - landing);
-      const rebound = 0.11 * Math.sin(groundAge * 17) * Math.exp(-groundAge * 8);
-      const pitch = amount * (Math.PI / 2 + 0.08 * Math.cos(yaw) - rebound);
-      pivot.quaternion.setFromAxisAngle(axis.set(Math.cos(turn), 0, -Math.sin(turn)), pitch);
-      pivot.position.copy(pivotCenter).sub(axis.copy(pivotCenter).applyQuaternion(pivot.quaternion));
-      pivot.position.y -= amount * 0.77;
-      if (age < landing) {
-        pivot.position.y += Math.min(0.21, speed * 0.017) * Math.sin(age / landing * Math.PI);
+      const bodyDriven = 'bodyDriven' in fall && fall.bodyDriven === true;
+      const recovering = 'recovering' in fall && fall.recovering === true;
+      if (!bodyDriven) {
+        const yaw = direction - root.rotation.y;
+        const turn = direction - root.rotation.y + 0.21 * Math.sin(yaw);
+        const groundAge = Math.max(0, age - landing);
+        const rebound = 0.11 * Math.sin(groundAge * 17) * Math.exp(-groundAge * 8);
+        const pitch = amount * (Math.PI / 2 + 0.08 * Math.cos(yaw) - rebound);
+        pivot.quaternion.setFromAxisAngle(axis.set(Math.cos(turn), 0, -Math.sin(turn)), pitch);
+        pivot.position.copy(pivotCenter).sub(axis.copy(pivotCenter).applyQuaternion(pivot.quaternion));
+        pivot.position.y -= amount * 0.77;
+        if (age < landing) {
+          pivot.position.y += Math.min(0.21, speed * 0.017) * Math.sin(age / landing * Math.PI);
+        }
       }
       for (const [i, limb] of articulated.entries()) {
         const lag = Math.max(0, age - i % 3 * 0.04);
         const swing = 0.58 * Math.sin(lag * (11 + i)) * Math.exp(-lag * 4.5);
-        const weight = T.MathUtils.smoothstep(lag, 0, 0.23) * (1 - recovery);
+        const weight = bodyDriven
+          ? (recovering ? (1 - T.MathUtils.smoothstep(age, 0, 0.6)) : T.MathUtils.smoothstep(lag, 0, 0.24))
+          : T.MathUtils.smoothstep(lag, 0, 0.23) * (1 - recovery);
         limb.baseline.copy(limb.joint.quaternion);
         euler.set(limb.x * (0.75 + swing) * weight, limb.y * weight, limb.z * (1 - swing) * weight);
         limb.joint.quaternion.multiply(offset.setFromEuler(euler));
       }
+      posed = true;
+      if (bodyDriven) return;
       // The pivot follows the lowest support on flat ground. No skin deformation
       // or per-triangle collision queries are needed for these short reactions.
       root.updateWorldMatrix(true, true);
@@ -89,7 +97,6 @@ export function createPedestrianFallPose(root: T.Group, model: T.Object3D, matur
         penetration = Math.max(penetration, root.matrixWorld.elements[13] - sole);
       }
       pivot.position.y += penetration * T.MathUtils.smoothstep(amount, 0, 0.6);
-      posed = true;
     },
   };
 }

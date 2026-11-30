@@ -11,11 +11,12 @@ const directory = 'apps/web/public/people/mature';
 const packed = JSON.parse(readFileSync(process.env.NSK_ANATOMY_MOTION ?? `${directory}/locomotion.json`, 'utf8'));
 const capture = decodeMatureLocomotion(packed);
 const limits = {
+  squat: [133, 26, 32, 29, 26],
   idle: [27, 19, 17, 19, 20], walk: [84, 34, 24, 21, 27],
   run: [120, 43, 27, 23, 27], sprint: [124, 46, 27, 23, 27],
   jump: [127, 45, 29, 25, 34], stop: [93, 36, 25, 23, 30],
   turnLeft: [91, 36, 25, 27, 34], turnRight: [91, 36, 25, 27, 34],
-  blend: [130, 50, 34, 32, 40],
+  blend: [133, 50, 34, 32, 40],
 } as const;
 type Style = keyof typeof limits;
 
@@ -82,6 +83,14 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
       const relativeBasis = neutralCalf.invert().multiply(basis);
       return { hip, knee, ankle, toe, relativeBasis, neutralPitch };
     });
+    const wrists = ['L', 'R'].map((side, i) => {
+      const hand = bone(`${side}_Hand`);
+      const sign = i === 0 ? 1 : -1;
+      const palmNormal = direction(hand.name, `${side}_Index1`)
+        .cross(direction(hand.name, `${side}_Thumb1`)).normalize().multiplyScalar(sign);
+      palmNormal.applyQuaternion(hand.getWorldQuaternion(new Quaternion()).invert());
+      return { hand, sign, palmNormal };
+    });
     let greatestDorsiflexion = 0, deepestKnee = 0, maximumCuff = 0, soleLow = 1, maximumGroundLift = 0;
     const vertex = new Vector3(), a = new Vector3(), b = new Vector3();
     const previous = new Map<string, Quaternion>();
@@ -114,6 +123,14 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
           const last = previous.get(name);
           if (last) assert.ok(rotation.angleTo(last) < 0.86, `${label} ${name} rotation discontinuity`);
           previous.set(name, rotation.clone());
+        }
+      }
+      if (style === 'walk' || style === 'run' || style === 'sprint') {
+        const stance = position('L_Foot').x - position('R_Foot').x;
+        assert.ok(stance >= 0.17, `${label} the ankle paths preserve hip-width separation`);
+        for (const { hand, sign, palmNormal } of wrists) {
+          const normal = palmNormal.clone().applyQuaternion(hand.getWorldQuaternion(new Quaternion()));
+          assert.ok(normal.y < 0.16 && normal.x * sign < -0.60, `${label} ${hand.name} palm stays mostly medial`);
         }
       }
       for (const index of samples) {
@@ -152,13 +169,13 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
     const tick = 1 / 60;
     let yaw = 0;
     previous.clear();
-    const play = (frames: number, speed: number, turn = 0, jumping = false) => {
+    const play = (frames: number, speed: number, turn = 0, jumping = false, squatting = false) => {
       for (let frame = 0; frame < frames; frame++) {
         const elapsed = jumping ? (frame + 1) * tick : 0;
         const jump = elapsed < JUMP_DURATION ? elapsed : 0;
         const progress = jump / JUMP_DURATION;
         root.position.y = 0.01 + 4 * JUMP_APEX * progress * (1 - progress);
-        animator.update(tick, speed, jump, yaw += turn);
+        animator.update(tick, speed, jump, yaw += turn, squatting);
         if (jump === 0) {
           fitSolesToTerrain(root, mesh, samples, () => 0, 0);
           maximumGroundLift = Math.max(maximumGroundLift, root.position.y - 0.01);
@@ -177,6 +194,17 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
     play(26, WALK_SPEED, -0.08);
     play(53, 0, 0, true);
     play(39, 0);
+    const standingHip = position('Hip').y;
+    play(68, 0, 0, false, true);
+    const seatedHip = position('Hip').y;
+    assert.ok(standingHip - seatedHip > 0.35, `LOD ${lod} the animated squat lowers the hips`);
+    const ankles = ['L_Foot', 'R_Foot'].map(position);
+    play(72, 0, 0, false, true);
+    assert.ok(Math.abs(position('Hip').y - seatedHip) < 0.001, `LOD ${lod} the squat holds the final pose`);
+    for (const [i, foot] of ['L_Foot', 'R_Foot'].entries())
+      assert.ok(position(foot).distanceTo(ankles[i]) < 0.001, `LOD ${lod} ${foot} stays planted in the squat`);
+    play(72, 0);
+    assert.ok(Math.abs(position('Hip').y - standingHip) < 0.05, `LOD ${lod} rising returns to the standing height`);
     assert.ok(soleLow > -0.056, `LOD ${lod} lowest uncorrected interpolation sole ${soleLow.toFixed(3)} m`);
 
     fitSolesToTerrain(root, mesh, samples, (x, z) => x * 0.15 + z * 0.08, 0);
