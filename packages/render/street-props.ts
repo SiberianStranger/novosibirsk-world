@@ -10,9 +10,9 @@ import type { Square, Way } from '../world/area';
 import { confirmedCrossings, walkLine } from '../world/pedestrian-crossings';
 import { leninaStreet } from './lenina-street';
 import { sedanShell } from './sedan-shell';
+import { nearbyFeatures } from './nearby-features';
 
 type Point = [number, number];
-type Road = { kind: string; points: Point[]; width: number; name?: string; layer?: number };
 type World = {
   roads: Way[];
   paths: Way[];
@@ -63,20 +63,28 @@ function segmentDistance(point: Point, a: Point, b: Point) {
   return Math.hypot(point[0] - a[0] - dx * t, point[1] - a[1] - dz * t);
 }
 
-function isClear(point: Point, lines: Road[], clearance: number) {
-  return lines.every((line) => line.points.slice(1).every((end, i) =>
-    segmentDistance(point, line.points[i], end) >= line.width / 2 + clearance,
-  ));
+// One index covers the maximum clearance used by parking and furniture.
+function streetClearance(world: World) {
+  const segments = [...world.paths, ...world.roads].flatMap(way =>
+    way.points.slice(1).map((b, index) => ({ a: way.points[index], b, halfWidth: way.width / 2 })));
+  const nearby = nearbyFeatures(segments, ({ a, b, halfWidth }) => {
+    const radius = halfWidth + 2.6;
+    return {
+      minX: Math.min(a[0], b[0]) - radius, maxX: Math.max(a[0], b[0]) + radius,
+      minZ: Math.min(a[1], b[1]) - radius, maxZ: Math.max(a[1], b[1]) + radius,
+    };
+  });
+  return (point: Point, clearance: number) =>
+    nearby(...point).every(({ a, b, halfWidth }) => segmentDistance(point, a, b) >= halfWidth + clearance);
 }
 
-function furniture(root: THREE.Group, world: World) {
-  const solids = [...world.paths, ...world.roads];
+function furniture(root: THREE.Group, isClear: ReturnType<typeof streetClearance>) {
   // Offsets are illustrative placements. These strips flank the central pedestrian route.
   const preferredBenches: Point[] = [[115, -114], [137, -116], [160, -119], [108, -164], [136, -173], [157, -182]];
   const preferredLights: Point[] = [[58, -196], [65, -178], [70, -159], [98, -154], [122, -154], [148, -156],
     [174, -159], [96, -114], [125, -113], [154, -115], [177, -117], [45, -229], [66, -223]];
-  const benches = preferredBenches.filter((p) => isClear(p, solids, 1.25));
-  const lights = preferredLights.filter((p) => isClear(p, solids, 0.75));
+  const benches = preferredBenches.filter((p) => isClear(p, 1.25));
+  const lights = preferredLights.filter((p) => isClear(p, 0.75));
   const metal = surface(0x303b3e);
   const wood = surface(0x7b543e);
   const glass = surface(0xe5dfcb, 0.47);
@@ -109,8 +117,7 @@ function furniture(root: THREE.Group, world: World) {
   place(box(0, 3.912, 0.57, 0.19, 0.043, 0.35), glass, lights, 0.2);
 }
 
-function parkedCars(world: World): Pose[] {
-  const obstacles = [...world.paths, ...world.roads];
+function parkedCars(world: World, isClear: ReturnType<typeof streetClearance>): Pose[] {
   const entrance = world.landmarks.metro.position;
   const poses: Pose[] = [];
   for (const surface of world.surfaces ?? []) {
@@ -121,7 +128,7 @@ function parkedCars(world: World): Pose[] {
     const [x, z] = ring.slice(0, -1).reduce<Point>((sum, p) => [sum[0] + p[0], sum[1] + p[1]], [0, 0])
       .map((sum) => sum / (ring.length - 1));
     const location: Point = [x, z];
-    if (!isClear(location, obstacles, 2.6)) continue;
+    if (!isClear(location, 2.6)) continue;
     let inside = false;
     let edgeLength = 0;
     let yaw = 0;
@@ -142,14 +149,15 @@ function parkedCars(world: World): Pose[] {
   return poses.sort((a, b) => distance(a) - distance(b)).slice(0, 4);
 }
 
-export function createStreetTraffic(world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean, physics?: CityRigidPhysics) {
+export function createStreetTraffic(world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean,
+  physics?: CityRigidPhysics, isClear = streetClearance(world)) {
   const { seeds, signals } = makeCityTraffic(world.roads, world.paths, world.playableCells);
-  const parked = [...parkedCars(world), ...leninaStreet(world.roads).cars];
+  const parked = [...parkedCars(world, isClear), ...leninaStreet(world.roads).cars];
   return { seeds, signals, parked, simulation: createJunctionTraffic(seeds, parked, terrainBlocked, physics) };
 }
 
-function traffic(root: THREE.Group, world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean, physics?: CityRigidPhysics) {
-  const { seeds, parked, signals: signalSites, simulation } = createStreetTraffic(world, terrainBlocked, physics);
+function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof createStreetTraffic>, physics?: CityRigidPhysics) {
+  const { seeds, parked, signals: signalSites, simulation } = initial;
   const count = seeds.length + parked.length;
   if (!count) return { step: simulation.step, getObstacles: simulation.obstacles, cars: simulation.states,
     reseat: simulation.reseat, isGreen: simulation.isGreen, syncPhysical: simulation.syncPhysical };
@@ -302,9 +310,12 @@ function addSignals(root: THREE.Group, signals: ReturnType<typeof makeCityTraffi
   };
 }
 
-export function makeStreetProps(world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean, physics?: CityRigidPhysics) {
+export async function makeStreetProps(world: World, afterFurniture: () => Promise<void>,
+  terrainBlocked?: (x: number, z: number, radius: number) => boolean, physics?: CityRigidPhysics) {
   const root = new THREE.Group();
   root.name = 'Lenin Square street props';
-  furniture(root, world);
-  return { root, ...traffic(root, world, terrainBlocked, physics) };
+  const isClear = streetClearance(world);
+  furniture(root, isClear);
+  await afterFurniture();
+  return { root, ...traffic(root, world, createStreetTraffic(world, terrainBlocked, physics, isClear), physics) };
 }

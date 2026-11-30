@@ -380,7 +380,7 @@ async function main() {
       console.log('Loading profile ' + JSON.stringify(bootProfile));
       if (baseline) return;
       assert.ok(bootProfile.visibleAssemblyCounts.length >= 2, 'Assembly progress missed a browser frame');
-      assert.equal(Object.keys(bootProfile.measuresMs).filter(name => name.startsWith('nsk:assembly:')).length, 12);
+      assert.equal(Object.keys(bootProfile.measuresMs).filter(name => name.startsWith('nsk:assembly:')).length, 13);
 
       await send('Page.navigate', { url: 'about:blank' });
       await waitFor('unloaded prior document', () => evaluate("location.href === 'about:blank'"));
