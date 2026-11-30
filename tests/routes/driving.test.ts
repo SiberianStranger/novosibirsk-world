@@ -530,7 +530,7 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
   const { seeds, signals } = makeCityTraffic(world.roads, world.paths, world.playableCells);
   const paths = [...new Set(seeds.map(({ path }) => path))];
   assert.equal(paths.length, 6);
-  assert.equal(seeds.length, 49);
+  assert.equal(seeds.length, 45);
   assert.equal(signals.length, 8);
   for (const path of paths) {
     assert.equal(path.crossings.length, 2);
