@@ -282,7 +282,20 @@ test('the city capsule jumps from a legacy running save onto the parked starter 
       if (i % 8 === 0) samples.push({ i, x: actor.x, z: actor.z, y: frame?.foot.y, mode: frame?.mode,
         speedY: frame?.velocity.y, jumpElapsed: actor.jumpElapsed });
       if (actor.vehicleRide?.deck === 'bonnet') {
-        t.diagnostic(JSON.stringify({ landedTick: i, peak, deckHeight: actor.vehicleRide.height }));
+        const deckHeight = actor.vehicleRide.height;
+        const saved = createSnapshot({ ...actor, worldRelease: 'native-bonnet', locale: 'en',
+          driving: city.starterDriving(), passenger: city.passenger() });
+        const file = parseSave(exportSave(saved));
+        const reopened = city.prepare(file);
+        assert.ok(reopened && file.driving?.rigid);
+        delete actor.vehicleRide;
+        city.restore(reopened, actor, traffic);
+        assert.deepEqual(city.starterDriving().rigid, file.driving.rigid);
+        for (let tick = 0; tick < 12; tick++)
+          city.tick(actor, { side: 0, forward: 0, turn: 0, run: false }, controls, 1 / 60, traffic);
+        const restoredDeck = actor.vehicleRide as typeof actor.vehicleRide | undefined;
+        assert.ok(restoredDeck?.deck === 'bonnet' && Math.abs(restoredDeck.height - deckHeight) < 0.015);
+        t.diagnostic(JSON.stringify({ landedTick: i, peak, deckHeight, restoredHeight: restoredDeck.height }));
         return;
       }
     }

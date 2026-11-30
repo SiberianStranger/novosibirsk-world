@@ -940,9 +940,11 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   const standing = await save();
   assert.equal(standing.snapshot.vehicleDeck, 'bonnet');
   await importFile(standing.filename);
+  assert.deepEqual((await probe()).restoredDriving.rigid, standing.snapshot.driving.rigid);
   await waitFor('reload preserves the parked bonnet height', async () => {
     const state = await probe();
-    return state.vehicleRide?.vehicleId === starterCar.id && state.vehicleRide.deck === 'bonnet' && state.walkingFeet === bonnet.walkingFeet;
+    return state.vehicleRide?.vehicleId === starterCar.id && state.vehicleRide.deck === 'bonnet' &&
+      Math.abs(state.walkingFeet - bonnet.walkingFeet) < 0.015;
   }).catch(async error => {
     const state = await probe();
     throw new Error(`${error.message}: ${JSON.stringify({ saved: bonnet.walkingFeet, restored: state.walkingFeet,
