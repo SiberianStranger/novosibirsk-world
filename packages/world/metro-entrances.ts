@@ -15,6 +15,7 @@ export const streetMetroMouths: {id:string;number:string;station:0|1;kind:'stair
   {id:'krasny-6',number:'6',station:1,kind:'building',line:[[-148.43,-1258.94]],width:2.85},
 ];
 export type StreetMouth=typeof streetMetroMouths[number];
+export type MetroStreetGate = { x: number; z: number; yaw: number; height: number; halfWidth: number };
 
 export function entranceRuns(site:StreetMouth){
   let distance=0;
@@ -70,6 +71,29 @@ export function metroStreetStair(x:number,z:number){
   }
 }
 export function metroStreetLevel(x:number,z:number){return metroStreetStair(x,z)?.height;}
+
+export function streetMetroGate(id: string, point: Point, landing?: Point, minimumHeight = -Infinity):
+  MetroStreetGate | undefined {
+  const mouth = streetMetroMouths.find(site => site.id === id);
+  if (!mouth) return;
+  const runs = entranceRuns(mouth);
+  if (runs.length) {
+    // Use a full tread before the lower wall, or an earlier tread when
+    // the corresponding underground branch joins another entrance first.
+    for (const run of [...runs].reverse()) for (let distance = run.length - 0.62; distance >= 0.35; distance -= 0.12) {
+      const x = run.a[0] + run.tx * distance, z = run.a[1] + run.tz * distance;
+      const height = streetStairHeight(mouth, x, z);
+      if (height !== undefined && height >= minimumHeight)
+        return { x, z, yaw: Math.atan2(run.tx, run.tz), height, halfWidth: mouth.width / 2 - 0.28 };
+    }
+    return;
+  }
+  if (!landing) return;
+  const dx = point[0] - landing[0], dz = point[1] - landing[1], length = Math.hypot(dx, dz);
+  if (length <= 0.62) return;
+  return { x: point[0] - 0.62 * dx / length, z: point[1] - 0.62 * dz / length,
+    yaw: Math.atan2(dx, dz), height: 0, halfWidth: mouth.width / 2 - 0.28 };
+}
 
 export function metroStreetTreads(site: StreetMouth) {
   const radius = site.width / 2;

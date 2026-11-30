@@ -40,7 +40,7 @@ export function createMetroInterior(network:PassengerNetwork) {
     if(p.scene==='station'){
       showHall(p.state.station,0,p.state.clock);
       const phase=p.state.clock%network.metro.headway,dwell=network.metro.dwell;
-      if(phase<dwell){train.position.z=0;consist.doors(1);}
+      if(p.doorsOpen)train.position.z=0;
       else if(phase<dwell+9)train.position.z=-1.6*(phase-dwell)**2;
       else if(phase>network.metro.headway-9)train.position.z=1.6*(network.metro.headway-phase)**2;
       else train.visible=false;
