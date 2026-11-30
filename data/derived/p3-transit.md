@@ -33,13 +33,37 @@ An active bus keeps its contact body at a stop, across a signal change, and whil
 
 On the 259-cell candidate, the eight buses completed 11 exits and 11 returns after startup in each of two 1,170-second runs. One run included an observer 4 m to the side of the southbound service's departure connector, and one ran without the observer. Both used the simulated traffic signal phases, and all eight buses were moving at the end. The regression suite also checks six minutes of red and green cycling, reciprocal contact with the player car, and a late pedestrian entry into a moving bus path. [Bus and portal tests](../../tests/routes/passenger.test.ts)
 
-## Metro towards Zayeltsovskaya
+## Leninskaya line between Ploshchad Lenina and Krasny Prospekt
 
 OSM relation 7733914 shows Krasnyi Prospekt as the next station after Ploshchad Lenina in this direction. The projected track stop for Ploshchad Lenina is `[36.99,-117.35]` and that for Krasnyi Prospekt is `[-198.72,-1380.13]`. The mapped section of way 27070583 is 1,284.59 m in plan. Tunnel grade and depth are unmeasured. The station center `[-201.43,-1365.43]` is a separate map reference. [Operator map](https://nsk-metro.ru/map), [OSM rail route](https://www.openstreetmap.org/relation/7733914), [OSM station group](https://www.openstreetmap.org/relation/7591092).
+
+Both playable directions use that mapped centreline. The service signs show Zayeltsovskaya northbound and Ploshchad Marksa southbound. The playable leg ends at the next of the two stations. The platform is 100 m long and 10 m wide. Four 19.2 m cars have four platform-side doors each. The approach opens only at a doorway while the stationary train's doors are open. After boarding, walk along that car to another door. Passenger compartments are separated by the car end walls. [Metric dimensions](../../packages/world/metro-layout.ts) · [Playable service data](../../apps/web/public/world/p3/transit.json)
+
+The modeled leg takes 115 seconds. The train accelerates and brakes at 0.85 m/s² with a cruising speed of about 46 km/h. Distance and time remaining come from the same motion profile that positions the train. At 180 m to go, the phase changes to approaching. The train stops before the doors open. The simulated departure interval is 88 seconds with up to 13 seconds of open doors before departure. Arrival gives the player time to walk to a door and alight. The seconds and intervals describe the game service.
+
+### Ploshchad Lenina surface access
+
+The four exit numbers cover five mapped street mouths. Two stairs share number 1. Entrance 3 is inside the historic City Trading House, now the Local History Museum. The city confirms the underground connection between numbers 3 and 4. The station corridors use two ends of the platform. Their walkable dimensions, alignment and modeled floor depth are estimates. Surface arrivals use mapped vertices on the pedestrian connections. [Culture Ministry collection](https://ar.culture.ru/ru/subject/stanciya-metro-ploshchad-lenina) · [Municipal vestibule notice](https://novo-sibirsk.ru/news/430743/)
+
+| No. | Entrance node | Exterior landing X,Z | Modeled approach |
+| --- | --- | --- | --- |
+| 1 | [914760487](https://www.openstreetmap.org/node/914760487) | `[-60.43,-153.53]` | Bank-side right-angle passage to north concourse |
+| 1 | [914760515](https://www.openstreetmap.org/node/914760515) | `[-83.58,-177.04]` | West stair through the same north concourse |
+| 2 | [280797705](https://www.openstreetmap.org/node/280797705) | `[57.99,-204.89]` | Straight passage from Theatre Square |
+| 3 | [280797373](https://www.openstreetmap.org/node/280797373) | `[24.91,-22.32]` | Right-angle museum access to south concourse |
+| 4 | [280797546](https://www.openstreetmap.org/node/280797546) | `[89.46,-35.55]` | Straight City Hall access to south concourse |
+
+### Krasny Prospekt surface access
 
 Exit 6 opens onto the east side of Krasny Prospekt at building 66 and Krylova 7. The entrance node `[-148.43,-1258.94]` is part of the building perimeter. Place the player at the exterior sidewalk node `[-148.09,-1256.19]`, 2.77 m away along mapped footway 919173345. The exit is identified by a separate visible marker. The data does not specify a measured opening, a walkable interior or indoor elevation. Exit 5 is also mapped in the pocket, but the ways connected to its portal are tagged as covered and underground. It was not selected as a street spawn. [Exit 6 and connected ways](https://api.openstreetmap.org/api/0.6/node/775791497/ways), [OSM exit 6](https://www.openstreetmap.org/node/775791497).
 
 Exit 6 and its exterior approach are inside cell `c-1_-5` of the expanded district. Surface collision and rendering use the same world as Lenin Square. The original 256 × 256 m pocket contains 29 buildings, four ground surfaces, 30 road fragments and 22 pedestrian fragments. The game retains the pocket as a fallback for the original district extent. The Square-compatible record includes the original P1 keys for existing clients.
+
+### Checkpoints and route verification
+
+The portable save keeps the optional `passenger.metroOrigin` field from boarding through arrival. A metro cabin save without that field resumes the legacy northbound ride. Its transit time is transformed from the old curve so its position along the mapped track stays the same. The saved lateral position and the first-car coordinate origin stay valid. A legacy position beyond the resized passenger area is moved to its nearest cabin limit. Platform and vestibule saves retain their coordinates. The tests cover the full platform, a door in the fourth car, both travel directions, each numbered Lenin Square exit and both bank stairs, and a portable save during the journey. [Route and save tests](../../tests/routes/passenger.test.ts)
+
+The destination's exterior remains the streaming focus while the player walks in the station. A focused city-session test uses the published square and pocket to verify egress at exit 6 with the original smaller surface extent. The selected passenger tests and portable save suite passed locally. The full streamed-map test exceeded the local 384 MiB process budget. The browser scenario exercises street entry, boarding, file resume and egress at exit 6. It also checks the new direction field in the exported and restored snapshot. [Browser route](../../tools/lab/ci-browser.cjs)
 
 ## Reproduce the exterior
 

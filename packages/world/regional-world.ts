@@ -1,10 +1,11 @@
 import type { Point, Square, StreetMap } from './area';
+import { OblastStream, type OblastCatalog } from './oblast-stream';
 import { RegionalTile, TILE_SIZE, type RegionalData } from './regional-tile';
 
 type Bounds = Square['bounds'];
 type TileRef = { id: string; ix: number; iz: number; url: string; sha256: string; terrainUrl: string; terrainSha256: string };
 export type RegionalManifest = { schemaVersion: number; tileSize: number; crs: string; origin: {easting:number;northing:number};
-  bounds: Bounds; referenceHeightM: number; anchors: {id:string;name:string;position:Point;tileId:string}[]; tiles: TileRef[] };
+  bounds: Bounds; referenceHeightM: number; anchors: {id:string;name:string;ru?:string;position:Point;tileId:string}[]; tiles: TileRef[] };
 const keyAt = (x:number,z:number) => 'r'+Math.floor(x/TILE_SIZE)+'_'+Math.floor(z/TILE_SIZE);
 const hashPattern = /^[a-f0-9]{64}$/;
 const gap = (x:number,z:number,b:Bounds) => Math.hypot(Math.max(b.minX-x,x-b.maxX,0),Math.max(b.minZ-z,z-b.maxZ,0));
@@ -24,6 +25,25 @@ async function readAsset(url:URL, hash:string, signal:AbortSignal, get:typeof fe
   return {bytes:packed.byteLength, payload:inflated};
 }
 
+function joinCoverage(primary:RegionalData, exterior:RegionalData) {
+  function union<T extends {id:string}>(first:T[],more:T[]):T[] {
+    const ids=new Map(first.map(row=>[row.id,row]));
+    const result=[...first];
+    for (const row of more) {
+      const old=ids.get(row.id);
+      if (!old) {result.push(row);ids.set(row.id,row);continue;}
+      const shape=(feature:T)=> 'rings' in feature ? feature.rings : 'points' in feature ? feature.points :
+        'position' in feature ? feature.position : undefined;
+      if (JSON.stringify(shape(old))!==JSON.stringify(shape(row))) result.push({...row,id:row.id+'~sector'});
+    }
+    return result;
+  }
+  return {...primary,coverage:[...primary.coverage,...exterior.coverage],
+    buildings:union(primary.buildings,exterior.buildings),surfaces:union(primary.surfaces,exterior.surfaces),
+    roads:union(primary.roads,exterior.roads),paths:union(primary.paths,exterior.paths),
+    rail:union(primary.rail,exterior.rail),points:union(primary.points,exterior.points)};
+}
+
 export class RegionalWorld {
   readonly resident = new Map<string,RegionalTile>();
   readonly metrics = { peakResident:0, peakInFlight:0, fetched:0, evictions:0, failures:0, fetchedBytes:0, peakDecodedAssetBytes:0 };
@@ -38,7 +58,7 @@ export class RegionalWorld {
   private decoded=new Map<string,number>();
   private atlasCache?: {revision: number; data: Square};
   private legacyBoxes: Bounds[];
-  constructor(readonly manifest:RegionalManifest, private url:URL, readonly legacy:StreetMap, private get=fetch) {
+  constructor(readonly manifest:RegionalManifest, private url:URL, readonly legacy:StreetMap, private get=fetch, readonly oblast?:OblastStream) {
     if (manifest.schemaVersion!==1 || manifest.tileSize!==TILE_SIZE || manifest.crs!=='EPSG:32644' ||
         manifest.origin?.easting!==622720 || manifest.origin?.northing!==6099712 ||
         !Number.isFinite(manifest.referenceHeightM) || !Array.isArray(manifest.tiles) || !manifest.tiles.length)
@@ -87,18 +107,30 @@ export class RegionalWorld {
   }
   elevation(x:number,z:number) { return this.tileAt(x,z)?.elevation(x,z) ?? 0; }
   ground(x:number,z:number) { return this.tileAt(x,z)?.ground(x,z) ?? 'grass'; }
-  private async load(row:TileRef, signal:AbortSignal) {
-    const [geometry,height]=await Promise.all([
-      readAsset(new URL(row.url,this.url),row.sha256,signal,this.get,4*1024*1024),
-      readAsset(new URL(row.terrainUrl,this.url),row.terrainSha256,signal,this.get,65*65*2),
+  private async load(id:string, signal:AbortSignal) {
+    const [ix,iz]=id.slice(1).split('_').map(Number);
+    const row=this.refs.get(id);
+    const [base,extension]=await Promise.all([
+      row ? Promise.all([
+        readAsset(new URL(row.url,this.url),row.sha256,signal,this.get,4*1024*1024),
+        readAsset(new URL(row.terrainUrl,this.url),row.terrainSha256,signal,this.get,65*65*2),
+      ]) : undefined,
+      this.oblast?.has(ix,iz) ? this.oblast.load(ix,iz,signal) : undefined,
     ]);
     signal.throwIfAborted();
-    const data=JSON.parse(new TextDecoder().decode(geometry.payload)) as RegionalData;
-    const x=row.ix*TILE_SIZE,z=row.iz*TILE_SIZE;
-    if (data.id!==row.id || data.schemaVersion!==1 || data.bounds?.minX!==x || data.bounds.minZ!==z ||
-        data.bounds.maxX!==x+TILE_SIZE || data.bounds.maxZ!==z+TILE_SIZE || !data.coverage?.length ||
-        ![data.roads,data.paths,data.surfaces,data.buildings,data.rail].every(Array.isArray))
-      throw new Error('Invalid regional geometry '+row.id);
+    const original=base && JSON.parse(new TextDecoder().decode(base[0].payload)) as RegionalData;
+    const x=ix*TILE_SIZE,z=iz*TILE_SIZE;
+    for (const part of [original,extension?.data]) {
+      if (part && (part.id!==id || part.schemaVersion!==1 || part.bounds?.minX!==x || part.bounds.minZ!==z ||
+          part.bounds.maxX!==x+TILE_SIZE || part.bounds.maxZ!==z+TILE_SIZE || !part.coverage?.length ||
+          ![part.roads,part.paths,part.surfaces,part.buildings,part.rail].every(Array.isArray)))
+        throw new Error('Invalid regional geometry '+id);
+    }
+    const data=original && extension ? joinCoverage(original,extension.data) : original ?? extension?.data;
+    const values=base ? new Uint16Array(base[1].payload) : extension?.heights;
+    if (!data || !values || base && extension?.heights) throw new Error('Missing or duplicated regional terrain '+id);
+    const decoded=(base ? base[0].payload.byteLength+base[1].payload.byteLength : 0)+(extension?.decodedBytes ?? 0);
+    const fetched=(base ? base[0].bytes+base[1].bytes : 0)+(extension?.fetchedBytes ?? 0);
     const nearby=this.legacyBoxes.filter(b=>b.minX<=x+TILE_SIZE+512 && b.maxX>=x-512 &&
       b.minZ<=z+TILE_SIZE+512 && b.maxZ>=z-512);
     const weight=nearby.length ? (px:number,pz:number)=>{
@@ -107,12 +139,12 @@ export class RegionalWorld {
       const t=d/512;
       return t*t*(3-2*t);
     } : ()=>1;
-    const tile=new RegionalTile(data,new Uint16Array(height.payload),this.manifest.referenceHeightM,weight);
-    this.failed.delete(row.id);
-    this.resident.set(row.id,tile);
-    this.decoded.set(row.id,geometry.payload.byteLength+height.payload.byteLength);
+    const tile=new RegionalTile(data,values,this.manifest.referenceHeightM,weight);
+    this.failed.delete(id);
+    this.resident.set(id,tile);
+    this.decoded.set(id,decoded);
     this.metrics.fetched++;
-    this.metrics.fetchedBytes+=geometry.bytes+height.bytes;
+    this.metrics.fetchedBytes+=fetched;
     this.metrics.peakResident=Math.max(this.metrics.peakResident,this.resident.size);
     this.metrics.peakDecodedAssetBytes=Math.max(this.metrics.peakDecodedAssetBytes,[...this.decoded.values()].reduce((a,b)=>a+b,0));
     this.revision++;
@@ -130,7 +162,7 @@ export class RegionalWorld {
       if (this.resident.has(id) || this.jobs.has(id) || (this.failed.get(id) ?? 0)>Date.now()) continue;
       const controller=new AbortController();
       const requestSignal=AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]);
-      const result=this.load(this.refs.get(id)!,requestSignal).catch(()=>{
+      const result=this.load(id,requestSignal).catch(()=>{
         if (!controller.signal.aborted) {
           this.failed.set(id,Date.now()+2000); this.metrics.failures++;
           controller.abort();
@@ -146,7 +178,7 @@ export class RegionalWorld {
       for (let iz=Math.floor((z-r)/TILE_SIZE);iz<=Math.floor((z+r)/TILE_SIZE);iz++) {
         const id='r'+ix+'_'+iz;
         const d=gap(x,z,{minX:ix*TILE_SIZE,maxX:(ix+1)*TILE_SIZE,minZ:iz*TILE_SIZE,maxZ:(iz+1)*TILE_SIZE});
-        if (d<=r && this.refs.has(id)) rows.push({id,d});
+        if (d<=r && (this.refs.has(id) || this.oblast?.has(ix,iz))) rows.push({id,d});
       }
     return rows.sort((a,b)=>a.d-b.d).map(row=>row.id);
   }
@@ -179,7 +211,16 @@ export class RegionalWorld {
 }
 
 export async function loadRegionalWorld(url:URL, legacy:StreetMap, signal?:AbortSignal) {
-  const response=await fetch(url,{signal,cache:'no-cache'});
-  if (!response.ok) throw new Error('Regional manifest HTTP '+response.status);
-  return new RegionalWorld(await response.json(),url,legacy);
+  const catalogUrl=new URL('../oblast/catalog.json',url);
+  const read=async (source:URL)=>{
+    const response=await fetch(source,{signal,cache:'no-cache'});
+    if (!response.ok) throw new Error('Regional manifest HTTP '+response.status);
+    return response.json();
+  };
+  const [manifest,catalog]:[RegionalManifest,OblastCatalog]=await Promise.all([read(url),read(catalogUrl)]);
+  const oblast=new OblastStream(catalog,catalogUrl,fetch);
+  const anchors=new Set(manifest.anchors.map(a=>a.id));
+  const combined={...manifest, bounds:catalog.bounds,anchors:[...manifest.anchors,...catalog.anchors
+    .filter(a=>!anchors.has(a.id)).map(a=>({...a,name:a.en}))]};
+  return new RegionalWorld(combined,url,legacy,fetch,oblast);
 }

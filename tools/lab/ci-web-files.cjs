@@ -23,6 +23,7 @@ const publicFiles = [
   'scenery/city-hall-details.webp',
   'scenery/city-hall-stone.webp',
   'scenery/grass.jpg',
+  'scenery/metro-platform-stone.webp',
   'scenery/nsk-brick.webp',
   'scenery/paving.jpg',
   'scenery/park-branches.webp',
@@ -44,6 +45,7 @@ const publicFiles = [
   'world/attribution.md',
   'world/lenin-square.json',
   'world/region/manifest.json',
+  'world/oblast/catalog.json',
   'world/p2/attribution.md',
   'world/p2/driving.json',
   'world/p2/driving-surface.json',
@@ -91,6 +93,25 @@ for (const tile of regional.tiles) {
     publicFiles.push(file);
   }
 }
+const oblast = readJson('world/oblast/catalog.json');
+assert.equal(oblast.tileSize, 2048);
+assert.equal(oblast.pageSpan, 8);
+let indexedMembers = 0;
+for (const [px,pz,mask,hash] of oblast.pages) {
+  assert.ok(Number.isSafeInteger(px) && Number.isSafeInteger(pz));
+  assert.match(mask, /^[a-f0-9]{16}$/);
+  assert.match(hash, /^[a-f0-9]{64}$/);
+  const base = 'world/oblast/pages/p' + px + '_' + pz + '.';
+  const index = base + hash.slice(0,16) + '.json';
+  const pack = readJson(index);
+  assert.match(pack.packSha256, /^[a-f0-9]{64}$/);
+  const data = base + pack.packSha256.slice(0,16) + '.bin';
+  publicFiles.push(index, data);
+  regionalHashes.set(index, hash);
+  regionalHashes.set(data, pack.packSha256);
+  indexedMembers += pack.tiles.length;
+}
+assert.equal(indexedMembers, oblast.tileCount);
 const allowed = new Set(publicFiles);
 const files = {};
 

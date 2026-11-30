@@ -10,8 +10,12 @@ import { createPedestrianContact } from '../../packages/simulation/pedestrian-co
 import { createDriving, createJunctionTraffic, vehicleFootprint, type DrivePose, type TrafficPath, type TrafficSeed } from '../../packages/simulation/driving.ts';
 import { createSnapshot, exportSave, parseSave, type SaveSnapshot } from '../../packages/simulation/save.ts';
 import { CAMERA_DISTANCE, spawnWalker } from '../../packages/simulation/walk.ts';
-import { StreetMap, type Square } from '../../packages/world/area.ts';
+import { StreetMap, type Point, type Square } from '../../packages/world/area.ts';
+import { metroLayout } from '../../packages/world/metro-layout.ts';
 import { loadStreamedSquare } from '../../packages/world/streamed-square.ts';
+import { journeyHud, metroEntrances } from '../../apps/web/src/journey-hud.ts';
+import { regionalLocation } from '../../apps/web/src/region-location.ts';
+import type { RegionalManifest } from '../../packages/world/regional-world.ts';
 
 const network = JSON.parse(readFileSync('apps/web/public/world/p3/transit.json', 'utf8')) as PassengerNetwork;
 const point = ([x, z]: [number, number]) => ({ x, z });
@@ -20,6 +24,58 @@ const metroEntry = point(network.metro.stops[0].position);
 
 function advance(p: ReturnType<typeof createPassenger>, seconds: number, motion?: PassengerMotion) {
   for (let tick = 0; tick < Math.round(seconds * 20); tick++) p.step(0.05, motion);
+}
+
+test('passenger HUD uses real portals, next stops, countdown and doors in both languages', () => {
+  const p = createPassenger(network);
+  const newest = metroEntrances(network, 'en');
+  assert.equal(newest.length, 6);
+  assert.equal(new Set(newest.map(({ id }) => id)).size, newest.length);
+  assert.ok(newest.some(({ label }) => label.includes('Exit 6') || label.includes('Entrance 6')));
+  const bank = network.metro.stops[0].portals!.find(({ id }) => id === 'lenin-1-west')!;
+  const street = journeyHud(p.presentation(point(bank.position)), network, 'en', bank.position);
+  assert.match(street?.direction ?? '', /Entrance 1.+west side/);
+
+  assert.equal(p.interact(busStop).result, 'board');
+  const busBoarding = journeyHud(p.presentation(), network, 'ru', network.bus.stops[0].position);
+  assert.match(busBoarding?.stops ?? '', /Дом Ленина.+Кинотеатр Маяковского/);
+  assert.match(busBoarding?.status ?? '', /Двери открыты/);
+  advance(p, 25);
+  const busMoving = journeyHud(p.presentation(), network, 'en', network.bus.stops[0].position);
+  assert.match(busMoving?.status ?? '', /Doors closed.+Scheduled arrival in/);
+
+  const state = createPassenger(network).snapshot();
+  for (const origin of [0, 1] as const) {
+    const metro = createPassenger(network);
+    assert.ok(metro.restore({ ...state, mode: 'metro', routeId: network.metro.id, zone: 'onboard',
+      station: origin, metroOrigin: origin, elapsed: 20 }));
+    const trip = journeyHud(metro.presentation(), network, 'en', network.metro.stops[origin].position);
+    assert.match(trip?.stops ?? '', origin === 0 ? /Next stop Krasny Prospekt/ : /Next stop Lenin Square/);
+    assert.match(trip?.status ?? '', /Doors closed.+Arrival in.+Remaining/);
+    advance(metro, network.metro.travelSeconds);
+    const arriving = journeyHud(metro.presentation(), network, 'ru', network.metro.stops[origin].position);
+    assert.match(arriving?.status ?? '', /Прибыли.+Двери открыты/);
+    assert.doesNotMatch(arriving?.stops ?? '', /Следующая/);
+  }
+});
+
+test('regional HUD resolves airport and Akademgorodok without claiming downtown everywhere', () => {
+  const { anchors } = JSON.parse(readFileSync('apps/web/public/world/region/manifest.json', 'utf8')) as RegionalManifest;
+  const airport = anchors.find(({ id }) => id === 'tolmachevo')!.position;
+  const akadem = anchors.find(({ id }) => id === 'akademgorodok')!.position;
+  assert.equal(regionalLocation(anchors, airport, 'ru'), 'Аэропорт Толмачёво');
+  assert.equal(regionalLocation(anchors, akadem, 'en'), 'Akademgorodok');
+  assert.match(regionalLocation(anchors, [airport[0], airport[1] + 900], 'en'), /^Near /);
+  assert.equal(regionalLocation(anchors, [-85000, 100000], 'ru'), 'Приобье');
+});
+
+function walkMetro(p: ReturnType<typeof createPassenger>, x: number, z: number) {
+  for (let step = 0; step < 1800; step++) {
+    const state = p.snapshot();
+    if (Math.hypot(state.x - x, state.z - z) < 0.045) return;
+    p.step(0.05, { side: (state.x - x) / 0.0785, forward: (z - state.z) / 0.0785 });
+  }
+  assert.fail(`Cannot walk from ${p.snapshot().x}, ${p.snapshot().z} to ${x}, ${z}`);
 }
 
 test('wrong location cannot board; bus waits, opens and reaches the correct curb', () => {
@@ -57,7 +113,7 @@ test('metro requires the public corridor and the correct platform, then releases
   assert.equal(p.interact().result, 'exit-street', 'backtracking at the entrance is possible');
   assert.equal(p.interact(metroEntry).result, 'enter-metro');
   advance(p, 3, { side: -1, forward: 0 });
-  assert.ok(p.snapshot().x < 1.28, 'corridor wall limits lateral movement');
+  assert.ok(p.snapshot().x > 1.9 && p.snapshot().x <= 2.01, 'motion reaches the widened passage wall');
   advance(p, 16, { side: 0, forward: 1 });
   assert.equal(p.snapshot().zone, 'platform');
   assert.equal(p.interact().result, 'none', 'the train is not accessible from the stair opening');
@@ -74,7 +130,7 @@ test('metro requires the public corridor and the correct platform, then releases
   assert.equal(p.interact().result, 'alight');
   assert.equal(p.snapshot().station, 1);
   assert.equal(p.presentation().stop, 'Красный проспект');
-  assert.equal(p.interact().result, 'none', 'surface egress requires the destination passage');
+  assert.notEqual(p.presentation().action, 'exit-street', 'surface egress requires the destination passage');
   advance(p, 2, { side: 1, forward: 0 });
   advance(p, 16, { side: 0, forward: -1 });
   assert.equal(p.snapshot().zone, 'passage');
@@ -86,6 +142,123 @@ test('metro requires the public corridor and the correct platform, then releases
   assert.equal(p.interact(exit.position).result, 'enter-metro');
   assert.equal(p.snapshot().station, 1);
   assert.deepEqual(p.interact().position, exit.position);
+});
+
+test('the full platform and last car are usable in both directions, with metric travel and door events', () => {
+  const p = createPassenger(network);
+  const lastDoor = metroLayout.firstDoorZ + (metroLayout.carCount - 1) * metroLayout.carPitch;
+  assert.equal(p.interact(metroEntry).result, 'enter-metro');
+  for (const origin of [0, 1] as const) {
+    // The aisle at X=1.76 clears the benches, columns and transfer-well railings.
+    walkMetro(p, 1.76, p.snapshot().z);
+    walkMetro(p, 1.76, metroLayout.hallEnd - 0.1);
+    walkMetro(p, 1.76, lastDoor);
+    walkMetro(p, metroLayout.boardingX, lastDoor);
+    if (p.presentation().action === 'wait') advance(p, p.presentation().waitSeconds + 0.25);
+    assert.equal(p.interact().result, 'board');
+    const boarding = p.presentation();
+    assert.equal(boarding.state.metroOrigin, origin);
+    assert.ok(Math.abs(boarding.state.z + 3 * metroLayout.carPitch) < 0.001);
+    assert.equal(boarding.metroJourney!.current, network.metro.stops[origin].label);
+    assert.equal(boarding.metroJourney!.phase, 'boarding');
+    const elapsed = boarding.state.elapsed;
+    advance(p, 4 - elapsed);
+    const departure = p.presentation();
+    assert.equal(departure.metroJourney!.phase, 'departing');
+    assert.equal(departure.doorsOpen, false);
+    assert.equal(p.interact().result, 'none');
+    assert.ok(departure.metroJourney!.remainingMeters < boarding.metroJourney!.remainingMeters);
+    assert.ok(departure.metroJourney!.remainingSeconds < boarding.metroJourney!.remainingSeconds);
+    assert.equal(departure.metroJourney!.next, network.metro.stops[1 - origin].label);
+    assert.ok(origin === 0 ? departure.vehiclePose!.z < boarding.vehiclePose!.z
+      : departure.vehiclePose!.z > boarding.vehiclePose!.z);
+    const base = parseSave(readFileSync('tests/fixtures/p1.nsk-save.json', 'utf8'));
+    const saved = parseSave(exportSave(createSnapshot({ ...base, passenger: departure.state })));
+    const resumed = createPassenger(network);
+    assert.ok(resumed.restore(saved.passenger!));
+    assert.deepEqual(resumed.presentation(), departure);
+    advance(p, 16);
+    assert.equal(p.presentation().metroJourney!.phase, 'en-route');
+    advance(p, network.metro.travelSeconds - 25);
+    assert.equal(p.presentation().metroJourney!.phase, 'approaching');
+    assert.equal(p.presentation().doorsOpen, false);
+    advance(p, 6);
+    assert.equal(p.presentation().metroJourney!.phase, 'arrived');
+    assert.equal(p.presentation().metroJourney!.remainingMeters, 0);
+    assert.equal(p.presentation().metroJourney!.remainingSeconds, 0);
+    assert.equal(p.presentation().doorsOpen, true);
+    assert.equal(p.snapshot().station, 1 - origin);
+    assert.equal(p.interact().result, 'alight');
+    assert.ok(Math.abs(p.snapshot().z - lastDoor) < 1e-6);
+  }
+});
+
+test('the four numbered Lenin Square exits and both bank stair mouths lead to their own pavement', () => {
+  const exits = network.metro.stops[0].portals!;
+  assert.deepEqual([...new Set(exits.map(portal => portal.number))].sort(), ['1', '2', '3', '4']);
+  const p = createPassenger(network);
+  const square = new StreetMap(JSON.parse(readFileSync('apps/web/public/world/lenin-square.json', 'utf8')) as Square);
+  for (const portal of exits) {
+    const pavement = point(portal.streetSpawn!);
+    assert.equal(square.open(pavement.x, pavement.z, 0.28), true, portal.id);
+    assert.equal(p.interact(point(portal.position)).result, 'enter-metro');
+    assert.equal(p.presentation().metroJourney!.portal, portal.label);
+    for (const [x, z] of portal.corridor.slice(1)) walkMetro(p, x, z);
+    const [, z] = portal.corridor.at(-1)!;
+    walkMetro(p, 0, z + (z === metroLayout.hallStart ? 0.2 : -0.2));
+    assert.equal(p.snapshot().zone, 'platform');
+    assert.ok(Math.abs(stationFloor(p.snapshot().z, p.snapshot().x, exits) + 3.25) < 1e-6);
+    for (const [x, z] of [...portal.corridor].reverse()) walkMetro(p, x, z);
+    assert.deepEqual(p.interact().position, pavement);
+  }
+});
+
+test('portable metro checkpoints preserve mapped position across old and new movement curves', () => {
+  const p = createPassenger(network);
+  const file = parseSave(readFileSync('tests/fixtures/p1.nsk-save.json', 'utf8'));
+  const t = network.metro.travelSeconds * 0.2;
+  const legacy = { ...p.snapshot(), zone: 'onboard' as const, mode: 'metro' as const,
+    routeId: network.metro.id, clock: 70, elapsed: t, x: 0, z: 6.7 };
+  const imported = parseSave(exportSave(createSnapshot({ ...file, passenger: legacy })));
+  assert.ok(p.restore(imported.passenger!));
+  const migrated = p.presentation();
+  const before = t / network.metro.travelSeconds;
+  const oldFraction = before - Math.sin(2 * Math.PI * before) / (2 * Math.PI);
+  assert.ok(Math.abs(migrated.progress - oldFraction) < 1e-9);
+  assert.equal(migrated.state.metroOrigin, 0);
+  assert.equal(migrated.state.z, metroLayout.cabinWalkHalfLength - metroLayout.cabinDoorOffset);
+  const latest = parseSave(exportSave(createSnapshot({ ...file, passenger: migrated.state })));
+  const resumed = createPassenger(network);
+  assert.ok(resumed.restore(latest.passenger!));
+  assert.deepEqual(resumed.presentation(), migrated);
+  assert.equal(resumed.restore({ ...migrated.state, metroOrigin: 1 }), false);
+  assert.equal(resumed.restore({ ...migrated.state, z: -12.15 }), false, 'inter-car space is closed');
+});
+
+test('city keeps the metro station surface loaded and exits through its original pocket', () => {
+  const world = JSON.parse(readFileSync('apps/web/public/world/lenin-square.json', 'utf8')) as Square;
+  const streetMap = new StreetMap(world);
+  const pocket = new StreetMap(JSON.parse(readFileSync('apps/web/public/world/p3/metro-krasnyi-6.json', 'utf8')) as Square);
+  let focus: Point = world.spawn.position;
+  const update = (position: Point) => {
+    focus = position;
+    return { center: null, active: [], preload: [], visible: [], entered: [], exited: [] };
+  };
+  const city = createCitySession({ world, streetMap, update }, pocket, network,
+    { id: 'starter-car', position: [12, -233], headingDeg: 168.7 }, world.roads);
+  const actor = spawnWalker(streetMap);
+  const exit = network.metro.stops[1].streetSpawn!;
+  Object.assign(actor, point(exit));
+  const traffic = { trafficStep() {}, trafficObstacles: () => [], reseatTraffic() {} };
+  assert.equal(city.surfaceAt(actor), pocket);
+  assert.equal(city.interact(actor, traffic), 'enter-metro');
+  assert.equal(city.passenger().station, 1);
+  city.tick(actor, { side: 0, forward: 0, turn: 0, run: false },
+    { throttle: 0, brake: 0, steer: 0 }, 0.05, traffic);
+  assert.deepEqual(focus, network.metro.stops[1].position);
+  assert.equal(city.interact(actor, traffic), 'exit-street');
+  assert.deepEqual([actor.x, actor.z], exit);
+  assert.equal(city.surfaceAt(actor), pocket);
 });
 
 test('portable checkpoints resume the same ride, waiting time and destination', () => {

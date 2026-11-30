@@ -9,11 +9,14 @@ const terrainColors: Record<string,string> = {
 };
 
 function groundTexture(tile:RegionalTile) {
-  const {data}=tile, size=1024, canvas=document.createElement('canvas');
+  const {data}=tile, canvas=document.createElement('canvas');
+  const hasRoads=data.roads.length+data.paths.length+data.rail.length>0;
+  const size=tile.spacing===32 || hasRoads ? 1024 : 512;
   canvas.width=canvas.height=size;
   const ctx=canvas.getContext('2d')!;
   ctx.fillStyle='#a5ad87'; ctx.fillRect(0,0,size,size);
-  ctx.setTransform(.5,0,0,.5,-data.bounds.minX/2,-data.bounds.minZ/2);
+  const scale=size/2048;
+  ctx.setTransform(scale,0,0,scale,-data.bounds.minX*scale,-data.bounds.minZ*scale);
   function line(points:Point[]) {
     ctx.moveTo(...points[0]);
     for (let i=1;i<points.length;i++) ctx.lineTo(...points[i]);
@@ -45,11 +48,12 @@ function groundTexture(tile:RegionalTile) {
 function terrainMesh(tile:RegionalTile,legacy:StreetMap) {
   const {minX,minZ}=tile.data.bounds;
   const positions:number[]=[],uv:number[]=[],indices:number[]=[];
-  for (let z=0;z<=64;z++) for (let x=0;x<=64;x++) {
-    const i=z*65+x;
-    positions.push(minX+x*32,tile.heights[i],minZ+z*32); uv.push(x/64,1-z/64);
-    if (x===64 || z===64 || legacy.legacyCovered(minX+x*32+16,minZ+z*32+16)) continue;
-    indices.push(i,i+65,i+1,i+1,i+65,i+66);
+  const {nodes,spacing}=tile, cells=nodes-1;
+  for (let z=0;z<nodes;z++) for (let x=0;x<nodes;x++) {
+    const i=z*nodes+x, wx=minX+x*spacing, wz=minZ+z*spacing;
+    positions.push(x*spacing,tile.heights[i],z*spacing); uv.push(x/cells,1-z/cells);
+    if (x===cells || z===cells || legacy.legacyCovered(wx+spacing/2,wz+spacing/2)) continue;
+    indices.push(i,i+nodes,i+1,i+1,i+nodes,i+nodes+1);
   }
   const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
@@ -62,11 +66,12 @@ function terrainMesh(tile:RegionalTile,legacy:StreetMap) {
 }
 
 class Faces {
+  constructor(private origin:Point) {}
   private vertices:number[]=[];
   private uvs:number[]=[];
   private indices:number[]=[];
   vertex(x:number,y:number,z:number,u:number,v:number) {
-    this.uvs.push(u,v);this.vertices.push(x,y,z);return this.vertices.length/3-1;
+    this.uvs.push(u,v);this.vertices.push(x-this.origin[0],y,z-this.origin[1]);return this.vertices.length/3-1;
   }
   triangle(a:number,b:number,c:number) { this.indices.push(a,b,c); }
   quad(a:number,b:number,c:number,d:number) {this.indices.push(a,b,c,a,c,d);}
@@ -78,7 +83,8 @@ class Faces {
   }
 }
 function structures(tile:RegionalTile, group:T.Group, wall:T.Material, roof:T.Material, deck:T.Material) {
-  const walls=new Faces(),roofs=new Faces(),bridges=new Faces(), b=tile.data.bounds;
+  const b=tile.data.bounds, origin:Point=[b.minX,b.minZ];
+  const walls=new Faces(origin),roofs=new Faces(origin),bridges=new Faces(origin);
   for (const house of tile.data.buildings) {
     const ring=house.rings[0], cx=ring[0][0],cz=ring[0][1];
     // A crossing building is repeated in its colliding tiles. Draw the copy that owns its first vertex.
@@ -140,6 +146,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture) {
       if (meshes.has(id)) continue;
       const group=new T.Group();
       group.name=id;
+      group.position.set(tile.data.bounds.minX,0,tile.data.bounds.minZ);
       const terrain=terrainMesh(tile,world.legacy);
       terrain.onAfterRender=()=>{drawn.add(id);};
       group.add(terrain);

@@ -80,3 +80,7 @@ University sign (university-sign.webp): original front-facing artwork by Siberia
 Park branch sprays (park-branches.webp): three branch photographs by paramecij, CC0 1.0, arranged into an alpha atlas. https://opengameart.org/content/paramecijs-vegetation-base-texture-pack
 City Hall details (city-hall-details.webp): three window samples and a carved pilaster capital rectified from Vyacheslav Bukharov, Krasny Avenue 34, Novosibirsk, 2 May 2025. Adaptation by SiberianStranger, CC BY-SA 4.0. https://commons.wikimedia.org/wiki/File:Krasny_Avenue_34,_Novosibirsk_(May_2025).jpg and https://creativecommons.org/licenses/by-sa/4.0/
 City Hall masonry (city-hall-stone.webp): original procedural stone courses by SiberianStranger, Apache 2.0.
+
+Ploshchad Lenina platform granite — metro-platform-stone.webp
+Original photo by Vyacheslav Bukharov, 2 May 2025. https://commons.wikimedia.org/wiki/File:Novosibirsk_Metro_(May_2025)_-_0_9.jpg
+SiberianStranger selected a pedestrian-free patch of floor, corrected perspective, blended opposite edges, and encoded a 384 × 192 WebP in 2026. The adapted texture is licensed under Creative Commons Attribution-ShareAlike 4.0 International. https://creativecommons.org/licenses/by-sa/4.0/

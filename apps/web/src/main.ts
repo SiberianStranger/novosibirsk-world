@@ -20,6 +20,8 @@ import { StreetAudio } from '../../../packages/simulation/street-audio';
 import { createSquare } from '../../../packages/render/square';
 import { paintMap, paintInteriorMap, prepareAtlas, places, names, type MapMarker } from './atlas';
 import { strings } from './strings';
+import { journeyHud, metroEntrances } from './journey-hud';
+import { regionalLocation } from './region-location';
 import { allowLoadingPaint, createLoadingMonitor, type LoadCounts, type LoadStage } from './loading';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -98,6 +100,7 @@ let atlasZoom = 1,
   minimapZoom = 1;
 let atlasMarkers: MapMarker[] = [];
 let displayedLocation = '',
+  displayedRegion = '',
   locationUntil = 0,
   atlasStopsKey = '',
   unlockingMap = false;
@@ -190,7 +193,6 @@ function renderUi() {
   show('legal', phase !== 'walk' && !overlay);
   label('credits-button', l.credits);
   label('credits-heading', l.creditTitle);
-  label('district', l.area);
   label('atlas-title', l.place);
   label('map-caption', l.map + '  M');
   label('apply', offerTemporary ? l.temporary : l.apply);
@@ -267,8 +269,11 @@ function renderAtlasStops(markers: MapMarker[]) {
   atlasStopsKey = key;
   $('stops').replaceChildren();
   const routes: Readonly<Partial<Record<string, string>>> = l.atlasRoutes;
+  let metroGroup = false;
   for (const [i, marker] of markers.entries()) {
-    const route = routes[marker.id];
+    const isPortal = marker.id.startsWith('metro-');
+    const route = isPortal && !metroGroup ? l.metroInterior : routes[marker.id];
+    metroGroup ||= isPortal;
     if (route) {
       const group = document.createElement('strong');
       group.className = 'atlas-route';
@@ -314,16 +319,20 @@ function renderAudioUi() {
 function mapMarkers(): MapMarker[] {
   if (!actor || !city || city.passenger().zone !== 'street') return [];
   const l = t(), { network } = city;
+  const entrances = metroEntrances(network, locale);
+  if (!network.metro.stops[1].portals?.length)
+    entrances.push({ id: 'krasnyi', label: l.krasnyiExit, point: network.metro.stops[1].position });
   if (city.surfaceAt(actor) === city.pocket)
-    return [{ id: 'krasnyi', label: l.krasnyiExit, point: network.metro.stops[1].position }];
+    return entrances.filter(({ point }) => city.surfaceAt({ x: point[0], z: point[1] }) === city.pocket);
   const car = city.driving();
   return [
-    ...places.map((id) => ({ id, label: names[locale][id], point: goal(city.surface.data, id) })),
+    ...places.filter((id) => id !== 'metro' || !network.metro.stops[0].portals?.length)
+      .map((id) => ({ id, label: names[locale][id], point: goal(city.surface.data, id) })),
     { id: 'car', label: l.car, point: [car.x, car.z] },
     { id: 'bus', label: l.busStop, point: network.bus.stops[0].boarding ?? network.bus.stops[0].position },
     { id: 'bus-destination', label: l.transitStops['Кинотеатр Маяковского'],
       point: network.bus.stops[1].boarding ?? network.bus.stops[1].position },
-    { id: 'krasnyi', label: l.krasnyiExit, point: network.metro.stops[1].position },
+    ...entrances,
     ...districtDestinations.map((place) => ({ id: place.id, label: place[locale], point: place.position })),
   ];
 }
@@ -381,10 +390,15 @@ function refreshMovement() {
   const locationKey = passenger.scene === 'street'
     ? streetLabel.update(activity.pocket ? city.pocket.data : region.localMap(actor.x,actor.z), actor.x, actor.z, performance.now()) : '';
   if (passenger.scene !== 'street') streetLabel.reset();
+  const pose = passenger.vehiclePose ?? actor;
+  const districtName = regionalLocation(region.manifest.anchors, [pose.x, pose.z], locale);
   const location = activity.pocket || (passenger.scene === 'station' && passenger.state.station === 1) ? l.krasnyi
-    : passenger.scene === 'station' || locationKey === leninSquare ? l.location : locationKey;
-  if (phase === 'walk' && displayedLocation !== location) {
+    : passenger.scene === 'station' || locationKey === leninSquare ? l.location : locationKey || districtName;
+  label('district', districtName);
+  show('district', districtName !== location);
+  if (phase === 'walk' && (displayedLocation !== location || displayedRegion !== districtName)) {
     displayedLocation = location;
+    displayedRegion = districtName;
     locationUntil = performance.now() + 2800;
     label('location-name', location);
     show('location-title', !!location);
@@ -410,22 +424,17 @@ function refreshMovement() {
   label('interact-hint', action && !coarse && passenger.action !== 'wait' ? 'E  ' + action : waiting);
   show('interact', !!action && passenger.action !== 'wait');
   label('interact', action);
-  const ride = passenger.scene === 'bus' || passenger.scene === 'metro';
-  const trip = passenger.state.mode ? city.network[passenger.state.mode] : null;
-  const stop = passenger.state.station === 0 && trip && ride ? trip.stops[1].label : passenger.stop;
-  const stationLabel = l.transitStops[stop as keyof typeof l.transitStops] ?? stop;
-  const guidance = passenger.action !== 'none' ? ''
-    : passenger.scene === 'station'
-      ? passenger.state.station === 1 ? l.exitAhead
-        : passenger.state.zone === 'passage' ? l.platformAhead : l.boardingAhead
-      : ride && passenger.doorsOpen ? l.moveToDoor : '';
-  const transit = passenger.scene !== 'street'
-    ? [passenger.route, stationLabel, ride ? passenger.doorsOpen ? l.doorsOpen : l.doorsClosed : '',
-      passenger.state.stopRequested ? l.stopRequested : '', guidance].filter(Boolean).join(' · ')
-    : '';
+  const journey = !driving.occupied && journeyHud(passenger, city.network, locale, [actor.x, actor.z]);
+  show('journey', Boolean(journey));
+  if (journey) {
+    label('journey-route', journey.route);
+    label('journey-stops', journey.stops);
+    label('journey-status', journey.status);
+    label('journey-direction', journey.direction);
+  }
   const display = driving.occupied
     ? (coarse ? l.car : l.driveGuide) + (passenger.action === 'exit-bus' ? (locale === 'ru' ? '   Z/X — поворотники' : '   Z/X — indicators') : '')
-    : transit;
+    : '';
   show('mobility-status', !!display);
   label('mobility-status', display);
 }
@@ -1085,7 +1094,7 @@ async function boot() {
         value: () => {
           const walkingGround = city.surfaceAt(actor).elevation(actor.x, actor.z);
           return {
-            regional: { ...region.metrics, resident: [...region.resident.keys()] },
+            regional: { ...region.metrics, oblast: region.oblast?.metrics, resident: [...region.resident.keys()] },
             phase, overlay, locale, ...actor, ...view?.stats(), selected,
             jumpHeight: jumpHeight(actor), walkingGround, walkingFeet: walkerFeetHeight(actor, walkingGround),
             speed: lastSpeed, atlasZoom, minimapZoom, mapTransparency,

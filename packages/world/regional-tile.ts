@@ -1,7 +1,7 @@
 import { insideSurface, polyBounds, segmentDistance, type Point, type Square, type Surface, type Way } from './area';
 
 export const TILE_SIZE = 2048;
-const STEP = 32, NODES = 65;
+const STEP = 32;
 export type RegionWay = Way & { tunnel?: boolean; deckHeightsM?: number[] };
 export type RegionalData = Pick<Square, 'buildings' | 'surfaces' | 'points' | 'bounds'> & {
   schemaVersion: number; id: string; coverage: Point[][][]; roads: RegionWay[]; paths: RegionWay[]; rail: RegionWay[];
@@ -13,16 +13,20 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 export class RegionalTile {
   readonly id: string;
   readonly heights: Float32Array;
+  readonly nodes: number;
+  readonly spacing: number;
   private readonly bins = new Map<number, Bin>();
   private readonly mask: Surface[];
   private readonly full: boolean;
   constructor(public readonly data: RegionalData, values: Uint16Array, readonly reference: number,
     private readonly legacyWeight: (x: number, z: number) => number) {
     const { bounds } = data;
-    if (values.length !== NODES * NODES || values.includes(65535)) throw new Error('Incomplete regional terrain');
+    this.nodes = Math.sqrt(values.length);
+    this.spacing = TILE_SIZE / (this.nodes - 1);
+    if (![17,33,65].includes(this.nodes) || values.includes(65535)) throw new Error('Incomplete regional terrain');
     this.id = data.id;
     this.heights = Float32Array.from(values, (raw, i) => (raw * .01 - reference) *
-      legacyWeight(bounds.minX + (i % NODES) * STEP, bounds.minZ + Math.floor(i / NODES) * STEP));
+      legacyWeight(bounds.minX + (i % this.nodes) * this.spacing, bounds.minZ + Math.floor(i / this.nodes) * this.spacing));
     this.mask = data.coverage.map(rings => ({ id: this.id, kind: 'coverage', rings }));
     const ring = this.mask[0]?.rings[0] ?? [];
     this.full = this.mask.length === 1 && this.mask[0].rings.length === 1 && ring.length === 5 &&
@@ -69,11 +73,13 @@ export class RegionalTile {
   private bin(x: number,z: number) { return this.bins.get(this.row(z)*64+this.col(x)); }
   covers(x: number,z: number) { return this.full || this.mask.some(s => insideSurface(x,z,s)); }
   terrain(x: number,z: number) {
-    const ix=this.col(x), iz=this.row(z), i=iz*NODES+ix;
-    const u=clamp((x-this.data.bounds.minX)/STEP-ix,0,1), v=clamp((z-this.data.bounds.minZ)/STEP-iz,0,1);
-    const h=this.heights;
-    return u+v<=1 ? h[i]+u*(h[i+1]-h[i])+v*(h[i+NODES]-h[i]) :
-      h[i+NODES+1]+(1-u)*(h[i+NODES]-h[i+NODES+1])+(1-v)*(h[i+1]-h[i+NODES+1]);
+    const {nodes,spacing,heights:h}=this;
+    const gx=clamp((x-this.data.bounds.minX)/spacing,0,nodes-1);
+    const gz=clamp((z-this.data.bounds.minZ)/spacing,0,nodes-1);
+    const ix=Math.min(nodes-2,Math.floor(gx)), iz=Math.min(nodes-2,Math.floor(gz)), i=iz*nodes+ix;
+    const u=gx-ix, v=gz-iz;
+    return u+v<=1 ? h[i]+u*(h[i+1]-h[i])+v*(h[i+nodes]-h[i]) :
+      h[i+nodes+1]+(1-u)*(h[i+nodes]-h[i+nodes+1])+(1-v)*(h[i+1]-h[i+nodes+1]);
   }
   deckAt(way: RegionWay, i: number, t: number, x: number, z: number) {
     const deck=way.deckHeightsM;

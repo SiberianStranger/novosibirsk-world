@@ -228,10 +228,10 @@ def source_record(path, url, sha256):
     return {"file": path.name, "url": url, "sha256": sha256, "bytes": path.stat().st_size}
 
 
-def ingest(path, location_path, region, explicit_relation):
+def ingest(path, location_path, region, explicit_relation, *, location_index=None):
     thread_pool = osmium.io.ThreadPool(1)
     processor = (osmium.FileProcessor(path, thread_pool=thread_pool)
-                 .with_locations(f"sparse_file_array,{location_path}")
+                 .with_locations(location_index or f"sparse_file_array,{location_path}")
                  .with_areas(osmium.filter.KeyFilter(*AREA_KEYS))
                  .with_filter(osmium.filter.KeyFilter(*FILTER_KEYS)))
     timestamp = processor.header.get("osmosis_replication_timestamp")

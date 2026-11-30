@@ -1,3 +1,4 @@
+import { metroStreetLevel, touchesMetroParapet } from './metro-entrances';
 import { theatreGardenPaths } from './theatre-paths';
 import { containsGroundBox, curbExtraWidth, landmarkLocal, memorialApron, memorialApronHeight, memorialDais,
   memorialDaisNosing, memorialPedestals, memorialPlacement, operaDoorWallX, operaLampPlinths, operaLanding,
@@ -226,6 +227,8 @@ export class StreetMap {
     return this.openAt(x, z, r, 'walker') && (feetLimit === Infinity || this.elevation(x, z) <= feetLimit + 1e-6);
   }
   private openAt(x: number, z: number, r: number, mode: 'planar' | 'car' | 'walker', requireCoverage = true): boolean {
+    if(touchesMetroParapet(x,z,r))return false;
+    if(mode==='car' && metroStreetLevel(x,z)!==undefined)return false;
     if (!Number.isFinite(x) || !Number.isFinite(z) || (requireCoverage && !this.covered(x, z, r))) return false;
     if (requireCoverage && this.regional && !this.legacyCovered(x, z, r)) {
       if (!this.regional.open(x, z, r)) return false;
@@ -266,6 +269,8 @@ export class StreetMap {
     return true;
   }
   elevation(x: number, z: number) {
+    const entrance=metroStreetLevel(x,z);
+    if(entrance!==undefined)return entrance;
     if (this.regional && !this.legacyCovered(x, z)) return this.regional.elevation(x, z);
     this.levelAt ??= streetElevation(this.data);
     let height = this.levelAt(x, z);

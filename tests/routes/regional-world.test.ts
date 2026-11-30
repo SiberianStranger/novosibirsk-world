@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
+import { OblastStream, type OblastCatalog } from '../../packages/world/oblast-stream';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
@@ -158,4 +159,77 @@ test('long relocation cancels stale HTTP requests and prevents late installation
   assert.equal(map.covered(...airport.position),false);
   assert.equal(region.resident.has(airport.tileId),false);
   assert.equal(region.metrics.failures,0);
+});
+
+const oblastUrl=new URL('oblast/catalog.json',base);
+function province(get:typeof fetch) {
+  const map=new StreetMap(old.world);
+  const catalog=JSON.parse(readFileSync('apps/web/public/world/oblast/catalog.json','utf8')) as OblastCatalog;
+  const stream=new OblastStream(catalog,oblastUrl,get);
+  const region=new RegionalWorld(manifest,new URL('region/manifest.json',base),map,get,stream);
+  map.regional=region;
+  return {region,stream,map,catalog};
+}
+const ranges:typeof fetch=async(input,init)=>{
+  const range=new Headers(init?.headers).get('Range');
+  if (!range) return files(input,init);
+  const match=/^bytes=(\d+)-(\d+)$/.exec(range)!;
+  const a=Number(match[1]),b=Number(match[2]);
+  const file=await open('apps/web/public'+new URL(String(input)).pathname);
+  try {
+    const data=Buffer.alloc(b-a+1);
+    const [{size},{bytesRead}]=await Promise.all([file.stat(),file.read(data,0,data.length,a)]);
+    assert.equal(bytesRead,data.length);
+    return new Response(data,{status:206,headers:{'Content-Range':'bytes '+a+'-'+b+'/'+size}});
+  } finally {await file.close();}
+};
+type OblastControl={tileId:string;position:Point;yaw:number;fromKargatM:number|null;samples:Point[]};
+const oblastControls=()=>JSON.parse(readFileSync('tests/fixtures/oblast-routes.json','utf8')) as Record<string,OblastControl>;
+
+test('directed province road traces remain covered, seven settlements load safe walking and vehicle surfaces',async t=>{
+  const {region,stream,map}=province(ranges);
+  const controls=oblastControls();
+  const drivingGround=createDrivingGround(map,[]);
+  assert.equal(stream.metrics.indexesFetched,0);
+  let observations=0;
+  for (const [id,control] of Object.entries(controls)) {
+    for (const [x,z] of control.samples) {
+      region.update(x,z);
+      await region.settled();
+      assert.ok(map.covered(x,z),id+' uncovered road '+[x,z]);
+      observations++;
+    }
+    const [x,z]=control.position;
+    region.update(x,z);await region.settled();
+    assert.ok(map.open(x,z,.5),id+' blocked city checkpoint');
+    assert.ok(map.drivingOpen(x,z,.9),id+' blocked road');
+    assert.equal(map.ground(x,z),'asphalt',id);
+    const initial=map.elevation(x,z);
+    const actor={...spawnWalker(map), x,z, yaw:control.yaw,cameraYaw:control.yaw};
+    for(let i=0;i<45;i++)step(actor,{turn:0,side:0,forward:1,run:true},map,1/60);
+    assert.ok(Math.hypot(actor.x-x,actor.z-z)>1,id+' ordinary walk');
+    assert.ok(Math.abs(map.elevation(actor.x,actor.z)-initial)<2,id+' terrain discontinuity');
+    const car=createDriving({vehicle:{vehicleId:'oblast-road-check',x,z,yaw:control.yaw},
+      isBlocked:(cx,cz,r)=>!map.drivingOpen(cx,cz,r),...drivingGround});
+    assert.ok(car.restore({...car.snapshot(),occupied:true,speed:0}),id+' vehicle restore');
+    for(let i=0;i<80;i++)car.step(1/60,{throttle:1,steer:0,brake:0});
+    assert.ok(Math.hypot(car.snapshot().x-x,car.snapshot().z-z)>1,id+' ordinary sedan movement');
+  }
+  assert.ok(observations>400);
+  assert.ok(region.metrics.peakResident<=4 && stream.metrics.peakIndexPages<=8);
+  assert.ok(stream.metrics.rangeResponses>100 && stream.metrics.fullResponses===0);
+  assert.equal(region.metrics.failures,0);
+  t.diagnostic(JSON.stringify({observations,province:stream.metrics,tiles:region.metrics}));
+});
+
+test('two nearby tiles share one verified full page on HTTP 200-only hosts',async()=>{
+  const {stream,catalog}=province(files);
+  const [px,pz,mask]=catalog.pages.find(p=>p[2]==='ffffffffffffffff')!;
+  assert.ok(mask);
+  const first=await stream.load(px*8,pz*8,new AbortController().signal);
+  const second=await stream.load(px*8+1,pz*8,new AbortController().signal);
+  assert.notEqual(first.data.id,second.data.id);
+  assert.equal(stream.metrics.indexesFetched,1);
+  assert.equal(stream.metrics.fullResponses,1);
+  assert.equal(stream.metrics.rangeResponses,0);
 });

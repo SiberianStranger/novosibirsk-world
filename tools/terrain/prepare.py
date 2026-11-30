@@ -52,9 +52,9 @@ def source_records(product):
         yield path, record
 
 
-def make_mosaic(product, path):
+def make_mosaic(product, path, records=None):
     sources = []
-    for source, record in source_records(product):
+    for source, record in source_records(product) if records is None else records:
         with rasterio.open(source) as ds:
             if ds.count != 1 or ds.dtypes[0] != "float32" or ds.crs != CRS_LL:
                 raise ValueError(f"Unexpected source raster format: {source}")

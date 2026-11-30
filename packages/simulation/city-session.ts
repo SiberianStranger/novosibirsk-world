@@ -11,7 +11,7 @@ import { starterDeck, type TrafficCarFrame } from './traffic-car-body';
 import { createTrafficRiding, walkerMeetsCarBody } from './traffic-riding';
 import { angle, SPRINT_SPEED, step, walkerFeetHeight, type Motion, type Walker } from './walk';
 
-type District = Awaited<ReturnType<typeof loadStreamedSquare>>;
+type District = Pick<Awaited<ReturnType<typeof loadStreamedSquare>>, 'world' | 'streetMap' | 'update'>;
 type StarterCar = { id: string; position: Point; headingDeg: number };
 export type DrivingRoad = { points: Point[]; width: number };
 type Traffic = {
@@ -86,6 +86,7 @@ export function createCitySession(
   });
   const newPassenger = () => createPassenger(network, {
     ...drivingGround, isBlocked: (x, z, radius) => !surface.open(x, z, radius),
+    isMetroExitBlocked: (x, z, radius) => !surfaceAt({ x, z }).open(x, z, radius),
   });
   let driving = newDriving(), passenger = newPassenger();
   let pedestrianImpact = 0;
@@ -94,20 +95,27 @@ export function createCitySession(
   const riding = createTrafficRiding(surface);
   let grid: DistrictZone = district.update(district.world.spawn.position);
 
-  const surfaceAt = ({ x, z }: { x: number; z: number }) => {
+  function surfaceAt({ x, z }: { x: number; z: number }) {
     const districtBounds = district.world.bounds;
     if (x >= districtBounds.minX && x < districtBounds.maxX && z >= districtBounds.minZ && z < districtBounds.maxZ)
       return surface;
     const bounds = pocket.data.bounds;
     return x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ ? pocket : surface;
-  };
+  }
   const carNear = ({ x, z }: { x: number; z: number }) => {
     const car = driving.snapshot();
     const dx = x - car.x, dz = z - car.z;
     return Math.abs(dx * Math.cos(car.yaw) - dz * Math.sin(car.yaw)) <= 2.25 &&
       Math.abs(dx * Math.sin(car.yaw) + dz * Math.cos(car.yaw)) <= 2.55;
   };
-  const travelPose = (actor: Walker) => passenger.presentation(actor).vehiclePose ?? actor;
+  const travelPose = (actor: Walker) => {
+    const ride = passenger.presentation(actor);
+    if (ride.scene === 'station') {
+      const [x, z] = network.metro.stops[ride.state.station].position;
+      return { x, z };
+    }
+    return ride.vehiclePose ?? actor;
+  };
   const aboveStreet = (actor: Walker) => {
     const elevation = surface.elevation(actor.x, actor.z);
     return walkerFeetHeight(actor, elevation) - elevation;
@@ -252,7 +260,10 @@ export function createCitySession(
       actor, traffic.trafficGreen);
     const obstacles = [...roadVehicles, ...scheduledBuses.obstacles()];
     if (!car.occupied) driving.step(dt, controls, [...obstacles, ...passenger.busObstacles(), ...person, ...people]);
-    passenger.step(dt, !controlled.occupied ? motion : undefined, [...obstacles, ...driving.obstacles(), ...person, ...people]);
+    const viewSin=Math.sin(actor.cameraYaw),viewCos=Math.cos(actor.cameraYaw);
+    const passengerMotion=ride.zone==='street'?motion:{...motion,
+      side:viewCos*motion.side-viewSin*motion.forward,forward:viewCos*motion.forward+viewSin*motion.side};
+    passenger.step(dt, !controlled.occupied ? passengerMotion : undefined, [...obstacles, ...driving.obstacles(), ...person, ...people]);
     let speed = 0;
     if (walking) {
       const input = pedestrianRecovery > 0 || pedestrianFall ? { side: 0, forward: 0, turn: motion.turn, run: false } : motion;
