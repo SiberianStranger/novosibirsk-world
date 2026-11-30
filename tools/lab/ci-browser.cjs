@@ -1242,7 +1242,7 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
     const frame = await probe();
     return frame.passenger.x <= 0.7 && frame.speed >= 3.8 && frame.speed <= 4.201;
   });
-  await waitFor('metro travelling between stations', async () => (await ride()).elapsed > 3, 90000);
+  await waitFor('metro travelling between stations', async () => (await ride()).elapsed > 3, 90000).catch(async e=>{const f=await probe(); throw Error(e.message+' '+JSON.stringify({passenger:f.passenger,speed:f.speed,screen:f.screen}));});
   await capture('passenger-metro-onboard');
   await waitFor('metro HUD shows next station, ETA and distance', () => evaluate(
     "/Следующая Красный проспект/.test(document.querySelector('#journey-stops').textContent) && /Двери закрыты.+До прибытия.+Осталось/.test(document.querySelector('#journey-status').textContent)"));
@@ -1332,3 +1332,4 @@ main().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
+
