@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { metroLayout as L } from '../world/metro-layout';
 import { finish, lettering, MetroMesh } from './metro-mesh';
 
@@ -22,6 +23,15 @@ function windowOpening(m:MetroMesh,p:Palette,side:number,z:number,width:number){
   m.box(p.stripe,x+side*.05,.85,z,.022,.115,width);
   for(const y of [.23,.45,.62])m.box(p.blue,x+side*.045,y,z,.035,.046,width);
   m.box(p.glass,x,1.51,z,.018,top-bottom,pane-.045);
+  const rw=pane/2-.03,rh=(top-bottom)/2,round=.13,cy=(top+bottom)/2;
+  for(const sx of [-1,1])for(const sy of [-1,1]){
+    const bend=new T.EllipseCurve(0,0,round,round,0,Math.PI/2,false,0).getPoints(6);
+    for(let k=1;k<bend.length;k++){
+      const prev=bend[k-1],next=bend[k];
+      m.strip(p.seal,[x+side*.03,cy+sy*(rh-round+prev.y),z+sx*(rw-round+prev.x)],
+        [x+side*.03,cy+sy*(rh-round+next.y),z+sx*(rw-round+next.x)],.050,.055);
+    }
+  }
   for(const y of [bottom,top])m.box(p.seal,x+side*.03,y,z,.052,.060,pane);
   for(const dz of [-1,1]){
     m.box(p.blue,x,1.51,z+dz*(width+pane)/4,.091,1.17,(width-pane)/2);
@@ -100,10 +110,10 @@ function coach(p:Palette,isCab:boolean) {
   for(const dir of [-1,1]){
     const z=dir*(half-.045);
     if(isCab&&dir===1){
-      m.box(p.blue,0,.16,z,L.carWidth,.42,.13);m.box(p.seal,0,1.38,z,L.carWidth-.13,2.03,.13);
+      m.box(p.blue,0,.16,z,L.carWidth,.42,.13);m.add(p.seal,new RoundedBoxGeometry(L.carWidth-.13,2.03,.32,3,.15),[0,1.38,z-.065]);
       const wind=finish(0x455859,.14,.22);
       for(const [x,w] of [[-.94,.44],[0,1.16],[.94,.44]]){
-        m.box(wind,x,1.60,z+.081,w,1.08,.050);
+        m.add(wind,new RoundedBoxGeometry(w,1.08,.16,3,.075),[x,1.60,z+.06]);
         m.box(p.metal,x,2.16,z+.090,w+.045,.045,.06);
       }
       for(const side of [-1,1]) {

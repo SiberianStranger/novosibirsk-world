@@ -88,6 +88,19 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
   const shell=finish(lenin?0xdadbd7:0xe3e1d8,.36), shadow=finish(0x3d3a39,.1),
     charcoal=finish(0x292d30,.14), metal=finish(0x909492,.16,.47,.31),
     glowing=finish(0xfff2cc,.93,.55), gold=finish(0xd2b14f,.35), timber=finish(0x704737,.25);
+  const adverts=[
+    ['АВТОСЕРВИС','Диагностика и ремонт','ул. Гаражная, 14','#aa3839'],
+    ['СИБИРСКИЙ КЕДР','Мебель по вашим размерам','Мастерская на Садовой, 6','#436054'],
+    ['ПРЕМЬЕРА','Вечер камерной музыки','Большой зал  •  19:00','#674677'],
+    ['ОПТИКА','Очки и оправы','ул. Солнечная, 22','#216581'],
+  ].map(([title,detail,address,ink],i)=>graphic('Platform poster '+title,640,320,(c,w,h)=>{
+    c.fillStyle='#f4f0e4';c.fillRect(0,0,w,h);c.fillStyle=ink;c.fillRect(0,0,20,h);
+    c.fillRect(w*.70,0,w*.30,h);c.strokeStyle='#e9ddc6';c.lineWidth=6;
+    for(let j=0;j<4;j++){c.beginPath();c.arc(w*.87,h*.49,20+j*15,i*.34,Math.PI*1.67+i*.34);c.stroke();}
+    c.fillStyle=ink;c.font='bold 42px Arial';c.fillText(title,36,78,w*.62);
+    c.fillStyle='#34383a';c.font='28px Arial';c.fillText(detail,36,140,w*.60);
+    c.fillRect(36,187,w*.54,3);c.font='23px Arial';c.fillText(address,36,243,w*.60);
+  }));
   const letters=finish(lenin?0x5c3f33:0xc9bdab,.20,.46,.40);
   // The track side starts beyond the edges of the ten-metre island.
   if(lenin)m.box(floor,0,-.105,middle,L.platformWidth,.21,end-start);
@@ -128,6 +141,12 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
       m.box(marble,dir*8.22,2.49,middle,.11,.32,end-start);
       m.box(lower,dir*8.31,3.43,middle,.19,1.65,end-start);
       m.box(marble,dir*8.22,.80,middle,.10,.13,end-start);
+    }
+    if(lenin)for(let i=0;i<14;i++){
+      const z=start+4+i*7;
+      if([35,65,94].some(sign=>Math.abs(z-sign)<5))continue;
+      m.box(charcoal,dir*8.17,1.60,z,.11,1.56,3.16);
+      m.add(adverts[(i+(dir>0?1:0))%adverts.length],new T.PlaneGeometry(3.02,1.43).rotateY(-dir*Math.PI/2),[dir*8.10,1.60,z]);
     }
     for(const z of [35,65,94]){
       const signY=lenin?2.00:3.02;
@@ -194,6 +213,9 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
       if(track===side){
         m.box(charcoal,x,4.04,z-side*.26,1.82,.48,.12);
         m.add(clock,new T.PlaneGeometry(1.70,.38).rotateY(side===1?Math.PI:0),[x,4.04,z-side*.33]);
+        const edge=track*4.85;
+        for(const dz of [.45,1.65,2.85])m.box(metal,edge,.50,z-side*dz,.045,.98,.045);
+        for(const height of [.42,.98])m.box(metal,edge,height,z-side*1.65,.046,.046,2.45);
         const mirror=finish(0x9eabb0,.25,.18,.56);
         m.box(metal,track*4.88,1.18,z-side*.65,.065,2.36,.065);
         m.add(mirror,new T.CylinderGeometry(.31,.31,.06,24).rotateX(Math.PI/2),[track*4.88,2.28,z-side*.65],track*.40);
