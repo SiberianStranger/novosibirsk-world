@@ -1,5 +1,13 @@
 # Release handoff
 
+## Published 0.5.1
+
+Source tag `v0.5.1` resolves to `44b05eee1737f66201dbaeede86f792ce97ee494`. Rapier 0.21.0 runs the regular city. Nearby cars, buses and the player's capsule share a 120 Hz world. Vehicle checkpoints preserve native pose and linear and angular velocity. The shipped geography, metro stations and transparent train-window assets come from 0.5.0. [Game verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46486306143) · [Physics measurements](../../docs/research/city-rigid-physics.md).
+
+The hosted checks passed 109 unit tests, three GIS driving routes and nine browser scenarios. The ordinary-game suite verified the northern bypass deck, vehicle impact and audio, Opera House stair and door collision, running onto the parked bonnet and restoring it, seven oblast checkpoints, and complete bus and metro journeys. The player uses a single physical capsule. [Acceptance and limitations](../../ROADMAP.md#acceptance-for-051).
+
+The public Pages build at `6bce4fa2589adb55d32af82e99e04ed59b8822e6` matched all 4,230 files and 168,797,234 bytes of the tested artifact over anonymous HTTPS. The Windows installer-free ZIP contains the same payload and starts offline. The independent download verified all 642,968,175 ZIP bytes with SHA-256 `f779378527f0fcf2e899d89a6632020231529fba8e27a1120a6595028b799da0`. It exported a save, restored the English game at the real Tatarsk street checkpoint and verified the imported position and heading with a second native export. [Public game](https://siberianstranger.github.io/novosibirsk-world/play/) · [Public Pages hashes](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46492849416) · [Windows release](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.1) · [Public Windows checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46490022716).
+
 ## Published 0.5.0
 
 Source tag `v0.5.0` resolves to `6a3e6810ca48ff3dc432a0bbbbdbc9f53a3d2407`. The 1:1 world has 43,443 terrain addresses, retains the earlier central district and saves, and includes an uninterrupted 240.506 km mapped street path from Kargat to Kamen-na-Obi. The release adds a bidirectional metro journey, separate station halls, accessible entrances, coach and bus-window views, and localized journey guidance. [Regional streaming](../../docs/research/oblast-streaming.md) · [Station research](../../docs/research/metro-stations.md).
