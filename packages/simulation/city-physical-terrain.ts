@@ -3,7 +3,7 @@ import polygonClipping from 'polygon-clipping';
 import { ShapeUtils, Vector2 } from 'three';
 import { insideSurface, OPERA_ID, polyBounds, type Point, type StreetMap, type Surface, type Way } from '../world/area';
 import { metroParapets, metroStreetLevel, metroStreetTreads, mouthRings, streetMetroMouths } from '../world/metro-entrances';
-import { bridgeSections, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
+import { bridgeSections, buildingDatum, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
 import { landmarkLocal, landmarkWorld, memorialApron, memorialApronHeight, memorialDais, memorialDaisNosing, memorialPedestals,
   memorialPlacement, operaApproach, operaDoorWallX, operaLampPlinths, operaLanding, operaPierPlinths, operaPlacement, operaTreads,
   type GroundBox } from '../world/street-levels';
@@ -78,10 +78,10 @@ export class CityPhysicalTerrain {
     }
   }
 
-  private walls(mesh: Mesh, houses: Iterable<PhysicalBuilding>, elevation: (x: number, z: number) => number) {
+  private walls(mesh: Mesh, houses: Iterable<PhysicalBuilding>, elevation: (x: number, z: number) => number, regional=false) {
     for (const house of houses) {
       const [x, z] = house.rings[0][0];
-      const base = elevation(x, z), top = base + Math.max(house.height, house.baseHeight + 0.10);
+      const base = regional ? buildingDatum(house.rings[0],elevation) : elevation(x,z), top = base + Math.max(house.height, house.baseHeight + 0.10);
       for (const original of house.rings) {
         const ring = house.id === OPERA_ID ? original.map(point => {
           const local = landmarkLocal(operaPlacement, ...point);
@@ -168,7 +168,7 @@ export class CityPhysicalTerrain {
       const [x, z] = house.rings[0][0];
       return x >= minX && x < maxX && z >= minZ && z < maxZ;
     });
-    this.walls(mesh, houses, (x, z) => tile.terrain(x, z));
+    this.walls(mesh, houses, (x, z) => tile.terrain(x, z), true);
     for (const way of [...tile.data.roads, ...tile.data.paths]) {
       if (!way.bridge || !way.deckHeightsM) continue;
       let left = 0, right = 0;

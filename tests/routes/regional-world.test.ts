@@ -1,3 +1,4 @@
+import { buildingDatum } from '../../packages/world/physical-terrain';
 import assert from 'node:assert/strict';
 import { open, readFile } from 'node:fs/promises';
 import { OblastStream, type OblastCatalog } from '../../packages/world/oblast-stream';
@@ -443,4 +444,62 @@ test('two nearby tiles share one verified full page on HTTP 200-only hosts',asyn
   assert.equal(stream.metrics.indexesFetched,1);
   assert.equal(stream.metrics.fullResponses,1);
   assert.equal(stream.metrics.rangeResponses,0);
+});
+
+test('north city streets suppress short DSM crests and the Obedineniya building clears uphill ground',async t=>{
+  const {region}=create();
+  const streets=[
+    {name:'25 лет Октября',a:[2450.02,-5279.21],b:[2443.02,-5286.88],raw:.196},
+    {name:'Богдана Хмельницкого',a:[2866.4,-6184],b:[2872.89,-6190.49],raw:.115},
+  ] as const;
+  for(const {name,a,b,raw} of streets) {
+    await region.prepare([{x:a[0],z:a[1]}]);
+    const tile=region.tileAt(...a)!;
+    const grade=Math.abs(tile.terrain(...a)-tile.terrain(...b))/Math.hypot(b[0]-a[0],b[1]-a[1]);
+    assert.ok(tile.data.roads.some(w=>w.name?.includes(name)));
+    assert.ok(grade<raw-.015,JSON.stringify({name,grade,raw}));
+    t.diagnostic(JSON.stringify({name,grade,raw}));
+  }
+  const x=2234.41,z=-7235.21;
+  await region.prepare([{x,z}]);
+  const tile=region.tileAt(x,z)!;
+  const home=tile.data.buildings.find(b=>b.id==='way/51916596')!;
+  assert.equal(home.levels,9);
+  const base=buildingDatum(home.rings[0],(x,z)=>tile.terrain(x,z));
+  for(const [x,z] of home.rings[0]) assert.ok(base>=tile.terrain(x,z));
+});
+
+test('normal sedan controls pass below the Berdsk highway pedestrian bridge',async t=>{
+  await initRigidPhysics();
+  const {region,map}=create();
+  // Road axis way/92409510 and crosswalk way/35861290 from the published OSM geometry.
+  const a=[9464.75,8201.58],b=[9610.67,8539.52],length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  const dx=(b[0]-a[0])/length,dz=(b[1]-a[1])/length;
+  const cross={x:9480.5,z:8238},seed={x:cross.x-22*dx,z:cross.z-22*dz,yaw:Math.atan2(dx,dz),speed:0};
+  await region.prepare([cross]);
+  const tile=region.tileAt(cross.x,cross.z)!;
+  const bridge=tile.data.paths.find(w=>w.id.startsWith('way/35861290@'))!;
+  const [x,z]=bridge.points[1];
+  assert.ok(tile.deckAt(bridge,1,1,x,z)-tile.terrain(x,z)>=4.8);
+  assert.equal(map.elevation(x,z),tile.terrain(x,z));
+  const ground=createDrivingGround(map,old.runtimeRoads??[]);
+  const physics=new CityRigidPhysics(map,(x,z)=>map.legacyCovered(x,z),region,ground.surfaceAt);
+  let distance=-22,under=0,highestGap=0;
+  try {
+    for(let i=0;i<600 && distance<18;i++) {
+      const prior=physics.frame('underpass');
+      physics.begin(prior ? {x:prior.position.x,z:prior.position.z} : seed);
+      physics.drive('underpass',seed,{throttle:i<60?0:.62,brake:i<60?1:0,steer:0});
+      physics.step(1/60);
+      const frame=physics.frame('underpass')!,p=frame.position;
+      distance=(p.x-cross.x)*dx+(p.z-cross.z)*dz;
+      if(Math.abs(distance)<3){
+        under++;
+        highestGap=Math.max(highestGap,p.y-tile.terrain(p.x,p.z));
+        assert.ok(Math.abs((p.x-cross.x)*dz-(p.z-cross.z)*dx)<4);
+      }
+    }
+    assert.ok(distance>=18 && under>3 && highestGap<2.2,JSON.stringify({distance,under,highestGap}));
+    t.diagnostic(JSON.stringify({distance,under,highestGap}));
+  } finally { physics.engine.dispose(); }
 });

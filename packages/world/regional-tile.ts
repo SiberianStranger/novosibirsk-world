@@ -16,6 +16,7 @@ export class RegionalTile {
   readonly nodes: number;
   readonly spacing: number;
   private readonly bins = new Map<number, Bin>();
+  private readonly deckOffsets = new Map<RegionWay, number[]>();
   private readonly mask: Surface[];
   private readonly full: boolean;
   constructor(public readonly data: RegionalData, values: Uint16Array, readonly reference: number,
@@ -67,6 +68,75 @@ export class RegionalTile {
         }
       }
     }
+    this.filterBuiltUpGround();
+    this.resolveOverpasses();
+  }
+
+  private filterBuiltUpGround() {
+    if (this.spacing!==32 || !this.data.roads.length || !this.data.buildings.length) return;
+    const raw=this.heights.slice(), count=this.nodes, step=this.spacing;
+    const {minX,minZ}=this.data.bounds;
+    for(let row=1;row<count-1;row++) for(let col=1;col<count-1;col++) {
+      const x=minX+col*step,z=minZ+row*step;
+      let street=false,building=false;
+      for(let dz=-1;dz<=1 && !(street && building);dz++) for(let dx=-1;dx<=1;dx++) {
+        const bin=this.bin(x+dx*step,z+dz*step);
+        if(!bin) continue;
+        street ||= bin.ways.some(s=>!s.path && !s.way.bridge && !['track','service'].includes(s.way.kind));
+        building ||= bin.buildings.length>0;
+      }
+      if(!street || !building) continue;
+      // Opposite samples cancel a planar hillside. The lower quartile of pair
+      // averages discounts individual roofs/canopy without pulling a valley up.
+      const radius=Math.min(3,row,col,count-1-row,count-1-col);
+      const center=row*count+col, pairs:number[]=[];
+      for(let dz=0;dz<=radius;dz++) for(let dx=-radius;dx<=radius;dx++) {
+        if((!dz && dx<=0) || dx*dx+dz*dz>radius*radius) continue;
+        const offset=dz*count+dx;
+        pairs.push((raw[center-offset]+raw[center+offset])/2);
+      }
+      pairs.sort((a,b)=>a-b);
+      this.heights[center]=Math.min(raw[center],pairs[Math.floor(pairs.length*.25)]);
+    }
+  }
+
+  private resolveOverpasses() {
+    const bridges=this.data.paths.filter(w=>w.bridge && !w.tunnel && w.deckHeightsM);
+    const junctions=new Map<string,number>();
+    for (const way of bridges) {
+      if (way.kind==='steps') continue;
+      let lift=0;
+      for (let i=1;i<way.points.length;i++) {
+        const a=way.points[i-1], b=way.points[i];
+        const samples=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/2));
+        for(let n=0;n<=samples;n++) {
+          const t=n/samples,x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t;
+          for(const road of this.bin(x,z)?.ways ?? []) {
+            if(road.path || road.way.bridge || (road.way.layer??0)>=(way.layer??1) ||
+               segmentDistance(x,z,road.a,road.b)>road.radius+1) continue;
+            // A modeled vehicle envelope for mapped grade separation without a surveyed deck.
+            const clearance=5;
+            lift=Math.max(lift,this.terrain(x,z)+clearance-this.deckAt(way,i,t,x,z));
+          }
+        }
+      }
+      if(lift<=0) continue;
+      this.deckOffsets.set(way,way.points.map(()=>lift));
+      for(const point of [way.points[0],way.points[way.points.length-1]]) {
+        const key=point.join(',');
+        junctions.set(key,Math.max(junctions.get(key)??0,lift));
+      }
+    }
+    for(const way of bridges) {
+      const points=way.points, start=junctions.get(points[0].join(','))??0;
+      const end=junctions.get(points[points.length-1].join(','))??0;
+      if(!start && !end) continue;
+      const distances=[0];
+      for(let i=1;i<points.length;i++) distances.push(distances[i-1]+Math.hypot(
+        points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]));
+      const length=distances[distances.length-1]||1, existing=this.deckOffsets.get(way);
+      this.deckOffsets.set(way,distances.map((d,i)=>Math.max(existing?.[i]??0,start+(end-start)*d/length)));
+    }
   }
   private col(x: number) { return clamp(Math.floor((x-this.data.bounds.minX)/STEP),0,63); }
   private row(z: number) { return clamp(Math.floor((z-this.data.bounds.minZ)/STEP),0,63); }
@@ -84,11 +154,16 @@ export class RegionalTile {
   deckAt(way: RegionWay, i: number, t: number, x: number, z: number) {
     const deck=way.deckHeightsM;
     if (!way.bridge || !deck || deck.length !== way.points.length) return this.terrain(x,z);
-    return (deck[i-1]+(deck[i]-deck[i-1])*t-this.reference)*this.legacyWeight(x,z);
+    const offsets=this.deckOffsets.get(way);
+    const lift=offsets ? offsets[i-1]+(offsets[i]-offsets[i-1])*t : 0;
+    return lift+(deck[i-1]+(deck[i]-deck[i-1])*t-this.reference)*this.legacyWeight(x,z);
   }
   elevation(x: number,z: number) {
     let height=this.terrain(x,z);
-    for (const s of this.bin(x,z)?.ways ?? []) {
+    const segments=this.bin(x,z)?.ways ?? [];
+    const roadBelow=segments.some(s=>!s.path && !s.way.bridge && segmentDistance(x,z,s.a,s.b)<=s.radius);
+    for (const s of segments) {
+      if (roadBelow && this.deckOffsets.has(s.way)) continue;
       if (!s.way.bridge || !s.way.deckHeightsM || segmentDistance(x,z,s.a,s.b)>s.radius) continue;
       const t=clamp(((x-s.a[0])*(s.b[0]-s.a[0])+(z-s.a[1])*(s.b[1]-s.a[1]))/s.length2,0,1);
       height=Math.max(height,this.deckAt(s.way,s.i,t,x,z));
@@ -114,3 +189,4 @@ export class RegionalTile {
     return path || bin?.paving.some(s=>insideSurface(x,z,s)) ? 'paving' : 'grass';
   }
 }
+

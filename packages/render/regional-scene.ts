@@ -2,7 +2,8 @@ import * as T from 'three';
 import type { Point, StreetMap } from '../world/area';
 import type { RegionalTile, RegionWay } from '../world/regional-tile';
 import type { RegionalWorld } from '../world/regional-world';
-import { bridgeSections, terrainTriangles } from '../world/physical-terrain';
+import { roadFaces } from '../world/regional-road';
+import { bridgeSections, buildingDatum, terrainTriangles } from '../world/physical-terrain';
 
 const terrainColors: Record<string,string> = {
   water:'#7093a4', wood:'#798963', park:'#94a87a', grass:'#a4b88b', farmland:'#b3ad82',
@@ -34,8 +35,6 @@ function groundTexture(tile:RegionalTile) {
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();line(way.points);ctx.stroke();
   };
   for (const way of data.paths) stroke(way,'#c8c4b8',way.width);
-  for (const way of data.roads) stroke(way,'#bdbbad',way.width+1.5);
-  for (const way of data.roads) stroke(way,way.kind==='track'?'#a89d7d':'#777c7b',way.width);
   for (const way of data.rail) stroke(way,'#776d66',1.65);
   ctx.globalCompositeOperation='destination-in';
   ctx.fillStyle='#fff';ctx.beginPath();
@@ -80,14 +79,23 @@ class Faces {
     g.setIndex(this.indices);g.computeVertexNormals();group.add(new T.Mesh(g,material));
   }
 }
-function structures(tile:RegionalTile, group:T.Group, wall:T.Material, roof:T.Material, deck:T.Material) {
+function structures(tile:RegionalTile, group:T.Group, wall:T.Material, roof:T.Material, deck:T.Material, pavement:T.Material, track:T.Material) {
   const b=tile.data.bounds, origin:Point=[b.minX,b.minZ];
   const walls=new Faces(origin),roofs=new Faces(origin),bridges=new Faces(origin);
+  const roads=new Faces(origin), tracks=new Faces(origin);
+  for (const way of tile.data.roads) {
+    const faces=way.kind==='track' ? tracks : roads;
+    roadFaces(tile,way,polygon=>{
+      const indices=polygon.map(([x,z])=>faces.vertex(x,tile.terrain(x,z),z,0,0));
+      for(let i=2;i<indices.length;i++) faces.triangle(indices[0],indices[i-1],indices[i]);
+    });
+  }
+  roads.add(group,pavement);tracks.add(group,track);
   for (const house of tile.data.buildings) {
     const ring=house.rings[0], cx=ring[0][0],cz=ring[0][1];
     // A crossing building is repeated in its colliding tiles. Draw the copy that owns its first vertex.
     if (cx<b.minX || cx>=b.maxX || cz<b.minZ || cz>=b.maxZ) continue;
-    const base=tile.terrain(cx,cz), top=base+house.height;
+    const base=buildingDatum(ring,(x,z)=>tile.terrain(x,z)), top=base+Math.max(house.height,house.baseHeight+.1);
     const loops=house.rings.map(loop=>{
       const pts=loop.map(([x,z])=>new T.Vector2(x,z));
       if (pts.length>2 && pts[0].equals(pts[pts.length-1])) pts.pop();
@@ -122,6 +130,10 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture) {
   const wall=new T.MeshLambertMaterial({map:facade,side:T.DoubleSide});
   const roof=new T.MeshLambertMaterial({color:0x97948d,side:T.DoubleSide});
   const deck=new T.MeshLambertMaterial({color:0x848887,side:T.DoubleSide});
+  const surfaceMaterial=(color:number)=>new T.MeshLambertMaterial({color,side:T.DoubleSide,
+    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
+  const pavement=surfaceMaterial(0x777c7b),track=surfaceMaterial(0xa89d7d);
+  const shared=new Set<T.Material>([wall,roof,deck,pavement,track]);
   const drawn=new Set<string>();
   let revision=-1;
   function sync(){
@@ -131,7 +143,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture) {
       group.traverse(o=>{
         if (!(o instanceof T.Mesh)) return;
         o.geometry.dispose();
-        if (o.material!==wall && o.material!==roof && o.material!==deck) {o.material.map?.dispose();o.material.dispose();}
+        if (!shared.has(o.material)) {o.material.map?.dispose();o.material.dispose();}
       });
     }
     for (const [id,tile] of world.resident) {
@@ -142,7 +154,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture) {
       const terrain=terrainMesh(tile,world.legacy);
       terrain.onAfterRender=()=>{drawn.add(id);};
       group.add(terrain);
-      structures(tile,group,wall,roof,deck);
+      structures(tile,group,wall,roof,deck,pavement,track);
       meshes.set(id,group);root.add(group);
       // Keep mesh construction for separate tiles on separate animation frames.
       if (meshes.size<world.resident.size) return;

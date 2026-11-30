@@ -43,3 +43,17 @@ export function bridgeSections(way: BridgeWay, elevation: (segment: number, t: n
     }
   }
 }
+
+/** Horizontal building floor at the uphill wall, with foundations extending to the local ground. */
+export function buildingDatum(ring: readonly Point[], elevation: (x: number,z: number)=>number) {
+  let base=-Infinity;
+  for (let i=0;i<ring.length;i++) {
+    const a=ring[i], b=ring[(i+1)%ring.length];
+    const sections=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/16));
+    for(let j=0;j<sections;j++) {
+      const t=j/sections;
+      base=Math.max(base,elevation(a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])));
+    }
+  }
+  return base;
+}
