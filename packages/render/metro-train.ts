@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { metroLayout as L } from '../world/metro-layout';
 import { finish, lettering, MetroMesh } from './metro-mesh';
 
@@ -22,6 +23,15 @@ function windowOpening(m:MetroMesh,p:Palette,side:number,z:number,width:number){
   m.box(p.stripe,x+side*.05,.85,z,.022,.115,width);
   for(const y of [.23,.45,.62])m.box(p.blue,x+side*.045,y,z,.035,.046,width);
   m.box(p.glass,x,1.51,z,.018,top-bottom,pane-.045);
+  const rw=pane/2-.03,rh=(top-bottom)/2,round=.13,cy=(top+bottom)/2;
+  for(const sx of [-1,1])for(const sy of [-1,1]){
+    const bend=new T.EllipseCurve(0,0,round,round,0,Math.PI/2,false,0).getPoints(6);
+    for(let k=1;k<bend.length;k++){
+      const prev=bend[k-1],next=bend[k];
+      m.strip(p.seal,[x+side*.03,cy+sy*(rh-round+prev.y),z+sx*(rw-round+prev.x)],
+        [x+side*.03,cy+sy*(rh-round+next.y),z+sx*(rw-round+next.x)],.050,.055);
+    }
+  }
   for(const y of [bottom,top])m.box(p.seal,x+side*.03,y,z,.052,.060,pane);
   for(const dz of [-1,1]){
     m.box(p.blue,x,1.51,z+dz*(width+pane)/4,.091,1.17,(width-pane)/2);
@@ -48,6 +58,11 @@ function doorLeaf(p:Palette,side:number,hand:number) {
 
 function coach(p:Palette,isCab:boolean) {
   const m=new MetroMesh();
+  const ads=[
+    lettering('Bakery carriage advert','ПЕКАРНЯ «КОЛОС»   •   ЛЕСНАЯ, 12','#f3da9e','#674838'),
+    lettering('Cinema carriage advert','КИНО «ЭКРАН»   •   ВЕЧЕРНИЕ СЕАНСЫ','#2c5261','#fff0b8'),
+    lettering('Repair carriage advert','МАСТЕРСКАЯ «ТАКТ»   •   ПАРКОВАЯ, 8','#e5e3d3','#93483a')
+  ];
   m.box(p.floor,0,-.10,0,L.carWidth-.08,.18,L.carLength-.16);
   m.box(p.liner,0,2.37,0,L.carWidth-.22,.105,L.carLength-.15);
   // The rounded upper shoulders, ribs and ventilators belong to the blue shell.
@@ -63,6 +78,10 @@ function coach(p:Palette,isCab:boolean) {
       const hi=i===4?half-.12:L.doorOffsets[i]-L.clearDoorWidth/2;
       const span=hi-lo;
       windowOpening(m,p,side,(lo+hi)/2,span);
+      if(i>0&&i<4){
+        const ad=new T.PlaneGeometry(1.12,.24).rotateY(-side*Math.PI/2);
+        m.add(ads[(i+(side>0?1:0))%ads.length],ad,[side*(radius-.065),2.22,(lo+hi)/2]);
+      }
       // Through the panes both the seat squabs and the opposite seats remain visible.
       const z=(lo+hi)/2,seatLen=span-.42;
       if(seatLen>.5){
@@ -74,7 +93,11 @@ function coach(p:Palette,isCab:boolean) {
     for(const door of L.doorOffsets){
       m.box(p.seal,side*radius,2.30,door,.12,.18,L.clearDoorWidth+.08);
       m.box(p.metal,side*radius,.014,door,.27,.032,L.clearDoorWidth);
-      for(const edge of [-1,1])m.box(p.metal,side*.80,1.20,door+edge*.81,.044,2.33,.044);
+      for(const edge of [-1,1]){
+        const z=door+edge*.81;
+        const curve=new T.CatmullRomCurve3([[side*.92,.18,z],[side*.92,.76,z],[side*.81,1.02,z],[side*.78,1.28,z],[side*.78,1.95,z],[side*.72,2.16,z]].map(v=>new T.Vector3(...v)));
+        m.add(p.metal,new T.TubeGeometry(curve,16,.022,8,false),[0,0,0]);
+      }
     }
     m.box(p.metal,side*.72,2.16,0,.044,.048,L.carLength-1.05);
     for(let i=-4;i<=4;i++)m.box(p.light,side*.48,2.294,i*2.0,.18,.060,1.55);
@@ -87,10 +110,10 @@ function coach(p:Palette,isCab:boolean) {
   for(const dir of [-1,1]){
     const z=dir*(half-.045);
     if(isCab&&dir===1){
-      m.box(p.blue,0,.16,z,L.carWidth,.42,.13);m.box(p.seal,0,1.38,z,L.carWidth-.13,2.03,.13);
+      m.box(p.blue,0,.16,z,L.carWidth,.42,.13);m.add(p.seal,new RoundedBoxGeometry(L.carWidth-.13,2.03,.32,3,.15),[0,1.38,z-.065]);
       const wind=finish(0x455859,.14,.22);
       for(const [x,w] of [[-.94,.44],[0,1.16],[.94,.44]]){
-        m.box(wind,x,1.60,z+.081,w,1.08,.050);
+        m.add(wind,new RoundedBoxGeometry(w,1.08,.16,3,.075),[x,1.60,z+.06]);
         m.box(p.metal,x,2.16,z+.090,w+.045,.045,.06);
       }
       for(const side of [-1,1]) {

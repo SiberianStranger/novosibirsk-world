@@ -1507,6 +1507,15 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   await pause();
   const opening = (await save()).snapshot;
   const { rigidWalker: _rigidWalker, ...standing } = opening;
+  // Both ordinary platform views come from a standing save, before any ride.
+  for(const [label,clock] of [['left-arrival',metro.headway/2-7],['right-departure',metro.dwell+2]]){
+    await importFile(await writeSave('standing-platform-'+label,{
+      ...standing,x,z,cameraYaw:Math.PI,yaw:Math.PI,velocityX:0,velocityZ:0,
+      passenger:{...opening.passenger,mode:'metro',zone:'platform',routeId:metro.id,station:0,x:0,z:31,yaw:Math.PI,clock}
+    }));
+    await waitFor('ordinary platform observer '+label,async()=>(await ride()).zone==='platform');
+    await capture('passenger-standing-'+label);
+  }
   // This clock leaves time to walk from the entrance to the scheduled train's door.
   await importFile(await writeSave('lenin-square-metro-entrance', {
     ...standing, x, z, yaw: approach, cameraYaw: approach, velocityX: 0, velocityZ: 0,
@@ -1543,13 +1552,18 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
     return frame.passenger.x <= 0.7 && frame.speed >= 3.8 && frame.speed <= 4.201;
   });
   const beforeDeparture = await ride();
-  let lastPassenger = beforeDeparture;
+  let lastPassenger = beforeDeparture, lastTick = beforeDeparture.clock, progressAt = Date.now();
   await waitFor('metro travelling between stations', async () => {
     lastPassenger = await ride();
+    if(lastPassenger.clock>lastTick){
+      lastTick=lastPassenger.clock;
+      progressAt=Date.now();
+    }
+    assert.ok(Date.now()-progressAt<45000,'station simulation stopped advancing');
     assert.equal(lastPassenger.zone, 'onboard');
     assert.ok([lastPassenger.clock, lastPassenger.elapsed, lastPassenger.x, lastPassenger.z].every(Number.isFinite));
     return lastPassenger.elapsed > 3;
-  }, 90000).catch(error => {
+  }, 210000).catch(error => {
     throw new Error(`${error.message}: ${JSON.stringify({ before: beforeDeparture, after: lastPassenger, issues })}`,
       { cause: error });
   });

@@ -75,3 +75,5 @@ nsk-brick.webp (512 × 512, 61 574 bytes, SHA-256 516a6ff86a43163135f5a0a87b0a81
 | `opera-sheet-roofs.webp` | 896 × 704 RGB, 128,790 bytes | Original folded sheet courses, oxidation masks and grain by SiberianStranger. Apache 2.0. | `da9eb06d5a60d0220cb8c2e692a5929bd9c729f88a7acf4d3045b12be5503e93` |
 
 [Reproducible material bake](../../tools/assets/park_roof_materials.py) · [Reference observations](../../docs/research/park-canopy-roofs.md)
+
+Ploshchad Lenina torch panel — metro-torch-frieze.webp (1,100 × 825, 331,132 bytes, SHA-256 77d9579e1780f80f1faf7fcd4b49d5449337450f66b0f9f2d447017d1d62c1b5). Original text-to-image interpretation made for Siberian Kino with OpenAI ImageGen. The text brief specified a stone medallion with a hand, a torch and the year 1917. The original generation used no input images. The game texture was resized and encoded as WebP from that output. This provenance applies to the game texture. Rights in the historic station artwork and photographs belong to their respective rightsholders.

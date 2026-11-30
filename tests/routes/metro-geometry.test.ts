@@ -96,3 +96,51 @@ test('the real station and bus camera orbit, shorten against walls and follow th
   const hits=ray(saloon,side,direction).filter(h=>h.distance>1.05);
   assert.ok(hits.length>0);assert.ok(hits.every(h=>material(h).name==='Bus passenger glazing'&&material(h).transparent));
 });
+
+test('both crossing galleries clear the train portals and their approaches meet the hall continuously',()=>{
+  const portals=net.metro.stops[0].portals,hall=createMetroStation(0,net.metro.stops[0].label,portals);
+  const base=stationFloor(L.hallStart+1);
+  for(const side of [-1,1]){
+    const end=side<0?L.hallStart:L.hallEnd;
+    for(const track of [-1,1])for(const height of [.5,1.9,2.8]){
+      const hits=ray(hall,new T.Vector3(track*L.trackX,base+height,end+side*.3),new T.Vector3(0,0,side));
+      assert.ok(hits[0]&&hits[0].distance>40,'unobstructed running tunnel '+side+' / '+track);
+    }
+    const crossing=side<0?8:122;
+    let last=stationFloor(crossing,0,portals);
+    for(let z=crossing;side*(z-end)>=0;z-=side*.05){
+      const next=stationFloor(z,0,portals);
+      assert.ok(next<=last+.001 && last-next<.051,'continuous graded approach at '+z);
+      last=next;
+    }
+    assert.ok(Math.abs(last-base)<.06);
+  }
+});
+
+test('each clock faces the island over the right-hand departure bore at its end',()=>{
+  const hall=createMetroStation(0,net.metro.stops[0].label,net.metro.stops[0].portals);
+  const y=stationFloor(L.hallStart+1)+3.84;
+  for(const [end,side] of [[L.hallStart,-1],[L.hallEnd,1]]){
+    for(const track of [-1,1]){
+      const hits=ray(hall,new T.Vector3(track*L.trackX,y,end-side*3),new T.Vector3(0,0,side));
+      const dial=hits.some(hit=>hit.distance<3&&material(hit).name==='Departure clock');
+      assert.equal(dial,track===-side,'departure dial at '+end+' track '+track);
+    }
+  }
+});
+
+test('standing passengers see a train enter from the left and leave to the right at the torch end',()=>{
+  const rider=createPassenger(net),world=createPassengerScene(net);
+  const initial=rider.snapshot(),headway=net.metro.headway,dwell=net.metro.dwell;
+  function leadingCar(clock:number){
+    assert.ok(rider.restore({...initial,zone:'platform',mode:'metro',routeId:net.metro.id,station:0,x:0,z:31,clock}));
+    world.update(rider.presentation());
+    const consist=world.root.getObjectByName('Four-car blue 81-series consist')!;
+    assert.ok(consist.visible);const car=consist.children.find(o=>o.name==='81-series end car')!;
+    return car.getWorldPosition(new T.Vector3());
+  }
+  const arriving=leadingCar(headway/2-7),later=leadingCar(headway/2-6);
+  assert.ok(arriving.x<0&&later.x<0&&later.z>arriving.z+5);
+  const departing=leadingCar(dwell+1),away=leadingCar(dwell+2);
+  assert.ok(departing.x>0&&away.x>0&&away.z<departing.z-3);
+});

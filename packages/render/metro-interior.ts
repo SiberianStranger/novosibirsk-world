@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { stationFloor, stationOpen, type PassengerNetwork, type PassengerPresentation } from '../simulation/passenger';
-import { metroCabinPoint, metroCabinRotation, metroLayout as L, metroTrackSide, metroTrackZ, type MetroTrackSide } from '../world/metro-layout';
+import { metroCabinPoint, metroCabinRotation, metroLayout as L, metroTrackSide, metroTrackZ, metroPlatformPhase, type MetroTrackSide } from '../world/metro-layout';
 import { createMetroStation } from './metro-station';
 import { createMetroTrain } from './metro-train';
 import { finish, MetroMesh } from './metro-mesh';
@@ -12,12 +12,13 @@ export function createMetroInterior(network:PassengerNetwork) {
   let consist:ReturnType<typeof createMetroTrain>|null=null,tunnel:T.Group|null=null;
   const railFloor=stationFloor(L.hallStart+.5);
 
-  function showHall(index:0|1,offset:number,side:MetroTrackSide=1) {
+  function showHall(index:0|1,offset:number,side:MetroTrackSide=1,seconds=0,departure?:{track:MetroTrackSide;at:number}) {
     let hall=halls.get(index);
     if(!hall){const stop=network.metro.stops[index];hall=createMetroStation(index,stop.label,stop.portals);halls.set(index,hall);root.add(hall);}
     hall.visible=true;
     hall.rotation.y=side===1?0:Math.PI;
     hall.position.z=metroTrackZ(0,side)+offset;
+    hall.userData.updateClock(seconds,network.metro.headway,network.metro.dwell,departure);
   }
   function passingTunnel(){
     if(tunnel)return tunnel;
@@ -45,19 +46,33 @@ export function createMetroInterior(network:PassengerNetwork) {
     train.visible=true;
     consist.doors(p.doorsOpen?1:0);
     if(p.scene==='station'){
-      showHall(p.state.station,0);
+      const departure=p.metroDepartureSeconds===undefined?undefined:{track,at:p.state.clock-p.metroDepartureSeconds};
+      showHall(p.state.station,0,1,p.state.clock,departure);
       const phase=p.state.clock%network.metro.headway,dwell=network.metro.dwell;
       if(p.doorsOpen)train.position.z=metroTrackZ(0,track);
       else if(p.metroDepartureSeconds!==undefined)train.position.z=metroTrackZ(-1.6*p.metroDepartureSeconds**2,track);
       else if(phase<dwell+9)train.position.z=metroTrackZ(-1.6*(phase-dwell)**2,track);
       else if(phase>network.metro.headway-9)train.position.z=metroTrackZ(1.6*(network.metro.headway-phase)**2,track);
-      else train.visible=false;
+      else{
+        // Between outbound services the opposite working enters from the other
+        // bore, stands on the far track, then continues beyond this route.
+        const opposite=metroPlatformPhase(p.state.clock,network.metro.headway,-1);
+        const entering=opposite>network.metro.headway-9;
+        train.visible=entering||opposite<dwell+9;
+        if(train.visible){
+          const offset=entering?1.6*(network.metro.headway-opposite)**2:
+            opposite<dwell?0:-1.6*(opposite-dwell)**2;
+          train.rotation.y=Math.PI;train.position.z=metroTrackZ(offset,-1);
+          consist.direction(p.state.station===0?1:0);
+        }
+      }
     }else{
       const destination=origin===0?1:0;
       const length=p.metroJourney?.lengthMeters??1285;
       const distance=p.progress*length,left=length-distance;
-      if(distance<120)showHall(origin,distance);
-      else if(left<120)showHall(destination,-left,metroTrackSide(destination,origin));
+      const departure=p.state.elapsed<0?undefined:{track:metroTrackSide(origin,origin),at:p.state.clock-p.state.elapsed};
+      if(distance<120)showHall(origin,distance,1,p.state.clock,departure);
+      else if(left<120)showHall(destination,-left,metroTrackSide(destination,origin),p.state.clock);
       // The public platform remains visible through the actual windows at dwell.
       // While passing into a tunnel, only add the wall beyond the end of the hall.
       const tube=passingTunnel();

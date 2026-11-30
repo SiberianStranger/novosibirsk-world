@@ -53,6 +53,7 @@ export function stationPylons(m:MetroMesh,positions:readonly number[],board:T.Ma
     m.box(frame,0,2.36,z+side*.24,2.26,.58,.082);
     m.add(board,new T.PlaneGeometry(2.22,.55).rotateY(side<0?Math.PI:0),[0,2.36,z+side*.288]);
   }
+  m.box(metal,0,2.85,z,.11,.38,.11);
   m.box(frame,0,3.12,z,.83,.46,.12);
   for(const side of [-1,1])m.add(screen,new T.PlaneGeometry(.75,.38).rotateY(side<0?Math.PI:0),[0,3.12,z+side*.072]);
   }

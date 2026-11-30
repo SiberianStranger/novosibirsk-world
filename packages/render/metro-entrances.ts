@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { entranceRuns, metroStreetTreads, streetStairHeight, type StreetMouth } from '../world/metro-entrances';
-import { finish, graphic, lettering, MetroMesh } from './metro-mesh';
+import { finish, graphic, lettering, MetroMesh, stone } from './metro-mesh';
 
 const pedestal=finish(0xd0cbc0,.03),dark=finish(0x33383a,.09),iron=finish(0x657075,.09,.52,.33);
 function emblem(old:boolean){
@@ -11,7 +11,7 @@ function emblem(old:boolean){
   });
 }
 export function makeMetroMouth(site:StreetMouth){
-  const m=new MetroMesh(),treads=finish(0x958e84,.09),facing=finish(0x9e958c,.10);
+  const m=new MetroMesh(),treads=finish(0x958e84,.09),facing=stone('Street entrance granite',[144,142,139],.60,true),yellow=finish(0xd5b34c,.16);
   const [startX,startZ]=site.line[0],runs=entranceRuns(site);
   const name=site.station===0?'ПЛОЩАДЬ ЛЕНИНА':'КРАСНЫЙ ПРОСПЕКТ';
   let sx=startX+1.20,sz=startZ+1.04,signYaw=-1.4;
@@ -31,7 +31,7 @@ export function makeMetroMouth(site:StreetMouth){
     const cut=site.width/2;
     for (const { x, z, y, yaw, width, depth, marked } of metroStreetTreads(site)) {
       m.box(treads, x, y - .104, z, width, .21, depth, yaw);
-      if (marked) m.box(pedestal, x, y + .005, z, width - .12, .012, .07, yaw);
+      if (marked) m.box(yellow, x, y + .005, z, width - .12, .012, .07, yaw);
     }
     for(const [j,run] of runs.entries()){
       const {a,tx,tz,length}=run,yaw=Math.atan2(tx,tz);
@@ -41,7 +41,7 @@ export function makeMetroMouth(site:StreetMouth){
         // The inside corner at an L-shaped landing must stay open.
         const turn=runs.length===2?runs[0].tx*runs[1].tz-runs[0].tz*runs[1].tx:0;
         const inside=side===Math.sign(turn);
-        const from=j>0&&inside?cut:0,to=j<runs.length-1&&inside?length-cut:length;
+        const from=j>0?(inside?cut:-cut):0,to=j<runs.length-1?(inside?length-cut:length+cut):length;
         if(to<=from)continue;
         const [x,z]=point((from+to)/2,side*(cut+.13));
         m.box(facing,x,-1.05,z,.23,3.74,to-from,yaw);
@@ -69,6 +69,11 @@ export function makeMetroMouth(site:StreetMouth){
     const first=runs[0];
     sx=startX-first.tz*(cut+.39);sz=startZ+first.tx*(cut+.39);
     signYaw=Math.atan2(-first.tx,-first.tz);
+    if(site.number==='2'||site.number==='4'){
+      const x=startX+first.tz*(cut+.52),z=startZ-first.tx*(cut+.52);
+      m.add(iron,new T.CylinderGeometry(.19,.15,.65,12),[x,.34,z]);
+      m.add(dark,new T.CircleGeometry(.155,12).rotateX(-Math.PI/2),[x,.669,z]);
+    }
   }
   const old=site.id==='lenin-1-west';
   const letter=lettering('Public street entrance label '+site.id,name+'  ·  '+site.number,old?'#b94435':'#e7dfca',old?'#fbf3e0':'#524941');

@@ -107,7 +107,14 @@ const initial: PassengerSnapshot = {
   zone: 'street', mode: null, routeId: null, station: 0,
   clock: 0, elapsed: 0, x: 0, z: 0, yaw: 0, stopRequested: false,
 };
-const platformFloor = -3.25;
+// Portal survey heights are the original entrance datum. The train hall lies
+// below the galleries crossing both tracks, with the extra descent on the
+// central approach after each crossing.
+const entranceDatumFloor = -3.25;
+const hallDrop = 2.85;
+const platformFloor = entranceDatumFloor - hallDrop;
+const passageFloor = (z:number, surveyY:number) => surveyY - hallDrop *
+  Math.max(0,Math.min(1,(z-(metro.hallStart-6))/6,((metro.hallEnd+8)-z)/8));
 const passageHalfWidth = metro.passageWidth / 2 - 0.2;
 const isPlatform = (z: number) => z >= metro.hallStart && z <= metro.hallEnd;
 const otherStation = (station: 0 | 1): 0 | 1 => station === 0 ? 1 : 0;
@@ -117,7 +124,7 @@ const limit = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, Number.isFinite(value) ? value : 0));
 
 const defaultCorridor: MetroPortal['corridor'] = [[0, 0.2, 0], [0, 1.2, 0],
-  [0, 13, platformFloor], [0, metro.hallStart, platformFloor]];
+  [0, 13, entranceDatumFloor], [0, metro.hallStart, entranceDatumFloor]];
 
 export function metroPortalStreetGate(portal: MetroPortal, stationPortals: readonly MetroPortal[]) {
   const fork = portal.corridor.slice(1).find(([x, z]) => stationPortals.some(other => other.id !== portal.id &&
@@ -130,8 +137,15 @@ function corridorGate(portal: MetroPortal, height: number): PassengerPose {
   if (height < -0.25) {
     for (let index = 1; index < portal.corridor.length; index++) {
       const [sx, sz, sy] = portal.corridor[index - 1], [ex, ez, ey] = portal.corridor[index];
-      if (ey >= sy || height < ey || height > sy) continue;
-      const t = (height - sy) / (ey - sy);
+      const high=passageFloor(sz,sy),low=passageFloor(ez,ey);
+      if(low>=high||height<low||height>high)continue;
+      let left=0,right=1;
+      for(let step=0;step<22;step++){
+        const mid=(left+right)/2;
+        if(passageFloor(sz+mid*(ez-sz),sy+mid*(ey-sy))>height)left=mid;
+        else right=mid;
+      }
+      const t=(left+right)/2;
       return { x: sx + (ex - sx) * t, z: sz + (ez - sz) * t, yaw: Math.atan2(ex - sx, ez - sz) };
     }
   }
@@ -168,7 +182,7 @@ function passageAt(x: number, z: number, portals: readonly MetroPortal[]) {
       const distance = Math.hypot(x - sx - t * dx, z - sz - t * dz);
       if (distance <= passageHalfWidth && distance < nearest) {
         nearest = distance;
-        height = sy + t * (ey - sy);
+        height = passageFloor(sz+t*dz, sy+t*(ey-sy));
       }
     }
   }
@@ -288,7 +302,10 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     const street = metroPortalStreetGate(portal, stationPortals[station]);
     if (!street) return [];
     const entrance = corridorGate(portal, street.height);
-    const passage = street.height < -0.25 ? entrance : { ...entrance, ...gatePosition(entrance, 0, 0.08) };
+    const inset=gatePosition(entrance,0,.35);
+    const slopeDrop=Math.abs(stationFloor(inset.z,inset.x,[portal],station)-street.height);
+    const advance=street.height < -.25 ? 0 : .35*Math.min(1,.025/Math.max(.025,slopeDrop));
+    const passage={...entrance,...gatePosition(entrance,0,advance)};
     return [{ station, street, passage }];
   }));
   const streetEntrance = (person?: PassengerPoint) => {
