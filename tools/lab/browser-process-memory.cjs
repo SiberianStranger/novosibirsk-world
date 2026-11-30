@@ -44,15 +44,15 @@ async function processTreeMemory(browserPid) {
       if (!['ENOENT','ESRCH'].includes(error.code)) throw error;
     }
   }
-  if (!count) throw new Error('Browser memory sample contains no processes');
-  return {pssKiB,rssKiB,processes:count};
+  return count ? {pssKiB,rssKiB,processes:count} : null;
 }
 
 function trackProcessTree(browserPid) {
-  let peak=0,samples=0,inflight,lastError;
+  let peak=0,samples=0,missedSamples=0,inflight,lastError;
   function sample() {
     if (!inflight) inflight=processTreeMemory(browserPid).then(result=>{
       if (result) {peak=Math.max(peak,result.pssKiB);samples++;}
+      else if (process.platform === 'linux') missedSamples++;
     }).catch(error=>{lastError=error;}).finally(()=>{inflight=undefined;});
     return inflight;
   }
@@ -62,7 +62,8 @@ function trackProcessTree(browserPid) {
     async report() {
       await sample();
       if (lastError) throw lastError;
-      return {peakKiB:peak,samples};
+      if (process.platform === 'linux' && samples < 2) throw new Error('Insufficient browser process memory samples');
+      return {peakKiB:peak,samples,missedSamples};
     },
     stop() {clearInterval(timer);},
   };
