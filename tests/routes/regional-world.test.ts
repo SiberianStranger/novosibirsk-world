@@ -564,3 +564,57 @@ test('regional road geometry retains mapped width on every ground triangle',asyn
     roadFaces(tile,{...way,...variant},()=>assert.fail('An off-ground way was painted at street level'));
   }
 });
+
+for(const site of [
+  {id:'804363414',name:'25 лет Октября',x:2450.02,z:-5279.21},
+  {id:'47066610',name:'Богдана Хмельницкого',x:2866.4,z:-6184},
+  {id:'136314594',name:'Объединения',x:2136.64,z:-7319.34},
+]) test('sedan follows the mapped city road '+site.name,async t=>{
+  await initRigidPhysics();
+  const {region,map}=create();
+  await region.prepare([site]);
+  const tile=region.tileAt(site.x,site.z)!;
+  const road=tile.data.roads.find(w=>w.id.startsWith('way/'+site.id+'@'))!;
+  const segments=road.points.slice(1).map((b,i)=>{
+    const a=road.points[i],length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    return {a,b,length,offset:0};
+  }).filter(s=>s.length>0);
+  let total=0;
+  for(const segment of segments){segment.offset=total;total+=segment.length;}
+  function nearest(x:number,z:number){
+    let error=Infinity,distance=0;
+    for(const {a,b,length,offset} of segments){
+      const dx=(b[0]-a[0])/length,dz=(b[1]-a[1])/length;
+      const along=Math.max(0,Math.min(length,(x-a[0])*dx+(z-a[1])*dz));
+      const gap=Math.hypot(x-a[0]-along*dx,z-a[1]-along*dz);
+      if(gap<error){error=gap;distance=offset+along;}
+    }
+    return {error,distance};
+  }
+  function point(distance:number){
+    const s=segments.find(s=>distance<=s.offset+s.length)??segments[segments.length-1];
+    const f=Math.max(0,Math.min(1,(distance-s.offset)/s.length));
+    return {x:s.a[0]+(s.b[0]-s.a[0])*f,z:s.a[1]+(s.b[1]-s.a[1])*f};
+  }
+  const start=Math.max(8,Math.min(total-75,nearest(site.x,site.z).distance-30));
+  const p=point(start),ahead=point(start+1);
+  const seed={...p,yaw:Math.atan2(ahead.x-p.x,ahead.z-p.z),speed:0};
+  const ground=createDrivingGround(map,old.runtimeRoads??[]);
+  const physics=new CityRigidPhysics(map,(x,z)=>map.legacyCovered(x,z),region,ground.surfaceAt);
+  let travelled=0,maxLateralM=0;
+  try {
+    for(let frame=0;frame<1500 && travelled<65;frame++){
+      const car=physics.frame('street-route'),position=car?.position??seed;
+      const closest=nearest(position.x,position.z),target=point(closest.distance+7);
+      const yaw=car?.yaw??seed.yaw,angle=Math.atan2(target.x-position.x,target.z-position.z)-yaw;
+      const steer=Math.max(-1,Math.min(1,1.4*Math.atan2(Math.sin(angle),Math.cos(angle))));
+      physics.begin(position);
+      physics.drive('street-route',seed,{throttle:frame>45 && (car?.speed??0)<7 ? .60 : 0,steer,
+        brake:frame<=45?1:0});
+      physics.step(1/60);
+      travelled=closest.distance-start;maxLateralM=Math.max(maxLateralM,closest.error);
+    }
+    assert.ok(travelled>=65 && maxLateralM<road.width/2,JSON.stringify({site,travelled,maxLateralM}));
+    t.diagnostic(JSON.stringify({street:site.name,travelled,maxLateralM}));
+  } finally { physics.engine.dispose(); }
+});
