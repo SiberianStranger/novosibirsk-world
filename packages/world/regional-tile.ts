@@ -10,7 +10,22 @@ type Segment = { a: Point; b: Point; length2: number; radius: number; way: Regio
 type Bin = { buildings: Surface[]; water: Surface[]; paving: Surface[]; ways: Segment[] };
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
+type BuildingGrid={nodes:number;spacing:number;heights:Float32Array;minX:number;minZ:number};
+function gridHeight({nodes,spacing,heights:h,minX,minZ}:BuildingGrid,x:number,z:number){
+  const gx=clamp((x-minX)/spacing,0,nodes-1),gz=clamp((z-minZ)/spacing,0,nodes-1);
+  const ix=Math.min(nodes-2,Math.floor(gx)),iz=Math.min(nodes-2,Math.floor(gz)),i=iz*nodes+ix;
+  const u=gx-ix,v=gz-iz;
+  return u+v<=1 ? h[i]+u*(h[i+1]-h[i])+v*(h[i+nodes]-h[i]) :
+    h[i+nodes+1]+(1-u)*(h[i+nodes]-h[i+nodes+1])+(1-v)*(h[i+1]-h[i+nodes+1]);
+}
+
 export class RegionalTile {
+  readonly localBuildings:RegionalData['buildings']=[];
+  readonly seamBuildings:RegionalData['buildings']=[];
+  private readonly footprintNeighbors=new Set<string>();
+  private readonly footprintGrids=new Map<string,BuildingGrid>();
+  private readonly groundGrid:BuildingGrid;
+  footprintSignature='';
   readonly id: string;
   readonly heights: Float32Array;
   readonly nodes: number;
@@ -28,6 +43,19 @@ export class RegionalTile {
     this.id = data.id;
     this.heights = Float32Array.from(values, (raw, i) => (raw * .01 - reference) *
       legacyWeight(bounds.minX + (i % this.nodes) * this.spacing, bounds.minZ + Math.floor(i / this.nodes) * this.spacing));
+    this.groundGrid={nodes:this.nodes,spacing:this.spacing,heights:this.heights,minX:bounds.minX,minZ:bounds.minZ};
+    for(const house of data.buildings){
+      const ring=house.rings[0],[x,z]=ring[0];
+      if(x<bounds.minX || x>=bounds.maxX || z<bounds.minZ || z>=bounds.maxZ)continue;
+      const box=polyBounds(ring);
+      if(box.minX>=bounds.minX && box.maxX<=bounds.maxX && box.minZ>=bounds.minZ && box.maxZ<=bounds.maxZ){
+        this.localBuildings.push(house);continue;
+      }
+      this.seamBuildings.push(house);
+      for(let ix=Math.floor(box.minX/TILE_SIZE);ix<=Math.floor(box.maxX/TILE_SIZE);ix++)
+        for(let iz=Math.floor(box.minZ/TILE_SIZE);iz<=Math.floor(box.maxZ/TILE_SIZE);iz++)
+          this.footprintNeighbors.add('r'+ix+'_'+iz);
+    }
     this.mask = data.coverage.map(rings => ({ id: this.id, kind: 'coverage', rings }));
     const ring = this.mask[0]?.rings[0] ?? [];
     this.full = this.mask.length === 1 && this.mask[0].rings.length === 1 && ring.length === 5 &&
@@ -111,6 +139,14 @@ export class RegionalTile {
         sum+=kernel[i+2]*kernel[j+2]*ground[center+j*count+i];
       this.heights[center]=Math.min(raw[center],sum/256);
     }
+
+    // With zero correction on the shared boundary and full correction at 64 m,
+    // the intervening 32 m row receives half the estimated ground adjustment.
+    const blend=(i:number)=>{this.heights[i]=(raw[i]+this.heights[i])/2;};
+    for(let i=1;i<count-1;i++){
+      blend(i*count+1);blend(i*count+count-2);
+      if(i>1 && i<count-2){blend(count+i);blend((count-2)*count+i);}
+    }
   }
 
   private resolveOverpasses() {
@@ -157,13 +193,19 @@ export class RegionalTile {
   private bin(x: number,z: number) { return this.bins.get(this.row(z)*64+this.col(x)); }
   covers(x: number,z: number) { return this.full || this.mask.some(s => insideSurface(x,z,s)); }
   terrain(x: number,z: number) {
-    const {nodes,spacing,heights:h}=this;
-    const gx=clamp((x-this.data.bounds.minX)/spacing,0,nodes-1);
-    const gz=clamp((z-this.data.bounds.minZ)/spacing,0,nodes-1);
-    const ix=Math.min(nodes-2,Math.floor(gx)), iz=Math.min(nodes-2,Math.floor(gz)), i=iz*nodes+ix;
-    const u=gx-ix, v=gz-iz;
-    return u+v<=1 ? h[i]+u*(h[i+1]-h[i])+v*(h[i+nodes]-h[i]) :
-      h[i+nodes+1]+(1-u)*(h[i+nodes]-h[i+nodes+1])+(1-v)*(h[i+1]-h[i+nodes+1]);
+    return gridHeight(this.groundGrid,x,z);
+  }
+  linkFootprintGrid(other:RegionalTile){
+    if(other===this || !this.footprintNeighbors.has(other.id) || this.footprintGrids.has(other.id))return;
+    // Retain only shared terrain nodes. Geometry, spatial bins and the neighbor tile can be evicted.
+    this.footprintGrids.set(other.id,other.groundGrid);
+    this.footprintSignature=[...this.footprintGrids.keys()].sort().join(',');
+  }
+  footprintHeight(x:number,z:number){
+    const b=this.data.bounds;
+    if(x>=b.minX && x<=b.maxX && z>=b.minZ && z<=b.maxZ)return this.terrain(x,z);
+    const key='r'+Math.floor(x/TILE_SIZE)+'_'+Math.floor(z/TILE_SIZE);
+    return gridHeight(this.footprintGrids.get(key)??this.groundGrid,x,z);
   }
   deckAt(way: RegionWay, i: number, t: number, x: number, z: number) {
     const deck=way.deckHeightsM;

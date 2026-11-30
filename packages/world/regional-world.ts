@@ -141,6 +141,7 @@ export class RegionalWorld {
     } : ()=>1;
     const tile=new RegionalTile(data,values,this.manifest.referenceHeightM,weight);
     this.failed.delete(id);
+    for(const other of this.resident.values()){tile.linkFootprintGrid(other);other.linkFootprintGrid(tile);}
     this.resident.set(id,tile);
     this.decoded.set(id,decoded);
     this.metrics.fetched++;

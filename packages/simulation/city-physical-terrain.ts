@@ -3,7 +3,7 @@ import polygonClipping from 'polygon-clipping';
 import { ShapeUtils, Vector2 } from 'three';
 import { insideSurface, OPERA_ID, polyBounds, type Point, type StreetMap, type Surface, type Way } from '../world/area';
 import { metroParapets, metroStreetLevel, metroStreetTreads, mouthRings, streetMetroMouths } from '../world/metro-entrances';
-import { bridgeSections, footbridgeStructure, buildingDatum, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
+import { bridgeSections, footbridgeStructure, foundationEdge, buildingDatum, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
 import { landmarkLocal, landmarkWorld, memorialApron, memorialApronHeight, memorialDais, memorialDaisNosing, memorialPedestals,
   memorialPlacement, operaApproach, operaDoorWallX, operaLampPlinths, operaLanding, operaPierPlinths, operaPlacement, operaTreads,
   type GroundBox } from '../world/street-levels';
@@ -13,6 +13,10 @@ type RegionBridge = BridgeWay & Way & { deckHeightsM?: number[] };
 type PhysicalBuilding = StreetMap['data']['buildings'][number];
 export interface PhysicalTile extends TerrainGrid {
   readonly id: string;
+  readonly localBuildings?:PhysicalBuilding[];
+  readonly seamBuildings?:PhysicalBuilding[];
+  readonly footprintSignature?:string;
+  footprintHeight?(x:number,z:number):number;
   readonly data: { bounds: { minX: number; minZ: number; maxX: number; maxZ: number }; buildings: PhysicalBuilding[];
     roads: RegionBridge[]; paths: RegionBridge[]; surfaces: Surface[] };
   covers(x: number, z: number): boolean;
@@ -92,8 +96,12 @@ export class CityPhysicalTerrain {
           const a = ring[j], b = ring[(j + 1) % ring.length];
           if (a[0] === b[0] && a[1] === b[1]) continue;
           const low = (p: Point) => house.baseHeight > 0 ? base + house.baseHeight : elevation(p[0], p[1]) - 0.25;
-          mesh.quad(mesh.point(a[0], low(a), a[1]), mesh.point(b[0], low(b), b[1]),
-            mesh.point(b[0], top, b[1]), mesh.point(a[0], top, a[1]));
+          const edge=spacing && house.baseHeight<=0 ? foundationEdge(a,b,spacing) : [a,b];
+          for(let i=1;i<edge.length;i++){
+            const p=edge[i-1],q=edge[i];
+            mesh.quad(mesh.point(p[0],low(p),p[1]),mesh.point(q[0],low(q),q[1]),
+              mesh.point(q[0],top,q[1]),mesh.point(p[0],top,p[1]));
+          }
         }
       }
     }
@@ -164,7 +172,7 @@ export class CityPhysicalTerrain {
       water.some(surface => insideSurface(x, z, surface)));
     this.installArrays(grid.vertices, grid.indices, minX, minZ, result, origin);
     const mesh = new Mesh(minX, minZ);
-    const houses = tile.data.buildings.filter(house => {
+    const houses = tile.localBuildings ?? tile.data.buildings.filter(house => {
       const [x, z] = house.rings[0][0];
       return x >= minX && x < maxX && z >= minZ && z < maxZ;
     });
@@ -186,6 +194,13 @@ export class CityPhysicalTerrain {
     }
     this.install(mesh, result, origin);
     return result;
+  }
+
+  private seamWalls(tile:PhysicalTile,origin:Vector3){
+    const result:BodyRegion={colliders:[],triangles:0},b=tile.data.bounds;
+    const mesh=new Mesh(b.minX,b.minZ);
+    this.walls(mesh,tile.seamBuildings??[],(x,z)=>tile.footprintHeight?.(x,z)??tile.terrain(x,z),Math.min(32,tile.spacing));
+    this.install(mesh,result,origin);return result;
   }
 
   private landmarks(origin: Vector3) {
@@ -275,7 +290,10 @@ export class CityPhysicalTerrain {
     }
     if (landmarks) retain('landmarks', () => this.landmarks(origin));
     if (metro) retain('metro', () => this.metro(origin));
-    for (const tile of this.tiles.values()) retain(tile.id, () => this.tileSurface(tile, origin));
+    for (const tile of this.tiles.values()) {
+      retain(tile.id,()=>this.tileSurface(tile,origin));
+      if(tile.seamBuildings?.length)retain(tile.id+'/walls/'+tile.footprintSignature,()=>this.seamWalls(tile,origin));
+    }
     for (const [key, region] of this.active) if (!wanted.has(key)) {
       region.colliders.forEach(collider => this.physics.removeTerrain(collider));
       this.active.delete(key);

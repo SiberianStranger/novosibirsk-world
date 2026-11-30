@@ -1,5 +1,7 @@
+import Rapier from 'rapier-rigid';
+import { gunzipSync } from 'node:zlib';
 import { roadFaces } from '../../packages/world/regional-road';
-import { buildingDatum, terrainTriangles } from '../../packages/world/physical-terrain';
+import { buildingDatum, foundationEdge, terrainTriangles } from '../../packages/world/physical-terrain';
 import assert from 'node:assert/strict';
 import { open, readFile } from 'node:fs/promises';
 import { OblastStream, type OblastCatalog } from '../../packages/world/oblast-stream';
@@ -650,4 +652,254 @@ for(const site of [
     assert.ok(travelled>=65 && maxLateralM<road.width/2,JSON.stringify({site,travelled,maxLateralM}));
     t.diagnostic(JSON.stringify({street:site.name,travelled,maxLateralM}));
   } finally { physics.engine.dispose(); }
+});
+
+const cityCorridors=JSON.parse(readFileSync('tests/fixtures/regional-city-corridors.json','utf8')) as Record<string,Point[]>;
+for(const [name,points] of Object.entries(cityCorridors)) test('uninterrupted native corridor '+name,async t=>{
+  await initRigidPhysics();
+  const {region,map}=create();
+  const segments=points.slice(1).map((b,i)=>{
+    const a=points[i],length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    return {a,b,length,dx:(b[0]-a[0])/length,dz:(b[1]-a[1])/length,start:0};
+  });
+  let total=0;
+  for(const s of segments){s.start=total;total+=s.length;}
+  const point=(distance:number)=>{
+    const s=segments.find(s=>s.start+s.length>=distance)??segments.at(-1)!;
+    const d=Math.max(0,Math.min(s.length,distance-s.start));
+    return {x:s.a[0]+s.dx*d,z:s.a[1]+s.dz*d};
+  };
+  const seed={...point(3),yaw:Math.atan2(segments[0].dx,segments[0].dz),speed:0};
+  region.update(seed.x,seed.z);await region.settled();
+  const ground=createDrivingGround(map,old.runtimeRoads??[]);
+  const physics=new CityRigidPhysics(map,(x,z)=>map.legacyCovered(x,z),region,ground.surfaceAt);
+  const visited=new Set<string>();
+  let segment=0,distance=3,lastProgress=0,stalled=0,maxLateralM=0,seams=0,lastTile='';
+  let nextUpdate=0,maxSeamGrade=0;
+  try{
+    for(let frame=0;frame<total*30 && distance<total-4;frame++){
+      const car=physics.frame('corridor'),p=car?.position??seed;
+      let nearest=Infinity;
+      for(let i=Math.max(0,segment-2),end=Math.min(segments.length-1,segment+4);i<=end;i++){
+        const s=segments[i],d=Math.max(0,Math.min(s.length,(p.x-s.a[0])*s.dx+(p.z-s.a[1])*s.dz));
+        const lateral=Math.hypot(p.x-s.a[0]-s.dx*d,p.z-s.a[1]-s.dz*d);
+        if(lateral<nearest){nearest=lateral;segment=i;distance=s.start+d;}
+      }
+      maxLateralM=Math.max(maxLateralM,nearest);
+      assert.ok(nearest<5,JSON.stringify({name,distance,nearest,p,segment}));
+      if(distance>=nextUpdate){
+        region.update(p.x,p.z);await region.settled();nextUpdate=distance+24;
+      }
+      const tile=region.tileAt(p.x,p.z)!;
+      assert.ok(tile,JSON.stringify({name,distance,p}));visited.add(tile.id);
+      if(lastTile && lastTile!==tile.id){
+        seams++;
+        const profile=[-32,-16,0,16,32].map(offset=>{const q=point(distance+offset);return region.tileAt(q.x,q.z)!.terrain(q.x,q.z);});
+        for(let j=1;j<profile.length;j++) maxSeamGrade=Math.max(maxSeamGrade,Math.abs(profile[j]-profile[j-1])/16);
+      }
+      lastTile=tile.id;
+      if(distance>lastProgress+1){lastProgress=distance;stalled=0;}else stalled++;
+      assert.ok(stalled<480,JSON.stringify({name,distance,segment,p,speed:car?.speed,stalled}));
+      const target=point(distance+9),yaw=car?.yaw??seed.yaw;
+      const angle=Math.atan2(target.x-p.x,target.z-p.z)-yaw;
+      const steer=Math.max(-1,Math.min(1,1.45*Math.atan2(Math.sin(angle),Math.cos(angle))));
+      physics.begin(p);
+      physics.drive('corridor',seed,{steer,throttle:frame>30 && (car?.speed??0)<10 ? .56 : 0,brake:frame<=30?1:0});
+      physics.step(1/60);
+    }
+    assert.ok(distance>=total-4 && region.metrics.failures===0,JSON.stringify({name,distance,total}));
+    assert.ok(maxSeamGrade<.20,JSON.stringify({name,maxSeamGrade}));
+    t.diagnostic(JSON.stringify({name,total,drivenM:distance-3,maxLateralM,visited:[...visited],seams,maxSeamGrade}));
+  }finally{physics.engine.dispose();}
+});
+
+test('enumerate mapped pedestrian overpasses and large seam footprints in city corridor tiles',async t=>{
+  const {region}=create();
+  const cells=new Set<string>();
+  for(const points of Object.values(cityCorridors)) for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i],steps=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/32));
+    for(let j=0;j<=steps;j++){
+      const f=j/steps;
+      cells.add(Math.floor((a[0]+f*(b[0]-a[0]))/2048)+','+Math.floor((a[1]+f*(b[1]-a[1]))/2048));
+    }
+  }
+  const crossings=new Set<string>(), checkedFootprints=new Set<string>(),legal=new Set<string>();
+  const failures:unknown[]=[],owners=new Set<string>();
+  let pathDecks=0,minimum=Infinity,maxFloorIntrusion=0,maxFloatingFoundation=0,edgeSamples=0;
+  let worstHouse='';
+  for(const cell of cells){
+    const [ix,iz]=cell.split(',').map(Number),x=(ix+.5)*2048,z=(iz+.5)*2048;
+    await region.prepare([{x,z}]);
+    const tile=region.tileAt(x,z)!,bounds=tile.data.bounds;
+    for(const road of tile.data.roads)for(let i=1;i<road.points.length;i++){
+      const a=road.points[i-1],b=road.points[i];
+      if(road.oneway!=='-1')legal.add(a+'>'+b);
+      if(!['yes','true','1'].includes(road.oneway??''))legal.add(b+'>'+a);
+    }
+    const roads=tile.data.roads.filter(w=>!w.bridge && !w.tunnel && (w.layer??0)>=0)
+      .flatMap(w=>w.points.slice(1).map((b,i)=>({way:w,a:w.points[i],b})));
+    for(const bridge of tile.data.paths){
+      if(!bridge.bridge || bridge.tunnel || bridge.kind==='steps' || !bridge.deckHeightsM) continue;
+      pathDecks++;
+      for(let i=1;i<bridge.points.length;i++){
+        const a=bridge.points[i-1],b=bridge.points[i],dx=b[0]-a[0],dz=b[1]-a[1];
+        for(const road of roads){
+          if((road.way.layer??0)>=(bridge.layer??1)) continue;
+          const c=road.a,d=road.b;
+          if(Math.min(a[0],b[0])>Math.max(c[0],d[0]) || Math.min(c[0],d[0])>Math.max(a[0],b[0]) ||
+             Math.min(a[1],b[1])>Math.max(c[1],d[1]) || Math.min(c[1],d[1])>Math.max(a[1],b[1])) continue;
+          const ex=d[0]-c[0],ez=d[1]-c[1],det=dx*ez-dz*ex;
+          if(Math.abs(det)<.001) continue;
+          const u=((c[0]-a[0])*ez-(c[1]-a[1])*ex)/det,v=((c[0]-a[0])*dz-(c[1]-a[1])*dx)/det;
+          if(u<0 || u>1 || v<0 || v>1) continue;
+          if((u<1e-7 && i===1 || u>1-1e-7 && i===bridge.points.length-1) && (v<1e-7 || v>1-1e-7)) continue;
+          const x=a[0]+u*dx,z=a[1]+u*dz;
+          const key=bridge.id+' / '+road.way.id+'@'+x.toFixed(1)+','+z.toFixed(1);
+          if(crossings.has(key)) continue;
+          crossings.add(key);
+          const ground=tile.terrain(x,z),clearance=tile.deckAt(bridge,i,u,x,z)-ground;
+          minimum=Math.min(minimum,clearance);
+          if(clearance<4.7 || Math.abs(tile.elevation(x,z)-ground)>.05) failures.push({key,clearance,ground,selected:tile.elevation(x,z)});
+        }
+      }
+    }
+    const candidates=tile.data.buildings.map(h=>{
+      const ring=h.rings[0],xs=ring.map(p=>p[0]),zs=ring.map(p=>p[1]);
+      const box={l:Math.min(...xs),r:Math.max(...xs),t:Math.min(...zs),b:Math.max(...zs)};
+      return {h,box,size:(box.r-box.l)*(box.b-box.t)};
+    }).filter(({h,box})=>h.rings[0][0][0]>=bounds.minX && h.rings[0][0][0]<bounds.maxX &&
+      h.rings[0][0][1]>=bounds.minZ && h.rings[0][0][1]<bounds.maxZ &&
+      (box.l<bounds.minX || box.r>bounds.maxX || box.t<bounds.minZ || box.b>bounds.maxZ))
+      .sort((a,b)=>b.size-a.size).slice(0,3);
+    for(const {h,box} of candidates){
+      if(checkedFootprints.has(h.id)) continue;
+      checkedFootprints.add(h.id);owners.add(tile.id);
+      const points=[{x:box.l,z:box.t},{x:box.r,z:box.b},{x:box.l,z:box.b},{x:box.r,z:box.t}];
+      await region.prepare(points);
+      const ring=h.rings[0],base=buildingDatum(ring,(x,z)=>tile.footprintHeight(x,z),Math.min(32,tile.spacing));
+      for(let i=1;i<ring.length;i++){
+        const a=ring[i-1],b=ring[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/2));
+        const edge=foundationEdge(a,b,Math.min(32,tile.spacing));
+        const edges=edge.slice(1).map((q,k)=>{
+          const p=edge[k],d=Math.hypot(q[0]-p[0],q[1]-p[1]);
+          return {p,q,d,low:tile.footprintHeight(...p)-.3,high:tile.footprintHeight(...q)-.3};
+        }).filter(e=>e.d>1e-8);
+        for(let j=0;j<=n;j++){
+          const x=a[0]+(b[0]-a[0])*j/n,z=a[1]+(b[1]-a[1])*j/n;
+          const other=region.tileAt(x,z);
+          if(!other || other.id===tile.id) continue;
+          const wall=edges.find(e=>Math.hypot(x-e.p[0],z-e.p[1])+Math.hypot(x-e.q[0],z-e.q[1])<=e.d+1e-7);
+          if(!wall)continue;
+          const weight=Math.hypot(x-wall.p[0],z-wall.p[1])/wall.d;
+          const actual=other.terrain(x,z),floating=wall.low+(wall.high-wall.low)*weight-actual;
+          if(floating>maxFloatingFoundation){maxFloatingFoundation=floating;worstHouse=h.id;}
+          maxFloorIntrusion=Math.max(maxFloorIntrusion,actual-base);edgeSamples++;
+        }
+      }
+    }
+  }
+  for(const [name,points] of Object.entries(cityCorridors))
+    for(let i=1;i<points.length;i++)assert.ok(legal.has(points[i-1]+'>'+points[i]),name+' violates mapped direction at '+points[i]);
+  t.diagnostic(JSON.stringify({corridorTiles:cells.size,pathDecks,crossings:crossings.size,minimum,failures,
+    footprintOwners:owners.size,largeFootprints:checkedFootprints.size,edgeSamples,maxFloorIntrusion,maxFloatingFoundation,worstHouse}));
+  assert.ok(crossings.size>=6 && checkedFootprints.size>=4 && edgeSamples>50);
+  assert.deepEqual(failures,[]);
+  assert.ok(maxFloorIntrusion<.05 && maxFloatingFoundation<.05,JSON.stringify({maxFloorIntrusion,maxFloatingFoundation,worstHouse}));
+});
+
+test('conditioned urban seam grades against original DEM profiles',async t=>{
+  const {region}=create(),raw=new Map<string,Buffer>();
+  const reports:unknown[]=[];
+  let worstAddedKink=0,worstAddedGrade=0;
+  const sampleRaw=(x:number,z:number)=>{
+    const tile=region.tileAt(x,z)!,n=tile.nodes,spacing=tile.spacing;
+    let values=raw.get(tile.id);
+    if(!values){
+      const row=manifest.tiles.find(r=>r.id===tile.id)!;
+      values=gunzipSync(readFileSync('apps/web/public/world/region/'+row.terrainUrl));raw.set(tile.id,values);
+    }
+    const h=(i:number)=>values!.readUInt16LE(2*i)*.01;
+    const gx=(x-tile.data.bounds.minX)/spacing,gz=(z-tile.data.bounds.minZ)/spacing;
+    const ix=Math.min(n-2,Math.floor(gx)),iz=Math.min(n-2,Math.floor(gz)),u=gx-ix,v=gz-iz,k=iz*n+ix;
+    return u+v<=1 ? h(k)+u*(h(k+1)-h(k))+v*(h(k+n)-h(k)) :
+      h(k+n+1)+(1-u)*(h(k+n)-h(k+n+1))+(1-v)*(h(k+1)-h(k+n+1));
+  };
+  for(const [name,points] of Object.entries(cityCorridors)){
+    let total=0;
+    const lines=points.slice(1).map((b,i)=>{
+      const a=points[i],length=Math.hypot(b[0]-a[0],b[1]-a[1]),start=total;total+=length;
+      return {a,b,length,start};
+    });
+    const point=(s:number)=>{
+      const l=lines.find(l=>l.start+l.length>=s)??lines[lines.length-1],f=(s-l.start)/l.length;
+      return {x:l.a[0]+f*(l.b[0]-l.a[0]),z:l.a[1]+f*(l.b[1]-l.a[1])};
+    };
+    const stations=new Set<number>();
+    for(const l of lines) for(const axis of [0,1]){
+      const lo=Math.min(l.a[axis],l.b[axis]),hi=Math.max(l.a[axis],l.b[axis]);
+      if(hi===lo) continue;
+      for(let k=Math.ceil(lo/2048)*2048;k<=hi;k+=2048){
+        const s=l.start+l.length*(k-l.a[axis])/(l.b[axis]-l.a[axis]);
+        if(s>65 && s<total-65)stations.add(Math.round(s*100)/100);
+      }
+    }
+    for(const s of stations){
+      const near=point(s-.1),far=point(s+.1);
+      if(Math.floor(near.x/2048)===Math.floor(far.x/2048) && Math.floor(near.z/2048)===Math.floor(far.z/2048))continue;
+      const samples=[-64,-48,-32,-16,0,16,32,48,64].map(d=>point(s+d));await region.prepare(samples);
+      const rawH=samples.map(p=>sampleRaw(p.x,p.z)),actual=samples.map(p=>region.tileAt(p.x,p.z)!.terrain(p.x,p.z));
+      const stats=(h:number[])=>{
+        const grades=h.slice(1).map((v,i)=>(v-h[i])/16);
+        const grade=Math.max(...grades.map(Math.abs)),kink=Math.max(...grades.slice(1).map((v,i)=>Math.abs(v-grades[i])));
+        return {grade,kink};
+      };
+      const source=stats(rawH),game=stats(actual);
+      worstAddedKink=Math.max(worstAddedKink,game.kink-source.kink);
+      worstAddedGrade=Math.max(worstAddedGrade,game.grade-source.grade);
+      reports.push({name,s,source,game});
+    }
+  }
+  t.diagnostic(JSON.stringify({seams:reports.length,worstAddedKink,worstAddedGrade,reports}));
+  assert.ok(reports.length>=9);
+  assert.ok(worstAddedKink<.005 && worstAddedGrade<.005,JSON.stringify({worstAddedKink,worstAddedGrade}));
+});
+
+test('late adjoining terrain replaces the physical wall at the off-tile industrial block',async t=>{
+  await initRigidPhysics();
+  const {region,map}=create(),focus={x:9216,z:7168},adjacent={x:9216,z:5120};
+  await region.prepare([focus]);
+  const owner=region.tileAt(focus.x,focus.z)!,house=owner.seamBuildings.find(h=>h.id==='way/56400425')!;
+  assert.ok(house && !owner.footprintSignature);
+  const ground=createDrivingGround(map,old.runtimeRoads??[]);
+  const physics=new CityRigidPhysics(map,(x,z)=>map.legacyCovered(x,z),region,ground.surfaceAt);
+  try{
+    physics.begin(focus);physics.step(1/60);
+    await region.prepare([focus,adjacent]);
+    const ring=house.rings[0],signed=ring.slice(1).reduce((a,p,i)=>a+ring[i][0]*p[1]-p[0]*ring[i][1],0);
+    let candidate:{x:number;z:number;nx:number;nz:number;y:number;gap:number}|undefined;
+    for(let i=1;i<ring.length;i++){
+      const a=ring[i-1],b=ring[i],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
+      for(let s=1;s<length-1;s+=2){
+        const x=a[0]+s*dx/length,z=a[1]+s*dz/length,other=region.tileAt(x,z);
+        if(!other || other===owner) continue;
+        const actual=other.terrain(x,z),gap=owner.terrain(x,z)-actual;
+        if(!candidate || gap>candidate.gap)candidate={x,z,nx:Math.sign(signed)*dz/length,nz:-Math.sign(signed)*dx/length,y:actual+.8,gap};
+      }
+    }
+    assert.ok(candidate && candidate.gap>5);
+    const {x,z,nx,nz,y,gap}=candidate;
+    const wall=()=>{
+      const o=physics.report().origin;
+      const ray=new Rapier.Ray({x:x+nx-o.x,y:y-o.y,z:z+nz-o.z},{x:-nx,y:0,z:-nz});
+      return physics.engine.world.castRay(ray,1.6,true,Rapier.QueryFilterFlags.EXCLUDE_DYNAMIC)?.timeOfImpact;
+    };
+    assert.equal(wall(),undefined,'original clamped floor leaves the leg-height ray below the off-owner wall');
+    physics.begin(focus);physics.step(1/60);
+    const hit=wall();assert.ok(hit!==undefined && Math.abs(hit-1)<.03,JSON.stringify({candidate,hit}));
+    await region.prepare([focus]);
+    assert.ok(!region.resident.has('r4_2') && owner.footprintSignature.includes('r4_2'));
+    physics.begin(focus);physics.step(1/60);
+    assert.ok(Math.abs(wall()!-1)<.03,'cached ground nodes retain the wall after neighbor geometry eviction');
+    t.diagnostic(JSON.stringify({building:house.id,oldGroundOverestimateM:gap,physicalRayContactM:hit,x,z}));
+  }finally{physics.engine.dispose();}
 });
