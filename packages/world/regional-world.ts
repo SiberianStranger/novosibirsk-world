@@ -46,7 +46,7 @@ function joinCoverage(primary:RegionalData, exterior:RegionalData) {
 
 export class RegionalWorld {
   readonly resident = new Map<string,RegionalTile>();
-  readonly metrics = { peakResident:0, peakInFlight:0, fetched:0, evictions:0, failures:0, fetchedBytes:0, peakDecodedAssetBytes:0 };
+  readonly metrics = { peakResident:0, peakInFlight:0, fetched:0, evictions:0, failures:0, fetchedBytes:0, peakDecodedAssetBytes:0, lastFailure:undefined as string|undefined };
   revision=0;
   private refs=new Map<string,TileRef>();
   private jobs=new Map<string,Job>();
@@ -162,9 +162,10 @@ export class RegionalWorld {
       if (this.resident.has(id) || this.jobs.has(id) || (this.failed.get(id) ?? 0)>Date.now()) continue;
       const controller=new AbortController();
       const requestSignal=AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]);
-      const result=this.load(id,requestSignal).catch(()=>{
+      const result=this.load(id,requestSignal).catch(error=>{
         if (!controller.signal.aborted) {
           this.failed.set(id,Date.now()+2000); this.metrics.failures++;
+          this.metrics.lastFailure=id+': '+(error instanceof Error ? error.message : String(error));
           controller.abort();
         }
       }).finally(()=>{this.jobs.delete(id); this.pump();});

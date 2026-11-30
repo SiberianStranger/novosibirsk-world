@@ -35,7 +35,10 @@ export class OblastStream {
   private inflight = new Map<string,{job:Promise<Pack>;users:number;controller:AbortController}>();
   private wholePacks = new Map<string,ArrayBuffer>();
   readonly metrics = {indexesFetched:0, indexBytes:0, memberBytes:0, rangeResponses:0, fullResponses:0, peakIndexPages:0};
-  constructor(readonly catalog:OblastCatalog, private base:URL, private get:typeof fetch) {
+  private readonly get:typeof fetch;
+  constructor(readonly catalog:OblastCatalog, private base:URL, get:typeof fetch) {
+    // Web IDL fetch accepts a standalone call. Passing the stream as its receiver fails in Chromium.
+    this.get=(input,init)=>get(input,init);
     if (catalog.schemaVersion!==1 || catalog.crs!=='EPSG:32644' || catalog.tileSize!==2048 || catalog.pageSpan!==8 ||
         catalog.origin[0]!==622720 || catalog.origin[1]!==6099712) throw new Error('Invalid oblast catalog');
     for (const [px,pz,mask,hash] of catalog.pages) {

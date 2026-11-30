@@ -1,5 +1,10 @@
 import type { Point } from './area';
 
+/** The clear side of OSM footway 570435290 beside the reconstructed entrance 2 parapet. */
+export const plazaEntranceWalk:Point[]=[
+  [51.65,-146.35],[42.11,-198.94],[40.50,-208.59],[41.05,-209.86],
+];
+
 /** Numbered public street mouths. #1 has two mapped branches, #3 is a building doorway. */
 export const streetMetroMouths: {id:string;number:string;station:0|1;kind:'stair'|'building';line:Point[];width:number}[]=[
   {id:'lenin-1-bank',number:'1',station:0,kind:'stair',line:[[-58.48,-156.49],[-59.74,-164.18]],width:3.05},

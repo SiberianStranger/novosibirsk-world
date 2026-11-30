@@ -15,8 +15,8 @@ The map credit is © OpenStreetMap contributors. [Copyright information](https:/
 ## P1 route checks
 
 - Spawn is on OSM footway 570435290, about 11 m from the edge of the estimated carriageway.
-- The linked OSM footways to metro entrance 2 give an 88.83 m route.
-- The linked OSM paths towards the theatre plus a final 15.65 m open-ground connection give a 270.66 m route to the marked approach, which sits 3.5 m west of the mapped door.
+- The linked OSM footways to metro entrance 2 give a 89.06 m route along the clear side of the entrance parapet.
+- The linked OSM paths towards the theatre plus a final 15.65 m open-ground connection give a 270.89 m route to the marked approach, which sits 3.5 m west of the mapped door.
 - The memorial approach is 14.09 m from the spawn across open prototype ground.
 
 These are two-dimensional checks against building and memorial footprints and estimated road edges. The ground connections and public access remain to be verified against dated street-level evidence. The scene does not represent the interior of the theatre or metro.
@@ -25,5 +25,5 @@ The spawn heading is 107° clockwise from north. From the spawn position the the
 
 Walking check points use local `[x,z]` metres in route order.
 
-- Metro entrance 2: `[51.65,-146.35]`, `[41.05,-209.86]`, `[57.99,-204.89]`, `[51.50,-202.91]`.
-- Opera Theater (`Оперный театр`): start with the first three metro points, then `[83.05,-168.87]`, `[87.01,-152.43]`, `[96.76,-130.02]`, `[119.43,-133.67]`, `[169.15,-141.69]`, `[173.89,-142.45]`, `[183.38,-143.98]`, `[198.70,-140.78]`. The last link crosses the prototype's open ground.
+- Metro entrance 2: `[51.65,-146.35]`, `[42.11,-198.94]`, `[40.50,-208.59]`, `[41.05,-209.86]`, `[57.99,-204.89]`, `[51.50,-202.91]`.
+- Opera Theater (`Оперный театр`): follow the metro points through the fork at `[57.99,-204.89]`, then `[83.05,-168.87]`, `[87.01,-152.43]`, `[96.76,-130.02]`, `[119.43,-133.67]`, `[169.15,-141.69]`, `[173.89,-142.45]`, `[183.38,-143.98]`, `[198.70,-140.78]`. The last link crosses the prototype's open ground.

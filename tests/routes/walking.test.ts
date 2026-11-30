@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { plazaEntranceWalk } from "../../packages/world/metro-entrances";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { AnimationClip, Box3, Group, Raycaster, SkinnedMesh, Texture, Vector3 } from "three";
@@ -39,9 +40,9 @@ const opera = world.buildings.find((building) => building.id === OPERA_ID);
 assert.ok(opera, "the theatre footprint is published");
 
 // These are the waypoints recorded in data/derived/README.md.
-const metro: Point[] = [[41.05, -209.86], [57.99, -204.89], goal(world, "metro")];
+const metro: Point[] = [...plazaEntranceWalk.slice(1), [57.99, -204.89], goal(world, "metro")];
 const novat: Point[] = [
-  ...metro.slice(0, 2),
+  ...metro.slice(0, -1),
   [83.05, -168.87], [87.01, -152.43], [96.76, -130.02], [119.43, -133.67],
   [169.15, -141.69], [173.89, -142.45], [183.38, -143.98], goal(world, "novat"),
 ];
@@ -100,8 +101,8 @@ test("20 fresh spawns begin at the published point on unobstructed paving", () =
 });
 
 for (const [name, checkpoints, documentedLength] of [
-  ["metro entrance 2", metro, 88.83],
-  ["NOVAT approach", novat, 270.66],
+  ["metro entrance 2", metro, 89.06],
+  ["NOVAT approach", novat, 270.89],
   ["monument approach", [goal(world, "monument")], 14.09],
 ] as const) {
   test(`reaches ${name} at normal walking speed along the documented route`, (context) => {
@@ -286,7 +287,7 @@ test("three cold-start approaches land on the actual parked starter bonnet and i
     const directionX = start.x - destination.x, directionZ = start.z - destination.z;
     const distance = Math.hypot(directionX, directionZ);
     const point: Point = [destination.x, destination.z];
-    for (const target of [metro[0], [start.x + directionX * 1.42 / distance, start.z + directionZ * 1.42 / distance]] as Point[]) {
+    for (const target of [...plazaEntranceWalk.slice(1), [start.x + directionX * 1.42 / distance, start.z + directionZ * 1.42 / distance]] as Point[]) {
       for (let i = 0; i < 3500 && Math.hypot(actor.x - target[0], actor.z - target[1]) > 0.045; i++)
         tick({ ...motionTowards(actor, target), run: true });
       assert.ok(Math.hypot(actor.x - target[0], actor.z - target[1]) <= 0.045, "reachable on foot from spawn");

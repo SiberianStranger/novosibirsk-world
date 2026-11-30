@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { plazaEntranceWalk } from '../world/metro-entrances';
 import polygonClipping from 'polygon-clipping';
 import { mouthRings, streetMetroMouths } from '../world/metro-entrances';
 import { makeMetroMouth } from './metro-entrances';
@@ -580,7 +581,7 @@ export async function createSquare(
   const footwayPedestrian = await createPedestrian(0);
   root.add(footwayPedestrian.root);
   // A real public footway from the standing plaza to the metro entrance.
-  const entranceFootway = walkLine([[51.65, -146.35], [41.05, -209.86]]);
+  const entranceFootway = walkLine(plazaEntranceWalk);
   walkers.push({ actor: footwayPedestrian, route: entranceFootway, distance: entranceFootway.length * 0.17, dir: -1, speed: 1.12 });
   function walkerPosition(npc: (typeof walkers)[number], distance = npc.distance) {
     const { point: [x, z], yaw } = npc.route.at(distance);
