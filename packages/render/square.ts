@@ -722,7 +722,7 @@ export async function createSquare(
     if (exitingDriver?.reach && !interior && !physical?.airborne) {
       actor.root.rotation.set(0, exitingDriver.reachYaw, 0);
       grip.set(exitingDriver.x, map.elevation(exitingDriver.x, exitingDriver.z) + exitingDriver.height + 1.12, exitingDriver.z);
-      actor.reachForDoor(grip, exitingDriver.reach);
+      actor.reachForDoor(grip, exitingDriver.reach, exitingDriver.reachArm);
     }
     if (!title && !interior && !isDriving && (!physical || physical.mode === 'standing')) {
       const deck = p.vehicleRide;

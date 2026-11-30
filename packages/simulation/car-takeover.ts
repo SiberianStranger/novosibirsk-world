@@ -2,7 +2,7 @@ import type { DrivePoint, DrivePose, DrivingObstacle } from './driving';
 import { fromTrafficLocal, toTrafficLocal, type TrafficCarFrame } from './traffic-car-body';
 
 export type SteeringSide = 'left' | 'right';
-export type DriverExit = { points: [DrivePoint, DrivePoint, DrivePoint]; elapsed: number; yaw: number; reachYaw: number };
+export type DriverExit = { points: [DrivePoint, DrivePoint, DrivePoint]; elapsed: number; yaw: number; reachYaw: number; reachArm: SteeringSide };
 
 export const ambientSaveId = (index: number) => `ambient:${index}`;
 export const ambientNativeId = (index: number) => `ambient/${index}`;
@@ -54,7 +54,7 @@ export function planTrafficDriverExit(car: DrivePose, side: SteeringSide, actor:
     });
     if (clear) return { points: [seat, threshold, landing], elapsed: 0,
       yaw: Math.atan2(landing.x - threshold.x, landing.z - threshold.z),
-      reachYaw: Math.atan2(seat.x - actor.x, seat.z - actor.z) };
+      reachYaw: Math.atan2(seat.x - actor.x, seat.z - actor.z), reachArm: side === 'right' ? 'left' : 'right' };
   }
 }
 
@@ -77,6 +77,6 @@ export function presentDriverExit(exit: DriverExit) {
   return { x: from.x + dx * t, z: from.z + dz * t, yaw: Math.atan2(dx, dz),
     height: pulling ? (1 - t) * 0.31 : 0,
     speed: pulling || phase === 1 ? 0 : 1.38,
-    reach, reachYaw: exit.reachYaw, yank,
+    reach, reachYaw: exit.reachYaw, reachArm: exit.reachArm, yank,
   };
 }

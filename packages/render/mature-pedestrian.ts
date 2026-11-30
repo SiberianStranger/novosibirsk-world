@@ -56,7 +56,7 @@ let cached: ReturnType<typeof loadStreetModels> | undefined;
 export interface MaturePedestrian extends Pedestrian {
   /** Camera distance in world metres. Can be called less frequently than update(). */
   setDistance(distance: number): void;
-  reachForDoor(target?: THREE.Vector3, weight?: number): void;
+  reachForDoor(target?: THREE.Vector3, weight?: number, side?: 'left' | 'right'): void;
   fitSoles(ground: (x: number, z: number) => number, support: number): void;
   update(dt: number, speed: number, jumpElapsed?: number, yaw?: number): void;
 }
@@ -80,18 +80,21 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
   const contact = createPedestrianFallPose(root, model, true);
   let fall: PedestrianFall | undefined;
   let level = 0;
-  const shoulder = model.getObjectByName('R_Upperarm');
-  const elbow = model.getObjectByName('R_Forearm');
-  const hand = model.getObjectByName('R_Hand');
+  const arm = (side: 'L' | 'R') => ({
+    shoulder: model.getObjectByName(side + '_Upperarm'),
+    elbow: model.getObjectByName(side + '_Forearm'),
+    hand: model.getObjectByName(side + '_Hand'),
+  });
+  const arms = { left: arm('L'), right: arm('R') };
   const original = [new THREE.Quaternion(), new THREE.Quaternion()];
   const pivot = new THREE.Vector3(), from = new THREE.Vector3(), to = new THREE.Vector3();
-  const rotation = new THREE.Quaternion(), parent = new THREE.Quaternion();
-  let reaching = false;
+  const rotation = new THREE.Quaternion(), parent = new THREE.Quaternion(), identity = new THREE.Quaternion();
+  let reaching: { shoulder: THREE.Object3D; elbow: THREE.Object3D } | undefined;
   function resetReach() {
-    if (!reaching || !shoulder || !elbow) return;
-    shoulder.quaternion.copy(original[0]);
-    elbow.quaternion.copy(original[1]);
-    reaching = false;
+    if (!reaching) return;
+    reaching.shoulder.quaternion.copy(original[0]);
+    reaching.elbow.quaternion.copy(original[1]);
+    reaching = undefined;
   }
   function aim(joint: THREE.Object3D, tip: THREE.Object3D, target: THREE.Vector3, gain: number) {
     joint.getWorldPosition(pivot);
@@ -101,7 +104,7 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
     if (from.lengthSq() < 0.5 || to.lengthSq() < 0.5 || !joint.parent) return;
     joint.parent.getWorldQuaternion(parent).invert();
     rotation.setFromUnitVectors(from.applyQuaternion(parent), to.applyQuaternion(parent));
-    rotation.slerp(new THREE.Quaternion(), 1 - gain);
+    rotation.slerp(identity, 1 - gain);
     joint.quaternion.premultiply(rotation);
     joint.updateMatrixWorld(true);
   }
@@ -113,12 +116,13 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
       fall = next;
       if (fall) contact.apply(fall);
     },
-    reachForDoor(target, weight = 0) {
+    reachForDoor(target, weight = 0, side = 'right') {
       resetReach();
+      const { shoulder, elbow, hand } = arms[side];
       if (!target || !shoulder || !elbow || !hand || weight <= 0) return;
       original[0].copy(shoulder.quaternion);
       original[1].copy(elbow.quaternion);
-      reaching = true;
+      reaching = { shoulder, elbow };
       aim(shoulder, hand, target, weight * 0.86);
       aim(elbow, hand, target, weight * 0.68);
     },

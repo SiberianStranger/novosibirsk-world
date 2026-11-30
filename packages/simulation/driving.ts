@@ -560,7 +560,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         const lookahead = Math.min(56, forward ** 2 / (2 * 3.25) + headway + 4);
         const approaches = path.crossings.filter((crossing) => {
           const gap = stopLine(crossing) - distance;
-          return gap >= 0 && gap <= lookahead;
+          return gap >= (physics ? -0.45 : 0) && gap <= lookahead;
         });
         const exitReach = approaches.reduce((reach, crossing) => Math.max(reach,
           crossing.clear === undefined ? 0 : crossing.clear - distance + 4.5), 0);
@@ -649,15 +649,20 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         const merge = path.merge;
         if (merge && distance <= merge.stop && mergeOwners.get(merge.id) !== index)
           stop = Math.min(stop, merge.stop - distance);
-        let target = Math.min(car.cruise, following, pedestrianTarget, Math.sqrt(2 * 3.25 * stop));
+        const stoppingDistance = physics ? Math.max(0, stop - 1.6) : stop;
+        const stopDeceleration = physics ? 2.05 : 3.25;
+        let target = Math.min(car.cruise, following, pedestrianTarget, Math.sqrt(2 * stopDeceleration * stoppingDistance));
         if (path.speedLimitAt) for (const ahead of speedLookahead) {
           const cap = path.speedLimitAt(distance + ahead);
           target = Math.min(target, Math.sqrt(cap ** 2 + 2 * braking * ahead));
         }
         if (physics) {
           const goal = path.at(Math.min(path.length, distance + 5 + forward * 0.55));
-          const live = physics.guide(id, { ...car, sideways: car.sideX * Math.cos(car.yaw) - car.sideZ * Math.sin(car.yaw) },
-            { ...goal, speed: Math.min(target, Math.sqrt(5 * (path.length - distance))) });
+          const registration = { ...car, sideways: car.sideX * Math.cos(car.yaw) - car.sideZ * Math.sin(car.yaw) };
+          // Approach the line under braking and keep the brakes applied at rest.
+          const holding = stop <= 1.6 && (physics.near(car) || physics.frame(id));
+          const live = holding ? physics.drive(id, registration, { throttle: 0, steer: 0, brake: 1 })
+            : physics.guide(id, registration, { ...goal, speed: Math.min(target, Math.sqrt(5 * (path.length - distance))) });
           if (live) {
             footprints[index] = vehicleFootprint(car).map(disc => ({ ...disc, trafficIndex: index }));
             return;
