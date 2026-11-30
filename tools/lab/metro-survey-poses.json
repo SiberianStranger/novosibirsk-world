@@ -75,9 +75,36 @@
       "pitch": -10,
       "hfov": 77
     },
-    { "id":"train-front-and-stripe", "metro":"lenin", "metroDoors":"closed", "x":2.9, "z":15.85, "height":1.62, "heading":138, "pitch":1.5, "hfov":79 },
-    { "id":"lenin-wall-letters", "metro":"lenin", "x":-3.4, "z":35, "height":1.63, "heading":270, "pitch":6, "hfov":86 },
-    { "id":"krasny-entry-6", "x":-146.2, "z":-1252.35, "height":1.68, "heading":340, "pitch":4, "hfov":81 },
+    {
+      "id": "train-front-and-stripe",
+      "metro": "lenin",
+      "metroDoors": "closed",
+      "x": 2.9,
+      "z": 15.85,
+      "height": 1.62,
+      "heading": 138,
+      "pitch": 1.5,
+      "hfov": 79
+    },
+    {
+      "id": "lenin-wall-letters",
+      "metro": "lenin",
+      "x": -3.4,
+      "z": 35,
+      "height": 1.63,
+      "heading": 270,
+      "pitch": 6,
+      "hfov": 86
+    },
+    {
+      "id": "krasny-entry-6",
+      "x": -146.2,
+      "z": -1252.35,
+      "height": 1.68,
+      "heading": 340,
+      "pitch": 4,
+      "hfov": 81
+    },
     {
       "id": "lenin-entrance-2",
       "x": 56.3,
@@ -95,6 +122,26 @@
       "heading": 280,
       "pitch": 0,
       "hfov": 77
+    },
+    {
+      "id": "lenin-departure-tunnel",
+      "metro": "lenin",
+      "x": -4.5,
+      "z": 29,
+      "height": 1.66,
+      "heading": -7,
+      "pitch": 0,
+      "hfov": 56
+    },
+    {
+      "id": "lenin-south-tunnel",
+      "metro": "lenin",
+      "x": -4.5,
+      "z": 95,
+      "height": 1.66,
+      "heading": 187,
+      "pitch": 0,
+      "hfov": 56
     }
   ]
 }
