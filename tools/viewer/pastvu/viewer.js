@@ -37,6 +37,23 @@ let loadingPage = false;
 let detailRequest = 0;
 let activeCid = null;
 let polling = false;
+let mode = "cards";
+let focusPoint = null;
+let mapFailed = false;
+
+const mapView = new PastVuMap({
+  canvas: byId("map-canvas"), scope: byId("map-scope"), message: byId("map-message"),
+  tiles: byId("map-tiles"), fit: byId("map-fit"), request: getJson, onCard: openDetail,
+  onData(data) {
+    renderCounts(data);
+    mapFailed = false;
+    connection(true);
+  },
+  onError() {
+    mapFailed = true;
+    connection(false);
+  },
+});
 
 function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
@@ -87,6 +104,13 @@ function cardNode(card) {
   return node;
 }
 
+function renderCounts(data) {
+  setText(byId("saved"), number.format(data.saved));
+  setText(byId("annotated"), number.format(data.annotated));
+  setText(byId("results"), "Найдено " + number.format(data.total));
+  revision = data.revision;
+}
+
 function render(data, keepScroll) {
   const incoming = new Set(data.cards.map((card) => card.cid));
   let anchor;
@@ -111,13 +135,10 @@ function render(data, keepScroll) {
     const node = cardNode(card);
     if (grid.children[index] !== node) grid.insertBefore(node, grid.children[index] || null);
   });
-  setText(byId("saved"), number.format(data.saved));
-  setText(byId("annotated"), number.format(data.annotated));
-  setText(byId("results"), "Найдено " + number.format(data.total));
+  renderCounts(data);
   byId("empty").hidden = data.total !== 0;
   pages = data.pages;
   page = data.page;
-  revision = data.revision;
   byId("pages").hidden = pages <= 1;
   byId("previous").disabled = page <= 1;
   byId("next").disabled = page >= pages;
@@ -170,9 +191,38 @@ function search() {
   byId("active-filters").hidden = count === 0;
   setText(byId("active-filters"), String(count));
   byId("reset").hidden = entries.length === 0;
-  loadPage(1);
+  if (mode === "map") {
+    page = 1;
+    mapView.setFilters(filters);
+  } else {
+    loadPage(1);
+  }
 }
 
+function switchView(next, point = null) {
+  if (next === mode && !point) return;
+  mode = next;
+  const mapActive = mode === "map";
+  byId("show-map").setAttribute("aria-pressed", mapActive);
+  byId("show-cards").setAttribute("aria-pressed", !mapActive);
+  byId("map-panel").hidden = !mapActive;
+  grid.hidden = mapActive;
+  byId("sort").hidden = mapActive;
+  byId("empty").hidden = true;
+  byId("pages").hidden = true;
+  window.scrollTo(0, 0);
+  if (mapActive) {
+    activeRequest++;
+    loadingPage = false;
+    mapView.show(filters, point);
+  } else {
+    mapView.hide();
+    loadPage(page);
+  }
+}
+
+byId("show-map").addEventListener("click", () => switchView("map"));
+byId("show-cards").addEventListener("click", () => switchView("cards"));
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   search();
@@ -227,6 +277,8 @@ function renderDetail(card) {
   byId("full-image").href = card.image;
   byId("original").href = card.original;
   const hasCoordinates = Number.isFinite(card.lat) && Number.isFinite(card.lon);
+  focusPoint = card.mapped ? { cid: card.cid, lat: card.lat, lon: card.lon } : null;
+  byId("locate-card").hidden = !focusPoint;
   details(byId("metadata"), [
     ["Годы", yearLabel(card)],
     ["Тип источника", kind[card.type]],
@@ -293,7 +345,14 @@ dialog.addEventListener("click", (event) => {
 });
 dialog.addEventListener("close", () => {
   activeCid = null;
+  focusPoint = null;
   full.removeAttribute("src");
+});
+byId("locate-card").addEventListener("click", () => {
+  const point = focusPoint;
+  if (!point) return;
+  dialog.close();
+  switchView("map", point);
 });
 
 async function poll() {
@@ -301,13 +360,15 @@ async function poll() {
   polling = true;
   try {
     const status = await getJson("/api/status");
-    if (!loadingPage) {
+    if (mode === "map") {
+      if (!mapView.pending && (status.revision !== revision || mapFailed)) mapView.queueRefresh(0);
+    } else if (!loadingPage) {
       if (listNeedsRetry) await loadPage(wantedPage, wantedPage === page);
       else if (status.revision !== revision) await loadPage(page, true);
       else connection(true);
     }
-    if (dialog.open && activeCid !== null && detailRevision !== revision) {
-      await loadDetail(activeCid, revision);
+    if (dialog.open && activeCid !== null && detailRevision !== status.revision) {
+      await loadDetail(activeCid, status.revision);
     }
   } catch {
     connection(false);

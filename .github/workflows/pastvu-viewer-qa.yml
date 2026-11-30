@@ -1,7 +1,7 @@
-name: PastVu viewer Chromium proof
+name: PastVu map Chromium proof
 on:
   push:
-    branches: ['codex/pastvu-viewer-qa-*']
+    branches: ['codex/pastvu-map-qa-*']
 permissions:
   contents: read
 jobs:
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: pastvu-viewer-synthetic-chromium
-          path: local/screenshots/pastvu-viewer
+          name: pastvu-map-synthetic-chromium
+          path: local/screenshots/pastvu-map
           if-no-files-found: error
           retention-days: 3

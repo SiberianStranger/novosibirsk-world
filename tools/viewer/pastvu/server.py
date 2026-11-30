@@ -21,6 +21,8 @@ from urllib.error import URLError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import ProxyHandler, build_opener
 
+import map_data
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT / "tools/geo"))
@@ -33,6 +35,12 @@ STATIC = {
     "/": ("index.html", "text/html"),
     "/viewer.css": ("viewer.css", "text/css"),
     "/viewer.js": ("viewer.js", "text/javascript"),
+    "/map.js": ("map.js", "text/javascript"),
+    "/vendor/leaflet.js": ("vendor/leaflet.js", "text/javascript"),
+    "/vendor/leaflet.css": ("vendor/leaflet.css", "text/css"),
+    "/vendor/images/layers.png": ("vendor/images/layers.png", "image/png"),
+    "/vendor/images/layers-2x.png": ("vendor/images/layers-2x.png", "image/png"),
+    "/vendor/images/marker-icon.png": ("vendor/images/marker-icon.png", "image/png"),
 }
 IMAGE_TYPES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
                "gif": "image/gif", "webp": "image/webp"}
@@ -141,6 +149,10 @@ def setting(label: dict | None) -> str:
     return explicit if explicit in ("indoor", "outdoor") else ROOM.get(label.get("view_class"), "unknown")
 
 
+def param(query: dict[str, list[str]], name: str, default: str = "") -> str:
+    return query.get(name, [default])[0].strip()
+
+
 class Archive:
     def __init__(self, root: Path):
         self.root = root.resolve(strict=True)
@@ -160,6 +172,8 @@ class Archive:
         self.card_versions: dict[int, tuple] = {}
         self.label_files: dict[Path, LabelFile] = {}
         self.labels: dict[int, dict] = {}
+        self.outline: dict | None = None
+        self.outline_read = False
         self.revision = time.time_ns() // 1_000_000
         self.annotated = 0
         self.last_read = float("-inf")
@@ -233,52 +247,57 @@ class Archive:
             self.refresh()
             return {"revision": self.revision, "saved": len(self.cards), "annotated": self.annotated}
 
-    def list_cards(self, query: dict[str, list[str]]) -> dict:
-        def param(name: str, default: str = "") -> str:
-            return query.get(name, [default])[0].strip()
-
-        q = param("q")[:160]
-        landmark = param("landmark")
-        year_from = int(param("from", "0") or "0")
-        year_to = int(param("to", "3000") or "3000")
-        page = max(1, int(param("page", "1")))
+    def matching_cards(self, query: dict[str, list[str]]) -> list[dict]:
+        q = param(query, "q")[:160]
+        landmark = param(query, "landmark")
+        year_from = int(param(query, "from", "0") or "0")
+        year_to = int(param(query, "to", "3000") or "3000")
         if not 0 <= year_from <= year_to <= 3000 or (landmark and landmark not in ALIASES):
             raise ValueError("Invalid year range or landmark")
 
         room, state, confidence, geo, kind, view_class = (
-            param(key) for key in ("scene", "annotated", "confidence", "geo", "type", "class")
+            param(query, key) for key in ("scene", "annotated", "confidence", "geo", "type", "class")
         )
-        order = param("sort", "near")
         terms = ALIASES.get(landmark, ())
+        matched = []
+        for card in self.cards.values():
+            cid = card["cid"]
+            label = self.labels.get(cid)
+            annotation = label or {}
+            if state == "yes" and label is None or state == "no" and label is not None:
+                continue
+            if (confidence and annotation.get("confidence", "unknown") != confidence
+                    or view_class and annotation.get("view_class", "unknown") != view_class
+                    or room and setting(label) != room or kind and card["type"] != kind):
+                continue
+            geotagged = map_data.has_point(card)
+            if geo == "yes" and not geotagged or geo == "no" and geotagged:
+                continue
+            if year_from or year_to < 3000:
+                if card["year"] is None or card["year_end"] < year_from or card["year"] > year_to:
+                    continue
+            if q or terms:
+                haystack = "\n".join((card["title"], card["description"], card["address"], card["source"],
+                                      card["author"], *card["regions"], f"CID {cid}",
+                                      *(clean(annotation.get(field)) for field in
+                                        ("subjects_ru", "notes_ru", "reference_suitability"))))
+                if q and not contains_term(q, haystack) or terms and not any(
+                    contains_term(term, haystack) for term in terms
+                ):
+                    continue
+            matched.append(card)
+        return matched
+
+    def list_cards(self, query: dict[str, list[str]]) -> dict:
+        page = max(1, int(param(query, "page", "1")))
+        order = param(query, "sort", "near")
+        box = param(query, "bbox")
         with self.lock:
             stats = self.status()
-            matched = []
-            for card in self.cards.values():
-                cid = card["cid"]
-                label = self.labels.get(cid)
-                annotation = label or {}
-                if state == "yes" and label is None or state == "no" and label is not None:
-                    continue
-                if (confidence and annotation.get("confidence", "unknown") != confidence
-                        or view_class and annotation.get("view_class", "unknown") != view_class
-                        or room and setting(label) != room or kind and card["type"] != kind):
-                    continue
-                geotagged = card["lat"] is not None and card["lon"] is not None
-                if geo == "yes" and not geotagged or geo == "no" and geotagged:
-                    continue
-                if year_from or year_to < 3000:
-                    if card["year"] is None or card["year_end"] < year_from or card["year"] > year_to:
-                        continue
-                if q or terms:
-                    haystack = "\n".join((card["title"], card["description"], card["address"], card["source"],
-                                          card["author"], *card["regions"], f"CID {cid}",
-                                          *(clean(annotation.get(field)) for field in
-                                            ("subjects_ru", "notes_ru", "reference_suitability"))))
-                    if q and not contains_term(q, haystack) or terms and not any(
-                        contains_term(term, haystack) for term in terms
-                    ):
-                        continue
-                matched.append(card)
+            matched = self.matching_cards(query)
+            if box:
+                area = map_data.bounds(box)
+                matched = [card for card in matched if map_data.contains(area, card)]
             if order == "recent":
                 matched.sort(key=lambda c: (c["downloaded_at"] or "", c["cid"]), reverse=True)
             elif order == "year":
@@ -290,6 +309,24 @@ class Archive:
             start = (page - 1) * PAGE_SIZE
             cards = [self.preview(card) for card in matched[start:start + PAGE_SIZE]]
             return dict(stats, cards=cards, page=page, pages=pages, total=len(matched))
+
+    def map_cards(self, query: dict[str, list[str]]) -> dict:
+        box = map_data.bounds(param(query, "bbox"))
+        zoom = int(param(query, "zoom"))
+        focus = int(param(query, "focus")) if param(query, "focus") else None
+        if not 0 <= zoom <= map_data.MAX_ZOOM:
+            raise ValueError("Invalid map zoom")
+        with self.lock:
+            stats = self.status()
+            matched = self.matching_cards(query)
+            return dict(stats, total=len(matched), **map_data.features(matched, box, zoom, focus))
+
+    def map_outline(self) -> dict:
+        with self.lock:
+            if not self.outline_read:
+                self.outline = map_data.offline_outline(self.db)
+                self.outline_read = True
+            return {"outline": self.outline}
 
     def preview(self, card: dict) -> dict:
         label = self.labels.get(card["cid"])
@@ -306,7 +343,7 @@ class Archive:
                 return None
             label = self.labels.get(cid)
             annotation = {key: label[key] for key in VISIBLE_LABEL_FIELDS if key in label} if label else None
-            return dict(card, scene=setting(label), annotation=annotation)
+            return dict(card, scene=setting(label), annotation=annotation, mapped=map_data.has_point(card))
 
     def image(self, cid: int) -> tuple[Path, str] | None:
         with self.lock:
@@ -333,9 +370,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         self.send_header("Content-Security-Policy",
-                         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
+                         "default-src 'none'; script-src 'self'; style-src 'self'; "
+                         "img-src 'self' https://tile.openstreetmap.org; "
                          "connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
         self.end_headers()
 
@@ -371,7 +409,8 @@ class Handler(BaseHTTPRequestHandler):
             path = url.path
             if path in STATIC:
                 name, mime = STATIC[path]
-                self.file(HERE / name, mime + "; charset=utf-8")
+                kind = mime if mime.startswith("image/") else mime + "; charset=utf-8"
+                self.file(HERE / name, kind)
                 return
             if path == "/api/health":
                 self.json({"service": "novosibirskworld-pastvu", "archive": archive.identity})
@@ -381,6 +420,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/cards":
                 self.json(archive.list_cards(parse_qs(url.query, max_num_fields=20)))
+                return
+            if path == "/api/map":
+                self.json(archive.map_cards(parse_qs(url.query, max_num_fields=20)))
+                return
+            if path == "/api/map/outline":
+                self.json(archive.map_outline())
                 return
             if match := re.fullmatch(r"/(api/cards|image)/([1-9][0-9]{0,11})", path):
                 resource, cid = match[1], int(match[2])

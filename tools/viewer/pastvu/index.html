@@ -5,7 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Архив PastVu</title>
+  <link rel="stylesheet" href="/vendor/leaflet.css">
   <link rel="stylesheet" href="/viewer.css">
+  <script src="/vendor/leaflet.js" defer></script>
+  <script src="/map.js" defer></script>
   <script src="/viewer.js" defer></script>
 </head>
 <body>
@@ -109,6 +112,10 @@
       <div class="catalog-bar">
         <p id="results" aria-live="polite">Загрузка карточек…</p>
         <div class="catalog-actions">
+          <div class="view-switch" role="group" aria-label="Вид каталога">
+            <button type="button" id="show-cards" aria-pressed="true">Карточки</button>
+            <button type="button" id="show-map" aria-pressed="false">Карта</button>
+          </div>
           <button class="secondary" type="reset" id="reset" hidden>Сбросить поиск</button>
           <label for="sort" class="sr-only">Порядок карточек</label>
           <select name="sort" id="sort">
@@ -122,6 +129,18 @@
 
     <noscript><p class="empty">Для поиска по архиву включите JavaScript в браузере.</p></noscript>
     <p id="connection" role="status" hidden></p>
+    <section id="map-panel" aria-label="Карточки архива на карте" hidden>
+      <div class="map-bar">
+        <p id="map-scope">Загрузка меток…</p>
+        <div class="map-actions">
+          <label><input type="checkbox" id="map-tiles" checked> Подложка OpenStreetMap</label>
+          <button type="button" class="secondary" id="map-fit" disabled>Показать все метки</button>
+        </div>
+      </div>
+      <div id="map-canvas" role="region" aria-label="Карта координат PastVu"></div>
+      <p id="map-message" role="status"></p>
+      <p class="note map-note">Метки показывают координаты карточек PastVu. Положение камеры может отличаться.</p>
+    </section>
     <div id="cards" class="cards" aria-label="Карточки архива"></div>
     <p id="empty" class="empty" hidden>По этим условиям карточек нет.</p>
     <nav id="pages" class="pages" aria-label="Страницы каталога" hidden>
@@ -160,6 +179,7 @@
           <figcaption>
             <a id="full-image" target="_blank" rel="noopener noreferrer">Открыть изображение</a>
             <a id="original" target="_blank" rel="noopener noreferrer">Карточка на PastVu</a>
+            <button class="text-button" type="button" id="locate-card" hidden>Показать на карте</button>
           </figcaption>
         </figure>
         <div class="detail-information">

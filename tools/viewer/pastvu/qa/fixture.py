@@ -1,5 +1,6 @@
 """Create an entirely synthetic archive for the Chromium viewer check."""
 import json
+import math
 import random
 import sqlite3
 import struct
@@ -17,6 +18,35 @@ SCENES = [
     "Испытание заголовка &lt;img id=qa-injected src=x onerror=alert(1)&gt;",
     "Подъём к остановке", "Схема квартала", "Портрет в саду", "Зимнее окно",
 ]
+
+
+def write_png(name, width, height, pixels):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    rows = b"".join(b"\0" + pixels[y * width * 3:(y + 1) * width * 3] for y in range(height))
+    name.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+                     + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def map_tile(name):
+    pixels = bytearray()
+    for y in range(256):
+        for x in range(256):
+            color = (230, 229, 210)
+            if 154 < x < 229 and 31 < y < 104:
+                color = (191, 210, 177)
+            if x % 56 in range(5, 28) and y % 42 in range(3, 23):
+                color = (214, 208, 190)
+            if x % 56 < 5 or y % 42 < 4:
+                color = (251, 250, 238)
+            if abs(x - 25 - 13 * math.sin(y / 41)) < 12:
+                color = (168, 204, 218)
+            if abs((x - y) % 256 - 133) <= 4:
+                color = (244, 221, 168)
+            pixels.extend(color)
+    write_png(name, 256, 256, pixels)
 
 
 def png(name, seed):
@@ -60,13 +90,7 @@ def png(name, seed):
         i = rnd.randrange(len(pixels))
         pixels[i] = max(0, min(255, pixels[i] + rnd.randint(-9, 9)))
 
-    def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-
-    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-    rows = b"".join(b"\0" + pixels[y * width * 3:(y + 1) * width * 3] for y in range(height))
-    name.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
-                     + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    write_png(name, width, height, pixels)
 
 
 def append_label(root, cid):
@@ -84,7 +108,11 @@ def append_label(root, cid):
 
 def card(root, connection, cid, i, distance, title):
     year = 1899 if i == 0 else 1928 + i * 2
-    geo = (55.02, 82.91) if i != 26 else (None, None)
+    geo = (55.012 + (i % 6) * .004, 82.895 + (i // 6) * .011)
+    if i in (0, 1):
+        geo = (55.017, 82.917)
+    elif i == 26:
+        geo = (None, None)
     kind = 2 if i == 26 else 1
     photo = {
         "title": title, "year": year, "year2": year + 4, "dir": "ne",
@@ -105,12 +133,20 @@ def main(root, command):
         (root / "labels").mkdir()
         for seed in range(3):
             png(root / f"fixture-{seed}.png", seed)
+        map_tile(root / "tile.png")
         with sqlite3.connect(root / "manifest.sqlite") as connection:
             connection.execute(
                 "CREATE TABLE asset(cid INTEGER PRIMARY KEY, kind INTEGER, lat REAL, lon REAL,"
                 "distance_m REAL, map_json TEXT, state TEXT, raw_photo BLOB, path TEXT,"
                 "sha256 TEXT, downloaded_at TEXT)"
             )
+            connection.execute("CREATE TABLE source(key TEXT PRIMARY KEY, raw BLOB)")
+            outline = {"osm_type": "relation", "osm_id": 140294, "geojson": {
+                "type": "Polygon",
+                "coordinates": [[[82.89, 55.008], [82.961, 55.007], [82.95, 55.041],
+                                 [82.881, 55.034], [82.89, 55.008]]],
+            }}
+            connection.execute("INSERT INTO source VALUES (?,?)", ("oblast", json.dumps([outline])))
             for i, title in enumerate(SCENES):
                 card(root, connection, 700001 + i, i, 100 + i, title)
         append_label(root, 700001)
