@@ -139,6 +139,19 @@ export class RegionalTile {
         sum+=kernel[i+2]*kernel[j+2]*ground[center+j*count+i];
       this.heights[center]=Math.min(raw[center],sum/256);
     }
+    // The shared edge stays at its published value. Limit newly introduced
+    // changes of grade along the first three inward samples on either side.
+    for(let pass=0;pass<2;pass++)for(let v=1;v<count-1;v++){
+      for(const [edge,stride] of [[v*count,1],[v*count+count-1,-1],[v,count],[(count-1)*count+v,-count]]){
+        for(let j=1;j<=3;j++){
+          const i=edge+j*stride;
+          if(!builtUp[i])continue;
+          const mid=(this.heights[i-stride]+this.heights[i+stride])/2;
+          const allowance=Math.max(.16,Math.abs(raw[i]-(raw[i-stride]+raw[i+stride])/2));
+          this.heights[i]=Math.min(raw[i],clamp(this.heights[i],mid-allowance,mid+allowance));
+        }
+      }
+    }
   }
 
   private resolveOverpasses() {

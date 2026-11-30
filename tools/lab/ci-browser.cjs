@@ -808,11 +808,12 @@ async function checkRegion({ probe, begin, holdKey, pause, save, writeSave, impo
   for(const [id,x,z,yaw,tile] of [
     ['berdsk-underpass',9471.4,8216.9,.408,'r4_4'],
     ['25-let-oktyabrya',2450.02,-5279.21,-2.40,'r1_-3'],
-    ['obedineniya',2233,-7271,.04,'r1_-4']
+    ['obedineniya',2233,-7271,.04,'r1_-4'],
+    ['seam-warehouse',9464.49,6094.63,-.046,'r4_2']
   ]){
     const pose={...template,x,z,yaw,cameraYaw:yaw,velocityX:0,velocityZ:0};
     await importFile(await writeSave(id,pose));
-    await waitFor(id,async()=>{const p=await probe();return p.drawnRegionalTiles.includes(tile) && separation(p,pose)<2;},60000);
+    await waitFor(id,async()=>{const p=await probe();return p.drawnRegionalTiles.includes(tile) && (id!=='seam-warehouse' || p.drawnRegionalTiles.includes('r4_3')) && separation(p,pose)<2;},60000);
     await capture('region-'+id);
     await pause();
   }
