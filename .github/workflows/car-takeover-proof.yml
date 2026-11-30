@@ -24,6 +24,10 @@ jobs:
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [car-takeover, car-takeover-natural]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -34,13 +38,13 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run build
-      - run: node tools/lab/ci-browser.cjs docs/play car-takeover
+      - run: node tools/lab/ci-browser.cjs docs/play ${{ matrix.scenario }}
         env:
           NSK_BROWSER_CAPTURES: ${{ runner.temp }}/takeover
       - uses: actions/upload-artifact@v6
         if: '!cancelled()'
         with:
-          name: car-takeover-${{ github.sha }}
+          name: ${{ matrix.scenario }}-${{ github.sha }}
           path: ${{ runner.temp }}/takeover/*.png
           if-no-files-found: ignore
           retention-days: 1
