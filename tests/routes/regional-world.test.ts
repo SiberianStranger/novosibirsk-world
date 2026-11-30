@@ -1,3 +1,4 @@
+import Rapier from 'rapier-rigid';
 import { gunzipSync } from 'node:zlib';
 import { roadFaces } from '../../packages/world/regional-road';
 import { buildingDatum, foundationEdge, terrainTriangles } from '../../packages/world/physical-terrain';
@@ -828,4 +829,44 @@ test('conditioned urban seam grades against original DEM profiles',async t=>{
   t.diagnostic(JSON.stringify({seams:reports.length,worstAddedKink,worstAddedGrade,reports}));
   assert.ok(reports.length>=9);
   assert.ok(worstAddedKink<.005 && worstAddedGrade<.005,JSON.stringify({worstAddedKink,worstAddedGrade}));
+});
+
+test('late adjoining terrain replaces the physical wall at the off-tile industrial block',async t=>{
+  await initRigidPhysics();
+  const {region,map}=create(),focus={x:9216,z:7168},adjacent={x:9216,z:5120};
+  await region.prepare([focus]);
+  const owner=region.tileAt(focus.x,focus.z)!,house=owner.seamBuildings.find(h=>h.id==='way/56400425')!;
+  assert.ok(house && !owner.footprintSignature);
+  const ground=createDrivingGround(map,old.runtimeRoads??[]);
+  const physics=new CityRigidPhysics(map,(x,z)=>map.legacyCovered(x,z),region,ground.surfaceAt);
+  try{
+    physics.begin(focus);physics.step(1/60);
+    await region.prepare([focus,adjacent]);
+    const ring=house.rings[0],signed=ring.slice(1).reduce((a,p,i)=>a+ring[i][0]*p[1]-p[0]*ring[i][1],0);
+    let candidate:{x:number;z:number;nx:number;nz:number;y:number;gap:number}|undefined;
+    for(let i=1;i<ring.length;i++){
+      const a=ring[i-1],b=ring[i],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
+      for(let s=1;s<length-1;s+=2){
+        const x=a[0]+s*dx/length,z=a[1]+s*dz/length,other=region.tileAt(x,z);
+        if(!other || other===owner) continue;
+        const actual=other.terrain(x,z),gap=owner.terrain(x,z)-actual;
+        if(!candidate || gap>candidate.gap)candidate={x,z,nx:Math.sign(signed)*dz/length,nz:-Math.sign(signed)*dx/length,y:actual+.8,gap};
+      }
+    }
+    assert.ok(candidate && candidate.gap>5);
+    const {x,z,nx,nz,y,gap}=candidate;
+    const wall=()=>{
+      const o=physics.report().origin;
+      const ray=new Rapier.Ray({x:x+nx-o.x,y:y-o.y,z:z+nz-o.z},{x:-nx,y:0,z:-nz});
+      return physics.engine.world.castRay(ray,1.6,true,Rapier.QueryFilterFlags.EXCLUDE_DYNAMIC)?.timeOfImpact;
+    };
+    assert.equal(wall(),undefined,'original clamped floor leaves the leg-height ray below the off-owner wall');
+    physics.begin(focus);physics.step(1/60);
+    const hit=wall();assert.ok(hit!==undefined && Math.abs(hit-1)<.03,JSON.stringify({candidate,hit}));
+    await region.prepare([focus]);
+    assert.ok(!region.resident.has('r4_2') && owner.footprintSignature.includes('r4_2'));
+    physics.begin(focus);physics.step(1/60);
+    assert.ok(Math.abs(wall()!-1)<.03,'cached ground nodes retain the wall after neighbor geometry eviction');
+    t.diagnostic(JSON.stringify({building:house.id,oldGroundOverestimateM:gap,physicalRayContactM:hit,x,z}));
+  }finally{physics.engine.dispose();}
 });
