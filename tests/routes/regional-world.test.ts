@@ -677,3 +677,80 @@ for(const [name,points] of Object.entries(cityCorridors)) test('uninterrupted na
     t.diagnostic(JSON.stringify({name,total,drivenM:distance-3,maxLateralM,visited:[...visited],seams,maxSeamGrade}));
   }finally{physics.engine.dispose();}
 });
+
+test('enumerate mapped pedestrian overpasses and large seam footprints in city corridor tiles',async t=>{
+  const {region}=create();
+  const cells=new Set<string>();
+  for(const points of Object.values(cityCorridors)) for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i],steps=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/32));
+    for(let j=0;j<=steps;j++){
+      const f=j/steps;
+      cells.add(Math.floor((a[0]+f*(b[0]-a[0]))/2048)+','+Math.floor((a[1]+f*(b[1]-a[1]))/2048));
+    }
+  }
+  const crossings=new Set<string>(), checkedFootprints=new Set<string>();
+  const failures:unknown[]=[],owners=new Set<string>();
+  let pathDecks=0,minimum=Infinity,maxFloorIntrusion=0,maxFloatingFoundation=0,edgeSamples=0;
+  let worstHouse='';
+  for(const cell of cells){
+    const [ix,iz]=cell.split(',').map(Number),x=(ix+.5)*2048,z=(iz+.5)*2048;
+    await region.prepare([{x,z}]);
+    const tile=region.tileAt(x,z)!,bounds=tile.data.bounds;
+    const roads=tile.data.roads.filter(w=>!w.bridge && !w.tunnel && (w.layer??0)>=0)
+      .flatMap(w=>w.points.slice(1).map((b,i)=>({way:w,a:w.points[i],b})));
+    for(const bridge of tile.data.paths){
+      if(!bridge.bridge || bridge.tunnel || bridge.kind==='steps' || !bridge.deckHeightsM) continue;
+      pathDecks++;
+      for(let i=1;i<bridge.points.length;i++){
+        const a=bridge.points[i-1],b=bridge.points[i],dx=b[0]-a[0],dz=b[1]-a[1];
+        for(const road of roads){
+          if((road.way.layer??0)>=(bridge.layer??1)) continue;
+          const c=road.a,d=road.b;
+          if(Math.min(a[0],b[0])>Math.max(c[0],d[0]) || Math.min(c[0],d[0])>Math.max(a[0],b[0]) ||
+             Math.min(a[1],b[1])>Math.max(c[1],d[1]) || Math.min(c[1],d[1])>Math.max(a[1],b[1])) continue;
+          const ex=d[0]-c[0],ez=d[1]-c[1],det=dx*ez-dz*ex;
+          if(Math.abs(det)<.001) continue;
+          const u=((c[0]-a[0])*ez-(c[1]-a[1])*ex)/det,v=((c[0]-a[0])*dz-(c[1]-a[1])*dx)/det;
+          if(u<=.00001 || u>=.99999 || v<0 || v>1) continue;
+          const x=a[0]+u*dx,z=a[1]+u*dz;
+          const key=bridge.id+' / '+road.way.id+'@'+x.toFixed(1)+','+z.toFixed(1);
+          if(crossings.has(key)) continue;
+          crossings.add(key);
+          const ground=tile.terrain(x,z),clearance=tile.deckAt(bridge,i,u,x,z)-ground;
+          minimum=Math.min(minimum,clearance);
+          if(clearance<4.7 || Math.abs(tile.elevation(x,z)-ground)>.05) failures.push({key,clearance,ground,selected:tile.elevation(x,z)});
+        }
+      }
+    }
+    const candidates=tile.data.buildings.map(h=>{
+      const ring=h.rings[0],xs=ring.map(p=>p[0]),zs=ring.map(p=>p[1]);
+      const box={l:Math.min(...xs),r:Math.max(...xs),t:Math.min(...zs),b:Math.max(...zs)};
+      return {h,box,size:(box.r-box.l)*(box.b-box.t)};
+    }).filter(({h,box})=>h.rings[0][0][0]>=bounds.minX && h.rings[0][0][0]<bounds.maxX &&
+      h.rings[0][0][1]>=bounds.minZ && h.rings[0][0][1]<bounds.maxZ &&
+      (box.l<bounds.minX || box.r>bounds.maxX || box.t<bounds.minZ || box.b>bounds.maxZ))
+      .sort((a,b)=>b.size-a.size).slice(0,3);
+    for(const {h,box} of candidates){
+      if(checkedFootprints.has(h.id)) continue;
+      checkedFootprints.add(h.id);owners.add(tile.id);
+      const points=[{x:box.l,z:box.t},{x:box.r,z:box.b},{x:box.l,z:box.b},{x:box.r,z:box.t}];
+      await region.prepare(points);
+      const ring=h.rings[0],base=buildingDatum(ring,(x,z)=>tile.terrain(x,z),tile.spacing);
+      for(let i=1;i<ring.length;i++){
+        const a=ring[i-1],b=ring[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/2));
+        for(let j=0;j<=n;j++){
+          const x=a[0]+(b[0]-a[0])*j/n,z=a[1]+(b[1]-a[1])*j/n;
+          const other=region.tileAt(x,z);
+          if(!other || other.id===tile.id) continue;
+          const actual=other.terrain(x,z),floating=tile.terrain(x,z)-.3-actual;
+          if(floating>maxFloatingFoundation){maxFloatingFoundation=floating;worstHouse=h.id;}
+          maxFloorIntrusion=Math.max(maxFloorIntrusion,actual-base);edgeSamples++;
+        }
+      }
+    }
+  }
+  t.diagnostic(JSON.stringify({corridorTiles:cells.size,pathDecks,crossings:crossings.size,minimum,failures,
+    footprintOwners:owners.size,largeFootprints:checkedFootprints.size,edgeSamples,maxFloorIntrusion,maxFloatingFoundation,worstHouse}));
+  assert.ok(crossings.size>=6 && checkedFootprints.size>=4 && edgeSamples>50);
+  assert.deepEqual(failures,[]);
+});
