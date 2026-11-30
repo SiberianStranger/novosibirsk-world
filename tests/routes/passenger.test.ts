@@ -98,12 +98,36 @@ test('regional HUD resolves airport and Akademgorodok without claiming downtown 
   const airport = anchors.find(({ id }) => id === 'tolmachevo')!.position;
   const akadem = anchors.find(({ id }) => id === 'akademgorodok')!.position;
   assert.equal(regionalLocation(anchors, airport, 'ru'), 'Аэропорт Толмачёво');
-  assert.equal(regionalLocation(anchors, akadem, 'en'), 'Akademgorodok');
+  assert.equal(regionalLocation(anchors, akadem, 'ru'), 'Академгородок, Советский район');
+  assert.equal(regionalLocation(anchors, akadem, 'en'), 'Akademgorodok, Sovetsky District');
   assert.match(regionalLocation(anchors, [airport[0], airport[1] + 900], 'en'), /^Near /);
   assert.equal(regionalLocation(anchors, [-85000, 100000], 'ru'), 'Приобье');
   assert.equal(regionalLocation(anchors, [2700, -6400], 'ru', 'улица Богдана Хмельницкого'), 'Калининский район');
   assert.equal(regionalLocation(anchors, [2740, -6550], 'en', 'улица 25 лет Октября'), 'Kalininsky District');
   assert.equal(regionalLocation(anchors, [-85000, 100000], 'ru', 'улица Объединения'), 'Приобье');
+});
+
+test('regional HUD classifies the ten mapped districts and the detached Kalininsky polygon', () => {
+  const locations: ReadonlyArray<readonly [Point, string, string]> = [
+    [[57.27, -115.72], 'Центральный район', 'Central District'],
+    [[4713.17, -2568.81], 'Дзержинский район', 'Dzerzhinsky District'],
+    [[-1489.82, -563.37], 'Железнодорожный район', 'Zheleznodorozhny District'],
+    [[-594.02, -3582.87], 'Заельцовский район', 'Zaeltsovsky District'],
+    [[2700, -6400], 'Калининский район', 'Kalininsky District'],
+    [[-1021.17, 9388.84], 'Кировский район', 'Kirovsky District'],
+    [[-1580.88, 5284.45], 'Ленинский район', 'Leninsky District'],
+    [[1918.18, 1480.64], 'Октябрьский район', 'Oktyabrsky District'],
+    [[9419.51, 6977.48], 'Первомайский район', 'Pervomaisky District'],
+    [[5293.63, 19567.96], 'Советский район', 'Sovetsky District'],
+    [[3130.69, -16175.5], 'Калининский район', 'Kalininsky District'],
+  ];
+  for (const [position, ru, en] of locations) {
+    assert.equal(regionalLocation([], position, 'ru'), ru);
+    assert.equal(regionalLocation([], position, 'en'), en);
+  }
+  assert.equal(regionalLocation([], [4713.17, -2568.81], 'ru', 'улица Объединения'), 'Дзержинский район');
+  assert.equal(regionalLocation([], [-609, -2218], 'ru'), 'Новосибирск');
+  assert.equal(regionalLocation([], [-609.5, -2218.5], 'en'), 'Novosibirsk');
 });
 
 function walkMetro(p: ReturnType<typeof createPassenger>, x: number, z: number) {
