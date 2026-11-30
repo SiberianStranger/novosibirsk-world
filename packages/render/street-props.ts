@@ -1,3 +1,4 @@
+import type { DrivePose, DrivingFrame, TrafficSeed } from '../simulation/driving';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeCityTraffic } from '../simulation/city-traffic';
@@ -153,18 +154,24 @@ function parkedCars(world: World, isClear: ReturnType<typeof streetClearance>): 
 }
 
 export function createStreetTraffic(world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean,
-  physics?: CityRigidPhysics, isClear = streetClearance(world)) {
+  physics?: CityRigidPhysics, isClear = streetClearance(world), takeoverFixture?: DrivePose) {
   const { seeds, signals } = makeCityTraffic(world.roads, world.paths, world.playableCells);
+  if (takeoverFixture) {
+    const fixture: TrafficSeed = { path: { length: 1, at: () => takeoverFixture, crossings: [] },
+      distance: 0, cruise: 0, steeringSide: 'right' };
+    seeds.push(fixture);
+  }
   const parked = [...parkedCars(world, isClear), ...leninaStreet(world.roads).cars];
   return { seeds, signals, parked, simulation: createJunctionTraffic(seeds, parked, terrainBlocked, physics) };
 }
 
 function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof createStreetTraffic>, physics?: CityRigidPhysics, map?: StreetMap) {
   const { seeds, parked, signals: signalSites, simulation } = initial;
-
   const count = seeds.length + parked.length;
-  if (!count) return { step: simulation.step, getObstacles: simulation.obstacles, cars: simulation.states,
-    reseat: simulation.reseat, isGreen: simulation.isGreen, syncPhysical: simulation.syncPhysical };
+  const controls = { getObstacles: simulation.obstacles, cars: simulation.states,
+    claimTraffic: simulation.claim, restoreTrafficClaims: simulation.restoreClaims, isGreen: simulation.isGreen };
+  if (!count) return { ...controls, step: simulation.step, reseat: simulation.reseat,
+    syncPhysical: simulation.syncPhysical, presentAcquired: (_cars: readonly { index: number; frame: DrivingFrame }[]) => {} };
   const signals = addSignals(root, locateSignalPoles(world, signalSites, map), map);
 
   const lowerShell = sedanShell(trafficBodyShell, trafficShellHalfWidth, 0.37,
@@ -195,8 +202,8 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
   const pivot = new THREE.Vector3();
   const nominalWheels = [trafficAxles[0], trafficAxles[1]].flatMap(z => [trafficHalfTrack, -trafficHalfTrack]
     .map(x => ({ x, y: trafficWheelRadius, z, roll: 0, steering: 0 })));
-  function place(pose: Pose & { pitch?: number; roll?: number; physical?: CityRigidFrame }, i: number, active = true) {
-    frame.position.set(pose.x, trafficBodyBase, pose.z);
+  function place(pose: Pose & { pitch?: number; roll?: number; groundHeight?: number; physical?: CityRigidFrame }, i: number, active = true) {
+    frame.position.set(pose.x, pose.groundHeight ?? trafficBodyBase, pose.z);
     frame.rotation.set(0, pose.yaw, 0, 'YXZ');
     // Modest body dimension changes give hatchback, sedan and wagon proportions.
     frame.scale.set(...trafficBodyScale(i));
@@ -246,8 +253,18 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
     if (physics) sync();
   }
 
+  function presentAcquired(cars: readonly { index: number; frame: DrivingFrame }[]) {
+    if (!cars.length) return;
+    for (const { index, frame } of cars) {
+      const { telemetry } = frame;
+      place({ ...frame, pitch: telemetry.bodyPitch, roll: telemetry.bodyRoll,
+        groundHeight: telemetry.groundHeight + telemetry.bodyHeave }, index);
+    }
+    pieces.forEach(piece => { piece.instanceMatrix.needsUpdate = true; });
+  }
+
   sync();
-  return { step, getObstacles: simulation.obstacles, cars: simulation.states, reseat, isGreen: simulation.isGreen, syncPhysical };
+  return { ...controls, step, reseat, syncPhysical, presentAcquired };
 }
 
 export function locateSignalPoles(world: Pick<World, 'roads' | 'paths'>,
@@ -356,12 +373,12 @@ function addSignals(root: THREE.Group, sites: ReturnType<typeof locateSignalPole
 }
 
 export async function makeStreetProps(world: World, afterFurniture: () => Promise<void>,
-  terrainBlocked?: (x: number, z: number, radius: number) => boolean, physics?: CityRigidPhysics, map?: StreetMap) {
+  terrainBlocked?: (x: number, z: number, radius: number) => boolean, physics?: CityRigidPhysics, map?: StreetMap,
+  takeoverFixture?: DrivePose) {
   const root = new THREE.Group();
   root.name = 'Lenin Square street props';
   const isClear = streetClearance(world);
   furniture(root, isClear);
   await afterFurniture();
-  return { root, ...traffic(root, world, createStreetTraffic(world, terrainBlocked, physics, isClear), physics, map) };
-
+  return { root, ...traffic(root, world, createStreetTraffic(world, terrainBlocked, physics, isClear, takeoverFixture), physics, map) };
 }

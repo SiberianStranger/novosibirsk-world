@@ -1,6 +1,6 @@
 import { insideSurface, polyBounds, roadLookup, StreetMap, type Point, type Surface } from '../world/area';
 import type { DistrictZone, loadStreamedSquare } from '../world/streamed-square';
-import { createDriving, type DriveInput, type DrivingObstacle, type DrivingSurface } from './driving';
+import { createDriving, type DriveInput, type DrivingObstacle, type DrivingSnapshot, type DrivingSurface } from './driving';
 import { createPassenger, type PassengerNetwork } from './passenger';
 import type { BusSignal } from './bus-driving';
 import { makeScheduledBusRoutes } from './city-traffic';
@@ -12,6 +12,8 @@ import { createTrafficRiding, walkerMeetsCarBody } from './traffic-riding';
 import { advanceWalker, angle, clearFlight, RUN_SPEED, SPRINT_SPEED, SPRINT_TAPER, step, WALK_SPEED,
   walkerFeetHeight, type Motion, type Walker } from './walk';
 import type { CityRigidPhysics } from './city-rigid-physics';
+import { ambientIndex, ambientNativeId, ambientSaveId, canTakeTrafficCar, driverDoorReach,
+  driverExitDuration, planTrafficDriverExit, presentDriverExit, type DriverExit, type SteeringSide } from './car-takeover';
 
 type District = Pick<Awaited<ReturnType<typeof loadStreamedSquare>>, 'world' | 'streetMap' | 'update'>;
 type StarterCar = { id: string; position: Point; headingDeg: number };
@@ -22,6 +24,8 @@ type Traffic = {
   trafficObstacles(): readonly DrivingObstacle[];
   pedestrianObstacles?(): readonly DrivingObstacle[];
   trafficCars?(): readonly TrafficCarFrame[];
+  claimTraffic?(index: number): boolean;
+  restoreTrafficClaims?(indices: readonly number[]): void;
   reseatTraffic(obstacles: readonly DrivingObstacle[]): void;
   syncPhysicalTraffic?(): void;
 };
@@ -81,11 +85,12 @@ export function createCitySession(
   const zeroDrive = { throttle: 0, steer: 0, brake: 0 };
   const scheduledBuses = createScheduledBusTraffic(makeScheduledBusRoutes(district.world.roads, district.world.playableCells),
     (x, z, radius) => !surface.ambientDrivingOpen(x, z, radius), physics);
-  const newDriving = () => createDriving({
-    vehicle: {
+  const startPose = {
       vehicleId: starter.id, x: starter.position[0], z: starter.position[1],
       yaw: Math.PI - (starter.headingDeg * Math.PI) / 180,
-    },
+  };
+  const newDriving = (vehicle = startPose, steeringSide?: SteeringSide) => createDriving({
+    vehicle, steeringSide,
     isBlocked: (x, z, radius) => !surface.drivingOpen(x, z, radius),
     isAccessBlocked: (x, z, radius) => !surface.open(x, z, radius),
     isLoaded: (x, z) => surface.covered(x, z),
@@ -97,6 +102,24 @@ export function createCitySession(
     isLoaded: (x, z) => surface.covered(x, z),
   }, physics);
   let driving = newDriving(), passenger = newPassenger();
+  type Car = ReturnType<typeof newDriving>;
+  let parked = new Map<string, Car>();
+  let handover: DriverExit | undefined;
+  const cars = () => [driving, ...parked.values()];
+  const ownedObstacles = (except?: Car) => cars().filter(car => car !== except).flatMap(car => car.obstacles());
+  const parkedObstacles = () => [...parked.values()].flatMap(car => car.obstacles());
+  const nativeId = (id: string) => {
+    const index = ambientIndex(id);
+    return index === undefined ? starterId : ambientNativeId(index);
+  };
+  const starterVehicle = () => parked.get(starter.id) ?? driving;
+  function selectDriving(next: Car) {
+    if (driving === next) return;
+    parked.delete(next.snapshot().vehicleId);
+    parked.set(driving.snapshot().vehicleId, driving);
+    driving = next;
+  }
+  const blockAccess = (x: number, z: number, radius: number) => !surface.open(x, z, radius);
   let pedestrianImpact = 0;
   let pedestrianRecovery = 0;
   let pedestrianFall: PedestrianFall | undefined;
@@ -110,12 +133,33 @@ export function createCitySession(
     const bounds = pocket.data.bounds;
     return x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ ? pocket : surface;
   }
-  const carNear = ({ x, z }: { x: number; z: number }) => {
-    const car = driving.snapshot();
-    const dx = x - car.x, dz = z - car.z;
-    return Math.abs(dx * Math.cos(car.yaw) - dz * Math.sin(car.yaw)) <= 2.25 &&
-      Math.abs(dx * Math.sin(car.yaw) + dz * Math.cos(car.yaw)) <= 2.55;
-  };
+  function accessibleParked(actor: Walker) {
+    return cars().find(entry => {
+      const car = entry.snapshot();
+      if (car.steeringSide) return driverDoorReach(actor, car, car.steeringSide, blockAccess);
+      const dx = actor.x - car.x, dz = actor.z - car.z;
+      return Math.abs(dx * Math.cos(car.yaw) - dz * Math.sin(car.yaw)) <= 2.25 &&
+        Math.abs(dx * Math.sin(car.yaw) + dz * Math.cos(car.yaw)) <= 2.55;
+    });
+  }
+  function takeoverCandidate(actor: Walker, traffic?: Traffic) {
+    if (!traffic?.claimTraffic || surfaceAt(actor) !== surface || actor.squatting) return;
+    const other = [...ownedObstacles(), ...passenger.busObstacles(), ...scheduledBuses.obstacles(),
+      ...(traffic.pedestrianObstacles?.() ?? [])];
+    const trafficObstacles = traffic.trafficObstacles();
+    for (const [index, frame] of (traffic.trafficCars?.() ?? []).entries()) {
+      if (!frame.steeringSide || !canTakeTrafficCar(frame) || !driverDoorReach(actor, frame, frame.steeringSide, blockAccess)) continue;
+      const exit = planTrafficDriverExit(frame, frame.steeringSide, actor, blockAccess,
+        [...other, ...trafficObstacles.filter(obstacle => obstacle.trafficIndex !== index)]);
+      if (exit) return { index, frame, exit, steeringSide: frame.steeringSide };
+    }
+  }
+  function carAction(actor: Walker, traffic?: Traffic) {
+    if (handover && handover.elapsed < driverExitDuration) return 'handover' as const;
+    if (actor.vehicleRide || actor.dropping || actor.jumpElapsed > 0 || pedestrianFall || actor.squatting) return;
+    if (accessibleParked(actor)) return 'enter' as const;
+    if (takeoverCandidate(actor, traffic)) return 'takeover' as const;
+  }
   const travelPose = (actor: Walker) => {
     const ride = passenger.presentation(actor);
     if (ride.scene === 'station') {
@@ -129,10 +173,29 @@ export function createCitySession(
     return walkerFeetHeight(actor, elevation) - elevation;
   };
 
-  function prepare(save: SaveSnapshot) {
-    const nextDriving = newDriving(), nextPassenger = newPassenger();
-    if (!nextDriving.restore(save.driving ?? nextDriving.snapshot()) ||
-        !nextPassenger.restore(save.passenger ?? nextPassenger.snapshot())) return null;
+  function prepare(save: SaveSnapshot, traffic?: Traffic) {
+    const frames = traffic?.trafficCars?.();
+    const restoreCar = (snapshot?: DrivingSnapshot | null) => {
+      const id = snapshot?.vehicleId ?? starter.id;
+      const index = ambientIndex(id);
+      const source = index === undefined ? undefined : frames?.[index];
+      if (id !== starter.id && !source?.steeringSide) return;
+      const pose = snapshot ? { x: snapshot.x, z: snapshot.z, yaw: snapshot.yaw, vehicleId: id } : startPose;
+      const side = source && (snapshot?.steeringSide ?? source.steeringSide);
+      const car = newDriving(pose, side);
+      if (car.restore(snapshot ?? car.snapshot())) return car;
+    };
+    const nextDriving = restoreCar(save.driving), nextPassenger = newPassenger();
+    if (!nextDriving || !nextPassenger.restore(save.passenger ?? nextPassenger.snapshot())) return null;
+    const nextParked = new Map<string, Car>();
+    for (const snapshot of save.parkedCars ?? []) {
+      if (snapshot.occupied || snapshot.vehicleId === nextDriving.snapshot().vehicleId || nextParked.has(snapshot.vehicleId)) return null;
+      const car = restoreCar(snapshot);
+      if (!car) return null;
+      nextParked.set(snapshot.vehicleId, car);
+    }
+    if (nextDriving.snapshot().vehicleId !== starter.id && !nextParked.has(starter.id)) return null;
+    const otherCars = [...nextParked.values()].flatMap(car => car.obstacles());
     const car = nextDriving.snapshot(), ride = nextPassenger.snapshot(), bus = nextPassenger.busFrame();
     const parked = { ...nextDriving.frame(), active: true };
     const deck = save.vehicleDeck && starterDeck(parked, save.x, save.z);
@@ -157,7 +220,7 @@ export function createCitySession(
       if (!map.walkingOpen(save.x, save.z, deck ? deck.height : feet + contactSkin, 0.28 - contactSkin) ||
           (ride.zone !== 'street' && save.jumpElapsed > 0) ||
           (ride.zone === 'street' && map === surface &&
-          (!clearOfVehicles(save.x, save.z, 0.28, nextPassenger.busObstacles()) ||
+          (!clearOfVehicles(save.x, save.z, 0.28, [...otherCars, ...nextPassenger.busObstacles()]) ||
             !deck && walkerMeetsCarBody(parked, -1, save.x, save.z, feet)))) return null;
       if (ride.mode) {
         const stops = ride.mode === 'bus' ? [network.bus.stops[0]] : network.metro.stops;
@@ -166,7 +229,7 @@ export function createCitySession(
           .some(([x, z]) => Math.hypot(x - save.x, z - save.z) <= 2.701))) return null;
       }
     }
-    return { driving: nextDriving, passenger: nextPassenger, vehicleDeck: save.vehicleDeck };
+    return { driving: nextDriving, parked: nextParked, passenger: nextPassenger, vehicleDeck: save.vehicleDeck };
   }
 
   function playerObstacle(actor: Walker): DrivingObstacle {
@@ -196,7 +259,7 @@ export function createCitySession(
   }
 
   function trafficExclusions(actor: Walker): DrivingObstacle[] {
-    const car = driving.obstacles();
+    const car = ownedObstacles();
     const exclusions: DrivingObstacle[] = [...(physics ? car.map(({ body: _body, ...disc }) => disc) : car),
       ...passenger.busObstacles(), ...scheduledBuses.obstacles()];
     if (!driving.snapshot().occupied && !passenger.busFrame()?.occupied &&
@@ -208,7 +271,12 @@ export function createCitySession(
   function restore(prepared: NonNullable<ReturnType<typeof prepare>>, actor: Walker, traffic: Traffic) {
     physics?.reset();
     delete actor.rigidFeet;
-    ({ driving, passenger } = prepared);
+    ({ driving, parked, passenger } = prepared);
+    handover = undefined;
+    traffic.restoreTrafficClaims?.(cars().flatMap(car => {
+      const index = ambientIndex(car.snapshot().vehicleId);
+      return index === undefined ? [] : [index];
+    }));
     scheduledBuses.reset();
     pedestrianImpact = pedestrianRecovery = 0;
     pedestrianFall = undefined;
@@ -228,11 +296,28 @@ export function createCitySession(
     delete actor.rigidWalker;
   }
 
+  function seatPlayer(actor: Walker, car: DrivingSnapshot) {
+    removeStreetBody(actor);
+    Object.assign(actor, { x: car.x, z: car.z, yaw: car.yaw, cameraYaw: car.yaw, velocityX: 0, velocityZ: 0, squatting: false });
+    clearFlight(actor);
+  }
+
+  function advanceHandover(actor: Walker, dt: number) {
+    if (!handover) return false;
+    const entering = handover.elapsed < driverExitDuration;
+    handover.elapsed += dt;
+    if (handover.elapsed >= 4) handover = undefined;
+    if (entering && handover && handover.elapsed >= driverExitDuration &&
+        !pedestrianFall && driving.enter(actor)) seatPlayer(actor, driving.snapshot());
+    return entering;
+  }
+
   function interact(actor: Walker, traffic: Traffic) {
+    if (handover && handover.elapsed < driverExitDuration) return 'none';
     const car = driving.snapshot();
     const people = traffic.pedestrianObstacles?.() ?? [];
     if (car.occupied) {
-      const landing = driving.exit([...traffic.trafficObstacles(), ...passenger.busObstacles(), ...scheduledBuses.obstacles(), ...people]);
+      const landing = driving.exit([...parkedObstacles(), ...traffic.trafficObstacles(), ...passenger.busObstacles(), ...scheduledBuses.obstacles(), ...people]);
       if (!landing) return 'cannot-exit-car';
       Object.assign(actor, landing);
       return 'exited-car';
@@ -242,9 +327,9 @@ export function createCitySession(
       const body = physics?.pedestrianFrame();
       const airborne = body ? !body.grounded &&
         (Math.abs(body.velocity.y) > 0.85 || body.foot.y > surface.elevation(actor.x, actor.z) + 0.18) : actor.jumpElapsed > 0;
-      if (airborne || actor.vehicleRide || actor.dropping || pedestrianFall) return 'none';
+      if (airborne || actor.vehicleRide || actor.dropping || pedestrianFall || actor.squatting) return 'none';
     }
-    const ride = passenger.interact(actor, [...traffic.trafficObstacles(), ...driving.obstacles(), ...scheduledBuses.obstacles(), ...people]);
+    const ride = passenger.interact(actor, [...traffic.trafficObstacles(), ...ownedObstacles(), ...scheduledBuses.obstacles(), ...people]);
     if (ride.result === 'drive-bus') {
       removeStreetBody(actor);
       const bus = passenger.busFrame()!;
@@ -255,14 +340,28 @@ export function createCitySession(
       actor.jumpElapsed = 0;
       return ride.result;
     }
-    if (ride.result === 'none' && oldRide.zone === 'street' && driving.enter(actor)) {
-      removeStreetBody(actor);
-      actor.x = car.x;
-      actor.z = car.z;
-      actor.velocityX = actor.velocityZ = 0;
-      actor.yaw = actor.cameraYaw = car.yaw;
-      actor.jumpElapsed = 0;
-      return 'entered-car';
+    if (ride.result === 'none' && oldRide.zone === 'street') {
+      const parkedCar = accessibleParked(actor);
+      if (parkedCar?.enter(actor)) {
+        selectDriving(parkedCar);
+        seatPlayer(actor, driving.snapshot());
+        return 'entered-car';
+      }
+      const candidate = takeoverCandidate(actor, traffic);
+      if (candidate) {
+        const { index, frame, exit, steeringSide } = candidate;
+        const id = ambientSaveId(index);
+        const next = newDriving({ ...frame, vehicleId: id }, steeringSide);
+        const body = frame.physical;
+        const rigid = body && { y: body.position.y, orientation: body.rotation, velocity: body.velocity,
+          angularVelocity: body.spin, steering: body.steering };
+        if (next.restore({ vehicleId: id, x: frame.x, z: frame.z, yaw: frame.yaw, speed: 0,
+          occupied: false, ...(rigid ? { rigid } : {}) }) && traffic.claimTraffic?.(index)) {
+          selectDriving(next);
+          handover = exit;
+          return 'car-handover';
+        }
+      }
     }
     if (ride.position) {
       Object.assign(actor, ride.position);
@@ -279,6 +378,10 @@ export function createCitySession(
   }
 
   function tick(actor: Walker, motion: Motion, controls: DriveInput, dt: number, traffic: Traffic) {
+    if (advanceHandover(actor, dt)) {
+      motion = { side: 0, forward: 0, turn: motion.turn, run: false };
+      controls = { throttle: 0, brake: 1, steer: 0 };
+    }
     if (physics) return tickRigid(physics, actor, motion, controls, dt, traffic);
     pedestrianImpact = 0;
     traffic.trafficStep(dt, trafficExclusions(actor));
@@ -289,14 +392,17 @@ export function createCitySession(
     const map = surfaceAt(actor);
     const walking = !controlled.occupied && ride.zone === 'street';
     const person = walking && vehicleMeetsPlayer(actor) ? [playerObstacle(actor)] : [];
-    scheduledBuses.step(dt, [...roadVehicles, ...driving.obstacles(), ...passenger.busObstacles(), ...person, ...people],
+    scheduledBuses.step(dt, [...roadVehicles, ...ownedObstacles(), ...passenger.busObstacles(), ...person, ...people],
       actor, traffic.trafficGreen);
     const obstacles = [...roadVehicles, ...scheduledBuses.obstacles()];
-    if (!car.occupied) driving.step(dt, controls, [...obstacles, ...passenger.busObstacles(), ...person, ...people]);
+    for (const entry of cars()) {
+      if (!entry.snapshot().occupied)
+        entry.step(dt, zeroDrive, [...obstacles, ...ownedObstacles(entry), ...passenger.busObstacles(), ...person, ...people]);
+    }
     const viewSin=Math.sin(actor.cameraYaw),viewCos=Math.cos(actor.cameraYaw);
     const passengerMotion=ride.zone==='street'?motion:{...motion,
       side:viewCos*motion.side-viewSin*motion.forward,forward:viewCos*motion.forward+viewSin*motion.side};
-    passenger.step(dt, !controlled.occupied ? passengerMotion : undefined, [...obstacles, ...driving.obstacles(), ...person, ...people]);
+    passenger.step(dt, !controlled.occupied ? passengerMotion : undefined, [...obstacles, ...ownedObstacles(), ...person, ...people]);
     let speed = 0;
     if (walking) {
       const input = pedestrianRecovery > 0 || pedestrianFall ? { side: 0, forward: 0, turn: motion.turn, run: false } : motion;
@@ -306,15 +412,15 @@ export function createCitySession(
         if (pedestrianFall.age >= fallTiming(pedestrianFall.speed).end) pedestrianFall = undefined;
       }
       speed = map === surface
-        ? riding.update(actor, input, dt, traffic.trafficCars?.() ?? [], [...passenger.busObstacles(), ...obstacles], driving.frame())
+        ? riding.update(actor, input, dt, traffic.trafficCars?.() ?? [], [...passenger.busObstacles(), ...obstacles, ...parkedObstacles()], driving.frame())
         : step(actor, input, map, dt);
     } else {
       // The same game tick advances jump and recovery, without translating along the street.
       actor.velocityX = actor.velocityZ = 0;
       step(actor, { side: 0, forward: 0, turn: motion.turn, run: false }, map, dt);
       if (controlled.occupied) {
-        const moved = bus?.occupied ? passenger.driveBus(dt, controls, [...obstacles, ...driving.obstacles(), ...people])!
-          : driving.step(dt, controls, [...obstacles, ...passenger.busObstacles(), ...people]);
+        const moved = bus?.occupied ? passenger.driveBus(dt, controls, [...obstacles, ...ownedObstacles(), ...people])!
+          : driving.step(dt, controls, [...obstacles, ...parkedObstacles(), ...passenger.busObstacles(), ...people]);
         actor.x = moved.x;
         actor.z = moved.z;
         actor.yaw = moved.yaw;
@@ -338,7 +444,7 @@ export function createCitySession(
     pedestrianImpact = 0;
     world.begin(travelPose(actor));
     traffic.trafficStep(dt, trafficExclusions(actor));
-    const owned = driving.obstacles().map(({ body: _body, ...disc }) => disc);
+    const owned = ownedObstacles().map(({ body: _body, ...disc }) => disc);
     const roadVehicles = traffic.trafficObstacles(), people = traffic.pedestrianObstacles?.() ?? [];
     scheduledBuses.step(dt, [...roadVehicles, ...owned, ...passenger.busObstacles(), ...people], actor, traffic.trafficGreen);
     const obstacles = [...roadVehicles, ...scheduledBuses.obstacles()];
@@ -347,11 +453,14 @@ export function createCitySession(
       side: cos * motion.side - sin * motion.forward, forward: cos * motion.forward + sin * motion.side };
     passenger.step(dt, !controlled.occupied ? passengerMotion : undefined, [...obstacles, ...owned, ...people]);
     const input = { ...controls, steer: -controls.steer };
-    const removedParked = !car.occupied && world.hibernateParked(starterId);
-    if (!removedParked && (car.occupied || world.near(car) || world.frame(starterId))) {
-      const demand = car.occupied ? input : zeroDrive;
-      world.drive(starterId, { ...car, sideways: car.dynamics?.lateralSpeed, yawRate: car.dynamics?.yawRate },
-        demand, 'sedan', driving.driveForce(demand, dt));
+    for (const entry of cars()) {
+      const state = entry.snapshot(), id = nativeId(state.vehicleId);
+      const removed = !state.occupied && world.hibernateParked(id);
+      if (removed || !state.occupied && !world.near(state) && !world.frame(id)) continue;
+      const demand = state.occupied ? input : handover && handover.elapsed < driverExitDuration && entry === driving
+        ? { throttle: 0, brake: 1, steer: 0 } : zeroDrive;
+      world.drive(id, { ...state, sideways: state.dynamics?.lateralSpeed, yawRate: state.dynamics?.yawRate },
+        demand, 'sedan', entry.driveForce(demand, dt));
     }
     if (bus?.occupied) passenger.driveBus(dt, input, obstacles);
 
@@ -382,7 +491,7 @@ export function createCitySession(
       if (walking && street) {
         const onDeck = !!actor.vehicleRide;
         riding.update(actor, crouched ? { ...motion, side: 0, forward: 0, jump: false, sprint: false } : motion, dt,
-          traffic.trafficCars?.() ?? [], [...passenger.busObstacles(), ...obstacles], driving.frame());
+          traffic.trafficCars?.() ?? [], [...passenger.busObstacles(), ...obstacles, ...parkedObstacles()], driving.frame());
         if (onDeck && !actor.vehicleRide) {
           actor.squatting = false;
           const release = riding.released();
@@ -404,8 +513,12 @@ export function createCitySession(
     traffic.syncPhysicalTraffic?.();
     scheduledBuses.syncPhysical();
     passenger.syncPhysical();
-    const driven = world.frame(starterId);
-    if (driven) driving.observe(driven, dt);
+    let driven: ReturnType<CityRigidPhysics['frame']>;
+    for (const entry of cars()) {
+      const body = world.frame(nativeId(entry.snapshot().vehicleId));
+      if (body) entry.observe(body, dt);
+      if (entry === driving) driven = body;
+    }
     if (nativePerson) {
       const p = world.pedestrianFrame();
       if (p) {
@@ -418,7 +531,7 @@ export function createCitySession(
         const starterFrame = driving.frame();
         if (p.airborne && p.mode === 'standing' && p.velocity.y < 0.42) {
           if (!starterFrame.occupied && driven && driven.upright > 0.9 && starterDeck(starterFrame, actor.x, actor.z) &&
-              world.pedestrianSupportedBy(starterId)) riding.restoreStarter(actor, starterFrame);
+              world.pedestrianSupportedBy(nativeId(starterFrame.vehicleId))) riding.restoreStarter(actor, starterFrame);
           if (!actor.vehicleRide) {
             for (const [index, frame] of (traffic.trafficCars?.() ?? []).entries()) {
               const body = frame.physical;
@@ -452,8 +565,10 @@ export function createCitySession(
   }
 
   return {
-    network, surface, pocket, surfaceAt, carNear, prepare, restore, interact, tick, physics,
-    starterDriving: () => driving.snapshot(),
+    network, surface, pocket, surfaceAt, carAction, prepare, restore, interact, tick, physics,
+    carNear: (actor: Walker) => Boolean(accessibleParked(actor)),
+    starterDriving: () => starterVehicle().snapshot(),
+    saveCars: () => ({ driving: driving.snapshot(), parkedCars: [...parked.values()].map(car => car.snapshot()) }),
     driving: () => {
       const bus = passenger.busFrame();
       return bus?.occupied ? bus : driving.snapshot();
@@ -470,7 +585,13 @@ export function createCitySession(
       const bus = passenger.busFrame();
       const controlled = bus?.occupied ? bus : car;
       return {
-        driving: controlled, car, passenger: passenger.presentation(controlled.occupied && !bus?.occupied ? undefined : actor),
+        driving: controlled, car, starterCar: starterVehicle().frame(),
+        acquiredCars: cars().flatMap(entry => {
+          const frame = entry.frame(), index = ambientIndex(frame.vehicleId);
+          return index === undefined ? [] : [{ index, frame }];
+        }),
+        departingDriver: handover ? presentDriverExit(handover) : undefined,
+        passenger: passenger.presentation(controlled.occupied && !bus?.occupied ? undefined : actor),
         scheduledBuses: scheduledBuses.frames(),
         pedestrianFall,
         pedestrianPhysics: physics?.pedestrianFrame(),

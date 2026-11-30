@@ -18,7 +18,8 @@ import { createMaturePedestrian } from './mature-pedestrian';
 import { createChaseCamera } from './chase-camera';
 import { createDrivableCar } from './drivable-car';
 import { createPassengerScene } from './passenger-scene';
-import type { DrivingFrame, DrivingObstacle } from '../simulation/driving';
+import { driverDoorReach, planTrafficDriverExit, type presentDriverExit } from '../simulation/car-takeover';
+import { vehicleFootprint, type DrivePose, type DrivingFrame, type DrivingObstacle } from '../simulation/driving';
 import type { PassengerPresentation, PassengerNetwork } from '../simulation/passenger';
 import type { ScheduledBusFrame } from '../simulation/scheduled-buses';
 import { createPedestrianContact, type PedestrianFall } from '../simulation/pedestrian-contact';
@@ -30,6 +31,7 @@ interface CityOptions {
   district: District;
   region?: RegionalWorld;
   physics?: CityRigidPhysics;
+  takeoverFixture?: boolean;
   pocket: StreetMap;
   network: PassengerNetwork;
   signal?: AbortSignal;
@@ -39,13 +41,16 @@ interface CityOptions {
 interface Activity {
   driving: DrivingFrame; car: DrivingFrame; passenger: PassengerPresentation; pocket: boolean; grid: DistrictZone;
   scheduledBuses: readonly ScheduledBusFrame[];
+  starterCar?: DrivingFrame;
+  acquiredCars?: readonly { index: number; frame: DrivingFrame }[];
+  departingDriver?: ReturnType<typeof presentDriverExit>;
   pedestrianFall?: PedestrianFall;
   pedestrianPhysics?: ReturnType<CityRigidPhysics['pedestrianFrame']>;
 }
 
 import type { SurveyView } from '../world/survey';
 import { JUMP_DURATION, walkerFeetHeight, walkerFlightTime, type Walker } from '../simulation/walk';
-import { starterDeck, trafficDeck } from '../simulation/traffic-car-body';
+import { fromTrafficLocal, starterDeck, trafficDeck } from '../simulation/traffic-car-body';
 import { makeOpera, makeMonument } from './landmarks';
 import { makeStreetProps } from './street-props';
 import { centralAvenuePavement, hasCentralLaneMarkings, makeRoadscape } from './roadscape';
@@ -595,21 +600,36 @@ export async function createSquare(
   await assembledStep('park-planting');
   const foliage = await trees(root, world, map, loader, planting, yieldIfBusy);
   await assembledStep('trees');
+  let takeoverFixture: DrivePose | undefined;
+  if (options.takeoverFixture) {
+    const blocked = (x: number, z: number, radius: number) => !map.open(x, z, radius);
+    const candidates = [8, 12, 16, 20].flatMap(radius => Array.from({ length: 8 }, (_, index) => {
+      const radians = index * Math.PI / 4;
+      return { x: parkedX + Math.cos(radians) * radius, z: parkedZ + Math.sin(radians) * radius, yaw: 0 };
+    }));
+    takeoverFixture = candidates.find(pose => {
+      if (map.ground(pose.x, pose.z) === 'asphalt' ||
+          vehicleFootprint(pose).some(disc => !map.drivingOpen(disc.x, disc.z, disc.radius))) return false;
+      const door = fromTrafficLocal(pose, -1.65, 0.28);
+      return driverDoorReach(door, pose, 'right', blocked) &&
+        Boolean(planTrafficDriverExit(pose, 'right', door, blocked, []));
+    });
+    if (!takeoverFixture) throw new Error('Takeover browser fixture could not find accessible paving');
+  }
   const props = await makeStreetProps(world, () => assembledStep('street-furniture'),
-    (x, z, radius) => !map.ambientDrivingOpen(x, z, radius), options.physics, map);
-
+    (x, z, radius) => !map.ambientDrivingOpen(x, z, radius), options.physics, map, takeoverFixture);
   root.add(props.root);
   await assembledStep('street-traffic');
   registered = true;
   manager.itemEnd(registration);
   let modelsLoaded = 0;
-  options.onAssets?.('models', modelsLoaded, 3);
+  options.onAssets?.('models', modelsLoaded, 4);
   const model = <T,>(job: Promise<T>) => job.then((value) => {
-    options.onAssets?.('models', ++modelsLoaded, 3);
+    options.onAssets?.('models', ++modelsLoaded, 4);
     return value;
   });
-  const [actor, firPack, busDriver] = await Promise.all([
-    model(createMaturePedestrian()), model(preloadFir()), model(createPedestrian(2)), texturesReady,
+  const [actor, firPack, busDriver, carDriver] = await Promise.all([
+    model(createMaturePedestrian()), model(preloadFir()), model(createPedestrian(2)), model(createPedestrian(4)), texturesReady,
   ]);
   options.signal?.throwIfAborted();
   const transitStarted = performance.now();
@@ -617,6 +637,8 @@ export async function createSquare(
   performance.measure('nsk:assembly:passenger-geometry', { start: transitStarted, end: performance.now() });
   await yieldToBrowser();
   scene.add(transport.root);
+  root.add(carDriver.root);
+  carDriver.root.visible = false;
   for (const [x,z,height] of planting.firs) {
     // The aerial fixes the footprint more tightly than the height of a mature leader.
     const tree = makeFir(firPack, height, x > 0 ? .68 : 1);
@@ -748,8 +770,17 @@ export async function createSquare(
     if (root.visible) regional?.sync();
     pocketRoot.visible = !belowStreet && pocket;
     if(activity){
-      if (activity.car.physical) car.updateRigid(activity.car.physical);
-      else car.update(activity.car, dt);
+      const starter = activity.starterCar ?? activity.car;
+      if (starter.physical) car.updateRigid(starter.physical);
+      else car.update(starter, dt);
+      props.presentAcquired(activity.acquiredCars ?? []);
+      const driver = activity.departingDriver;
+      carDriver.root.visible = Boolean(driver && !interior && !pocket);
+      if (driver) {
+        carDriver.root.position.set(driver.x, map.elevation(driver.x, driver.z) + driver.height, driver.z);
+        carDriver.root.rotation.y = driver.yaw;
+        carDriver.update(dt, driver.speed);
+      }
       const busPose=ride?.scene==='bus'?ride.vehiclePose:null;
       transport.update(activity.passenger, dt, activity.scheduledBuses,busPose?activeMap.elevation(busPose.x,busPose.z):0);
       setDistrictDetailVisibility(detail,activity.grid,options.district.featureCells);
@@ -853,6 +884,8 @@ export async function createSquare(
     trafficGreen: props.isGreen,
     trafficObstacles:()=>props.getObstacles(),
     trafficCars: props.cars,
+    claimTraffic: props.claimTraffic,
+    restoreTrafficClaims: props.restoreTrafficClaims,
     pedestrianObstacles: () => walkerObstacles,
     reseatTraffic(obstacles: readonly DrivingObstacle[]) {
       for (const npc of pedestrians) {

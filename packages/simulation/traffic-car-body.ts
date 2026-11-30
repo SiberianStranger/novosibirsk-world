@@ -1,3 +1,4 @@
+import type { SteeringSide } from './car-takeover';
 import type { DrivePose, DrivingFrame } from './driving';
 import type { CityRigidFrame } from './city-rigid-physics';
 import type { Quaternion } from './rigid-world';
@@ -8,6 +9,7 @@ import { streetLevels } from '../world/street-levels';
 export interface TrafficCarFrame extends DrivePose {
   speed: number;
   active: boolean;
+  steeringSide?: SteeringSide;
   physical?: CityRigidFrame;
 }
 
