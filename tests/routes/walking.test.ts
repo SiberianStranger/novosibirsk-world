@@ -895,7 +895,7 @@ test("street label points stay in world space across panning and reversed way ge
   const road = { id: "straight-avenue", kind: "primary", name: "Красный проспект", width: 15,
     points: [[-300, 25], [0, 25], [300, 25]] as Point[] };
   const anchors = streetAnchors(road);
-  assert.equal(anchors.length, 6);
+  assert.equal(anchors.length, 9);
   assert.deepEqual(anchors, streetAnchors({ ...road, points: [...road.points].reverse() }));
   const seen: Point[] = [];
   const context = new Proxy({
@@ -911,6 +911,24 @@ test("street label points stay in world space across panning and reversed way ge
       assert.ok(anchors.some(({ point }) => Math.hypot(point[0] - centerX - (x - 122) / scale,
         point[1] - (y - 82) / scale) < 1e-8), "displayed text uses a fixed world anchor");
     }
+  }
+});
+
+test("a northbound avenue retains its fixed label alongside the centered minimap marker", () => {
+  const road = { id: "northbound-avenue", kind: "primary", name: "Красный проспект", width: 15,
+    points: [[0, -300], [0, 300]] as Point[] };
+  const painted: Point[] = [];
+  const context = new Proxy({
+    measureText: () => ({ width: 96 }),
+    translate: (x: number, y: number) => painted.push([x, y]),
+  }, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) });
+  for (const center of [0, 3]) {
+    painted.length = 0;
+    paintStreetLabels(context as unknown as CanvasRenderingContext2D, [road],
+      ([x, z]) => [122 + x * 1.28, 82 + (z - center) * 1.28], [122, 82], [], 244, 164, 1.28, "ru");
+    assert.equal(painted.length, 1);
+    assert.ok(Math.abs(Math.abs(painted[0][0] - 122) / 1.28 - 21) < 1e-8);
+    assert.ok(streetAnchors(road).some(({ point }) => Math.abs((painted[0][1] - 82) / 1.28 + center - point[1]) < 1e-8));
   }
 });
 

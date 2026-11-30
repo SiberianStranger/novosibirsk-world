@@ -1264,7 +1264,12 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   await importFile(await writeSave('krasny-minimap-labels', {
     ...streetCheckpoint, ...avenue, velocityX: 0, velocityZ: 0,
   }));
-  await waitFor('road title painted in the minimap', () => evaluate("window.ciMinimapNames.some(name => /^Красный (проспект|пр-т)$/.test(name))"));
+  await waitFor('road title painted in the minimap', () => evaluate("window.ciMinimapNames.some(name => /^Красный (проспект|пр-т)$/.test(name))"))
+    .catch(async error => {
+      const frame = await probe();
+      throw new Error(`${error.message}: ${JSON.stringify({ x: frame.x, z: frame.z, scale: frame.minimapAutoScale,
+        labels: await evaluate('window.ciMinimapNames') })}`, { cause: error });
+    });
   await capture('krasny-minimap-road-labels', '#map-button');
   await pause();
   const [[ax, az], [bx, bz]] = road.edges.find(({ id }) => id === '173152688/1/1').rightLanePoints;

@@ -49,7 +49,7 @@ export function streetAnchors(road: Way): readonly StreetAnchor[] {
   });
   const length = segments.reduce((sum, segment) => sum + segment.length, 0);
   if (length >= 6) {
-    const count = Math.ceil(length / 105);
+    const count = Math.ceil(length / 70);
     const interval = length / count;
     let distance = interval / 2, start = 0;
     for (const segment of segments) {
@@ -79,7 +79,7 @@ export function paintStreetLabels(context: CanvasRenderingContext2D, roads: read
   const fontSize = width >= 400 ? 12 : 13;
   context.font = `600 ${fontSize}px sans-serif`;
   const widths = new Map<string, number>();
-  const candidates: (Box & { name: string; road: Way; worldPoint: Point; textWidth: number })[] = [];
+  const candidates: (Box & { name: string; road: Way; worldPoint: Point; alternate: number; textWidth: number })[] = [];
   for (const road of roads) {
     if (!road.name) continue;
     const name = localizedStreetName(shortName(road.name), locale);
@@ -91,17 +91,23 @@ export function paintStreetLabels(context: CanvasRenderingContext2D, roads: read
       widths.set(name, textWidth);
     }
     for (const anchor of streetAnchors(road)) {
-      const point = project(anchor.point);
-      const candidate = { point, angle: anchor.angle, halfWidth: textWidth / 2 + 3,
-        halfHeight: fontSize / 2 + 1, name, road, worldPoint: anchor.point, textWidth };
-      const x = extents(candidate, 0) + 2, y = extents(candidate, Math.PI / 2) + 2;
-      if (point[0] >= x && point[0] <= width - x && point[1] >= y && point[1] <= height - y)
-        candidates.push(candidate);
+      const side = Math.max(21, road.width / 2 + 6);
+      const offsets = width < 320 ? [0, side, -side] : [0];
+      // A compact map can keep a street readable beside the centered player marker.
+      for (const [alternate, offset] of offsets.entries()) {
+        const point = project([anchor.point[0] - Math.sin(anchor.angle) * offset,
+          anchor.point[1] + Math.cos(anchor.angle) * offset]);
+        const candidate = { point, angle: anchor.angle, halfWidth: textWidth / 2 + 3,
+          halfHeight: fontSize / 2 + 1, name, road, worldPoint: anchor.point, alternate, textWidth };
+        const x = extents(candidate, 0) + 2, y = extents(candidate, Math.PI / 2) + 2;
+        if (point[0] >= x && point[0] <= width - x && point[1] >= y && point[1] <= height - y)
+          candidates.push(candidate);
+      }
     }
   }
   // Priority is independent of the camera position, including ties between fragments of a street.
   candidates.sort((a, b) => b.road.width - a.road.width || a.road.id.localeCompare(b.road.id)
-    || a.worldPoint[0] - b.worldPoint[0] || a.worldPoint[1] - b.worldPoint[1]);
+    || a.alternate - b.alternate || a.worldPoint[0] - b.worldPoint[0] || a.worldPoint[1] - b.worldPoint[1]);
   const placed = new Map<string, Point[]>();
   for (const candidate of candidates) {
     const previous = placed.get(candidate.name) ?? [];
