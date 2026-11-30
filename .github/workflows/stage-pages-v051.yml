@@ -1,0 +1,55 @@
+name: Stage the tested Siberian Kino 0.5.1 Pages payload
+on:
+  push:
+    branches: [qa/stage-pages-0.5.1]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  stage:
+    if: github.repository == 'SiberianStranger/novosibirsk-world'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      SOURCE_SHA: 44b05eee1737f66201dbaeede86f792ce97ee494
+      WEB_RUN_ID: 46486306143
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Confirm the exact source and completed game checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$WEB_RUN_ID" --jq \
+            '[.path,.head_sha,.head_repository.full_name,.conclusion] | @tsv' > "$RUNNER_TEMP/source-proof"
+          expected=$(printf '.github/workflows/game.yml\t%s\t%s\tsuccess' "$SOURCE_SHA" "$GITHUB_REPOSITORY")
+          test "$(cat "$RUNNER_TEMP/source-proof")" = "$expected"
+      - uses: actions/download-artifact@v7
+        with:
+          name: web-${{ env.SOURCE_SHA }}
+          run-id: ${{ env.WEB_RUN_ID }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/tested-source
+      - name: Stage and independently reread the exact Git content
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/tested-source"
+          GITHUB_SHA="$SOURCE_SHA" node tools/lab/ci-web-files.cjs verify "$artifact/play" "$artifact/web-manifest.json"
+          git rm -rq -- docs/play
+          cp -a "$artifact/play" docs/play
+          git add -- docs/play
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'Publish the tested Siberian Kino 0.5.1 web payload [skip ci]'
+          mkdir "$RUNNER_TEMP/replayed"
+          git archive HEAD docs/play | tar -x -C "$RUNNER_TEMP/replayed"
+          GITHUB_SHA="$SOURCE_SHA" node tools/lab/ci-web-files.cjs verify "$RUNNER_TEMP/replayed/docs/play" "$artifact/web-manifest.json"
+          git push origin HEAD:refs/heads/stage/v0.5.1-pages
+          echo "STAGED_PAGES_COMMIT=$(git rev-parse HEAD)"
+          python -c 'from pathlib import Path; files=[p for p in Path("docs/play").rglob("*") if p.is_file()]; print(f"PAGE_PAYLOAD_FILES={len(files)} PAGE_PAYLOAD_BYTES={sum(p.stat().st_size for p in files)}")'
+
