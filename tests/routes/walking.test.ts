@@ -914,21 +914,27 @@ test("street label points stay in world space across panning and reversed way ge
   }
 });
 
-test("a northbound avenue retains its fixed label alongside the centered minimap marker", () => {
+test("a northbound label keeps one world position and angle, or hides as the player crosses it", () => {
   const road = { id: "northbound-avenue", kind: "primary", name: "Красный проспект", width: 15,
     points: [[0, -300], [0, 300]] as Point[] };
   const painted: Point[] = [];
+  const angles: number[] = [];
   const context = new Proxy({
     measureText: () => ({ width: 96 }),
     translate: (x: number, y: number) => painted.push([x, y]),
+    rotate: (angle: number) => angles.push(angle),
   }, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) });
-  for (const center of [0, 3]) {
+  for (const [centerX, centerZ] of [[0, 0], [3, 3], [-21, 3], [-42, -2]]) {
     painted.length = 0;
+    angles.length = 0;
     paintStreetLabels(context as unknown as CanvasRenderingContext2D, [road],
-      ([x, z]) => [122 + x * 1.28, 82 + (z - center) * 1.28], [122, 82], [], 244, 164, 1.28, "ru");
-    assert.equal(painted.length, 1);
-    assert.ok(Math.abs(Math.abs(painted[0][0] - 122) / 1.28 - 21) < 1e-8);
-    assert.ok(streetAnchors(road).some(({ point }) => Math.abs((painted[0][1] - 82) / 1.28 + center - point[1]) < 1e-8));
+      ([x, z]) => [122 + (x - centerX) * 1.28, 82 + (z - centerZ) * 1.28], [122, 82], [], 244, 164, 1.28, "ru");
+    assert.equal(painted.length, centerX === -21 ? 0 : 1);
+    for (const [i, [x, y]] of painted.entries()) {
+      assert.ok(Math.abs((x - 122) / 1.28 + centerX + 21) < 1e-8);
+      assert.ok(Math.abs((y - 82) / 1.28 + centerZ) < 1e-8);
+      assert.equal(angles[i], Math.PI / 2);
+    }
   }
 });
 

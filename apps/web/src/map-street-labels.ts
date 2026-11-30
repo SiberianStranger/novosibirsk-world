@@ -49,6 +49,7 @@ export function streetAnchors(road: Way): readonly StreetAnchor[] {
   });
   const length = segments.reduce((sum, segment) => sum + segment.length, 0);
   if (length >= 6) {
+    const setback = Math.max(21, road.width / 2 + 6);
     const count = Math.ceil(length / 70);
     const interval = length / count;
     let distance = interval / 2, start = 0;
@@ -59,7 +60,9 @@ export function streetAnchors(road: Way): readonly StreetAnchor[] {
       if (angle < -Math.PI / 2) angle += Math.PI;
       while (span > 0 && distance < start + span && distance < length) {
         const t = (distance - start) / span;
-        anchors.push({ point: [begin[0] + dx * t, begin[1] + dz * t], angle });
+        // The lettering has one world-space position on the side of the road.
+        anchors.push({ point: [begin[0] + dx * t - Math.sin(angle) * setback,
+          begin[1] + dz * t + Math.cos(angle) * setback], angle });
         distance += interval;
       }
       start += span;
@@ -79,7 +82,7 @@ export function paintStreetLabels(context: CanvasRenderingContext2D, roads: read
   const fontSize = width >= 400 ? 12 : 13;
   context.font = `600 ${fontSize}px sans-serif`;
   const widths = new Map<string, number>();
-  const candidates: (Box & { name: string; road: Way; worldPoint: Point; alternate: number; textWidth: number })[] = [];
+  const candidates: (Box & { name: string; road: Way; worldPoint: Point; textWidth: number })[] = [];
   for (const road of roads) {
     if (!road.name) continue;
     const name = localizedStreetName(shortName(road.name), locale);
@@ -91,29 +94,25 @@ export function paintStreetLabels(context: CanvasRenderingContext2D, roads: read
       widths.set(name, textWidth);
     }
     for (const anchor of streetAnchors(road)) {
-      const side = Math.max(21, road.width / 2 + 6);
-      const offsets = width < 320 ? [0, side, -side] : [0];
-      // A compact map can keep a street readable beside the centered player marker.
-      for (const [alternate, offset] of offsets.entries()) {
-        const point = project([anchor.point[0] - Math.sin(anchor.angle) * offset,
-          anchor.point[1] + Math.cos(anchor.angle) * offset]);
-        const candidate = { point, angle: anchor.angle, halfWidth: textWidth / 2 + 3,
-          halfHeight: fontSize / 2 + 1, name, road, worldPoint: anchor.point, alternate, textWidth };
-        const x = extents(candidate, 0) + 2, y = extents(candidate, Math.PI / 2) + 2;
-        if (point[0] >= x && point[0] <= width - x && point[1] >= y && point[1] <= height - y)
-          candidates.push(candidate);
-      }
+      const point = project(anchor.point);
+      const candidate = { point, angle: anchor.angle, halfWidth: textWidth / 2 + 3,
+        halfHeight: fontSize / 2 + 1, name, road, worldPoint: anchor.point, textWidth };
+      const x = extents(candidate, 0) + 2, y = extents(candidate, Math.PI / 2) + 2;
+      if (point[0] >= x && point[0] <= width - x && point[1] >= y && point[1] <= height - y)
+        candidates.push(candidate);
     }
   }
   // Priority is independent of the camera position, including ties between fragments of a street.
   candidates.sort((a, b) => b.road.width - a.road.width || a.road.id.localeCompare(b.road.id)
-    || a.alternate - b.alternate || a.worldPoint[0] - b.worldPoint[0] || a.worldPoint[1] - b.worldPoint[1]);
-  const placed = new Map<string, Point[]>();
+    || a.worldPoint[0] - b.worldPoint[0] || a.worldPoint[1] - b.worldPoint[1]);
+  const reserved = new Map<string, Point[]>();
   for (const candidate of candidates) {
-    const previous = placed.get(candidate.name) ?? [];
+    const previous = reserved.get(candidate.name) ?? [];
     const { point, angle, name } = candidate;
-    if (previous.some(([x, y]) => Math.hypot(x - point[0], y - point[1]) < Math.max(125, scale * 100))
-      || obstacles.some((box) => overlaps(candidate, box))) continue;
+    if (previous.some(([x, y]) => Math.hypot(x - point[0], y - point[1]) < Math.max(125, scale * 100))) continue;
+    previous.push(point);
+    reserved.set(name, previous);
+    if (obstacles.some((box) => overlaps(candidate, box))) continue;
     context.save();
     context.translate(...point);
     context.rotate(angle);
@@ -125,8 +124,6 @@ export function paintStreetLabels(context: CanvasRenderingContext2D, roads: read
     context.strokeText(name, 0, 0, candidate.textWidth);
     context.fillText(name, 0, 0, candidate.textWidth);
     context.restore();
-    previous.push(point);
-    placed.set(name, previous);
     obstacles.push(candidate);
   }
 }
