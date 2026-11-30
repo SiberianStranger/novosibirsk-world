@@ -59,6 +59,6 @@ export function readRigidVehicle(value: unknown): RigidVehicleCheckpoint | undef
 
 export function rigidVehicleCheckpoint(frame: NonNullable<CityRigidFrame>): RigidVehicleCheckpoint {
   return { x: frame.position.x, z: frame.position.z, yaw: frame.yaw,
-    rigid: { y: frame.position.y, orientation: frame.rotation, velocity: frame.velocity,
-      angularVelocity: frame.spin, steering: frame.steering } };
+    rigid: { y: frame.position.y, orientation: { ...frame.rotation }, velocity: { ...frame.velocity },
+      angularVelocity: { ...frame.spin }, steering: frame.steering } };
 }

@@ -632,7 +632,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       if (busDistance === undefined || busPhase() < 0 || busPhase() >= network.bus.travelSeconds) return;
       busDistance = Math.max(busDistance, projectingDistance(busPath, busDistance, frame.position));
       const end = network.bus.travelSeconds;
-      const arrived = busLength - busDistance < 1.15 && Math.hypot(frame.velocity.x, frame.velocity.z) < 0.42;
+      const arrived = busLength - busDistance < 1.15 && busStable();
       busPhysicalElapsed = arrived ? end : Math.min(end - 0.00001, phaseAtDistance(busDistance));
       if (state.mode === 'bus' && state.zone === 'onboard') {
         state.elapsed = busPhysicalElapsed;

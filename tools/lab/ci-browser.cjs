@@ -1150,6 +1150,10 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
   await waitFor('bus exit after E', async () => {
     const state = await probe();
     return state.passenger.zone === 'street' && separation(state, { x: endX, z: endZ }) < 0.5;
+  }).catch(async error => {
+    const state = await probe();
+    const carrier = state.cityPhysics?.vehicles.find(vehicle => vehicle.id === `service/${bus.id}`);
+    throw new Error(`${error.message}: ${JSON.stringify({ x: state.x, z: state.z, passenger: state.passenger, carrier })}`, { cause: error });
   });
   console.log(`Passed P3 bus ${bus.route}, stop request, portable passenger resume and arrival exit`);
 }

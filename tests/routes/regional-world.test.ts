@@ -258,7 +258,8 @@ test('the normal city session carries a passenger on the physical route bus and 
         assert.deepEqual(city.passenger().serviceBus, ride.serviceBus);
         loaded = true;
       }
-      if (ride.zone !== 'arrived' || city.interact(actor, traffic) !== 'alight') continue;
+      if (ride.zone !== 'arrived') continue;
+      assert.equal(city.interact(actor, traffic), 'alight');
       const stop = network.bus.stops[1];
       const [endX, endZ] = stop.streetSpawn ?? stop.boarding ?? stop.position;
       assert.ok(Math.hypot(actor.x - endX, actor.z - endZ) < 0.05);
