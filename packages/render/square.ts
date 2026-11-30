@@ -1,4 +1,9 @@
 import * as T from 'three';
+import polygonClipping from 'polygon-clipping';
+import { mouthRings, streetMetroMouths } from '../world/metro-entrances';
+import { makeMetroMouth } from './metro-entrances';
+import { regionalScene } from './regional-scene';
+import type { RegionalWorld } from '../world/regional-world';
 import { loadStreamedSquare, type DistrictZone } from '../world/streamed-square';
 import { curbExtraWidth, memorialPlacement, operaApproach, operaApproachRing, operaPlacement, plazaPavingId, streetLevels } from '../world/street-levels';
 import { makeDistrictDetail, setDistrictDetailVisibility } from './district-detail';
@@ -20,6 +25,7 @@ import { createPedestrianContact, type PedestrianFall } from '../simulation/pede
 type District = Awaited<ReturnType<typeof loadStreamedSquare>>;
 interface CityOptions {
   district: District;
+  region?: RegionalWorld;
   pocket: StreetMap;
   network: PassengerNetwork;
   onAssets?: (kind: 'textures' | 'models', loaded: number, total: number) => void;
@@ -68,6 +74,7 @@ function photo(loader: T.TextureLoader, name: string, repeat = false) {
 class Batch {
   positions: number[] = [];
   uv: number[] = [];
+  cutouts: {ring:Point[];bounds:ReturnType<typeof polyBounds>}[] = [];
   constructor(public material: T.Material) {}
   tri(a: number[], b: number[], c: number[], u: number[], v: number[], w: number[]) {
     this.positions.push(...a, ...b, ...c);
@@ -93,6 +100,17 @@ class Batch {
   }
 }
 function flat(batch: Batch, rings: Point[][], y: number, scale: number) {
+  if(batch.cutouts.length){
+    const b=polyBounds(rings[0]);
+    const holes=batch.cutouts.filter(({bounds:q})=>b.minX<q.maxX&&b.maxX>q.minX&&b.minZ<q.maxZ&&b.maxZ>q.minZ);
+    if(holes.length){
+      for(const part of polygonClipping.difference(rings,...holes.map(h=>[h.ring]))) flatPiece(batch,part,y,scale);
+      return;
+    }
+  }
+  flatPiece(batch,rings,y,scale);
+}
+function flatPiece(batch: Batch, rings: Point[][], y: number, scale: number) {
   const loops = rings.map((r) =>
     r
       .filter((p, i) => i === 0 || p[0] !== r[i - 1][0] || p[1] !== r[i - 1][1])
@@ -232,20 +250,17 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
     curb = new Batch(mat(0xcfc6ad)),
     walk = new Batch(mat(0xf0ede4, paving)),
     paint = new Batch(mat(0xd8d4c0));
-  const b = world.bounds;
-  flat(
-    core,
-    [
-      [
-        [b.minX - 1800, b.minZ - 1800],
-        [b.minX - 1800, b.maxZ + 1800],
-        [b.maxX + 1800, b.maxZ + 1800],
-        [b.maxX + 1800, b.minZ - 1800],
-      ],
-    ],
-    streetLevels.base,
-    3.1,
-  );
+  const cellGrid = world.playableCells;
+  const mouths=streetMetroMouths.filter(site=>{const [x,z]=site.line[0],b=world.bounds;return x>=b.minX&&x<=b.maxX&&z>=b.minZ&&z<=b.maxZ;});
+  const cutouts=mouths.flatMap(site=>mouthRings(site).map(ring=>({ring,bounds:polyBounds(ring)})));
+  for(const bucket of [core,garden,woodland,yard,river,parked,street,curb,walk,paint])bucket.cutouts=cutouts;
+  for(const mouth of mouths)group.add(makeMetroMouth(mouth));
+  const baseRects = cellGrid ? cellGrid.ids.map(id => {
+    const [ix,iz] = id.slice(1).split('_').map(Number), size=cellGrid.size;
+    return {minX:ix*size,minZ:iz*size,maxX:(ix+1)*size,maxZ:(iz+1)*size};
+  }) : [world.bounds];
+  for (const b of baseRects) flat(core, [[[b.minX,b.minZ],[b.minX,b.maxZ],[b.maxX,b.maxZ],[b.maxX,b.minZ]]],
+    streetLevels.base, 3.1);
   const sorted = [...world.surfaces].sort(
     (a, b) =>
       ['water', 'park', 'wood', 'grass', 'parking', 'paving', 'memorial'].indexOf(a.kind) -
@@ -457,6 +472,8 @@ export async function createSquare(
   sun.shadow.normalBias = 0.08;
   const root = new T.Group();
   scene.add(root);
+  const regional = options.region && regionalScene(options.region, facade(731, "#bdb09c"));
+  if (regional) root.add(regional.root);
   addGround(root, world, loader);
   root.add(makeRoadscape(world));
   const detail = makeDistrictDetail(world, loader);
@@ -628,21 +645,24 @@ export async function createSquare(
     }
     const ride = activity?.passenger;
     const interior = !!ride && ride.scene !== 'street';
+    const belowStreet=ride?.scene==='station'||ride?.scene==='metro';
     const pocket = !!activity?.pocket;
     const isDriving = !!activity?.driving.occupied;
     const activeMap = pocket ? options.pocket : map;
-    root.visible = !interior && !pocket;
-    pocketRoot.visible = !interior && pocket;
+    root.visible = !belowStreet && !pocket;
+    if (root.visible) regional?.sync();
+    pocketRoot.visible = !belowStreet && pocket;
     if(activity){
       car.update(activity.car, dt);
-      transport.update(activity.passenger, dt, activity.scheduledBuses);
+      const busPose=ride?.scene==='bus'?ride.vehiclePose:null;
+      transport.update(activity.passenger, dt, activity.scheduledBuses,busPose?activeMap.elevation(busPose.x,busPose.z):0);
       setDistrictDetailVisibility(detail,activity.grid,options.district.featureCells);
     } else {
       transport.root.visible=false;
     }
     if(ride)transport.root.visible=true;
-    scene.background = interior ? underground : sky;
-    scene.fog = interior || survey?.span ? null : outdoorFog;
+    scene.background = belowStreet ? underground : sky;
+    scene.fog = belowStreet || survey?.span ? null : outdoorFog;
     actor.root.visible = !title && !isDriving;
     blob.visible = !title && !isDriving && !interior && !p.vehicleRide;
     const elevation = activeMap.elevation(p.x, p.z);
@@ -673,16 +693,23 @@ export async function createSquare(
       const { x: vx, z: vz } = npc.contact.velocity;
       npc.actor.update(dt, Math.hypot(vx, vz));
     }
-    const passengerView=interior && ride ? transport.getView(ride) : null;
+    const passengerView=interior && ride ? transport.getView(ride,p) : null;
     if (survey) {
       chase.reset();
       const heading = T.MathUtils.degToRad(survey.heading),
         pitch = T.MathUtils.degToRad(survey.pitch);
-      camera.position.set(survey.x, survey.height, survey.z);
+      let originY=0;
+      if(survey.metro){
+        root.visible=false;pocketRoot.visible=false;actor.root.visible=false;blob.visible=false;
+        scene.background=underground;scene.fog=null;
+        originY=transport.surveyMetro(survey.metro==='lenin'?0:1,survey.metroDoors!=='closed');
+      }
+      camera.position.set(survey.x, originY+survey.height, survey.z);
       camera.rotation.set(pitch, -heading, 0, 'YXZ');
     } else if (passengerView) {
       chase.reset();
       actor.root.position.copy(passengerView.actor);actor.root.rotation.set(0,passengerView.yaw,0);
+      actor.root.visible=passengerView.distance>.63;
       camera.position.copy(passengerView.position);camera.lookAt(passengerView.target);
     } else if (title) {
       chase.reset();
@@ -704,6 +731,7 @@ export async function createSquare(
     );
     foliage.forEach((fn) => fn(survey ? -T.MathUtils.degToRad(survey.heading) : yaw));
     actor.setDistance(camera.position.distanceTo(actor.root.position));
+    regional?.drawn.clear();
     if (survey?.span && surveyOrtho) {
       surveyOrtho.left=-survey.span/2;surveyOrtho.right=survey.span/2;
       surveyOrtho.top=survey.span/(2*camera.aspect);surveyOrtho.bottom=-surveyOrtho.top;
@@ -728,7 +756,7 @@ export async function createSquare(
       }
       props.reseat([...obstacles, ...walkerObstacles]);
     },
-    stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
+    stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, drawnRegionalTiles: [...(regional?.drawn ?? [])] }),
     camera,
   };
 }

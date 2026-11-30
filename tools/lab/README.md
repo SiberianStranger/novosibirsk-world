@@ -34,6 +34,7 @@ The batch tool reuses a single headless browser context and WebGL scene. It stor
 node tools/lab/survey-capture.cjs --base http://localhost:5173/ --x 202.2 --z -140.78 --height 1.75 --heading 0 --pitch 0 --hfov 94 --sweep 90 --id opera-exit --out local/screenshots/opera-turn
 node tools/lab/survey-capture.cjs --site docs/play --plan tools/lab/park-survey-poses.json --out local/screenshots/park-survey
 node tools/lab/survey-capture.cjs --dry-run --plan tools/lab/park-survey-poses.json
+node tools/lab/survey-capture.cjs --site docs/play --plan tools/lab/metro-survey-poses.json --out local/screenshots/metro
 ```
 
 Use the current development server or a build of the current source to inspect unreleased changes. The [preset plan](park-survey-poses.json) covers the northern canopy, opera roof, a fitted 2011 oblique view, 360° turns at the theatre entrance and behind the museum, and the entire garden. A 90° step gives four views; a 45° step gives eight. For geographical coordinates and a true-north bearing, [panorama-camera.py](panorama-camera.py) converts to the project grid using pyproj.

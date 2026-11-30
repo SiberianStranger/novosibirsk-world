@@ -4,7 +4,7 @@ const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {parseArgs} = require('node:util');
 const opts = Object.fromEntries(['base','site','out','plan','id','x','z','height','heading','pitch','hfov',
-  'span','width','pixels-high','sweep','reference'].map(k=>[k,{type:'string'}]));
+  'span','width','pixels-high','sweep','reference','metro','metroDoors'].map(k=>[k,{type:'string'}]));
 opts['dry-run']={type:'boolean'};
 const argv=process.argv.slice(2);
 for(let i=0;i+1<argv.length;i++){
@@ -30,7 +30,9 @@ const views=plan.poses.flatMap((p,i)=>{
   const step=Number(p.sweep || 360);
   if(!(step>=10&&step<=360&&360%step===0))throw Error('Sweep must divide 360 degrees and be at least 10 degrees');
   return Array.from({length:360/step},(_,n)=>{
-    const heading=((pose.heading+n*step)%360+360)%360,view={...pose,heading};
+    if(p.metro!==undefined&&!['lenin','krasny'].includes(p.metro))throw Error('Unknown metro station');
+    if(p.metroDoors!==undefined&&(!p.metro||!['open','closed'].includes(p.metroDoors)))throw Error('Invalid survey doors');
+    const heading=((pose.heading+n*step)%360+360)%360,view={...pose,heading,...(p.metro?{metro:p.metro}:{}),...(p.metroDoors?{metroDoors:p.metroDoors}:{})};
     const url=new URL(base);for(const [k,v] of Object.entries({survey:1,...view}))url.searchParams.set(k,String(v));
     return {viewport,id:step===360?id:id+'-'+String(heading).padStart(3,'0'),pose:view,url:url.href,
       markers:p.markers||[],reference:n===0?p.reference:undefined,crop:p.crop};

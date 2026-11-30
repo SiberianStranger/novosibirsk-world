@@ -1,4 +1,5 @@
 import './style.css';
+import { loadRegionalWorld, type RegionalWorld } from '../../../packages/world/regional-world';
 import { StreetLabel, leninSquare } from './driving-street';
 import { readSurvey } from '../../../packages/world/survey';
 import { StreetMap, WORLD_RELEASE, goal, type Square, type Point } from '../../../packages/world/area';
@@ -19,6 +20,8 @@ import { StreetAudio } from '../../../packages/simulation/street-audio';
 import { createSquare } from '../../../packages/render/square';
 import { paintMap, paintInteriorMap, prepareAtlas, places, names, type MapMarker } from './atlas';
 import { strings } from './strings';
+import { journeyHud, metroEntrances } from './journey-hud';
+import { regionalLocation } from './region-location';
 import { allowLoadingPaint, createLoadingMonitor, type LoadCounts, type LoadStage } from './loading';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -60,6 +63,7 @@ const t = () => strings[locale],
   audio = new StreetAudio(renderAudioUi),
   keys = new Set<string>();
 let city: ReturnType<typeof createCitySession>, actor: Walker, view: Awaited<ReturnType<typeof createSquare>> | undefined;
+let region: RegionalWorld;
 let labRestoredDriving: SaveSnapshot['driving'];
 let districtDestinations: DistrictDestination[] = [];
 let cached: SaveSnapshot | null = null,
@@ -96,6 +100,7 @@ let atlasZoom = 1,
   minimapZoom = 1;
 let atlasMarkers: MapMarker[] = [];
 let displayedLocation = '',
+  displayedRegion = '',
   locationUntil = 0,
   atlasStopsKey = '',
   unlockingMap = false;
@@ -188,7 +193,6 @@ function renderUi() {
   show('legal', phase !== 'walk' && !overlay);
   label('credits-button', l.credits);
   label('credits-heading', l.creditTitle);
-  label('district', l.area);
   label('atlas-title', l.place);
   label('map-caption', l.map + '  M');
   label('apply', offerTemporary ? l.temporary : l.apply);
@@ -265,8 +269,11 @@ function renderAtlasStops(markers: MapMarker[]) {
   atlasStopsKey = key;
   $('stops').replaceChildren();
   const routes: Readonly<Partial<Record<string, string>>> = l.atlasRoutes;
+  let metroGroup = false;
   for (const [i, marker] of markers.entries()) {
-    const route = routes[marker.id];
+    const isPortal = marker.id.startsWith('metro-');
+    const route = isPortal && !metroGroup ? l.metroInterior : routes[marker.id];
+    metroGroup ||= isPortal;
     if (route) {
       const group = document.createElement('strong');
       group.className = 'atlas-route';
@@ -312,16 +319,20 @@ function renderAudioUi() {
 function mapMarkers(): MapMarker[] {
   if (!actor || !city || city.passenger().zone !== 'street') return [];
   const l = t(), { network } = city;
+  const entrances = metroEntrances(network, locale);
+  if (!network.metro.stops[1].portals?.length)
+    entrances.push({ id: 'krasnyi', label: l.krasnyiExit, point: network.metro.stops[1].position });
   if (city.surfaceAt(actor) === city.pocket)
-    return [{ id: 'krasnyi', label: l.krasnyiExit, point: network.metro.stops[1].position }];
+    return entrances.filter(({ point }) => city.surfaceAt({ x: point[0], z: point[1] }) === city.pocket);
   const car = city.driving();
   return [
-    ...places.map((id) => ({ id, label: names[locale][id], point: goal(city.surface.data, id) })),
+    ...places.filter((id) => id !== 'metro' || !network.metro.stops[0].portals?.length)
+      .map((id) => ({ id, label: names[locale][id], point: goal(city.surface.data, id) })),
     { id: 'car', label: l.car, point: [car.x, car.z] },
     { id: 'bus', label: l.busStop, point: network.bus.stops[0].boarding ?? network.bus.stops[0].position },
     { id: 'bus-destination', label: l.transitStops['Кинотеатр Маяковского'],
       point: network.bus.stops[1].boarding ?? network.bus.stops[1].position },
-    { id: 'krasnyi', label: l.krasnyiExit, point: network.metro.stops[1].position },
+    ...entrances,
     ...districtDestinations.map((place) => ({ id: place.id, label: place[locale], point: place.position })),
   ];
 }
@@ -333,7 +344,7 @@ function drawMap(activity: CityActivity, markers: readonly MapMarker[]) {
   if (activity.passenger.scene !== 'street') paintInteriorMap(element, activity.passenger, zoom);
   else {
     const pose = activity.passenger.vehiclePose ?? actor;
-    paintMap(element, city.surfaceAt(pose).data, pose, wide, selected, zoom, markers);
+    paintMap(element, activity.pocket ? city.pocket.data : region.localMap(pose.x,pose.z), pose, wide, selected, zoom, markers, locale);
   }
 }
 function refreshMap(paint = true) {
@@ -377,12 +388,17 @@ function refreshMovement() {
   label('brake', l.brake);
   show('walk-controls', !driving.occupied && passenger.scene === 'street');
   const locationKey = passenger.scene === 'street'
-    ? streetLabel.update(city.surfaceAt(actor).data, actor.x, actor.z, performance.now()) : '';
+    ? streetLabel.update(activity.pocket ? city.pocket.data : region.localMap(actor.x,actor.z), actor.x, actor.z, performance.now()) : '';
   if (passenger.scene !== 'street') streetLabel.reset();
+  const pose = passenger.vehiclePose ?? actor;
+  const districtName = regionalLocation(region.manifest.anchors, [pose.x, pose.z], locale);
   const location = activity.pocket || (passenger.scene === 'station' && passenger.state.station === 1) ? l.krasnyi
-    : passenger.scene === 'station' || locationKey === leninSquare ? l.location : locationKey;
-  if (phase === 'walk' && displayedLocation !== location) {
+    : passenger.scene === 'station' || locationKey === leninSquare ? l.location : locationKey || districtName;
+  label('district', districtName);
+  show('district', districtName !== location);
+  if (phase === 'walk' && (displayedLocation !== location || displayedRegion !== districtName)) {
     displayedLocation = location;
+    displayedRegion = districtName;
     locationUntil = performance.now() + 2800;
     label('location-name', location);
     show('location-title', !!location);
@@ -408,22 +424,17 @@ function refreshMovement() {
   label('interact-hint', action && !coarse && passenger.action !== 'wait' ? 'E  ' + action : waiting);
   show('interact', !!action && passenger.action !== 'wait');
   label('interact', action);
-  const ride = passenger.scene === 'bus' || passenger.scene === 'metro';
-  const trip = passenger.state.mode ? city.network[passenger.state.mode] : null;
-  const stop = passenger.state.station === 0 && trip && ride ? trip.stops[1].label : passenger.stop;
-  const stationLabel = l.transitStops[stop as keyof typeof l.transitStops] ?? stop;
-  const guidance = passenger.action !== 'none' ? ''
-    : passenger.scene === 'station'
-      ? passenger.state.station === 1 ? l.exitAhead
-        : passenger.state.zone === 'passage' ? l.platformAhead : l.boardingAhead
-      : ride && passenger.doorsOpen ? l.moveToDoor : '';
-  const transit = passenger.scene !== 'street'
-    ? [passenger.route, stationLabel, ride ? passenger.doorsOpen ? l.doorsOpen : l.doorsClosed : '',
-      passenger.state.stopRequested ? l.stopRequested : '', guidance].filter(Boolean).join(' · ')
-    : '';
+  const journey = !driving.occupied && journeyHud(passenger, city.network, locale, [actor.x, actor.z]);
+  show('journey', Boolean(journey));
+  if (journey) {
+    label('journey-route', journey.route);
+    label('journey-stops', journey.stops);
+    label('journey-status', journey.status);
+    label('journey-direction', journey.direction);
+  }
   const display = driving.occupied
     ? (coarse ? l.car : l.driveGuide) + (passenger.action === 'exit-bus' ? (locale === 'ru' ? '   Z/X — поворотники' : '   Z/X — indicators') : '')
-    : transit;
+    : '';
   show('mobility-status', !!display);
   label('mobility-status', display);
 }
@@ -522,6 +533,11 @@ function closeOverlay() {
   redraw = true;
   if (phase === 'walk') canvas.focus({ preventScroll: true });
 }
+async function prepareSave(s: SaveSnapshot) {
+  const vehicles = [s.driving, s.passenger?.bus].filter((v): v is NonNullable<typeof v> => v != null);
+  await region.prepare([s, ...vehicles]);
+  return city.prepare(s);
+}
 function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.prepare>>) {
   actor = {
     x: s.x,
@@ -545,6 +561,8 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
     view.resetCamera();
     if (labEnabled) labRestoredDriving = city.driving();
   }
+  region.update(actor.x, actor.z);
+  region.releasePins();
   cached = s;
   groundAt = -1;
   lastSpeed = Math.hypot(s.velocityX, s.velocityZ);
@@ -552,13 +570,14 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
   displayedLocation = '';
   streetLabel.reset();
 }
-$('start').onclick = () => {
+$('start').onclick = async () => {
   if (phase === 'error') {
     location.reload();
     return;
   }
   if (phase === 'title' && cached) {
-    const prepared = city.prepare(cached);
+    const prepared = await prepareSave(cached).catch(() => null);
+    if (!prepared) { status(t().unsafe); return; }
     if (prepared) restore(cached, prepared);
   }
   walk(true);
@@ -667,7 +686,10 @@ file.onchange = async () => {
   if (!picked) return;
   try {
     const s = await readSaveFile(picked, WORLD_RELEASE);
-    if (!city.prepare(s)) {
+    const prepared = await prepareSave(s);
+    if (file.files?.[0] !== picked) return;
+    if (!prepared) {
+      region.releasePins();
       status(t().unsafe);
       return;
     }
@@ -676,24 +698,21 @@ file.onchange = async () => {
     status();
     renderUi();
   } catch {
-    status(t().bad);
+    if (file.files?.[0] === picked) {
+      region.releasePins();
+      status(t().bad);
+    }
   }
 };
 $('cancel').onclick = () => {
   pending = null;
+  region.releasePins();
   status();
   renderUi();
 };
 $('apply').onclick = async () => {
   const s = pending;
   if (!s || importing) return;
-  const prepared = city.prepare(s);
-  if (!prepared) {
-    pending = null;
-    renderUi();
-    status(t().unsafe);
-    return;
-  }
   const btn = $<HTMLButtonElement>('apply');
   const cancel = $<HTMLButtonElement>('cancel');
   importing = true;
@@ -701,6 +720,14 @@ $('apply').onclick = async () => {
   cancel.disabled = true;
   if (enabled) audio.activate();
   try {
+    const prepared = await prepareSave(s).catch(() => null);
+    if (!prepared) {
+      pending = null;
+      region.releasePins();
+      renderUi();
+      status(t().unsafe);
+      return;
+    }
     if (!offerTemporary) await queueSave(s);
     temporary = offerTemporary;
     offerTemporary = false;
@@ -880,6 +907,7 @@ function frame(time: number) {
   const playing = phase === 'walk';
   let speed = lastSpeed;
   if (playing) {
+    region.update(actor.x, actor.z);
     let vehicleImpact = 0;
     accumulator += dt;
     while (accumulator >= tickLength) {
@@ -1014,13 +1042,15 @@ async function boot() {
     monitor.update('assemble');
     await allowLoadingPaint();
     const pocket = new StreetMap(pocketData);
+    region = await monitor.wait(loadRegionalWorld(worldUrl('region/manifest.json'), district.streetMap, monitor.signal));
+    district.streetMap.regional = region;
     city = createCitySession(district, pocket, network, starter, roads.edges);
     districtDestinations = district.manifest.destinations ?? [];
     actor = spawnWalker(district.streetMap);
     const survey = readSurvey(new URLSearchParams(location.search), district.world.bounds);
     const slotTask = survey ? Promise.resolve(null) :
-      loadSlot(WORLD_RELEASE, (save) => Boolean(city.prepare(save))).catch(() => null);
-    const scene = await monitor.wait(createSquare(canvas, district.streetMap, survey, { district, pocket, network,
+      loadSlot(WORLD_RELEASE, async (save) => Boolean(await prepareSave(save))).catch(() => null);
+    const scene = await monitor.wait(createSquare(canvas, district.streetMap, survey, { district, pocket, network, region,
       onAssets: (kind, loaded, total) => monitor.update('assets', kind, loaded, total),
     }));
     if (!survey) monitor.update('savedSlot');
@@ -1064,6 +1094,7 @@ async function boot() {
         value: () => {
           const walkingGround = city.surfaceAt(actor).elevation(actor.x, actor.z);
           return {
+            regional: { ...region.metrics, oblast: region.oblast?.metrics, resident: [...region.resident.keys()] },
             phase, overlay, locale, ...actor, ...view?.stats(), selected,
             jumpHeight: jumpHeight(actor), walkingGround, walkingFeet: walkerFeetHeight(actor, walkingGround),
             speed: lastSpeed, atlasZoom, minimapZoom, mapTransparency,

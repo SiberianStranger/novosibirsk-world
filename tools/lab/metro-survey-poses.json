@@ -1,0 +1,100 @@
+{
+  "width": 960,
+  "height": 600,
+  "poses": [
+    {
+      "id": "lenin-platform-turn",
+      "metro": "lenin",
+      "x": -0.7,
+      "z": 35,
+      "height": 1.68,
+      "heading": 180,
+      "pitch": 4,
+      "hfov": 95,
+      "sweep": 90
+    },
+    {
+      "id": "lenin-wide-vault",
+      "metro": "lenin",
+      "x": -3.95,
+      "z": 24,
+      "height": 1.7,
+      "heading": 174,
+      "pitch": 7,
+      "hfov": 94
+    },
+    {
+      "id": "lenin-mural",
+      "metro": "lenin",
+      "x": 0,
+      "z": 31,
+      "height": 1.67,
+      "heading": 0,
+      "pitch": 9,
+      "hfov": 70
+    },
+    {
+      "id": "train-door",
+      "metro": "lenin",
+      "x": 3.95,
+      "z": 25.82,
+      "height": 1.6,
+      "heading": 90,
+      "pitch": -4,
+      "hfov": 90
+    },
+    {
+      "id": "train-saloon-turn",
+      "metro": "lenin",
+      "x": 6.48,
+      "z": 29.1,
+      "height": 1.66,
+      "heading": 0,
+      "pitch": 0,
+      "hfov": 91,
+      "sweep": 90
+    },
+    {
+      "id": "krasny-platform-turn",
+      "metro": "krasny",
+      "x": -0.72,
+      "z": 38,
+      "height": 1.65,
+      "heading": 180,
+      "pitch": 2,
+      "hfov": 92,
+      "sweep": 90
+    },
+    {
+      "id": "krasny-transfer",
+      "metro": "krasny",
+      "x": -1.65,
+      "z": 81,
+      "height": 1.7,
+      "heading": 10,
+      "pitch": -10,
+      "hfov": 77
+    },
+    { "id":"train-front-and-stripe", "metro":"lenin", "metroDoors":"closed", "x":2.9, "z":15.85, "height":1.62, "heading":138, "pitch":1.5, "hfov":79 },
+    { "id":"lenin-wall-letters", "metro":"lenin", "x":-3.4, "z":35, "height":1.63, "heading":270, "pitch":6, "hfov":86 },
+    { "id":"krasny-entry-6", "x":-146.2, "z":-1252.35, "height":1.68, "heading":340, "pitch":4, "hfov":81 },
+    {
+      "id": "lenin-entrance-2",
+      "x": 56.3,
+      "z": -204.2,
+      "height": 1.65,
+      "heading": 257,
+      "pitch": -11,
+      "hfov": 88
+    },
+    {
+      "id": "lenin-museum-door",
+      "x": 37.5,
+      "z": -19.2,
+      "height": 1.68,
+      "heading": 280,
+      "pitch": 0,
+      "hfov": 77
+    }
+  ]
+}

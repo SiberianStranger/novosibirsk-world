@@ -10,8 +10,9 @@ const { browserAudio, installAudioProbe } = require('./browser-audio.cjs');
 const basename = '/novosibirsk-world/play/';
 const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
-assert.ok(['walking', 'p2', 'p3', 'metro', 'survey', 'loading', 'rigid'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['walking', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
+  '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -55,6 +56,15 @@ function serve(port, loading) {
       const contents = await fs.readFile(filename);
       const headers = { 'Content-Type': mime[path.extname(filename)] ?? 'text/plain' };
       if (loading && relative.endsWith('.glb')) headers['Cache-Control'] = 'public, max-age=300';
+      if (request.headers.range && path.extname(filename) === '.bin') {
+        const match = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range);
+        assert.ok(match);
+        const start=Number(match[1]), end=Number(match[2]);
+        assert.ok(start<=end && end<contents.length);
+        response.writeHead(206, {...headers,'Content-Range':'bytes '+start+'-'+end+'/'+contents.length});
+        response.end(contents.subarray(start,end+1));
+        return;
+      }
       response.writeHead(200, headers);
       response.end(contents);
     } catch {
@@ -110,6 +120,7 @@ async function main() {
     '--enable-gpu', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
     'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const memory=scenario==='oblast' ? require('./browser-process-memory.cjs').trackProcessTree(browser.pid) : null;
   let browserError;
   let diagnostics = '';
   browser.once('error', (error) => { browserError = error; });
@@ -342,19 +353,28 @@ async function main() {
       const probe = () => evaluate('window.nskProbe()');
       const session = {
         probe, begin, key, holdKey, pause, save, writeSave, importFile, evaluate, mouse,
-        async capture(name) {
-          const frame = await send('Page.captureScreenshot', { format: 'png' }, 60000);
+        async capture(name, selector) {
+          const clip = selector && await evaluate(`(() => {
+            const { x, y, width, height } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+            return { x, y, width, height, scale: 2 };
+          })()`);
+          const frame = await send('Page.captureScreenshot', { format: 'png', ...(clip && { clip }) }, 60000);
           assert.ok(frame.data.length > 5000, `Empty frame ${name}`);
+          const bytes = Buffer.from(frame.data, 'base64');
           if (process.env.NSK_BROWSER_CAPTURES) {
             const directory = path.resolve(process.env.NSK_BROWSER_CAPTURES);
             await fs.mkdir(directory, { recursive: true });
-            await fs.writeFile(path.join(directory, `${name}.png`), frame.data, 'base64');
+            await fs.writeFile(path.join(directory, `${name}.png`), bytes);
           }
+          return { bytes: bytes.length, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20),
+            sha256: require('node:crypto').createHash('sha256').update(bytes).digest('hex') };
         },
         reset: () => cleanStart(target),
       };
       if (scenario === 'p2') await checkDriving(session);
       else if (scenario === 'p3') await checkPassenger(session);
+      else if (scenario === 'region') await checkRegion(session);
+      else if (scenario === 'oblast') await checkOblast(session,memory);
       else await checkMetro(session);
       for (const required of scenario === 'p2'
         ? ['world/p2/manifest.json', 'world/p2/driving-surface.json', 'world/p2/cells/c0_-1.json',
@@ -449,6 +469,7 @@ async function main() {
   } finally {
     loading?.module.resolve();
     loading?.district.resolve();
+    memory?.stop();
     socket?.close();
     browser.kill();
     server.close();
@@ -522,6 +543,7 @@ async function checkSurvey(send, evaluate, url) {
   }
   assert.equal(surveyFrames.size, 3, 'Moving the survey camera must change the rendered frame');
   await require('./ci-generic-facades.cjs')(send, evaluate);
+  await require('./ci-metro-survey.cjs')(send, evaluate);
   console.log('Rendered three distinct survey views in one WebGL scene');
 }
 
@@ -610,6 +632,85 @@ async function checkControls({ evaluate, key, holdKey, mouse, menu, initial: spa
 
 const readAsset = async (name) => JSON.parse(await fs.readFile(path.join(root, name), 'utf8'));
 const separation = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+async function checkOblast({probe,begin,pause,save,writeSave,importFile,holdKey,capture},memory) {
+  const controls=JSON.parse(await fs.readFile('tests/fixtures/oblast-routes.json','utf8'));
+  const opening=await probe();
+  assert.equal(opening.regional.oblast.indexesFetched,0,'fresh start fetched a province index');
+  await begin();await pause();
+  const template=(await save()).snapshot;
+  const frames=new Set();
+  for (const [id,control] of Object.entries(controls)) {
+      const [x,z]=control.position, pose={...template,x,z,yaw:control.yaw,cameraYaw:control.yaw,velocityX:0,velocityZ:0};
+      await importFile(await writeSave(id,pose));
+      const state=await waitFor('rendered oblast '+id,async()=>{
+        const current=await probe();
+        return current.drawnRegionalTiles.includes(control.tileId) && separation(current,pose)<1 && current;
+      },60000);
+      const frame=await capture('oblast-'+id);
+      frames.add(frame.sha256);
+      assert.ok(state.regional.resident.length<=4 && state.regional.failures===0);
+      await holdKey('KeyW','w',87,()=>waitFor('walking in '+id,async()=>separation(await probe(),pose)>1,60000));
+      await pause();
+    }
+    const state=await probe();
+    assert.ok(state.regional.oblast.rangeResponses>0 && state.regional.oblast.peakIndexPages<=8);
+    assert.equal(frames.size,Object.keys(controls).length);
+    const {peakKiB:peak,samples}=await memory.report();
+    if(process.platform==='linux')assert.ok(peak>0 && peak<=2*1024*1024,'Chrome tree PSS KiB '+peak);
+    console.log(JSON.stringify({scenario:'oblast',chromeTreePeakSampledPssMiB:peak/1024,memorySamples:samples,regional:state.regional}));
+}
+
+async function checkRegion({ probe, begin, holdKey, pause, save, writeSave, importFile, evaluate, capture }) {
+  const manifest = await readAsset('world/region/manifest.json');
+  const traces = JSON.parse(await fs.readFile('tests/fixtures/regional-routes.json', 'utf8'));
+  const opening = await probe();
+  assert.equal(opening.regional.fetchedBytes, 0, 'fresh title should only need the region index');
+  await begin();
+  await pause();
+  const template = (await save()).snapshot;
+  const frames = new Set();
+  for (const id of ['tolmachevo', 'akademgorodok', 'bypass-ob']) {
+    const anchor = manifest.anchors.find(a => a.id === id);
+    const trace = traces[id]?.points;
+    const [x,z] = trace ? trace.at(-1) : anchor.position;
+    const previous = trace?.at(-2);
+    const yaw = previous ? Math.atan2(previous[0]-x, previous[1]-z) : 0;
+    const pose = { ...template, x, z, yaw, cameraYaw: yaw, velocityX: 0, velocityZ: 0 };
+    await importFile(await writeSave(id, pose));
+    const state = await waitFor('visible regional terrain at ' + id, async () => {
+      const p = await probe();
+      return p.drawnRegionalTiles.includes(anchor.tileId) && separation(p, pose) < 1 && p;
+    }, 60000);
+    assert.ok(state.regional.resident.length <= 4 && state.regional.peakInFlight <= 2 && state.regional.failures === 0);
+    assert.ok(Math.abs(state.walkingGround) > 1);
+    const regionalHud = await evaluate("document.querySelector('#district').textContent + ' ' + document.querySelector('#location-name').textContent");
+    assert.match(regionalHud, id === 'tolmachevo' ? /Толмачёво/ : id === 'akademgorodok' ? /Академгородок/ : /Северного объезда/);
+    const image = await capture('region-' + id);
+    frames.add(image.sha256);
+    const rendering = await evaluate(`new Promise(resolve => {
+      const intervals = [];
+      let previous;
+      function sample(time) {
+        if (previous !== undefined) intervals.push(time - previous);
+        previous = time;
+        if (intervals.length < 12) { requestAnimationFrame(sample); return; }
+        const sorted = intervals.slice().sort((a, b) => a - b);
+        resolve({ frames: intervals.length, p50Ms: sorted[Math.floor((sorted.length - 1) * 0.5)],
+          p95Ms: sorted[Math.ceil(sorted.length * 0.95) - 1], jsHeapBytes: performance.memory?.usedJSHeapSize ?? null });
+      }
+      requestAnimationFrame(sample);
+    })`, 60000);
+    const travelled = await holdKey('KeyW', 'w', 87, () => waitFor('walking outside the original city at ' + id,
+      async () => { const metres = separation(await probe(), pose); return metres > 1.2 && metres; }, 60000));
+    assert.ok(await evaluate("document.getElementById('minimap').getContext('2d').getImageData(0,0,128,128).data.some((v,i)=>i%4===0 && v>70)"));
+    console.log('REGIONAL_RENDER ' + JSON.stringify({ id, x, z, groundM: state.walkingGround, travelled,
+      drawn: state.drawnRegionalTiles, streaming: state.regional, rendering, image }));
+    await pause();
+  }
+  assert.equal(frames.size, 3, 'the rendered locations must produce distinct images');
+  console.log('Verified normal regional save import, rendered terrain, walking and local map at three distant locations.');
+}
 
 async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, mouse, capture }) {
   const audio = browserAudio(evaluate, waitFor);
@@ -799,6 +900,22 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   await pause();
 
   const road = await readAsset('world/p2/driving.json');
+  await evaluate(`(() => {
+    const pen = document.querySelector('#minimap').getContext('2d');
+    const fillText = pen.fillText.bind(pen);
+    window.ciMinimapNames = [];
+    pen.fillText = (value, ...args) => {
+      if (value !== 'N ↑' && !window.ciMinimapNames.includes(value)) window.ciMinimapNames.push(value);
+      fillText(value, ...args);
+    };
+  })()`);
+  const avenue = { x: -13, z: -263, yaw: 0, cameraYaw: 0 };
+  await importFile(await writeSave('krasny-minimap-labels', {
+    ...opening, ...avenue, velocityX: 0, velocityZ: 0,
+  }));
+  await waitFor('road title painted in the minimap', () => evaluate("window.ciMinimapNames.some(name => /^Красный (проспект|пр-т)$/.test(name))"));
+  await capture('krasny-minimap-road-labels', '#map-button');
+  await pause();
   const [[ax, az], [bx, bz]] = road.edges.find(({ id }) => id === '173152688/1/1').rightLanePoints;
   const z = -249, x = ax + (bx - ax) * (z - az) / (bz - az);
   const yaw = Math.atan2(bx - ax, bz - az), speed = 100 / 3.6;
@@ -871,7 +988,7 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   }
 }
 
-async function checkPassenger({ probe, begin, key, pause, save, writeSave, importFile, reset }) {
+async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, capture }) {
   const { bus } = await readAsset('world/p3/transit.json');
   const [[startX, startZ], [endX, endZ]] = bus.stops.map(({ boarding }) => boarding);
   await begin();
@@ -887,6 +1004,10 @@ async function checkPassenger({ probe, begin, key, pause, save, writeSave, impor
     return passenger.zone === 'onboard' && passenger.mode === 'bus' && passenger.routeId === bus.id;
   });
   await waitFor('ride underway', async () => (await probe()).passenger.elapsed > 1.5, 90000);
+  await holdKey('ArrowRight','ArrowRight',39,()=>waitFor('passenger turns to bus window',async()=>Math.abs((await probe()).cameraYaw)>.95));
+  await capture('passenger-bus-street-window');
+  await waitFor('bus HUD shows next stop and arrival', () => evaluate(
+    "/Кинотеатр Маяковского/.test(document.querySelector('#journey-stops').textContent) && /Двери закрыты.+До прибытия/.test(document.querySelector('#journey-status').textContent)"));
   await key('KeyE', 'e', 69);
   await waitFor('stop requested after E', async () => (await probe()).passenger.stopRequested);
   await pause();
@@ -914,7 +1035,7 @@ async function checkPassenger({ probe, begin, key, pause, save, writeSave, impor
   console.log(`Passed P3 bus ${bus.route}, stop request, portable passenger resume and arrival exit`);
 }
 
-async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate }) {
+async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, capture }) {
   const { metro } = await readAsset('world/p3/transit.json');
   const [x, z] = metro.stops[0].position;
   const [exitX, exitZ] = metro.stops[1].streetSpawn;
@@ -932,6 +1053,10 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
     ...opening, x, z, yaw: 0, cameraYaw: 0,
     passenger: { ...opening.passenger, clock: metro.headway - 18 },
   }));
+  await key('KeyM', 'm', 77);
+  await waitFor('atlas lists mapped metro entrances', () => evaluate(
+    "document.querySelector('#atlas').checkVisibility() && [1, 2, 3, 4, 6].every(n => document.querySelector('#stops').textContent.includes('Вход № ' + n))"));
+  await key('KeyM', 'm', 77);
   await interact();
   await waitFor('metro passage after E', async () => {
     const p = await ride();
@@ -941,6 +1066,7 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
     const p = await ride();
     return p.zone === 'platform' && p.z >= 25.6;
   });
+  await capture('passenger-lenin-platform');
   // In the station, the door is on the positive-x side (A on the default camera).
   await walk('KeyA', 'a', 65, 'metro boarding door', async () => (await ride()).x >= 3.05);
   await waitFor('metro public boarding prompt', () => evaluate(`(() => {
@@ -953,30 +1079,45 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
     return p.zone === 'onboard' && p.mode === 'metro' && p.routeId === metro.id;
   });
   await waitFor('metro travelling between stations', async () => (await ride()).elapsed > 3, 90000);
+  await capture('passenger-metro-onboard');
+  await waitFor('metro HUD shows next station, ETA and distance', () => evaluate(
+    "/Следующая Красный проспект/.test(document.querySelector('#journey-stops').textContent) && /Двери закрыты.+До прибытия.+Осталось/.test(document.querySelector('#journey-status').textContent)"));
   await pause();
   const travelling = await save();
   assert.equal(travelling.snapshot.passenger.routeId, metro.id);
+  assert.equal(travelling.snapshot.passenger.metroOrigin, 0);
   assert.equal(travelling.snapshot.passenger.zone, 'onboard');
   assert.ok(travelling.snapshot.passenger.elapsed > 0 &&
     travelling.snapshot.passenger.elapsed < metro.travelSeconds);
+
+  const legacyPassenger = { ...travelling.snapshot.passenger };
+  delete legacyPassenger.metroOrigin;
+  await reset();
+  await importFile(await writeSave('legacy-metro-rider', { ...travelling.snapshot, passenger: legacyPassenger }));
+  await waitFor('legacy rider opens with a destination HUD', () => evaluate(
+    "window.nskProbe().passenger.metroOrigin === 0 && /Следующая Красный проспект/.test(document.querySelector('#journey-stops').textContent)"));
 
   await reset();
   await importFile(travelling.filename);
   const resumed = await ride();
   assert.equal(resumed.zone, 'onboard');
   assert.equal(resumed.routeId, metro.id);
+  assert.equal(resumed.metroOrigin, 0);
   assert.ok(Math.abs(resumed.elapsed - travelling.snapshot.passenger.elapsed) < 1);
   await waitFor('metro arrives at Krasny Prospekt', async () => {
     const p = await ride();
     return p.zone === 'arrived' && p.station === 1;
   }, 400000);
+  await waitFor('metro HUD shows arrival and open doors', () => evaluate(
+    "/Сейчас Красный проспект/.test(document.querySelector('#journey-stops').textContent) && /Прибыли.+Двери открыты/.test(document.querySelector('#journey-status').textContent)"));
   await interact();
   await waitFor('alighted onto destination platform', async () => {
     const p = await ride();
     return p.zone === 'platform' && p.station === 1;
   });
-  await walk('KeyD', 'd', 68, 'aligned with destination passage', async () => Math.abs((await ride()).x) < 0.45);
-  await walk('KeyS', 's', 83, 'destination street exit', async () => {
+  // Alighting faces into the island (-X). W walks away from the train and D towards the near exit (-Z).
+  await walk('KeyW', 'w', 87, 'aligned with destination passage', async () => Math.abs((await ride()).x) < 0.45);
+  await walk('KeyD', 'd', 68, 'destination street exit', async () => {
     const p = await ride();
     return p.zone === 'passage' && p.z < 1.25;
   });

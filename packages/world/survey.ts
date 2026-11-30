@@ -8,6 +8,8 @@ export interface SurveyView {
   pitch: number;
   hfov: number;
   span?: number;
+  metro?: 'lenin'|'krasny';
+  metroDoors?: 'open'|'closed';
 }
 // This camera is opt-in, never writes a save and cannot move the player.
 export function readSurvey(search: URLSearchParams, bounds: Square['bounds']): SurveyView | null {
@@ -20,6 +22,10 @@ export function readSurvey(search: URLSearchParams, bounds: Square['bounds']): S
       throw new Error('Invalid survey parameter ' + name);
     return value;
   }
+  const metro=search.get('metro');
+  if(metro!==null&&metro!=='lenin'&&metro!=='krasny')throw new Error('Invalid metro survey station');
+  const doors=search.get('metroDoors');
+  if(doors!==null&&(!metro||(doors!=='open'&&doors!=='closed')))throw new Error('Invalid metro survey doors');
   return {
     x: field('x', bounds.minX, bounds.maxX),
     z: field('z', bounds.minZ, bounds.maxZ),
@@ -28,5 +34,7 @@ export function readSurvey(search: URLSearchParams, bounds: Square['bounds']): S
     pitch: field('pitch', -90, 90),
     hfov: field('hfov', 10, 150),
     span: search.has('span') ? field('span', 1, 2500) : undefined,
+    metro: metro??undefined,
+    metroDoors:doors??undefined,
   };
 }
