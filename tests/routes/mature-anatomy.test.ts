@@ -11,12 +11,12 @@ const directory = 'apps/web/public/people/mature';
 const packed = JSON.parse(readFileSync(process.env.NSK_ANATOMY_MOTION ?? `${directory}/locomotion.json`, 'utf8'));
 const capture = decodeMatureLocomotion(packed);
 const limits = {
-  squat: [133, 26, 32, 29, 26],
+  squat: [147, 26, 32, 29, 26],
   idle: [27, 19, 17, 19, 20], walk: [84, 34, 24, 21, 27],
   run: [120, 43, 27, 23, 27], sprint: [124, 46, 27, 23, 27],
   jump: [127, 45, 29, 25, 34], stop: [93, 36, 25, 23, 30],
   turnLeft: [91, 36, 25, 27, 34], turnRight: [91, 36, 25, 27, 34],
-  blend: [133, 50, 34, 32, 40],
+  blend: [147, 50, 34, 32, 40],
 } as const;
 type Style = keyof typeof limits;
 
@@ -197,7 +197,7 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
     const standingHip = position('Hip').y;
     play(68, 0, 0, false, true);
     const seatedHip = position('Hip').y;
-    assert.ok(standingHip - seatedHip > 0.35, `LOD ${lod} the animated squat lowers the hips`);
+    assert.ok(standingHip - seatedHip > 0.57, `LOD ${lod} the animated squat lowers the hips`);
     const ankles = ['L_Foot', 'R_Foot'].map(position);
     play(72, 0, 0, false, true);
     assert.ok(Math.abs(position('Hip').y - seatedHip) < 0.001, `LOD ${lod} the squat holds the final pose`);
