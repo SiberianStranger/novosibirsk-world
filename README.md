@@ -4,7 +4,7 @@
 
 Siberian Kino is a third-person 1:1 game set in Novosibirsk Oblast. Start beside the monument on Lenin Square and explore the detailed original city centre. Beyond it, 43,443 independently addressed terrain tiles cover the oblast, the Ob Reservoir shore and the mapped approach to Kamen-na-Obi. The regional roads and buildings use OpenStreetMap geometry with general-purpose facades and Copernicus relief.
 
-Drive to Tolmachevo Airport or Akademgorodok, ride bus No. 8 from Lenin House to Mayakovsky Cinema, or take the metro in either direction between Ploshchad Lenina and Krasny Prospekt. The two 100 m passenger halls, street entrances, four-coach train and journey HUD are part of the playable release. [Region and driving checks](docs/research/oblast-streaming.md) · [Metro stations](docs/research/metro-stations.md).
+Drive to Tolmachevo Airport or Akademgorodok, ride the modeled sections of bus routes 8, 21 and 54, or take the metro between Ploshchad Lenina and Krasny Prospekt. The two 100 m passenger halls have separate tracks for each direction, new entrance and transfer geometry, and a four-coach train. [Region and driving checks](docs/research/oblast-streaming.md) · [Metro stations](docs/research/metro-stations.md).
 
 | Control | Action |
 | --- | --- |
@@ -12,12 +12,13 @@ Drive to Tolmachevo Airport or Akademgorodok, ride bus No. 8 from Lenin House to
 | Shift | Walk at a slower pace or use the handbrake while driving |
 | R | Sprint briefly |
 | Space | Jump or brake while driving |
+| C | Squat or stand on a stable surface, including a car bonnet |
 | Mouse wheel | Adjust camera distance or map zoom |
-| E | Board or exit |
+| E | Board, exit, or take over a stopped car at the driver’s door |
 | M | Open the map |
 | Esc | Pause, download a save, or restore a save from a file |
 
-Version 0.5.1 brings shared rigid-body vehicle physics and physical save state to the regular city game. It is available in Russian and English. The Windows ZIP includes WebView2 and runs offline after extraction. [Physics checks](docs/research/city-rigid-physics.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md).
+Version 0.5.2 improves street movement and vehicle support, extends the playable transit routes, and revises the city’s street and district maps. It is available in Russian and English. The Windows ZIP includes WebView2 and runs offline after extraction. [Physics checks](docs/research/city-rigid-physics.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md).
 
 ## Run locally
 
@@ -29,5 +30,6 @@ See the [browser checks](tools/lab/README.md) and the [Windows packaging script]
 
 - [Technical specification and chapter index](docs/index.md)
 - [Catalog of 100 landmarks](data/catalogs/landmarks.tsv)
+- [Local PastVu archive viewer](tools/viewer/pastvu/README.md)
 - [Knowledge base](knowledge/README.md) and [release records](knowledge/releases.md)
 - [Attribution](ATTRIBUTION.md) and [licenses](LICENSE.md)

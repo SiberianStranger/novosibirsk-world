@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.5.2 — Street movement and transit
+
+[Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/). Windows archives and checksums are listed in the [release ledger](knowledge/releases.md).
+
+### Added
+
+- Take over a stopped traffic car from its driver’s door. The driver leaves and the player takes control of the same vehicle. Press C to squat or stand, including on the bonnet of a moving car.
+- Board the scheduled buses serving the modeled central sections of routes 21 and 54 in either direction. Route 8 remains available. The regular city has 45 ambient cars and 16 scheduled buses.
+- Open the local PastVu viewer from the repository to search and map a downloaded archive. The browser game and Windows archive ship separately from that research data. [Viewer instructions](tools/viewer/pastvu/README.md)
+
+### Changed
+
+- Rebuilt metro entrances, halls, passages, station lighting and train interiors. The two services use separate tracks and directional countdowns. An approaching train can be seen on the opposite track while waiting on the platform.
+- Place street names at fixed map coordinates, show administrative districts from public boundary geometry, and cache the regional atlas during movement.
+- Show startup progress as assets become usable. Refined bus glazing, wheel openings and the placement of traffic lights.
+
+### Fixed
+
+- Keep starter-car wheel geometry and suspension available at startup. Prevent normal jumps and steps from triggering endless body rotation, and allow recovery after a hard knockdown.
+- Keep a standing or squatting player on a smoothly moving bonnet and release support under a strong change of motion. Delay and smooth the chase camera’s change of direction when reversing.
+- Align physical ground and building foundations at regional tile edges. Native sedan tests drive 14.302 km over nine streamed seams in five legal directions.
+
+### Known limitations
+
+- Pedestrian impact and recovery use a single physical capsule. Articulated ragdoll motion and the full regional transit schedule are still pending.
+
 ## 0.5.1 — City vehicle physics
 
 Released November 30, 2026. [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.1) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46486306143) · [Windows packaging](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46488777075).

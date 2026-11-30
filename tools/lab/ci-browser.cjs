@@ -1318,7 +1318,7 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
       fillText(value, ...args);
     };
   })()`);
-  const avenue = { x: -13, z: -263, yaw: 0, cameraYaw: 0 };
+  const avenue = { x: 21.77, z: -249, yaw: 0, cameraYaw: 0 };
   await importFile(await writeSave('krasny-minimap-labels', {
     ...streetCheckpoint, ...avenue, velocityX: 0, velocityZ: 0,
   }));

@@ -1,16 +1,20 @@
 # Siberian Kino roadmap
 
-Version 0.5.1 adds shared rigid-body traffic and vehicle saves to the existing 1:1 city. The game preserves the 16.97 km² detailed centre and streams the rest of Novosibirsk Oblast, both reservoir shores and the 01К-02 approach to Kamen-na-Obi. Bus No. 8 serves the original two-stop journey, and the metro connects Ploshchad Lenina and Krasny Prospekt in both directions. Four seasons, the full regional passenger network and additional individually modeled landmarks remain planned. [Version milestones and playable quality](knowledge/decisions/0005-release-milestones.md).
+Version 0.5.2 improves pedestrian and vehicle stability, lets the player take over stopped cars, and adds playable central sections of bus routes 21 and 54 alongside route 8. The metro connects Ploshchad Lenina and Krasny Prospekt on opposite tracks. The game preserves the 16.97 km² detailed centre and streams the rest of Novosibirsk Oblast, both reservoir shores and the 01К-02 approach to Kamen-na-Obi. Four seasons, the full regional passenger network and additional individually modeled landmarks remain planned. [Version milestones and playable quality](knowledge/decisions/0005-release-milestones.md).
 
 | Stage | Available today | Further work and verification |
 | --- | --- | --- |
 | P0. Foundation and specification | Fourteen chapters, a catalog of 100 landmarks, data sources, and acceptance criteria | Revisit the decisions and verification plan whenever scope changes |
 | P1. Lenin Square | Start at the monument, walk to the Opera House and the metro, switch between two languages, and transfer saves between clients | Continue measuring geometry and checking street-level views on a target laptop |
 | P2. City blocks | A drivable car, ambient traffic with signals, collision response, and an expanded central map | Two complete road loops passed in simulation. A browser test crosses cell boundaries. Extend measurements to more integrated GPUs |
-| P3. Passenger journeys | Bus No. 8 and a bidirectional metro segment with distinct stations, entrances, useable coach doors and journey guidance | Extend verified timetables, stops and services beyond the two current passenger journeys |
+| P3. Passenger journeys | Modeled sections of routes 8, 21 and 54 and a bidirectional metro segment with distinct stations, entrances, usable coach doors and journey guidance | Extend verified timetables, stops and services across the city and region |
 | P4. Metropolitan corridors | Roads, terrain, water and building massing connect the city, Tolmachevo, Pashino, Krasnoobsk, Akademgorodok, Koltsovo, Berdsk and the northern bypass | Improve street-level detail, elevation control, lower road decks and integrated-GPU measurements |
 | P5. Region | 43,443 terrain addresses cover the pinned oblast boundary and the Kamen access road. Six directed journeys from Kargat are verified | Add local landmarks, rail passenger services, broader seasonal and land-cover detail; evaluate neighboring regions separately |
 | P6. Full release | Planned | Complete final journeys on both platforms and target laptops. Verify offline installation, updates, migrations, and rollback |
+
+## Acceptance for 0.5.2
+
+Use ordinary controls to approach and take over a stopped traffic car, squat and stand on a moving bonnet, and complete the two-direction metro journey. Verify fixed street lettering and district labels, native driving across regional terrain seams, and compatibility with prior portable saves. Validate the same tested browser files in the Windows portable archive. [Changes](CHANGELOG.md#052--street-movement-and-transit)
 
 ## Acceptance for 0.5.1
 
