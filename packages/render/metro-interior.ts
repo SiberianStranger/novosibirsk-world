@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { stationFloor, stationOpen, type PassengerNetwork, type PassengerPresentation } from '../simulation/passenger';
-import { metroLayout as L } from '../world/metro-layout';
+import { metroLayout as L, metroDepartureEnd } from '../world/metro-layout';
 import { createMetroStation } from './metro-station';
 import { createMetroTrain } from './metro-train';
 import { finish, MetroMesh } from './metro-mesh';
@@ -15,7 +15,7 @@ export function createMetroInterior(network:PassengerNetwork) {
   function showHall(index:0|1,offset:number,seconds=0) {
     let hall=halls.get(index);
     if(!hall){const stop=network.metro.stops[index];hall=createMetroStation(index,stop.label,stop.portals);halls.set(index,hall);root.add(hall);}
-    hall.visible=true;hall.position.z=offset;hall.userData.updateClock(seconds);
+    hall.visible=true;hall.position.z=offset;hall.userData.updateClock(seconds,network.metro.headway,network.metro.dwell);
   }
   function passingTunnel(){
     if(tunnel)return tunnel;
@@ -41,8 +41,8 @@ export function createMetroInterior(network:PassengerNetwork) {
       showHall(p.state.station,0,p.state.clock);
       const phase=p.state.clock%network.metro.headway,dwell=network.metro.dwell;
       if(p.doorsOpen)train.position.z=0;
-      else if(phase<dwell+9)train.position.z=-1.6*(phase-dwell)**2;
-      else if(phase>network.metro.headway-9)train.position.z=1.6*(network.metro.headway-phase)**2;
+      else if(phase<dwell+9)train.position.z=metroDepartureEnd(1)*1.6*(phase-dwell)**2;
+      else if(phase>network.metro.headway-9)train.position.z=-metroDepartureEnd(1)*1.6*(network.metro.headway-phase)**2;
       else train.visible=false;
     }else{
       const origin=p.state.metroOrigin??0,destination=origin===0?1:0;
