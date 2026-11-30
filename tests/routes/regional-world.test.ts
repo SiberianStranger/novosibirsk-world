@@ -1,5 +1,5 @@
 import { roadFaces } from '../../packages/world/regional-road';
-import { buildingDatum } from '../../packages/world/physical-terrain';
+import { buildingDatum, terrainTriangles } from '../../packages/world/physical-terrain';
 import assert from 'node:assert/strict';
 import { open, readFile } from 'node:fs/promises';
 import { OblastStream, type OblastCatalog } from '../../packages/world/oblast-stream';
@@ -466,8 +466,18 @@ test('north city streets suppress short DSM crests and the Obedineniya building 
   const tile=region.tileAt(x,z)!;
   const home=tile.data.buildings.find(b=>b.id==='way/51916596')!;
   assert.equal(home.levels,9);
-  const base=buildingDatum(home.rings[0],(x,z)=>tile.terrain(x,z));
-  for(const [x,z] of home.rings[0]) assert.ok(base>=tile.terrain(x,z));
+  const base=buildingDatum(home.rings[0],(x,z)=>tile.terrain(x,z),tile.spacing);
+  let lowest=Infinity,highest=-Infinity,samples=0;
+  const ring=home.rings[0];
+  for(let i=1;i<ring.length;i++){
+    const a=ring[i-1],b=ring[i],length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    for(let n=0;n<=Math.ceil(length);n++){
+      const t=n/Math.ceil(length);
+      const ground=tile.terrain(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t);
+      assert.ok(base>=ground-1e-7);lowest=Math.min(lowest,ground);highest=Math.max(highest,ground);samples++;
+    }
+  }
+  t.diagnostic(JSON.stringify({osm:home.id,perimeterSamples:samples,reliefM:highest-lowest,base,highest}));
 });
 
 const berdskCrossings=[
@@ -512,12 +522,13 @@ for(const route of berdskCrossings) test('normal sedan passes under Berdsk footb
   } finally { physics.engine.dispose(); }
 });
 
-test('regional road geometry retains mapped width on every ground triangle',async ()=>{
+test('regional road geometry retains mapped width on every ground triangle',async t=>{
   const {region}=create(),a:Point=[2450.02,-5279.21],b:Point=[2399,-5341.74],width=7;
   await region.prepare([{x:a[0],z:a[1]}]);
   const tile=region.tileAt(...a)!;
   const way={id:'surface-profile',kind:'residential',width,points:[a,b]};
-  let area=0,faces=0;
+  const collider=terrainTriangles(tile,()=>false);
+  let area=0,faces=0,maxResidual=0;
   roadFaces(tile,way,polygon=>{
     for(let i=2;i<polygon.length;i++){
       const [a,b,c]=[polygon[0],polygon[i-1],polygon[i]];
@@ -525,11 +536,29 @@ test('regional road geometry retains mapped width on every ground triangle',asyn
       if(Math.abs(cross)<1e-7) continue;
       const x=(a[0]+b[0]+c[0])/3,z=(a[1]+b[1]+c[1])/3;
       const painted=(tile.terrain(...a)+tile.terrain(...b)+tile.terrain(...c))/3;
-      assert.ok(Math.abs(tile.terrain(x,z)-painted)<1e-5);
+      // Independently read the indexed collider vertices and interpolate the contact plane.
+      const localX=x-tile.data.bounds.minX,localZ=z-tile.data.bounds.minZ;
+      const row=Math.floor(localZ/tile.spacing),col=Math.floor(localX/tile.spacing);
+      const offset=(row*(tile.nodes-1)+col)*6;
+      const vertices=collider.vertices;
+      let collisionY:number|undefined;
+      for(let k=offset;k<offset+6;k+=3){
+        const [a,b,c]=Array.from(collider.indices.subarray(k,k+3),i=>i*3);
+        const bx=vertices[b]-vertices[a],bz=vertices[b+2]-vertices[a+2];
+        const cx=vertices[c]-vertices[a],cz=vertices[c+2]-vertices[a+2],det=bx*cz-bz*cx;
+        const px=localX-vertices[a],pz=localZ-vertices[a+2];
+        const u=(px*cz-pz*cx)/det,v=(pz*bx-px*bz)/det;
+        if(u>=-1e-8 && v>=-1e-8 && u+v<=1+1e-8)
+          collisionY=vertices[a+1]+u*(vertices[b+1]-vertices[a+1])+v*(vertices[c+1]-vertices[a+1]);
+      }
+      assert.ok(collisionY!==undefined);
+      maxResidual=Math.max(maxResidual,Math.abs(collisionY-painted));
+      assert.ok(maxResidual<1e-5);
       area+=Math.abs(cross)/2;faces++;
     }
   });
   assert.ok(faces>=6);
+  t.diagnostic(JSON.stringify({faces,maxRenderColliderResidualM:maxResidual}));
   assert.ok(Math.abs(area-width*Math.hypot(b[0]-a[0],b[1]-a[1]))<1e-5);
   for(const variant of [{tunnel:true},{layer:-1},{bridge:true}]) {
     roadFaces(tile,{...way,...variant},()=>assert.fail('An off-ground way was painted at street level'));

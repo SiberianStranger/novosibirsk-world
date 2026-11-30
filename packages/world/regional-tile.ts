@@ -75,6 +75,7 @@ export class RegionalTile {
   private filterBuiltUpGround() {
     if (this.spacing!==32 || !this.data.roads.length || !this.data.buildings.length) return;
     const raw=this.heights.slice(), count=this.nodes, step=this.spacing;
+    const builtUp=new Uint8Array(raw.length);
     const {minX,minZ}=this.data.bounds;
     for(let row=1;row<count-1;row++) for(let col=1;col<count-1;col++) {
       const x=minX+col*step,z=minZ+row*step;
@@ -82,7 +83,7 @@ export class RegionalTile {
       for(let dz=-1;dz<=1 && !(street && building);dz++) for(let dx=-1;dx<=1;dx++) {
         const bin=this.bin(x+dx*step,z+dz*step);
         if(!bin) continue;
-        street ||= bin.ways.some(s=>!s.path && !s.way.bridge && !['track','service'].includes(s.way.kind));
+        street ||= bin.ways.some(s=>!s.path && !s.way.bridge && s.way.kind!=='track');
         building ||= bin.buildings.length>0;
       }
       if(!street || !building) continue;
@@ -95,8 +96,20 @@ export class RegionalTile {
         const offset=dz*count+dx;
         pairs.push((raw[center-offset]+raw[center+offset])/2);
       }
+      builtUp[center]=1;
       pairs.sort((a,b)=>a-b);
       this.heights[center]=Math.min(raw[center],pairs[Math.floor(pairs.length*.25)]);
+    }
+    // Average the reconstructed ground over one short city block. A symmetric
+    // kernel preserves a uniform grade and reduces cell-to-cell roof remnants.
+    const ground=this.heights.slice(),kernel=[1,4,6,4,1];
+    for(let row=2;row<count-2;row++) for(let col=2;col<count-2;col++){
+      const center=row*count+col;
+      if(!builtUp[center]) continue;
+      let sum=0;
+      for(let j=-2;j<=2;j++) for(let i=-2;i<=2;i++)
+        sum+=kernel[i+2]*kernel[j+2]*ground[center+j*count+i];
+      this.heights[center]=Math.min(raw[center],sum/256);
     }
   }
 
