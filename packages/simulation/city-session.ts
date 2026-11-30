@@ -2,7 +2,7 @@ import { insideSurface, polyBounds, roadLookup, StreetMap, type Point, type Surf
 import type { DistrictZone, loadStreamedSquare } from '../world/streamed-square';
 import { createDriving, type DriveInput, type DrivingObstacle, type DrivingSurface } from './driving';
 import { createPassenger, type PassengerNetwork, type PassengerPoint, type PassengerSnapshot } from './passenger';
-import { metroLayout } from '../world/metro-layout';
+import { metroCabinPoint, metroCabinRotation, metroTrackSide } from '../world/metro-layout';
 import type { BusSignal } from './bus-driving';
 import { makeScheduledBusRoutes } from './city-traffic';
 import { createScheduledBusTraffic } from './scheduled-buses';
@@ -96,7 +96,7 @@ export function createCitySession(
     ...drivingGround, isBlocked: (x, z, radius) => !surface.open(x, z, radius),
     isMetroExitBlocked: (x, z, radius) => !surfaceAt({ x, z }).open(x, z, radius),
     isLoaded: (x, z) => surface.covered(x, z),
-  }, physics);
+  }, physics, scheduledBuses);
   let driving = newDriving(), passenger = newPassenger();
   let pedestrianImpact = 0;
   let pedestrianRecovery = 0;
@@ -157,9 +157,13 @@ export function createCitySession(
             !deck && walkerMeetsCarBody(parked, -1, save.x, save.z, feet)))) return null;
       if (ride.mode) {
         const stops = ride.mode === 'bus' ? [network.bus.stops[0]] : network.metro.stops;
-        if (ride.mode === 'bus' && bus && Math.hypot(bus.x - save.x, bus.z - save.z) > 6) return null;
+        if (ride.ambientBus) {
+          const origin = nextPassenger.ambientOrigin();
+          if (!origin || Math.hypot(origin.x - save.x, origin.z - save.z) > 6) return null;
+        }
+        if (ride.mode === 'bus' && !ride.ambientBus && bus && Math.hypot(bus.x - save.x, bus.z - save.z) > 6) return null;
         if (ride.mode === 'metro' && !nextPassenger.isMetroStreetAnchor(save)) return null;
-        if (ride.mode === 'bus' && !bus && !stops.some((stop) => [stop.boarding ?? stop.position, stop.streetSpawn ?? stop.position]
+        if (ride.mode === 'bus' && !ride.ambientBus && !bus && !stops.some((stop) => [stop.boarding ?? stop.position, stop.streetSpawn ?? stop.position]
           .some(([x, z]) => Math.hypot(x - save.x, z - save.z) <= 2.701))) return null;
       }
     }
@@ -207,6 +211,7 @@ export function createCitySession(
     delete actor.rigidFeet;
     ({ driving, passenger } = prepared);
     scheduledBuses.reset();
+    passenger.resumeAmbient();
     pedestrianImpact = pedestrianRecovery = 0;
     pedestrianFall = undefined;
     riding.reset();
@@ -244,11 +249,16 @@ export function createCitySession(
     const after = passenger.snapshot();
     const inCoach = (ride: PassengerSnapshot) => ride.mode === 'metro' &&
       (ride.zone === 'onboard' || ride.zone === 'arrived');
-    const stationPoint = (ride: PassengerSnapshot) => inCoach(ride)
-      ? { x: metroLayout.trackX - ride.x, z: metroLayout.firstDoorZ - ride.z }
-      : ride;
-    if (inCoach(before) !== inCoach(after)) actor.cameraYaw = angle(actor.cameraYaw + Math.PI);
-    const from = stationPoint(before), to = stationPoint(after);
+    let from: PassengerPoint = before, to: PassengerPoint = after;
+    if (inCoach(before) !== inCoach(after)) {
+      const cabin = inCoach(before) ? before : after;
+      const station = inCoach(before) ? after : before;
+      const side = metroTrackSide(station.station, cabin.metroOrigin!);
+      const point = metroCabinPoint(cabin.x, cabin.z, side);
+      if (inCoach(before)) from = point;
+      else to = point;
+      actor.cameraYaw = angle(actor.cameraYaw + metroCabinRotation(side));
+    }
     const distance = Math.hypot(to.x - from.x, to.z - from.z);
     const speed = dt > 0 ? Math.min(RUN_SPEED, distance / dt) : 0;
     const exit = passenger.exitMetroOnFoot(before);
@@ -278,7 +288,8 @@ export function createCitySession(
         (Math.abs(body.velocity.y) > 0.85 || body.foot.y > surface.elevation(actor.x, actor.z) + 0.18) : actor.jumpElapsed > 0;
       if (airborne || actor.vehicleRide || actor.dropping || pedestrianFall) return 'none';
     }
-    const ride = passenger.interact(actor, [...traffic.trafficObstacles(), ...driving.obstacles(), ...scheduledBuses.obstacles(), ...people]);
+    const ride = passenger.interact(actor, [...traffic.trafficObstacles(), ...driving.obstacles(),
+      ...scheduledBuses.obstacles(passenger.ambientDoorSlot(actor)), ...people]);
     if (ride.result === 'drive-bus') {
       removeStreetBody(actor);
       const bus = passenger.busFrame()!;
@@ -324,7 +335,7 @@ export function createCitySession(
     const walking = !controlled.occupied && ride.zone === 'street';
     const person = walking && vehicleMeetsPlayer(actor) ? [playerObstacle(actor)] : [];
     scheduledBuses.step(dt, [...roadVehicles, ...driving.obstacles(), ...passenger.busObstacles(), ...person, ...people],
-      actor, traffic.trafficGreen);
+      actor, traffic.trafficGreen, passenger.ambientReservation());
     const obstacles = [...roadVehicles, ...scheduledBuses.obstacles()];
     if (!car.occupied) driving.step(dt, controls, [...obstacles, ...passenger.busObstacles(), ...person, ...people]);
     const viewSin=Math.sin(actor.cameraYaw),viewCos=Math.cos(actor.cameraYaw);
@@ -375,7 +386,8 @@ export function createCitySession(
     traffic.trafficStep(dt, trafficExclusions(actor));
     const owned = driving.obstacles().map(({ body: _body, ...disc }) => disc);
     const roadVehicles = traffic.trafficObstacles(), people = traffic.pedestrianObstacles?.() ?? [];
-    scheduledBuses.step(dt, [...roadVehicles, ...owned, ...passenger.busObstacles(), ...people], actor, traffic.trafficGreen);
+    scheduledBuses.step(dt, [...roadVehicles, ...owned, ...passenger.busObstacles(), ...people],
+      actor, traffic.trafficGreen, passenger.ambientReservation());
     const obstacles = [...roadVehicles, ...scheduledBuses.obstacles()];
     const sin = Math.sin(actor.cameraYaw), cos = Math.cos(actor.cameraYaw);
     const passengerMotion = ride.zone === 'street' ? motion : { ...motion,

@@ -133,10 +133,15 @@ test('metro requires the public corridor and the correct platform, then releases
   advance(p, network.metro.dwell + network.metro.travelSeconds + 1 - 72);
   assert.equal(p.interact().result, 'alight');
   assert.equal(p.snapshot().station, 1);
+  assert.ok(p.snapshot().x < 0, 'the arrival is on the opposite platform edge');
+  assert.equal(p.presentation().metroBerthOrigin, 0);
   assert.equal(p.presentation().stop, 'Красный проспект');
   assert.notEqual(p.presentation().action, 'exit-street', 'surface egress requires the destination passage');
-  advance(p, 2, { side: 1, forward: 0 });
-  advance(p, 16, { side: 0, forward: -1 });
+  walkMetro(p, p.snapshot().x, 101);
+  walkMetro(p, -1.76, 101);
+  walkMetro(p, -1.76, 16);
+  walkMetro(p, 0, 16);
+  walkMetro(p, 0, 0.55);
   assert.equal(p.snapshot().zone, 'passage');
   assert.ok(stationFloor(p.snapshot().z) > -0.1);
   const exit = p.interact();
@@ -192,8 +197,17 @@ test('the full platform and last car are usable in both directions, with metric 
     assert.equal(p.presentation().metroJourney!.remainingSeconds, 0);
     assert.equal(p.presentation().doorsOpen, true);
     assert.equal(p.snapshot().station, 1 - origin);
+    const target = (origin === 0 ? network.metro.path : network.metro.reversePath!).at(-1)!;
+    const at = p.presentation().vehiclePose!;
+    assert.ok(Math.hypot(at.x - target[0], at.z - target[1]) < 0.01);
     assert.equal(p.interact().result, 'alight');
-    assert.ok(Math.abs(p.snapshot().z - lastDoor) < 1e-6);
+    assert.ok(p.snapshot().x < 0, 'both destinations put the same coach on the opposite side');
+    assert.equal(p.presentation().metroBerthOrigin, origin);
+    assert.ok(Math.abs(p.snapshot().z - (metroLayout.hallStart + metroLayout.hallEnd - lastDoor)) < 1e-6);
+    advance(p, 2);
+    assert.equal(p.presentation().metroBerthOrigin, origin, 'the departing train stays on the arrival track');
+    assert.equal(p.presentation().doorsOpen, false);
+    assert.ok(p.presentation().metroDepartureSeconds! > 0);
   }
 });
 
@@ -314,6 +328,54 @@ test('the stationary service bus shows the passenger prompt along its right door
   assert.equal(p.interact(doorApproach).result, 'board');
 });
 
+test('an open fleet bus carries the passenger in its own body, resumes from a file and stops at the next curb', () => {
+  const path: TrafficPath = { length: 200, at: (z) => ({ x: 0, z, yaw: 0 }), crossings: [] };
+  const routes = [{ path, routeNumber: '21', stations: [15, 113], stopNames: ['First Stop', 'Next Stop'],
+    initial: [0], destination: 'Terminal' }];
+  const ground = { isBlocked: () => false, isRoad: (x: number) => Math.abs(x) < 1.75 };
+  const fleet = createScheduledBusTraffic(routes, ground.isBlocked);
+  const p = createPassenger(network, ground, undefined, fleet);
+  const tick = (traffic: typeof fleet, passenger: typeof p) => {
+    traffic.step(0.125, [], undefined, undefined, passenger.ambientReservation());
+    passenger.step(0.125);
+  };
+  for (let i = 0; i < 300 && !fleet.frames()[0].open; i++) tick(fleet, p);
+  const bus = fleet.frames()[0];
+  assert.equal(bus.open, true);
+  const door = busPoint(bus.pose, -2, urbanBus.passengerDoor);
+  assert.equal(p.presentation(door).action, 'board');
+  assert.equal(p.presentation(busPoint(bus.pose, 2, urbanBus.passengerDoor)).action, 'none');
+  assert.equal(p.presentation(door).ambientJourney?.target, 'Next Stop');
+  assert.equal(p.presentation(door).route, '21');
+  assert.equal(p.interact(door, fleet.obstacles(p.ambientDoorSlot(door))).result, 'board');
+  assert.deepEqual(p.presentation().vehiclePose, bus.pose);
+  assert.equal(p.presentation().ambientBusSlot, 0);
+  for (let i = 0; i < 400 && fleet.frames()[0].pose.z < 45; i++) tick(fleet, p);
+  assert.ok(fleet.frames()[0].pose.z >= 45 && !p.presentation().doorsOpen);
+  assert.equal(p.interact().result, 'request-stop');
+  const initial = parseSave(readFileSync('tests/fixtures/p1.nsk-save.json', 'utf8'));
+  const checkpoint = parseSave(exportSave(createSnapshot({ ...initial, passenger: p.snapshot() })));
+  const restoredFleet = createScheduledBusTraffic(routes, ground.isBlocked);
+  const restored = createPassenger(network, ground, undefined, restoredFleet);
+  assert.ok(restored.restore(checkpoint.passenger!));
+  assert.equal(restoredFleet.frames()[0].active, false, 'preparing a save does not mutate the fleet');
+  restored.resumeAmbient();
+  assert.deepEqual(restored.presentation().vehiclePose, p.presentation().vehiclePose);
+  assert.equal(restored.presentation().route, '21');
+  assert.equal(restored.snapshot().stopRequested, true);
+  for (let i = 0; i < 600 && restored.snapshot().zone !== 'arrived'; i++) tick(restoredFleet, restored);
+  assert.equal(restored.snapshot().zone, 'arrived');
+  assert.equal(restoredFleet.frames()[0].pose.z, 113);
+  for (let i = 0; i < 75; i++) tick(restoredFleet, restored);
+  assert.equal(restoredFleet.frames()[0].open, true, 'the actual arrived bus waits for the passenger');
+  assert.equal(restored.interact(undefined, [{ x: -1.58, z: 113, radius: 0.5 }]).result, 'cannot-exit-bus');
+  const off = restored.interact();
+  assert.equal(off.result, 'alight');
+  assert.deepEqual(off.position, { x: -1.8, z: 113 });
+  assert.equal(off.snapshot.ambientBus, undefined);
+  assert.equal(restoredFleet.frames()[0].active, true);
+});
+
 test('portable metro checkpoints preserve mapped position across old and new movement curves', () => {
   const p = createPassenger(network);
   const file = parseSave(readFileSync('tests/fixtures/p1.nsk-save.json', 'utf8'));
@@ -388,6 +450,7 @@ test('published segments and door anchors preserve their direction and metric sc
     .reduce((sum, [x, z], i) => sum + Math.hypot(x - path[i][0], z - path[i][1]), 0);
   assert.ok(length(network.bus.path) > 300 && length(network.bus.path) < 325);
   assert.ok(Math.abs(length(network.metro.path) - 1284.59) < 0.05);
+  assert.ok(Math.abs(length(network.metro.reversePath!) - 1285.33) < 0.05);
   assert.ok(network.bus.path[0][1] < network.bus.path.at(-1)![1]);
   for (const i of [0, 1] as const) {
     const [x] = network.bus.path[i === 0 ? 0 : network.bus.path.length - 1];
@@ -521,7 +584,11 @@ test('both verified directions of route 8 bring separate buses through the squar
   const { world, streetMap } = await loadStreamedSquare(new URL('p2/manifest.json', base), {
     fetch: async (input) => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
   });
-  const routes = makeScheduledBusRoutes(world.roads, world.playableCells);
+  const services = makeScheduledBusRoutes(world.roads, world.playableCells);
+  assert.deepEqual(services.map(route => [route.routeNumber, route.relation]), [
+    ['8', 1694925], ['8', 1694926], ['21', 13766528], ['54', 13761755], ['21', 13766533], ['54', 13761757],
+  ]);
+  const routes = services.filter(route => route.routeNumber === '8');
   assert.deepEqual(routes.map(({ destination }) => destination), ['Цветной проезд', 'Новосибирск-Главный']);
   assert.ok(routes.every(({ stations }) => stations.length === 3));
   for (const { path } of routes) for (const distance of [0, path.length]) {

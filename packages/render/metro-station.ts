@@ -67,18 +67,22 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
   const m=new MetroMesh(), lenin=index===0;
   const clock=graphic('Departure clock',768,192,()=>{});
   const cityTime=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Novosibirsk',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-  let lastSecond=-1,lastTrack=0;
+  let lastSecond=-1;
   const departedAt=new Map<number,number>();
-  const updateClock=(seconds:number,headway:number,dwell:number,trackSide:number)=>{
+  const updateClock=(seconds:number,headway:number,dwell:number,departure?:{track:number;at:number})=>{
 
     const tick=Math.floor(seconds);
-    if((tick===lastSecond&&trackSide===lastTrack)||!clock.map)return;
+    if(!clock.map)return;
     if(tick<lastSecond)departedAt.clear();
-    lastSecond=tick;lastTrack=trackSide;
+    const event=departure&&Math.floor(departure.at);
+    const changed=departure&&event!==undefined&&event>(departedAt.get(departure.track)??-Infinity);
+    if(tick===lastSecond&&!changed)return;
+    lastSecond=tick;
     const canvas=clock.map.image as HTMLCanvasElement,ctx=canvas.getContext('2d');
     if(!ctx)return;
     const interval=Math.floor(((seconds-dwell)%headway+headway)%headway);
-    departedAt.set(trackSide,tick-interval);
+    departedAt.set(1,Math.max(departedAt.get(1)??-Infinity,tick-interval));
+    if(changed&&departure&&event!==undefined)departedAt.set(departure.track,event);
     ctx.fillStyle='#17191a';ctx.fillRect(0,0,canvas.width,canvas.height);
     ctx.fillStyle='#ff513b';ctx.font='bold 65px monospace';ctx.textBaseline='middle';
     const time=cityTime.format(new Date());
