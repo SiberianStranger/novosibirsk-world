@@ -8,7 +8,8 @@ import { RegionalWorld, type RegionalManifest } from '../../packages/world/regio
 import { StreetMap, type Point } from '../../packages/world/area';
 import { entranceRuns, streetMetroMouths } from '../../packages/world/metro-entrances';
 import { createDriving } from '../../packages/simulation/driving';
-import { createDrivingGround } from '../../packages/simulation/city-session';
+import { createCitySession, createDrivingGround } from '../../packages/simulation/city-session';
+import type { PassengerNetwork } from '../../packages/simulation/passenger';
 import { spawnWalker, step } from '../../packages/simulation/walk';
 import { createSnapshot, parseSave, exportSave } from '../../packages/simulation/save';
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
@@ -227,6 +228,47 @@ test('the native pedestrian descends the real Lenin Square entrance steps below 
     }
     assert.fail('The street capsule did not cross the opening: ' + JSON.stringify(world.pedestrianFrame()));
   } finally { world.engine.dispose(); }
+});
+
+test('the normal city session carries a passenger on the physical route bus and resumes its exact body', async t => {
+  await initRigidPhysics();
+  const { region, map } = create();
+  const network = JSON.parse(readFileSync('apps/web/public/world/p3/transit.json', 'utf8')) as PassengerNetwork;
+  const district = { ...old, streetMap: map };
+  const city = createCitySession(district, map, network, { id: 'starter-car', position: [12, -233], headingDeg: 168.7 },
+    old.runtimeRoads ?? [], ground => new CityRigidPhysics(map, (x, z) => map.legacyCovered(x, z), region, ground.surfaceAt));
+  const actor = spawnWalker(map);
+  const [x, z] = network.bus.stops[0].boarding!;
+  Object.assign(actor, { x, z });
+  const traffic = { trafficStep() {}, trafficObstacles: () => [], reseatTraffic() {} };
+  const controls = { throttle: 0, steer: 0, brake: 0 }, motion = { side: 0, forward: 0, turn: 0, run: false };
+  try {
+    assert.equal(city.interact(actor, traffic), 'board');
+    let loaded = false;
+    for (let i = 0; i < 120 * 60; i++) {
+      city.tick(actor, motion, controls, 1 / 60, traffic);
+      const ride = city.passenger();
+      if (!loaded && ride.elapsed > 10) {
+        assert.ok(ride.serviceBus && Math.hypot(ride.serviceBus.rigid.velocity.x, ride.serviceBus.rigid.velocity.z) > 1);
+        const saved = createSnapshot({ ...actor, worldRelease: 'native-bus', locale: 'en',
+          driving: city.starterDriving(), passenger: ride });
+        const restored = city.prepare(parseSave(exportSave(saved)));
+        assert.ok(restored);
+        city.restore(restored, actor, traffic);
+        assert.deepEqual(city.passenger().serviceBus, ride.serviceBus);
+        loaded = true;
+      }
+      if (ride.zone !== 'arrived' || city.interact(actor, traffic) !== 'alight') continue;
+      const stop = network.bus.stops[1];
+      const [endX, endZ] = stop.streetSpawn ?? stop.boarding ?? stop.position;
+      assert.ok(Math.hypot(actor.x - endX, actor.z - endZ) < 0.05);
+      assert.ok(loaded);
+      t.diagnostic(JSON.stringify({ arrivedAt: ride.clock, body: ride.serviceBus, exit: [actor.x, actor.z] }));
+      return;
+    }
+    assert.fail('The street bus did not complete the trip ' + JSON.stringify({ ride: city.passenger(),
+      body: city.physics?.report().vehicles.find(vehicle => vehicle.id === 'service/' + network.bus.id) }));
+  } finally { city.physics!.engine.dispose(); }
 });
 
 test('long relocation cancels stale HTTP requests and prevents late installation', async ()=>{
