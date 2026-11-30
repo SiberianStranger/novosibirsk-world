@@ -101,7 +101,12 @@ function Set-DialogFile([string]$FilePath) {
                 Select-Object -First 1
         }
     }
-    $confirm = Wait-For 'native file confirmation' { Find-Child $dialog ([Windows.Automation.AutomationElement]::AutomationIdProperty) '1' }
+    $confirm = Wait-For 'native file confirmation button' {
+        $buttonFilter = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'Button')
+        $dialog.FindAll([Windows.Automation.TreeScope]::Descendants, $buttonFilter) |
+            Where-Object { $_.Current.AutomationId -eq '1' -and $_.Current.Name -in @('Open','Save') -and $_.Current.IsEnabled } |
+            Select-Object -First 1
+    }
     Write-Host "Native picker: $($dialog.Current.Name), edit $($edit.Current.ClassName)/$($edit.Current.AutomationId), confirm $($confirm.Current.Name), path $FilePath"
     [NativeFixtureInput]::TypeFilename([IntPtr]$dialog.Current.NativeWindowHandle,[IntPtr]$edit.Current.NativeWindowHandle,
         [IntPtr]$confirm.Current.NativeWindowHandle,$FilePath)
