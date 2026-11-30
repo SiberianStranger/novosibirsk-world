@@ -217,6 +217,12 @@ export function createCitySession(
     grid = district.update([position.x, position.z]);
   }
 
+  function removeStreetBody(actor: Walker) {
+    physics?.removePedestrian();
+    delete actor.rigidFeet;
+    delete actor.rigidWalker;
+  }
+
   function interact(actor: Walker, traffic: Traffic) {
     const car = driving.snapshot();
     const people = traffic.pedestrianObstacles?.() ?? [];
@@ -230,6 +236,7 @@ export function createCitySession(
     if (oldRide.zone === 'street' && (actor.jumpElapsed > 0 || actor.vehicleRide || actor.dropping || pedestrianFall)) return 'none';
     const ride = passenger.interact(actor, [...traffic.trafficObstacles(), ...driving.obstacles(), ...scheduledBuses.obstacles(), ...people]);
     if (ride.result === 'drive-bus') {
+      removeStreetBody(actor);
       const bus = passenger.busFrame()!;
       actor.x = bus.x;
       actor.z = bus.z;
@@ -239,6 +246,7 @@ export function createCitySession(
       return ride.result;
     }
     if (ride.result === 'none' && oldRide.zone === 'street' && driving.enter(actor)) {
+      removeStreetBody(actor);
       actor.x = car.x;
       actor.z = car.z;
       actor.velocityX = actor.velocityZ = 0;
@@ -252,6 +260,7 @@ export function createCitySession(
       actor.cameraYaw = actor.yaw;
       traffic.reseatTraffic(trafficExclusions(actor));
     } else if (ride.snapshot.zone !== oldRide.zone) {
+      if (oldRide.zone === 'street') removeStreetBody(actor);
       actor.velocityX = actor.velocityZ = 0;
       actor.cameraYaw = ride.snapshot.yaw;
       actor.jumpElapsed = 0;
@@ -348,9 +357,7 @@ export function createCitySession(
       if (magnitude > 0.025) actor.yaw = Math.atan2(vx, vz);
       world.pedestrian(actor, { x: vx, y: 0, z: vz }, !!motion.jump);
     } else {
-      world.removePedestrian();
-      delete actor.rigidFeet;
-      delete actor.rigidWalker;
+      removeStreetBody(actor);
       if (walking && street) {
         const onDeck = !!actor.vehicleRide;
         riding.update(actor, motion, dt, traffic.trafficCars?.() ?? [], [...passenger.busObstacles(), ...obstacles], driving.frame());
@@ -386,11 +393,7 @@ export function createCitySession(
           !starterFrame.occupied && driven && driven.upright > 0.9 && starterDeck(starterFrame, actor.x, actor.z);
         if (deck && Math.abs(p.foot.y - deck.height) < 0.14) {
           riding.restoreStarter(actor, starterFrame);
-          if (actor.vehicleRide) {
-            world.removePedestrian();
-            delete actor.rigidWalker;
-            delete actor.rigidFeet;
-          }
+          if (actor.vehicleRide) removeStreetBody(actor);
         }
         if (p.grounded) clearFlight(actor);
         else if (p.mode === 'standing' && !actor.vehicleRide) actor.jumpElapsed = Math.max(dt, actor.jumpElapsed);

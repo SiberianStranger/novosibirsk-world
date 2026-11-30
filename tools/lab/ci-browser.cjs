@@ -257,8 +257,8 @@ async function main() {
         await waitFor('save import confirmation', () => visible('apply'));
       } catch (error) {
         const status = await evaluate("document.querySelector('#status')?.textContent");
-        const streaming = await evaluate('window.nskProbe?.()?.regional?.lastFailure');
-        throw new Error(`${path.basename(filename)}: ${status || error.message}${streaming ? ' — ' + streaming : ''}`, { cause: error });
+        const detail = await evaluate('window.nskProbe?.()?.saveImportError || window.nskProbe?.()?.regional?.lastFailure');
+        throw new Error(`${path.basename(filename)}: ${status || error.message}${detail ? ' — ' + detail : ''}`, { cause: error });
       }
       await mouse('apply');
       await waitFor('imported game', () => evaluate(`window.nskProbe?.().phase === 'walk'`));
@@ -547,8 +547,8 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   const bridgeCheckpoint = { y: -34.6152 + 0.54, steering: 0,
     orientation: { x: 0, y: Math.sin(bridgeYaw / 2), z: 0, w: Math.cos(bridgeYaw / 2) },
     velocity: { x: 0, y: 0, z: 0 }, angularVelocity: { x: 0, y: 0, z: 0 } };
-  await importFile(await writeSave('city-native-bridge', { ...withoutWalker, ...crossing, cameraYaw: bridgeYaw,
-    driving: { ...legacyCar, ...crossing, occupied: true, speed: 0, rigid: bridgeCheckpoint } }));
+  await importFile(await writeSave('city-native-bridge', { ...checkpoint.snapshot, ...crossing, cameraYaw: bridgeYaw,
+    driving: { ...settled, ...crossing, speed: 0, rigid: bridgeCheckpoint } }));
   const bridgeDrive = await holdKey('KeyW', 'w', 87, () => waitFor('native sedan drives on the visible Ob bridge deck', async () => {
     const state = await probe(), frame = state.physicalDrive;
     if (!frame || !state.drawnRegionalTiles.includes(bridge.tileId) || frame.wheels.some(wheel => !wheel.planted)) return;

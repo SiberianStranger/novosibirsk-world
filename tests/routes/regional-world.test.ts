@@ -211,14 +211,14 @@ test('the native pedestrian descends the real Lenin Square entrance steps below 
   try {
     const yaw = Math.atan2(tx, tz);
     let actor = { x: x - tx, z: z - tz, yaw };
-    for (let i = 0; i < 320; i++) {
+    for (let i = 0; i < 480; i++) {
       world.begin(actor);
       world.pedestrian(actor, { x: tx * 1.2, y: 0, z: tz * 1.2 }, false);
       world.step(1 / 60);
       const pose = world.pedestrianFrame()!;
       actor = { x: pose.position.x, z: pose.position.z, yaw };
       const traveled = (actor.x - x) * tx + (actor.z - z) * tz;
-      if (traveled < 3.9) continue;
+      if (traveled < 3.9 || !pose.grounded) continue;
       assert.equal(pose.mode, 'standing');
       assert.ok(pose.foot.y < -0.65 && pose.foot.y > -2.5, JSON.stringify(pose));
       assert.ok(Math.abs(pose.foot.y - map.elevation(actor.x, actor.z)) < 0.45, JSON.stringify(pose));

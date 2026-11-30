@@ -66,6 +66,7 @@ let city: ReturnType<typeof createCitySession>, actor: Walker, view: Awaited<Ret
 let region: RegionalWorld;
 let labRestoredDriving: SaveSnapshot['driving'];
 let labRestoredPassenger: SaveSnapshot['passenger'];
+let labSaveImportError: string | undefined;
 let districtDestinations: DistrictDestination[] = [];
 let cached: SaveSnapshot | null = null,
   pending: SaveSnapshot | null = null,
@@ -689,6 +690,7 @@ $('load').onclick = () => {
 file.onchange = async () => {
   const picked = file.files?.[0];
   if (!picked) return;
+  if (labEnabled) labSaveImportError = undefined;
   try {
     const s = await readSaveFile(picked, WORLD_RELEASE);
     const prepared = await prepareSave(s);
@@ -702,8 +704,9 @@ file.onchange = async () => {
     offerTemporary = false;
     status();
     renderUi();
-  } catch {
+  } catch (error) {
     if (file.files?.[0] === picked) {
+      if (labEnabled) labSaveImportError = error instanceof Error ? error.message : String(error);
       region.releasePins();
       status(t().bad);
     }
@@ -1117,7 +1120,7 @@ async function boot() {
             cityPhysics: city.physics?.report(),
             physicalDrive: city.activity(actor).driving.physical,
             restoredDriving: labRestoredDriving,
-            restoredPassenger: labRestoredPassenger, pedestrianPhysics: city.physics?.pedestrianFrame(),
+            restoredPassenger: labRestoredPassenger, pedestrianPhysics: city.physics?.pedestrianFrame(), saveImportError: labSaveImportError,
             passenger: city.passenger(), grid: city.activity(actor).grid,
           };
         },

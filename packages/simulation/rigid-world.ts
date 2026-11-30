@@ -273,9 +273,9 @@ export class RigidWorld {
     if (!ground) return;
     const lift = recover ? clamp(gravity + (pedestrianHalfHeight - ground.timeOfImpact) * 25 - velocity.y * 7, 0, 18) : 0;
     const advance = recover ? 0 : 17;
-    body.applyImpulse({ x: rigidStep * pedestrianMass * clamp((p.target.x - velocity.x) * 12, -advance, advance),
+    body.applyImpulse({ x: rigidStep * pedestrianMass * clamp((p.target.x - velocity.x) * 22, -advance, advance),
       y: rigidStep * pedestrianMass * lift,
-      z: rigidStep * pedestrianMass * clamp((p.target.z - velocity.z) * 12, -advance, advance) }, true);
+      z: rigidStep * pedestrianMass * clamp((p.target.z - velocity.z) * 22, -advance, advance) }, true);
     if (recover && upright.y > 0.987 && Math.abs(pedestrianHalfHeight - ground.timeOfImpact) < 0.08 && Math.abs(velocity.y) < 0.45) {
       p.mode = 'standing';
       p.age = 0;
