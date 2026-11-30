@@ -10,7 +10,7 @@ const { browserAudio, installAudioProbe } = require('./browser-audio.cjs');
 const basename = '/novosibirsk-world/play/';
 const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
-assert.ok(['walking', 'p2', 'p3', 'metro', 'survey', 'loading'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['walking', 'p2', 'p3', 'metro', 'survey', 'loading', 'rigid'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -313,6 +313,12 @@ async function main() {
       console.log('Passed cold load, warm asset cache, failed manifest, and retry.');
       return;
     }
+    if (scenario === 'rigid') {
+      await send('Page.navigate', { url: new URL('rigid.html', url).href });
+      await checkRigid({ send, evaluate, holdKey, key });
+      assert.deepEqual(issues, []);
+      return;
+    }
     if (scenario === 'survey') {
       await checkSurvey(send, evaluate, url);
       assert.deepEqual(issues, []);
@@ -447,6 +453,51 @@ async function main() {
     browser.kill();
     server.close();
   }
+}
+
+async function checkRigid({ send, evaluate, holdKey, key }) {
+  const probe = () => evaluate('window.nskRigidProbe?.()');
+  const vehicle = async id => (await probe()).vehicles.find(item => item.id === id);
+  await waitFor('rigid yard draws', () => evaluate("document.body.classList.contains('rigid-ready')"), 60000);
+  await waitFor('four grounded sedan wheels', async () => (await vehicle('sedan')).wheels.every(wheel => wheel.planted), 30000);
+  const initial = await vehicle('sedan');
+  await holdKey('KeyW', 'w', 87, () => waitFor('rigid sedan responds to W', async () => {
+    const state = await vehicle('sedan');
+    return state.position.z - initial.position.z > 6 && state.velocity.z > 5;
+  }, 30000));
+  await holdKey('Space', ' ', 32, () => waitFor('rigid sedan brakes', async () => Math.abs((await probe()).speed) < 0.24, 30000));
+  const parked = await vehicle('sedan');
+  await evaluate("const el = document.querySelector('#target'); el.value = 'bus'; el.dispatchEvent(new Event('change'));");
+  const bus = await vehicle('bus');
+  assert.ok(bus.mass > parked.mass * 7);
+  await holdKey('KeyW', 'w', 87, () => waitFor('rigid bus responds to W', async () =>
+    bus.position.z - (await vehicle('bus')).position.z > 2.0, 30000));
+  assert.ok(Math.abs((await vehicle('sedan')).position.z - parked.position.z) < 1, 'switching owner did not reset the parked body');
+  await key('Escape', 'Escape', 27);
+  const paused = await probe();
+  await delay(100);
+  assert.ok(paused.paused && (await probe()).ticks === paused.ticks);
+  await key('Escape', 'Escape', 27);
+  await evaluate(`(() => {
+    for (const [id, value] of [['target', 'sedan'], ['layout', 'ramp']]) {
+      const element = document.querySelector('#' + id);
+      element.value = value;
+      element.dispatchEvent(new Event('change'));
+    }
+  })()`);
+  await holdKey('KeyW', 'w', 87, () => waitFor('W sends the sedan off the physical ramp', async () => {
+    const state = await vehicle('sedan');
+    return state.position.y > 1.1 && state.wheels.every(wheel => !wheel.planted);
+  }, 35000));
+  const air = await vehicle('sedan');
+  const frame = await send('Page.captureScreenshot', { format: 'png' }, 60000);
+  assert.ok(frame.data.length > 6000, 'rendered yard screenshot is empty');
+  if (process.env.NSK_BROWSER_CAPTURES) {
+    await fs.mkdir(process.env.NSK_BROWSER_CAPTURES, { recursive: true });
+    await fs.writeFile(path.join(process.env.NSK_BROWSER_CAPTURES, 'rigid-airborne.png'), frame.data, 'base64');
+  }
+  console.log('RIGID_BROWSER ' + JSON.stringify({ startedWithGroundedWheels: 4, sedanKg: parked.mass, busKg: bus.mass,
+    airborne: { position: air.position, rotation: air.rotation, velocity: air.velocity, wheels: air.wheels } }));
 }
 
 async function checkSurvey(send, evaluate, url) {

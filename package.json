@@ -6,11 +6,14 @@
   "scripts": {
     "dev": "vite --config vite.config.ts",
     "build": "node tools/lab/build.cjs",
+    "dev:rigid": "vite --config vite.rigid.config.ts",
+    "build:rigid": "node tools/lab/build.cjs vite.rigid.config.ts",
     "preview": "vite preview --config vite.config.ts",
     "test": "node tools/lab/test.mjs"
   },
   "dependencies": {
     "polygon-clipping": "0.15.7",
+    "rapier-rigid": "npm:@dimforge/rapier3d-compat@0.21.0",
     "three": "0.180.0"
   },
   "devDependencies": {

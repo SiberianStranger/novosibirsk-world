@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { starterCar, type DrivingFrame } from '../simulation/driving';
 import { sedan } from '../simulation/car-ground';
+import type { RigidVehicleFrame } from '../simulation/rigid-world';
 import { starterCabin, starterCabinWidth, starterRoof, starterRoofWidth, starterShell, starterUpperBevel } from '../simulation/traffic-car-body';
 import { sedanShell } from './sedan-shell';
 
@@ -103,5 +104,20 @@ export function createDrivableCar({ color = 0x576d7a }: { color?: number } = {})
     });
   }
 
-  return { root, update };
+  function updateRigid(frame: RigidVehicleFrame) {
+    const { position, rotation } = frame;
+    root.position.set(position.x, position.y, position.z);
+    root.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
+    chassis.position.y = 0;
+    chassis.rotation.set(0, 0, 0);
+    rearLight.emissiveIntensity = 0.05 + 0.8 * frame.brake;
+    wheels.forEach((wheel, i) => {
+      const pose = frame.wheels[i];
+      wheel.pivot.position.set(pose.x, pose.y, pose.z);
+      wheel.pivot.rotation.y = pose.steering;
+      wheel.axle.rotation.x = pose.roll;
+    });
+  }
+
+  return { root, update, updateRigid };
 }

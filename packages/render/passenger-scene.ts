@@ -160,7 +160,7 @@ function cabin(bus: boolean, route: string) {
   return { group, door, moveLight };
 }
 
-function streetBus(network: PassengerNetwork, destination?: string) {
+export function streetBus(route: string, destination?: string) {
   const group = new THREE.Group();
   const body = matte(0xd1d3c6), skirt = matte(0x416168), window = matte(0x2b3b46);
   const tires = matte(0x272729), headlight = matte(0xbad9d3, 0.3);
@@ -184,7 +184,7 @@ function streetBus(network: PassengerNetwork, destination?: string) {
   }
   box(group, window, 0, 2.28, 5.19, 2.26, 0.93, 0.08);
   box(group, window, 0, 2.22, -5.19, 2.18, 0.79, 0.08);
-  sign(group, destination ? `${network.bus.route}  ${destination}` : network.bus.route,
+  sign(group, destination ? `${route}  ${destination}` : route,
     0, 2.79, 5.23, 2.17, 0.24);
   const door = new THREE.Group();
   box(group, doorway, -1.249, 1.6, 0, 0.018, 1.92, 1.3);
@@ -217,7 +217,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
   const platforms = station(network);
   const metro = cabin(false, network.metro.direction);
   const bus = cabin(true, network.bus.route);
-  const roadBus = streetBus(network);
+  const roadBus = streetBus(network.bus.route);
   const extraBuses: ReturnType<typeof streetBus>[] = [];
   const streetStops = new THREE.Group();
   const post = matte(0x384346);
@@ -289,7 +289,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
     }
     for (const [index, bus] of scheduled.entries()) {
       if (!extraBuses[index]) {
-        const model = streetBus(network, bus.destination);
+        const model = streetBus(network.bus.route, bus.destination);
         model.group.visible = false;
         root.add(model.group);
         extraBuses[index] = model;
