@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { entranceRuns, streetStairHeight, type StreetMouth } from '../world/metro-entrances';
+import { entranceRuns, metroStreetTreads, streetStairHeight, type StreetMouth } from '../world/metro-entrances';
 import { finish, graphic, lettering, MetroMesh } from './metro-mesh';
 
 const pedestal=finish(0xd0cbc0,.03),dark=finish(0x33383a,.09),iron=finish(0x657075,.09,.52,.33);
@@ -29,16 +29,14 @@ export function makeMetroMouth(site:StreetMouth){
   }
   if(runs.length){
     const cut=site.width/2;
+    for (const { x, z, y, yaw, width, depth, marked } of metroStreetTreads(site)) {
+      m.box(treads, x, y - .104, z, width, .21, depth, yaw);
+      if (marked) m.box(pedestal, x, y + .005, z, width - .12, .012, .07, yaw);
+    }
     for(const [j,run] of runs.entries()){
       const {a,tx,tz,length}=run,yaw=Math.atan2(tx,tz);
       const point=(u:number,v:number):[number,number]=>[a[0]+tx*u-tz*v,a[1]+tz*u+tx*v];
       const begin=runs.length===2&&j===1?cut:0,stop=runs.length===2&&j===0?length-cut:length;
-      const n=Math.max(4,Math.round((stop-begin)/.33)),step=(stop-begin)/n;
-      for(let i=0;i<n;i++){
-        const u=begin+(i+.5)*step,[x,z]=point(u,0),h=streetStairHeight(site,x,z)??0;
-        m.box(treads,x,h-.104,z,site.width,.21,step+.012,yaw);
-        if(i===0||i===n-1)m.box(pedestal,x,h+.005,z,site.width-.12,.012,.07,yaw);
-      }
       for(const side of [-1,1]){
         // The inside corner at an L-shaped landing must stay open.
         const turn=runs.length===2?runs[0].tx*runs[1].tz-runs[0].tz*runs[1].tx:0;
@@ -59,10 +57,6 @@ export function makeMetroMouth(site:StreetMouth){
           const [xp,zp]=point(u,side*(cut+.13));m.box(iron,xp,.98,zp,.042,.30,.042);
         }
       }
-    }
-    if(runs.length===2){
-      const [cx,cz]=site.line[1],y=streetStairHeight(site,cx,cz)??-1.5;
-      m.box(treads,cx,y-.105,cz,site.width,.21,site.width,Math.atan2(runs[0].tx,runs[0].tz));
     }
     const last=runs[runs.length-1],yaw=Math.atan2(last.tx,last.tz),[x,z]=last.b;
     const wall=(distance:number):[number,number]=>[x+last.tx*distance,z+last.tz*distance];

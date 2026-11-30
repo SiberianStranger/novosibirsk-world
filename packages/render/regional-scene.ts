@@ -2,6 +2,7 @@ import * as T from 'three';
 import type { Point, StreetMap } from '../world/area';
 import type { RegionalTile, RegionWay } from '../world/regional-tile';
 import type { RegionalWorld } from '../world/regional-world';
+import { bridgeSections, terrainTriangles } from '../world/physical-terrain';
 
 const terrainColors: Record<string,string> = {
   water:'#7093a4', wood:'#798963', park:'#94a87a', grass:'#a4b88b', farmland:'#b3ad82',
@@ -46,19 +47,16 @@ function groundTexture(tile:RegionalTile) {
 }
 
 function terrainMesh(tile:RegionalTile,legacy:StreetMap) {
-  const {minX,minZ}=tile.data.bounds;
-  const positions:number[]=[],uv:number[]=[],indices:number[]=[];
-  const {nodes,spacing}=tile, cells=nodes-1;
+  const {vertices,indices}=terrainTriangles(tile,(x,z)=>legacy.legacyCovered(x,z)||!tile.covers(x,z));
+  const uv:number[]=[];
+  const {nodes}=tile, cells=nodes-1;
   for (let z=0;z<nodes;z++) for (let x=0;x<nodes;x++) {
-    const i=z*nodes+x, wx=minX+x*spacing, wz=minZ+z*spacing;
-    positions.push(x*spacing,tile.heights[i],z*spacing); uv.push(x/cells,1-z/cells);
-    if (x===cells || z===cells || legacy.legacyCovered(wx+spacing/2,wz+spacing/2)) continue;
-    indices.push(i,i+nodes,i+1,i+1,i+nodes,i+nodes+1);
+    uv.push(x/cells,1-z/cells);
   }
   const geometry=new T.BufferGeometry();
-  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
   geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-  geometry.setIndex(indices);geometry.computeVertexNormals();
+  geometry.setIndex(new T.BufferAttribute(indices,1));geometry.computeVertexNormals();
   const material=new T.MeshLambertMaterial({map:groundTexture(tile),alphaTest:.3});
   const mesh=new T.Mesh(geometry,material);
   mesh.receiveShadow=true;
@@ -108,19 +106,13 @@ function structures(tile:RegionalTile, group:T.Group, wall:T.Material, roof:T.Ma
   }
   for (const way of [...tile.data.roads,...tile.data.paths]) {
     if (!way.bridge || !way.deckHeightsM) continue;
-    for (let i=1;i<way.points.length;i++) {
-      const a=way.points[i-1],b=way.points[i],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
-      if (!length) continue;
-      const nx=-dz/length*way.width/2,nz=dx/length*way.width/2,n=Math.ceil(length/8);
-      let prevL=0,prevR=0;
-      for (let j=0;j<=n;j++) {
-        const t=j/n,x=a[0]+t*dx,z=a[1]+t*dz;
-        const y=Math.max(tile.terrain(x,z),tile.deckAt(way,i,t,x,z))+.035;
+    let prevL=0,prevR=0;
+    bridgeSections(way,(i,t,x,z)=>Math.max(tile.terrain(x,z),tile.deckAt(way,i,t,x,z))+.035,
+      (x,y,z,nx,nz,j)=>{
         const l=bridges.vertex(x+nx,y,z+nz,0,j), r=bridges.vertex(x-nx,y,z-nz,1,j);
         if(j)bridges.quad(prevL,l,r,prevR);
         prevL=l;prevR=r;
-      }
-    }
+      });
   }
   walls.add(group,wall);roofs.add(group,roof);bridges.add(group,deck);
 }

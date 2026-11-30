@@ -3,6 +3,7 @@ import { readDrivingDynamics, starterCar } from "./car-physics";
 import type { DrivingSnapshot } from "./driving";
 import type { PassengerSnapshot } from "./passenger";
 import { readBusDriveState } from "./bus-driving";
+import { readRigidCheckpoint, readRigidVehicle, readRigidWalker, type RigidWalkerCheckpoint } from "./rigid-checkpoint";
 import { streetLevels } from "../world/street-levels";
 import type { VehicleDeck } from "./traffic-car-body";
 
@@ -28,6 +29,7 @@ export interface SaveState {
   flightBase?: number;
   dropping?: true;
   vehicleDeck?: VehicleDeck;
+  rigidWalker?: RigidWalkerCheckpoint;
   sprintRemaining: number;
   sprintRecovery: number;
   tick: number;
@@ -118,6 +120,8 @@ function drivingSnapshot(value: unknown): DrivingSnapshot | null {
   if (!record) return null;
   if (typeof record.occupied !== "boolean") throw new SaveError("data", "Invalid vehicle occupancy.");
   const dynamics = record.dynamics === undefined ? null : readDrivingDynamics(record.dynamics);
+  const rigid = record.rigid === undefined ? undefined : readRigidCheckpoint(record.rigid);
+  if (record.rigid !== undefined && !rigid) throw new SaveError("data", "Invalid rigid-body state.");
   if (record.dynamics !== undefined && !dynamics) throw new SaveError("data", "Invalid vehicle dynamics.");
   const speed = inRange(record.speed, dynamics ? -starterCar.maxSpeed : -4.2, dynamics ? starterCar.maxSpeed : 15, "driving.speed");
   if (!record.occupied && (speed !== 0 || (dynamics && (dynamics.lateralSpeed !== 0 || dynamics.yawRate !== 0))))
@@ -130,6 +134,7 @@ function drivingSnapshot(value: unknown): DrivingSnapshot | null {
     speed,
     occupied: record.occupied,
     ...(dynamics ? { dynamics } : {}),
+    ...(rigid ? { rigid } : {}),
   };
 }
 
@@ -148,8 +153,11 @@ function passengerSnapshot(value: unknown): PassengerSnapshot | null {
   const clock = inRange(record.clock, 0, Number.MAX_SAFE_INTEGER, "passenger.clock");
   const busClock = record.busClock === undefined ? undefined : inRange(record.busClock, 0, clock + 1e-6, "passenger.busClock");
   const bus = record.bus === undefined ? undefined : readBusDriveState(record.bus);
+  const serviceBus = record.serviceBus === undefined ? undefined : readRigidVehicle(record.serviceBus);
   if (bus === null || bus?.occupied && zone !== "street")
     throw new SaveError("data", "Invalid bus state.");
+  if (record.serviceBus !== undefined && (!serviceBus || bus || mode !== "bus" || zone !== "onboard" && zone !== "arrived"))
+    throw new SaveError("data", "Invalid service bus state.");
   return {
     zone, mode, station, stopRequested,
     routeId: record.routeId === null ? null : activityId(record.routeId, "passenger.routeId"),
@@ -161,6 +169,7 @@ function passengerSnapshot(value: unknown): PassengerSnapshot | null {
     ...(busClock !== undefined ? { busClock } : {}),
     ...(metroOrigin !== undefined ? { metroOrigin } : {}),
     ...(bus ? { bus } : {}),
+    ...(serviceBus ? { serviceBus } : {}),
   };
 }
 
@@ -222,6 +231,10 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
     throw new SaveError("data", "Invalid movement state.");
   const driving = legacy ? null : drivingSnapshot(record.driving);
   const passenger = legacy ? null : passengerSnapshot(record.passenger);
+  const rigidWalker = legacy || record.rigidWalker === undefined ? undefined : readRigidWalker(record.rigidWalker);
+  if ((!legacy && record.rigidWalker !== undefined && !rigidWalker) ||
+      (rigidWalker && (driving?.occupied || passenger?.bus?.occupied || passenger && passenger.zone !== 'street')))
+    throw new SaveError("data", "Invalid physical walker state.");
   const vehicleDeck = legacy ? undefined : record.vehicleDeck;
   if (vehicleDeck !== undefined && ((vehicleDeck !== "bonnet" && vehicleDeck !== "roof") || !driving || driving.occupied ||
       jumpElapsed > 0 || passenger?.bus?.occupied || passenger && passenger.zone !== "street"))
@@ -257,6 +270,7 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
     ...(flightBase === undefined ? {} : { flightBase }),
     ...(dropping ? { dropping: true } : {}),
     ...(vehicleDeck === undefined ? {} : { vehicleDeck }),
+    ...(rigidWalker ? { rigidWalker } : {}),
     sprintRemaining,
     sprintRecovery,
     driving,
@@ -281,11 +295,12 @@ export function createSnapshot(state: SaveState & Pick<Walker, "vehicleRide">): 
     cameraYaw: normalizeYaw(state.cameraYaw),
     cameraPitch: state.cameraPitch,
     cameraDistance: state.cameraDistance,
-    jumpElapsed: fall ? 1e-8 : state.jumpElapsed,
-    jumpOrigin: state.jumpOrigin,
-    flightBase: fall ? ride.height : state.flightBase,
-    dropping: fall ? true : state.dropping,
+    jumpElapsed: fall ? 1e-8 : state.rigidWalker ? 0 : state.jumpElapsed,
+    jumpOrigin: state.rigidWalker ? undefined : state.jumpOrigin,
+    flightBase: fall ? ride.height : state.rigidWalker ? undefined : state.flightBase,
+    dropping: fall ? true : state.rigidWalker ? undefined : state.dropping,
     vehicleDeck: attachedToStarter ? ride.deck : state.vehicleDeck,
+    rigidWalker: ride ? undefined : state.rigidWalker,
     sprintRemaining: state.sprintRemaining,
     sprintRecovery: state.sprintRecovery,
     driving: state.driving,

@@ -10,7 +10,7 @@ const { browserAudio, installAudioProbe } = require('./browser-audio.cjs');
 const basename = '/novosibirsk-world/play/';
 const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
-assert.ok(['walking', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['walking', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -120,7 +120,7 @@ async function main() {
     '--enable-gpu', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
     'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
-  const memory=scenario==='oblast' ? require('./browser-process-memory.cjs').trackProcessTree(browser.pid) : null;
+  const memory=scenario==='oblast'||scenario==='city-physics' ? require('./browser-process-memory.cjs').trackProcessTree(browser.pid) : null;
   let browserError;
   let diagnostics = '';
   browser.once('error', (error) => { browserError = error; });
@@ -257,8 +257,8 @@ async function main() {
         await waitFor('save import confirmation', () => visible('apply'));
       } catch (error) {
         const status = await evaluate("document.querySelector('#status')?.textContent");
-        const streaming = await evaluate('window.nskProbe?.()?.regional?.lastFailure');
-        throw new Error(`${path.basename(filename)}: ${status || error.message}${streaming ? ' — ' + streaming : ''}`, { cause: error });
+        const detail = await evaluate('window.nskProbe?.()?.saveImportError || window.nskProbe?.()?.regional?.lastFailure');
+        throw new Error(`${path.basename(filename)}: ${status || error.message}${detail ? ' — ' + detail : ''}`, { cause: error });
       }
       await mouse('apply');
       await waitFor('imported game', () => evaluate(`window.nskProbe?.().phase === 'walk'`));
@@ -325,13 +325,19 @@ async function main() {
       console.log('Passed cold load, warm asset cache, failed manifest, and retry.');
       return;
     }
+    if (scenario === 'rigid') {
+      await send('Page.navigate', { url: new URL('rigid.html', url).href });
+      await checkRigid({ send, evaluate, holdKey, key });
+      assert.deepEqual(issues, []);
+      return;
+    }
     if (scenario === 'survey') {
       await checkSurvey(send, evaluate, url);
       assert.deepEqual(issues, []);
       return;
     }
     const target = scenario === 'walking' ? url : url + '?lab=1';
-    if (scenario === 'p2') await send('Page.addScriptToEvaluateOnNewDocument', {
+    if (scenario === 'p2' || scenario === 'city-physics') await send('Page.addScriptToEvaluateOnNewDocument', {
       source: `(${installAudioProbe.toString()})();`,
     });
     await send('Page.navigate', { url: target });
@@ -367,6 +373,7 @@ async function main() {
         reset: () => cleanStart(target),
       };
       if (scenario === 'p2') await checkDriving(session);
+      else if (scenario === 'city-physics') await checkCityPhysics(session, memory);
       else if (scenario === 'p3') await checkPassenger(session);
       else if (scenario === 'region') await checkRegion(session);
       else if (scenario === 'oblast') await checkOblast(session,memory);
@@ -469,6 +476,147 @@ async function main() {
     browser.kill();
     server.close();
   }
+}
+
+async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFile, key, holdKey, capture, evaluate }, memory) {
+  const audio = browserAudio(evaluate, waitFor);
+  await begin();
+  await pause();
+  const opening = (await save()).snapshot;
+  const car = opening.driving;
+  const near = { x: car.x + Math.cos(car.yaw) * 1.68, z: car.z - Math.sin(car.yaw) * 1.68 };
+  await importFile(await writeSave('city-native-door', { ...opening, ...near, velocityX: 0, velocityZ: 0 }));
+  await key('KeyE', 'e', 69);
+  await waitFor('seat in the city starter sedan', async () => (await probe()).driving.occupied, 30000);
+  const moved = await holdKey('KeyW', 'w', 87, () => waitFor('normal city W moves a native chassis', async () => {
+    const state = await probe(), body = state.physicalDrive;
+    return body && body.speed > 4 && Math.hypot(body.position.x - car.x, body.position.z - car.z) > 3 && state;
+  }, 45000)).catch(async error => {
+    const state = await probe();
+    throw new Error(`${error.message}: ${JSON.stringify({ drive: state.driving, body: state.physicalDrive,
+      terrain: state.cityPhysics?.terrain, engine: state.vehicleTelemetry })}`, { cause: error });
+  });
+  assert.ok(moved.cityPhysics.ticks > 0);
+  assert.ok(moved.cityPhysics.terrain.triangles > 1000);
+  assert.ok(moved.cityPhysics.vehicles.some(body => body.id.startsWith('ambient/')));
+  const engineAudio = await audio.signal('native city engine');
+  await capture('city-rigid-driving');
+  await holdKey('Space', ' ', 32, () => waitFor('the native sedan brakes through its supports', async () =>
+    Math.abs((await probe()).driving.speed) < 0.25, 35000));
+  await pause();
+  const checkpoint = await save();
+  assert.ok(checkpoint.snapshot.driving.rigid.orientation);
+  await importFile(checkpoint.filename);
+  const restored = await probe();
+  assert.deepEqual(restored.restoredDriving.rigid, checkpoint.snapshot.driving.rigid);
+  await pause();
+  const { bus } = await readAsset('world/p3/transit.json');
+  const [[x,z],[nextX,nextZ]] = bus.path;
+  const yaw = Math.atan2(nextX - x, nextZ - z), [exitX, exitZ] = bus.stops[0].boarding;
+  const rear = { x: x - 11.4 * Math.sin(yaw), z: z - 11.4 * Math.cos(yaw), yaw };
+  const { rigid: _initialRigid, ...legacyCar } = car;
+  const { rigidWalker: _initialWalker, ...withoutWalker } = opening;
+  const hitSave = { ...withoutWalker, ...rear, cameraYaw: yaw, velocityX: 0, velocityZ: 0,
+    driving: { ...legacyCar, ...rear, occupied: true, speed: 13.8 },
+    passenger: { ...opening.passenger, bus: { x, z, yaw, speed: 0, steer: 0, remainder: 0, occupied: false, handover: 1,
+      signal: 0, driverExit: { x: exitX, z: exitZ, yaw } } } };
+  const beforeImpact = (await audio.read()).impact;
+  await importFile(await writeSave('city-native-bus-contact', hitSave));
+  const struck = await holdKey('KeyW', 'w', 87, () => waitFor('a dynamic city bus receives a collision impulse', async () => {
+    const state = await probe();
+    const body = state.cityPhysics.vehicles.find(vehicle => vehicle.id === `service/${bus.id}`);
+    return body?.mass === 11200 && body.impulse > 200 && Math.hypot(body.position.x - x, body.position.z - z) > 0.045 && body;
+  }, 45000));
+  const impactAudio = await audio.event('impact', beforeImpact);
+  await capture('city-rigid-bus-contact');
+  await pause();
+  const settled = checkpoint.snapshot.driving;
+  const lift = { ...settled.rigid, y: settled.rigid.y + 3.2,
+    velocity: { x: 0, y: 0.8, z: 0 }, angularVelocity: { x: 0.1, y: 0.2, z: 6.2 } };
+  await importFile(await writeSave('city-native-airborne', { ...checkpoint.snapshot, driving: { ...settled, rigid: lift } }));
+  const airborne = await waitFor('ordinary city continues a saved roll in free flight', async () => {
+    const state = await probe(), frame = state.physicalDrive;
+    return frame && frame.upright < 0.25 && frame.position.y > settled.rigid.y + 0.8 && !frame.wheels.some(wheel => wheel.planted) && frame;
+  }, 35000);
+  await capture('city-rigid-airborne');
+  await pause();
+  const region = await readAsset('world/region/manifest.json');
+  const bridge = region.anchors.find(anchor => anchor.id === 'bypass-ob');
+  const [bridgeX, bridgeZ] = bridge.position, bridgeYaw = 1.4064;
+  const crossing = { x: bridgeX, z: bridgeZ, yaw: bridgeYaw };
+  const bridgeCheckpoint = { y: -34.6152 + 0.54, steering: 0,
+    orientation: { x: 0, y: Math.sin(bridgeYaw / 2), z: 0, w: Math.cos(bridgeYaw / 2) },
+    velocity: { x: 0, y: 0, z: 0 }, angularVelocity: { x: 0, y: 0, z: 0 } };
+  await importFile(await writeSave('city-native-bridge', { ...checkpoint.snapshot, ...crossing, cameraYaw: bridgeYaw,
+    driving: { ...settled, ...crossing, speed: 0, rigid: bridgeCheckpoint } }));
+  const bridgeDrive = await holdKey('KeyW', 'w', 87, () => waitFor('native sedan drives on the visible Ob bridge deck', async () => {
+    const state = await probe(), frame = state.physicalDrive;
+    if (!frame || !state.drawnRegionalTiles.includes(bridge.tileId) || frame.wheels.some(wheel => !wheel.planted)) return;
+    const height = frame.position.y - state.walkingGround;
+    return height > 0.35 && height < 0.80 && frame.speed > 3 &&
+      Math.hypot(frame.position.x - bridgeX, frame.position.z - bridgeZ) > 3 && state;
+  }, 60000));
+  await capture('city-rigid-bypass-ob');
+  console.log('CITY_RIGID_RUNTIME ' + JSON.stringify({ ticks: moved.cityPhysics.ticks, vehicles: moved.cityPhysics.actors,
+    peakVehicles: moved.cityPhysics.peakVehicles, terrain: moved.cityPhysics.terrain, speed: moved.physicalDrive.speed,
+    suspension: moved.physicalDrive.wheels, bus: { mass: struck.mass, impulse: struck.impulse,
+      displaced: Math.hypot(struck.position.x - x, struck.position.z - z), rotation: struck.rotation },
+    airborne: { position: airborne.position, rotation: airborne.rotation, spin: airborne.spin },
+    bridge: { tile: bridge.tileId, position: bridgeDrive.physicalDrive.position, ground: bridgeDrive.walkingGround,
+      speed: bridgeDrive.physicalDrive.speed },
+    engineRms: engineAudio.rms, impactRms: impactAudio.rms,
+    jsHeapBytes: await evaluate('performance.memory?.usedJSHeapSize ?? null'), browserMemory: await memory?.report() }));
+}
+
+async function checkRigid({ send, evaluate, holdKey, key }) {
+  const probe = () => evaluate('window.nskRigidProbe?.()');
+  const vehicle = async id => (await probe()).vehicles.find(item => item.id === id);
+  const select = (id, value) => evaluate(`(() => {
+    const element = document.getElementById(${JSON.stringify(id)});
+    element.value = ${JSON.stringify(value)};
+    element.dispatchEvent(new Event('change'));
+  })()`);
+  await waitFor('rigid yard draws', () => evaluate("document.body?.classList.contains('rigid-ready')"), 60000);
+  await waitFor('four grounded sedan wheels', async () => (await vehicle('sedan')).wheels.every(wheel => wheel.planted), 30000);
+  const initial = await vehicle('sedan');
+  await holdKey('KeyW', 'w', 87, () => waitFor('rigid sedan responds to W', async () => {
+    const state = await vehicle('sedan');
+    return state.position.z - initial.position.z > 6 && state.velocity.z > 5;
+  }, 30000));
+  await holdKey('Space', ' ', 32, () => waitFor('rigid sedan brakes', async () => Math.abs((await probe()).speed) < 0.24, 30000));
+  const parked = await vehicle('sedan');
+  await select('target', 'bus');
+  const bus = await vehicle('bus');
+  assert.ok(bus.mass > parked.mass * 7);
+  await holdKey('KeyW', 'w', 87, () => waitFor('rigid bus responds to W', async () =>
+    bus.position.z - (await vehicle('bus')).position.z > 2.0, 30000));
+  assert.ok(Math.abs((await vehicle('sedan')).position.z - parked.position.z) < 1, 'switching owner did not reset the parked body');
+  await select('target', 'pedestrian');
+  const ped = (await probe()).pedestrian.position;
+  await holdKey('KeyW', 'w', 87, () => waitFor('the dynamic pedestrian responds to W', async () => {
+    const state = (await probe()).pedestrian;
+    return state.mode === 'standing' && Math.hypot(state.position.x - ped.x, state.position.z - ped.z) > 1.2;
+  }, 30000));
+  await key('Escape', 'Escape', 27);
+  const paused = await probe();
+  await delay(100);
+  assert.ok(paused.paused && (await probe()).ticks === paused.ticks);
+  await key('Escape', 'Escape', 27);
+  await select('target', 'sedan');
+  await select('layout', 'ramp');
+  await holdKey('KeyW', 'w', 87, () => waitFor('W sends the sedan off the physical ramp', async () => {
+    const state = await vehicle('sedan');
+    return state.position.y > 1.1 && state.wheels.every(wheel => !wheel.planted);
+  }, 35000));
+  const air = await vehicle('sedan');
+  const frame = await send('Page.captureScreenshot', { format: 'png' }, 60000);
+  assert.ok(frame.data.length > 6000, 'rendered yard screenshot is empty');
+  if (process.env.NSK_BROWSER_CAPTURES) {
+    await fs.mkdir(process.env.NSK_BROWSER_CAPTURES, { recursive: true });
+    await fs.writeFile(path.join(process.env.NSK_BROWSER_CAPTURES, 'rigid-airborne.png'), frame.data, 'base64');
+  }
+  console.log('RIGID_BROWSER ' + JSON.stringify({ startedWithGroundedWheels: 4, sedanKg: parked.mass, busKg: bus.mass,
+    airborne: { position: air.position, rotation: air.rotation, velocity: air.velocity, wheels: air.wheels } }));
 }
 
 async function checkSurvey(send, evaluate, url) {
@@ -938,16 +1086,28 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
   await begin();
   await pause();
   const opening = (await save()).snapshot;
+  const { rigidWalker: _rigidWalker, ...standing } = opening;
   // Start close to the marked curb with the route clock at the beginning of its public dwell.
   await importFile(await writeSave('bus-8-curb', {
-    ...opening, x: startX, z: startZ, passenger: { ...opening.passenger, clock: 0 },
+    ...standing, x: startX, z: startZ, velocityX: 0, velocityZ: 0, passenger: { ...opening.passenger, clock: 0 },
   }));
+  await waitFor('stable bus offers boarding at the curb', () => evaluate(
+    "document.querySelector('#interact-hint').checkVisibility() && /Войти в салон|Board/.test(document.querySelector('#interact-hint').textContent)"), 60000);
   await key('KeyE', 'e', 69);
   await waitFor('bus boarding after E', async () => {
     const { passenger } = await probe();
     return passenger.zone === 'onboard' && passenger.mode === 'bus' && passenger.routeId === bus.id;
   });
-  await waitFor('ride underway', async () => (await probe()).passenger.elapsed > 1.5, 90000);
+  const boarded = await probe();
+  await waitFor('ride underway', async () => {
+    const state = await probe();
+    if (state.passenger.elapsed > 1.5) return true;
+    if (state.passenger.clock - boarded.passenger.clock > 24) {
+      const physical = state.cityPhysics?.vehicles.find(vehicle => vehicle.id === `service/${bus.id}`);
+      throw new Error('Bus did not depart within 24 simulated seconds ' + JSON.stringify({ carrier: state.passenger, physical }));
+    }
+    return false;
+  }, 240000);
   await holdKey('ArrowRight','ArrowRight',39,()=>waitFor('passenger turns to bus window',async()=>Math.abs((await probe()).cameraYaw)>.95));
   await capture('passenger-bus-street-window');
   await waitFor('bus HUD shows next stop and arrival', () => evaluate(
@@ -961,7 +1121,11 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
 
   await reset();
   await importFile(riding.filename);
-  const resumed = (await probe()).passenger;
+  const restored = await probe(), resumed = restored.passenger;
+  if (restored.cityPhysics) {
+    assert.ok(riding.snapshot.passenger.serviceBus?.rigid.orientation);
+    assert.deepEqual(restored.restoredPassenger.serviceBus, riding.snapshot.passenger.serviceBus);
+  }
   assert.equal(resumed.zone, 'onboard');
   assert.equal(resumed.mode, 'bus');
   assert.equal(resumed.routeId, bus.id);
@@ -989,6 +1153,10 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
   await waitFor('bus exit after E', async () => {
     const state = await probe();
     return state.passenger.zone === 'street' && separation(state, { x: endX, z: endZ }) < 0.5;
+  }).catch(async error => {
+    const state = await probe();
+    const carrier = state.cityPhysics?.vehicles.find(vehicle => vehicle.id === `service/${bus.id}`);
+    throw new Error(`${error.message}: ${JSON.stringify({ x: state.x, z: state.z, passenger: state.passenger, carrier })}`, { cause: error });
   });
   console.log(`Passed P3 bus ${bus.route}, stop request, portable passenger resume and arrival exit`);
 }
@@ -1000,15 +1168,22 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   assert.equal(metro.stops[1].exitNumber, '6');
   const ride = async () => (await probe()).passenger;
   const interact = () => key('KeyE', 'e', 69);
-  const walk = (code, character, virtualKey, label, condition) =>
-    holdKey(code, character, virtualKey, () => waitFor(label, condition, 65000));
+  const walk = async (code, character, virtualKey, label, condition) => {
+    const start = await probe();
+    return holdKey(code, character, virtualKey, () => waitFor(label, condition, 130000)).catch(async error => {
+      const frame = await probe();
+      throw new Error(`${error.message}: ${JSON.stringify({ from: start.passenger, to: frame.passenger,
+        cameraYaw: frame.cameraYaw, x: frame.x, z: frame.z, native: frame.pedestrianPhysics })}`, { cause: error });
+    });
+  };
 
   await begin();
   await pause();
   const opening = (await save()).snapshot;
+  const { rigidWalker: _rigidWalker, ...standing } = opening;
   // This clock leaves time to walk from the entrance to the scheduled train's door.
   await importFile(await writeSave('lenin-square-metro-entrance', {
-    ...opening, x, z, yaw: 0, cameraYaw: 0,
+    ...standing, x, z, yaw: 0, cameraYaw: 0, velocityX: 0, velocityZ: 0,
     passenger: { ...opening.passenger, clock: metro.headway - 18 },
   }));
   await key('KeyM', 'm', 77);
@@ -1088,10 +1263,16 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
     separation(await probe(), arrived) > 1.1);
   await walk('KeyS', 's', 83, 'return to the exit 6 entrance', async () =>
     separation(await probe(), arrived) < 0.4);
+  await waitFor('street-facing entrance offers metro entry', () => evaluate(
+    "document.querySelector('#interact-hint').checkVisibility() && /Войти в метро|Enter the metro/.test(document.querySelector('#interact-hint').textContent)"));
   await interact();
   await waitFor('re-entered Krasny Prospekt after E', async () => {
     const p = await ride();
     return p.zone === 'passage' && p.mode === 'metro' && p.station === 1;
+  }).catch(async error => {
+    const frame = await probe();
+    throw new Error(`${error.message}: ${JSON.stringify({ x: frame.x, z: frame.z, feet: frame.walkingFeet, ground: frame.walkingGround,
+      jump: frame.jumpHeight, body: frame.pedestrianPhysics, passenger: frame.passenger })}`, { cause: error });
   });
   console.log('Passed P3 metro walk to platform, ride, portable resume, exit 6 and street re-entry');
 }

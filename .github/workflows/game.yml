@@ -101,7 +101,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [walking, p2, p3, metro, survey, loading, region, oblast]
+        scenario: [walking, p2, p3, metro, survey, loading, region, oblast, city-physics]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -160,6 +160,14 @@ jobs:
           path: ${{ runner.temp }}/browser-captures/oblast-*.png
           if-no-files-found: ignore
           retention-days: 7
+      - name: Save city physics captures
+        if: matrix.scenario == 'city-physics' && !cancelled()
+        uses: actions/upload-artifact@v6
+        with:
+          name: city-physics-${{ github.sha }}
+          path: ${{ runner.temp }}/browser-captures/city-rigid-*.png
+          if-no-files-found: ignore
+          retention-days: 7
 
   windows:
     name: Windows portable
@@ -207,7 +215,8 @@ jobs:
             $jobs = (gh api "$api/jobs" | ConvertFrom-Json).jobs
             $required = @('Web build', 'Map and unit tests', 'Drive both complete GIS circuits',
                 'Browser scenario (walking)', 'Browser scenario (p2)', 'Browser scenario (p3)',
-                'Browser scenario (metro)', 'Browser scenario (survey)', 'Browser scenario (loading)', 'Browser scenario (region)', 'Browser scenario (oblast)')
+                'Browser scenario (metro)', 'Browser scenario (survey)', 'Browser scenario (loading)', 'Browser scenario (region)',
+                'Browser scenario (oblast)', 'Browser scenario (city-physics)')
             foreach ($name in $required) {
               if (-not ($jobs | Where-Object { $_.name -ceq $name -and $_.conclusion -ceq 'success' })) {
                 throw "Required job did not pass in the selected run: $name"

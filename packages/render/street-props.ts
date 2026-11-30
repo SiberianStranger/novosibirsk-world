@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeCityTraffic } from '../simulation/city-traffic';
 import { createJunctionTraffic, type DrivingObstacle, type SignalAspect } from '../simulation/driving';
+import type { CityRigidFrame, CityRigidPhysics } from '../simulation/city-rigid-physics';
 import { trafficAxles, trafficBodyBase, trafficBodyCabin, trafficBodyRoof, trafficBodyScale, trafficBodyShell,
   trafficCabinBevel, trafficHalfTrack, trafficRoofBevel, trafficShellHalfWidth, trafficWheelRadius } from '../simulation/traffic-car-body';
 import { sedan } from '../simulation/car-ground';
@@ -141,30 +142,28 @@ function parkedCars(world: World): Pose[] {
   return poses.sort((a, b) => distance(a) - distance(b)).slice(0, 4);
 }
 
-export function createStreetTraffic(world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean) {
+export function createStreetTraffic(world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean, physics?: CityRigidPhysics) {
   const { seeds, signals } = makeCityTraffic(world.roads, world.paths, world.playableCells);
   const parked = [...parkedCars(world), ...leninaStreet(world.roads).cars];
-  return { seeds, signals, parked, simulation: createJunctionTraffic(seeds, parked, terrainBlocked) };
+  return { seeds, signals, parked, simulation: createJunctionTraffic(seeds, parked, terrainBlocked, physics) };
 }
 
-function traffic(root: THREE.Group, world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean) {
-  const { seeds, parked, signals: signalSites, simulation } = createStreetTraffic(world, terrainBlocked);
+function traffic(root: THREE.Group, world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean, physics?: CityRigidPhysics) {
+  const { seeds, parked, signals: signalSites, simulation } = createStreetTraffic(world, terrainBlocked, physics);
   const count = seeds.length + parked.length;
-  if (!count) return { step: simulation.step, getObstacles: simulation.obstacles, cars: simulation.states, reseat: simulation.reseat, isGreen: simulation.isGreen };
+  if (!count) return { step: simulation.step, getObstacles: simulation.obstacles, cars: simulation.states,
+    reseat: simulation.reseat, isGreen: simulation.isGreen, syncPhysical: simulation.syncPhysical };
   const signals = addSignals(root, signalSites, confirmedCrossings(world));
 
   const lowerShell = sedanShell(trafficBodyShell, trafficShellHalfWidth, 0.37,
     trafficAxles, trafficWheelRadius, sedan.maxCompression, 0.48);
   const cabin = outline(trafficBodyCabin, 1.39, trafficCabinBevel).translate(0, 0, -0.695).rotateY(-Math.PI / 2);
   const roof = outline(trafficBodyRoof, 1.37, trafficRoofBevel).translate(0, 0, -0.685).rotateY(-Math.PI / 2);
-  const tires = joined([-trafficHalfTrack, trafficHalfTrack].flatMap((x) => trafficAxles.map((z) =>
-    new THREE.CylinderGeometry(trafficWheelRadius, trafficWheelRadius, sedan.tireWidth, 16)
-      .rotateZ(Math.PI / 2).translate(x, trafficWheelRadius, z),
-  )));
+  const tires = new THREE.CylinderGeometry(trafficWheelRadius, trafficWheelRadius, sedan.tireWidth, 16).rotateZ(Math.PI / 2);
   const lamps = joined([-0.64, 0.64].map((x) => box(x, 0.73, 2.225, 0.39, 0.09, 0.075)));
   const tail = joined([-0.64, 0.64].map((x) => box(x, 0.71, -2.24, 0.43, 0.095, 0.075)));
   const paint = new THREE.InstancedMesh(joined([lowerShell.paint, roof]), surface(0xffffff, 0.42), count);
-  const tireMesh = new THREE.InstancedMesh(tires, surface(0x29292c), count);
+  const tireMesh = new THREE.InstancedMesh(tires, surface(0x29292c), count * 4);
   const body = [paint, new THREE.InstancedMesh(cabin, surface(0x303c46, 0.34), count),
     new THREE.InstancedMesh(lowerShell.wells, surface(0x22272d), count),
     new THREE.InstancedMesh(lamps, surface(0xd1ddd9, 0.42), count),
@@ -179,18 +178,38 @@ function traffic(root: THREE.Group, world: World, terrainBlocked?: (x: number, z
   });
   for (let i = 0; i < count; i++) paint.setColorAt(i, new THREE.Color(palette[i % palette.length]));
   const frame = new THREE.Object3D();
+  const tire = new THREE.Object3D();
+  const wheelPosition = new THREE.Vector3();
   const pivot = new THREE.Vector3();
-  function place(pose: Pose & { pitch?: number; roll?: number }, i: number, active = true) {
+  const nominalWheels = [trafficAxles[0], trafficAxles[1]].flatMap(z => [trafficHalfTrack, -trafficHalfTrack]
+    .map(x => ({ x, y: trafficWheelRadius, z, roll: 0, steering: 0 })));
+  function place(pose: Pose & { pitch?: number; roll?: number; physical?: CityRigidFrame }, i: number, active = true) {
     frame.position.set(pose.x, trafficBodyBase, pose.z);
     frame.rotation.set(0, pose.yaw, 0, 'YXZ');
     // Modest body dimension changes give hatchback, sedan and wagon proportions.
     frame.scale.set(...trafficBodyScale(i));
     if (!active) frame.scale.setScalar(0);
-    frame.updateMatrix();
-    tireMesh.setMatrixAt(i, frame.matrix);
-    frame.rotation.set(pose.pitch ?? 0, pose.yaw, pose.roll ?? 0, 'YXZ');
+    if (pose.physical) {
+      const { position, rotation } = pose.physical;
+      frame.scale.setScalar(active ? 1 : 0);
+      frame.position.set(position.x, position.y, position.z);
+      frame.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
+    }
+    (pose.physical?.wheels ?? nominalWheels).forEach((wheel, slot) => {
+      wheelPosition.set(wheel.x, wheel.y, wheel.z).multiply(frame.scale).applyQuaternion(frame.quaternion);
+      tire.position.copy(frame.position).add(wheelPosition);
+      tire.quaternion.copy(frame.quaternion);
+      tire.rotateY(wheel.steering);
+      tire.rotateX(wheel.roll);
+      tire.scale.copy(frame.scale);
+      tire.updateMatrix();
+      tireMesh.setMatrixAt(i * 4 + slot, tire.matrix);
+    });
+    if (!pose.physical) {
+      frame.rotation.set(pose.pitch ?? 0, pose.yaw, pose.roll ?? 0, 'YXZ');
+      frame.position.y += 0.53 * frame.scale.y;
+    }
     pivot.set(0, 0.53 * frame.scale.y, 0);
-    frame.position.y += pivot.y;
     frame.position.sub(pivot.applyQuaternion(frame.quaternion));
     frame.updateMatrix();
     body.forEach((piece) => piece.setMatrixAt(i, frame.matrix));
@@ -204,15 +223,19 @@ function traffic(root: THREE.Group, world: World, terrainBlocked?: (x: number, z
   }
   function step(dt: number, externalObstacles?: readonly DrivingObstacle[]) {
     simulation.step(dt, externalObstacles);
-    sync();
+    if (!physics) sync();
   }
   function reseat(obstacles: readonly DrivingObstacle[]) {
     simulation.reseat(obstacles);
     sync();
   }
+  function syncPhysical() {
+    simulation.syncPhysical();
+    if (physics) sync();
+  }
 
   sync();
-  return { step, getObstacles: simulation.obstacles, cars: simulation.states, reseat, isGreen: simulation.isGreen };
+  return { step, getObstacles: simulation.obstacles, cars: simulation.states, reseat, isGreen: simulation.isGreen, syncPhysical };
 }
 
 function addSignals(root: THREE.Group, signals: ReturnType<typeof makeCityTraffic>['signals'],
@@ -279,9 +302,9 @@ function addSignals(root: THREE.Group, signals: ReturnType<typeof makeCityTraffi
   };
 }
 
-export function makeStreetProps(world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean) {
+export function makeStreetProps(world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean, physics?: CityRigidPhysics) {
   const root = new THREE.Group();
   root.name = 'Lenin Square street props';
   furniture(root, world);
-  return { root, ...traffic(root, world, terrainBlocked) };
+  return { root, ...traffic(root, world, terrainBlocked, physics) };
 }

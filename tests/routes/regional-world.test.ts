@@ -6,10 +6,15 @@ import test from 'node:test';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
 import { StreetMap, type Point } from '../../packages/world/area';
+import { entranceRuns, streetMetroMouths } from '../../packages/world/metro-entrances';
 import { createDriving } from '../../packages/simulation/driving';
-import { createDrivingGround } from '../../packages/simulation/city-session';
+import { createCitySession, createDrivingGround } from '../../packages/simulation/city-session';
+import type { PassengerNetwork } from '../../packages/simulation/passenger';
 import { spawnWalker, step } from '../../packages/simulation/walk';
 import { createSnapshot, parseSave, exportSave } from '../../packages/simulation/save';
+import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
+import { initRigidPhysics, rigidSedan } from '../../packages/simulation/rigid-world';
+import { segmentDistance } from '../../packages/world/area';
 
 const base = new URL('https://regression.test/world/');
 const manifest = JSON.parse(readFileSync('apps/web/public/world/region/manifest.json','utf8')) as RegionalManifest;
@@ -136,6 +141,135 @@ test('northern bypass bridge carries the car over blocked Ob water at its modele
   const banks=Array.from({length:64},(_,i)=>[x+40*Math.cos(i*Math.PI/32),z+40*Math.sin(i*Math.PI/32)] as Point);
   assert.ok(banks.some(p=>!map.drivingOpen(...p,.9)),'river collision beside deck');
   t.diagnostic(JSON.stringify({bridge:deck.id,terrainM:water,deckM:height,clearanceM:height-water}));
+});
+
+test('native bypass deck remains under a moving body across tile eviction and coordinate rebase', async t => {
+  await initRigidPhysics();
+  const { region, map } = create();
+  const [x, z] = manifest.anchors.find(anchor => anchor.id === 'bypass-ob')!.position;
+  await region.prepare([{ x, z }]);
+  const tile = region.tileAt(x, z)!;
+  const candidates = tile.data.roads.flatMap(way => way.bridge && way.deckHeightsM ? way.points.slice(1).map((b, i) => {
+    const a = way.points[i];
+    return { gap: segmentDistance(x, z, a, b), yaw: Math.atan2(b[0] - a[0], b[1] - a[1]) };
+  }) : []);
+  const lane = candidates.sort((a, b) => a.gap - b.gap)[0];
+  assert.ok(lane && lane.gap < 5);
+  const ground = createDrivingGround(map, old.runtimeRoads ?? []);
+  const world = new CityRigidPhysics(map, (u, v) => map.legacyCovered(u, v), region, ground.surfaceAt);
+  try {
+    const seed = { x, z, yaw: lane.yaw, speed: 0 }, stop = { throttle: 0, steer: 0, brake: 1 };
+    for (let i = 0; i < 120; i++) {
+      world.begin(seed);
+      world.drive('bridge-car', seed, stop);
+      world.step(1 / 60);
+    }
+    const standing = world.frame('bridge-car')!;
+    const groundY = map.elevation(standing.position.x, standing.position.z);
+    assert.ok(groundY - tile.terrain(x, z) > 12, 'the draped road and river bed are separate surfaces');
+    assert.equal(standing.wheels.filter(wheel => wheel.planted).length, 4);
+    assert.ok(Math.abs(standing.position.y - rigidSedan.centerHeight - groundY) < 0.12, JSON.stringify({ standing, groundY }));
+    const car = world.drive('bridge-car', seed, stop)!;
+    car.body.setLinvel({ x: 2.5, y: 1.3, z: -3.2 }, true);
+    car.body.setAngvel({ x: 0.5, y: -0.3, z: 0.2 }, true);
+    const before = world.frame('bridge-car')!;
+    const [farX, farZ] = manifest.anchors.find(anchor => anchor.id === 'tolmachevo')!.position;
+    await region.prepare([{ x: farX, z: farZ }]);
+    assert.ok(!region.resident.has(tile.id), 'the street renderer released the original bridge tile');
+    world.begin({ x: farX, z: farZ });
+    const after = world.frame('bridge-car')!;
+    assert.deepEqual(after.velocity, before.velocity);
+    assert.deepEqual(after.spin, before.spin);
+    assert.deepEqual(after.rotation, before.rotation);
+    assert.ok(Math.hypot(before.position.x - after.position.x, before.position.y - after.position.y,
+      before.position.z - after.position.z) < 0.003);
+    assert.ok(world.terrain.stats.retainedTiles >= 1);
+    car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    car.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    for (let i = 0; i < 90; i++) {
+      world.begin({ x: farX, z: farZ });
+      world.drive('bridge-car', seed, stop);
+      world.step(1 / 60);
+    }
+    const separated = world.frame('bridge-car')!;
+    assert.equal(separated.wheels.filter(wheel => wheel.planted).length, 4);
+    assert.ok(Math.abs(separated.position.y - standing.position.y) < 0.025);
+    t.diagnostic(JSON.stringify({ groundY, contactWheels: standing.wheels.length, centerY: standing.position.y,
+      separationM: Math.hypot(x - farX, z - farZ), ...world.terrain.stats }));
+    world.remove('bridge-car');
+    world.begin({ x: farX, z: farZ });
+    assert.equal(world.terrain.stats.retainedTiles, 0);
+  } finally { world.engine.dispose(); }
+});
+
+test('the native pedestrian descends the real Lenin Square entrance steps below the surrounding paving', async t => {
+  await initRigidPhysics();
+  const { region, map } = create();
+  const site = streetMetroMouths.find(mouth => mouth.id === 'lenin-2')!;
+  const [{ a: [x, z], tx, tz }] = entranceRuns(site);
+  const ground = createDrivingGround(map, old.runtimeRoads ?? []);
+  const world = new CityRigidPhysics(map, (u, v) => map.legacyCovered(u, v), region, ground.surfaceAt);
+  try {
+    const yaw = Math.atan2(tx, tz);
+    let actor = { x: x - tx, z: z - tz, yaw };
+    for (let i = 0; i < 480; i++) {
+      world.begin(actor);
+      world.pedestrian(actor, { x: tx * 1.2, y: 0, z: tz * 1.2 }, false);
+      world.step(1 / 60);
+      const pose = world.pedestrianFrame()!;
+      actor = { x: pose.position.x, z: pose.position.z, yaw };
+      const traveled = (actor.x - x) * tx + (actor.z - z) * tz;
+      if (traveled < 3.9 || !pose.grounded) continue;
+      assert.equal(pose.mode, 'standing');
+      assert.ok(pose.foot.y < -0.65 && pose.foot.y > -2.5, JSON.stringify(pose));
+      assert.ok(Math.abs(pose.foot.y - map.elevation(actor.x, actor.z)) < 0.45, JSON.stringify(pose));
+      t.diagnostic(JSON.stringify({ traveled, foot: pose.foot, mapY: map.elevation(actor.x, actor.z) }));
+      return;
+    }
+    assert.fail('The street capsule did not cross the opening: ' + JSON.stringify(world.pedestrianFrame()));
+  } finally { world.engine.dispose(); }
+});
+
+test('the normal city session carries a passenger on the physical route bus and resumes its exact body', async t => {
+  await initRigidPhysics();
+  const { region, map } = create();
+  const network = JSON.parse(readFileSync('apps/web/public/world/p3/transit.json', 'utf8')) as PassengerNetwork;
+  const district = { ...old, streetMap: map };
+  const city = createCitySession(district, map, network, { id: 'starter-car', position: [12, -233], headingDeg: 168.7 },
+    old.runtimeRoads ?? [], ground => new CityRigidPhysics(map, (x, z) => map.legacyCovered(x, z), region, ground.surfaceAt));
+  const actor = spawnWalker(map);
+  const [x, z] = network.bus.stops[0].boarding!;
+  Object.assign(actor, { x, z });
+  const traffic = { trafficStep() {}, trafficObstacles: () => [], reseatTraffic() {} };
+  const controls = { throttle: 0, steer: 0, brake: 0 }, motion = { side: 0, forward: 0, turn: 0, run: false };
+  try {
+    assert.equal(city.interact(actor, traffic), 'board');
+    let loaded = false;
+    for (let i = 0; i < 120 * 60; i++) {
+      city.tick(actor, motion, controls, 1 / 60, traffic);
+      const ride = city.passenger();
+      if (!loaded && ride.elapsed > 10) {
+        assert.ok(ride.serviceBus && Math.hypot(ride.serviceBus.rigid.velocity.x, ride.serviceBus.rigid.velocity.z) > 1);
+        const saved = createSnapshot({ ...actor, worldRelease: 'native-bus', locale: 'en',
+          driving: city.starterDriving(), passenger: ride });
+        const restored = city.prepare(parseSave(exportSave(saved)));
+        assert.ok(restored);
+        city.restore(restored, actor, traffic);
+        assert.deepEqual(city.passenger().serviceBus, ride.serviceBus);
+        loaded = true;
+      }
+      if (ride.zone !== 'arrived') continue;
+      assert.equal(city.interact(actor, traffic), 'alight');
+      const stop = network.bus.stops[1];
+      const [endX, endZ] = stop.streetSpawn ?? stop.boarding ?? stop.position;
+      assert.ok(Math.hypot(actor.x - endX, actor.z - endZ) < 0.05);
+      assert.ok(loaded);
+      t.diagnostic(JSON.stringify({ arrivedAt: ride.clock, body: ride.serviceBus, exit: [actor.x, actor.z] }));
+      return;
+    }
+    assert.fail('The street bus did not complete the trip ' + JSON.stringify({ ride: city.passenger(),
+      body: city.physics?.report().vehicles.find(vehicle => vehicle.id === 'service/' + network.bus.id) }));
+  } finally { city.physics!.engine.dispose(); }
 });
 
 test('long relocation cancels stale HTTP requests and prevents late installation', async ()=>{

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Полигон движения</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./src/rigid-lab.css">
+</head>
+<body>
+  <canvas id="rigid-world" aria-label="Полигон движения" tabindex="0"></canvas>
+  <header>
+    <h1 id="rigid-title">Полигон движения</h1>
+    <label><span id="layout-label">Сцена</span>
+      <select id="layout">
+        <option value="street">Площадка</option>
+        <option value="crossing">Перекрёсток</option>
+        <option value="ramp">Трамплин</option>
+        <option value="bank">Односторонний наезд</option>
+      </select>
+    </label>
+    <label><span id="target-label">Управление</span>
+      <select id="target">
+        <option value="sedan">Седан</option>
+        <option value="bus">Автобус</option>
+        <option value="pedestrian">Пешеход</option>
+      </select>
+    </label>
+    <button id="rigid-reset" type="button">Начать заново</button>
+    <button id="rigid-pause" type="button">Пауза</button>
+    <button id="rigid-language" type="button" lang="en">English</button>
+  </header>
+  <aside aria-label="Показания полигона">
+    <output id="rigid-speed"></output>
+    <div id="rigid-support"></div>
+    <div id="rigid-tilt"></div>
+  </aside>
+  <footer>
+    <span><kbd>WASD</kbd> <span id="hint-drive">Движение</span></span>
+    <span><kbd>Space</kbd> <span id="hint-brake">Тормоз</span></span>
+    <span><kbd>Shift</kbd> <span id="hint-shift">Ручник или шаг</span></span>
+    <span><kbd>Esc</kbd> <span id="hint-pause">Пауза</span></span>
+  </footer>
+  <p id="rigid-loading" role="status">Загрузка полигона</p>
+  <script type="module" src="./src/rigid-lab.ts"></script>
+</body>
+</html>

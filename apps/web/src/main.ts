@@ -65,6 +65,8 @@ const t = () => strings[locale],
 let city: ReturnType<typeof createCitySession>, actor: Walker, view: Awaited<ReturnType<typeof createSquare>> | undefined;
 let region: RegionalWorld;
 let labRestoredDriving: SaveSnapshot['driving'];
+let labRestoredPassenger: SaveSnapshot['passenger'];
+let labSaveImportError: string | undefined;
 let districtDestinations: DistrictDestination[] = [];
 let cached: SaveSnapshot | null = null,
   pending: SaveSnapshot | null = null,
@@ -534,7 +536,7 @@ function closeOverlay() {
   if (phase === 'walk') canvas.focus({ preventScroll: true });
 }
 async function prepareSave(s: SaveSnapshot) {
-  const vehicles = [s.driving, s.passenger?.bus].filter((v): v is NonNullable<typeof v> => v != null);
+  const vehicles = [s.driving, s.passenger?.bus, s.passenger?.serviceBus].filter((v): v is NonNullable<typeof v> => v != null);
   await region.prepare([s, ...vehicles]);
   return city.prepare(s);
 }
@@ -552,6 +554,7 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
     ...(s.flightBase === undefined ? {} : { flightBase: s.flightBase }),
     ...(s.jumpOrigin === undefined ? {} : { jumpOrigin: s.jumpOrigin }),
     ...(s.dropping ? { dropping: true as const } : {}),
+    ...(s.rigidWalker ? { rigidWalker: s.rigidWalker } : {}),
     sprintRemaining: s.sprintRemaining,
     sprintRecovery: s.sprintRecovery,
     tick: s.tick,
@@ -559,7 +562,10 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
   if (view) {
     city.restore(prepared, actor, view);
     view.resetCamera();
-    if (labEnabled) labRestoredDriving = city.driving();
+    if (labEnabled) {
+      labRestoredDriving = city.driving();
+      labRestoredPassenger = city.passenger();
+    }
   }
   region.update(actor.x, actor.z);
   region.releasePins();
@@ -684,6 +690,7 @@ $('load').onclick = () => {
 file.onchange = async () => {
   const picked = file.files?.[0];
   if (!picked) return;
+  if (labEnabled) labSaveImportError = undefined;
   try {
     const s = await readSaveFile(picked, WORLD_RELEASE);
     const prepared = await prepareSave(s);
@@ -697,8 +704,9 @@ file.onchange = async () => {
     offerTemporary = false;
     status();
     renderUi();
-  } catch {
+  } catch (error) {
     if (file.files?.[0] === picked) {
+      if (labEnabled) labSaveImportError = error instanceof Error ? error.message : String(error);
       region.releasePins();
       status(t().bad);
     }
@@ -1044,13 +1052,22 @@ async function boot() {
     const pocket = new StreetMap(pocketData);
     region = await monitor.wait(loadRegionalWorld(worldUrl('region/manifest.json'), district.streetMap, monitor.signal));
     district.streetMap.regional = region;
-    city = createCitySession(district, pocket, network, starter, roads.edges);
+    const query = new URLSearchParams(location.search);
+    const survey = readSurvey(query, district.world.bounds);
+    const native = !survey && !query.has('planar') ? await monitor.wait((async () => {
+      const [{ CityRigidPhysics }, { initRigidPhysics }] = await Promise.all([
+        import('../../../packages/simulation/city-rigid-physics'), import('../../../packages/simulation/rigid-world'),
+      ]);
+      await initRigidPhysics();
+      return CityRigidPhysics;
+    })()) : undefined;
+    city = createCitySession(district, pocket, network, starter, roads.edges, native ? ground =>
+      new native(district.streetMap, (x, z) => district.streetMap.legacyCovered(x, z), region, ground.surfaceAt) : undefined);
     districtDestinations = district.manifest.destinations ?? [];
     actor = spawnWalker(district.streetMap);
-    const survey = readSurvey(new URLSearchParams(location.search), district.world.bounds);
     const slotTask = survey ? Promise.resolve(null) :
       loadSlot(WORLD_RELEASE, async (save) => Boolean(await prepareSave(save))).catch(() => null);
-    const scene = await monitor.wait(createSquare(canvas, district.streetMap, survey, { district, pocket, network, region,
+    const scene = await monitor.wait(createSquare(canvas, district.streetMap, survey, { district, pocket, network, region, physics: city.physics,
       onAssets: (kind, loaded, total) => monitor.update('assets', kind, loaded, total),
     }));
     if (!survey) monitor.update('savedSlot');
@@ -1100,7 +1117,10 @@ async function boot() {
             speed: lastSpeed, atlasZoom, minimapZoom, mapTransparency,
             cameraPosition: view?.camera.position.toArray(),
             driving: city.driving(), vehicleTelemetry: city.drivingTelemetry(),
+            cityPhysics: city.physics?.report(),
+            physicalDrive: city.activity(actor).driving.physical,
             restoredDriving: labRestoredDriving,
+            restoredPassenger: labRestoredPassenger, pedestrianPhysics: city.physics?.pedestrianFrame(), saveImportError: labSaveImportError,
             passenger: city.passenger(), grid: city.activity(actor).grid,
           };
         },
