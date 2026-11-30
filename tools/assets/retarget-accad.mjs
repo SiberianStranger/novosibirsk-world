@@ -20,6 +20,7 @@ const rad = MathUtils.degToRad;
 // Degrees relative to this rig's neutral calf and shoe. The clip budgets keep
 // the captured mechanics while bounding reconstruction through gait blending.
 const legLimits = {
+  squat: { knee: 132, down: 25, up: 31, yaw: 28, swing: 24 },
   idle: { knee: 26, down: 18, up: 16, yaw: 18, swing: 18 },
   walk: { knee: 83, down: 33, up: 23, yaw: 20, swing: 25 },
   run: { knee: 119, down: 42, up: 26, yaw: 22, swing: 25 },
@@ -153,10 +154,10 @@ function handFrame(direction, normal) {
   return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(axis, across, axis.clone().cross(across)));
 }
 
-function poseHand(leg, distal, bend) {
+function poseHand(leg, distal, bend, palmPitch) {
   const restDirection = bindDelta(leg.hand, leg.index).normalize();
   const restPalm = restDirection.clone().cross(bindDelta(leg.hand, leg.thumb)).multiplyScalar(leg.sign).normalize();
-  const inward = new Vector3(-leg.sign, -0.07, 0.24);
+  const inward = new Vector3(-leg.sign, -palmPitch, 0);
   const shift = handFrame(distal, inward).multiply(handFrame(restDirection, restPalm).invert());
   worldRotation(leg.hand, shift.multiply(bind.get(leg.hand).world));
   for (const [joint, degrees] of [[leg.index, bend], [leg.thumb, bend * 0.46]]) {
@@ -166,13 +167,19 @@ function poseHand(leg, distal, bend) {
   }
 }
 
-function orientArm(leg, upperPitch, spread, bend, wristDirection, curl) {
+function orientArm(leg, upperPitch, spread, bend, wristDirection, curl, palmPitch = 0.30) {
   const upper = armDirection(upperPitch, leg.sign * spread);
   const fore = armDirection(upperPitch + bend, leg.sign * spread * 0.46);
   align(leg.upper, leg.fore, upper);
-  align(leg.fore, leg.hand, fore);
-  const hand = fore.clone().lerp(wristDirection, 0.21).normalize();
-  poseHand(leg, hand, curl);
+  // The forearm bends from its parent's frame. Re-aiming it from the bind
+  // pose independently creates an axial discontinuity through the elbow.
+  leg.fore.quaternion.copy(bind.get(leg.fore).local);
+  const inherited = leg.fore.getWorldQuaternion(new Quaternion());
+  const current = bindDelta(leg.fore, leg.hand).normalize()
+    .applyQuaternion(bind.get(leg.fore).world.clone().invert()).applyQuaternion(inherited);
+  worldRotation(leg.fore, new Quaternion().setFromUnitVectors(current, fore).multiply(inherited));
+  const hand = fore.clone().lerp(wristDirection, 0.08).normalize();
+  poseHand(leg, hand, curl, palmPitch);
 }
 
 function legFrame(down, hinge) {
@@ -335,7 +342,7 @@ function retarget(stage) {
     const legs = tags.map(leg => {
       const s = leg.side;
       const ankle = toLocal(pose[s + 'Foot']);
-      ankle.x = loop ? leg.sign * MathUtils.clamp(leg.sign * ankle.x, 0.078, 0.19) : MathUtils.clamp(ankle.x, -0.32, 0.32);
+      ankle.x = loop ? leg.sign * MathUtils.clamp(leg.sign * ankle.x + 0.025, 0.112, 0.20) : MathUtils.clamp(ankle.x, -0.32, 0.32);
       ankle.y = hips.y + (pose[s + 'Foot'].y - pose.Hips.y) * scale;
       const foot = direction(s + 'Foot', s + 'ToeBase');
       const pitch = pitchOf(foot) + referencePitch[s];
@@ -351,7 +358,7 @@ function retarget(stage) {
         const pivot = foot.clone().normalize().multiplyScalar(bindDelta(leg.foot, leg.toe).length());
         const speed = horizontalDistance(source[frame - 1][s + 'ToeBase'], pose[s + 'ToeBase']);
         contact = 1 - MathUtils.smoothstep(speed, 1.8, 5.0);
-        ankle.x = MathUtils.lerp(ankle.x, leg.sign * MathUtils.clamp(leg.sign * (toe.x - pivot.x), 0.071, 0.195), contact);
+        ankle.x = MathUtils.lerp(ankle.x, leg.sign * MathUtils.clamp(leg.sign * (toe.x - pivot.x) + 0.025, 0.109, 0.20), contact);
         ankle.z = MathUtils.lerp(ankle.z, toe.z - pivot.z, contact);
       }
       return { leg, ankle, foot, contact, knee: direction(s + 'UpLeg', s + 'Leg').normalize() };
@@ -383,18 +390,22 @@ function retarget(stage) {
     const chest = bodyFrame(direction('RightArm', 'LeftArm'), direction('Hips', 'Neck'));
     if (loop) {
       const tilt = new Euler().setFromQuaternion(chest, 'YXZ');
-      const lean = name === 'walk' ? 2 : name === 'run' ? 9 : 14;
+      const lean = name === 'walk' ? 2 : name === 'run' ? 7 : 10;
       tilt.x = MathUtils.clamp(rad(lean) + tilt.x * 0.32, rad(lean - 2), rad(lean + 5));
       tilt.y = MathUtils.clamp(tilt.y * 0.58, -rad(11), rad(11));
       tilt.z = MathUtils.clamp(tilt.z * 0.58, -rad(4), rad(4));
       chest.setFromEuler(tilt);
     }
-    worldRotation(spine, chest.multiply(bind.get(spine).world));
+    worldRotation(spine, chest.clone().multiply(bind.get(spine).world));
     const neck = direction('Neck', 'Head').normalize();
     const headAim = new Quaternion().setFromEuler(new Euler(
       MathUtils.clamp(neck.z * 0.095 - rad(0.8), -rad(4), rad(3)),
       MathUtils.clamp(neck.x * 0.12, -rad(2.5), rad(2.5)),
       MathUtils.clamp(-neck.x * 0.17, -rad(2.5), rad(2.5)), 'YXZ'));
+    // Let the neck share the forward chain with the torso. The head can
+    // stabilize its gaze without forming a kink at the base of the neck.
+    headAim.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0),
+      new Euler().setFromQuaternion(chest, 'YXZ').x * 0.36));
     worldRotation(head, headAim.multiply(bind.get(head).world));
     for (const { leg, ankle, foot, knee, contact } of legs) {
       const s = leg.side;
@@ -407,15 +418,17 @@ function retarget(stage) {
         const swing = name === 'walk' ? 25 : name === 'run' ? 31 : 36;
         const rhythm = -leg.sign * Math.cos(2 * Math.PI * phase + 0.16);
         const target = rad(swing) * rhythm;
-        const armPitch = MathUtils.lerp(upperPitch, target, name === 'walk' ? 0.58 : 0.43) + rad(name === 'walk' ? 1.5 : 8);
-        const bend = name === 'walk' ? MathUtils.clamp(elbow * 0.82 + rad(8), rad(11), rad(29)) :
-          MathUtils.clamp(elbow * 0.7 + rad(30), rad(58), rad(84));
-        orientArm(leg, armPitch, rad(name === 'walk' ? 7 : 12), bend, hand,
-          (name === 'walk' ? 22 : 34) + 5 * rhythm);
+        const walking = name === 'walk';
+        const armPitch = MathUtils.clamp(MathUtils.lerp(upperPitch, target, 0.66) + rad(walking ? 3 : -5),
+          -rad(walking ? 30 : 43), rad(walking ? 30 : 23));
+        const bend = walking ? MathUtils.clamp(elbow * 0.82 + rad(8), rad(11), rad(29)) :
+          MathUtils.clamp(elbow * 0.7 + rad(30 + 8 * rhythm), rad(66), rad(92));
+        orientArm(leg, armPitch, rad(walking ? 7 : 12), bend, hand,
+          (walking ? 26 : 43) + 4 * rhythm, walking ? 0.30 : 0.56);
       } else {
-        align(leg.upper, leg.fore, arm);
-        align(leg.fore, leg.hand, fore);
-        poseHand(leg, fore.normalize().lerp(hand, 0.32), name === 'jump' ? 14 : 23);
+        const bracing = name === 'jump';
+        orientArm(leg, MathUtils.clamp(upperPitch, rad(-32), rad(bracing ? 57 : 38)),
+          rad(bracing ? 15 : 10), MathUtils.clamp(elbow, rad(15), rad(70)), hand, bracing ? 17 : 23);
       }
       solveLeg(leg, ankle, foot, knee, legLimits[name]);
       if (contact > 0.8) {
@@ -505,6 +518,52 @@ function makeIdle() {
   return pack(times, 0, roots, quaternions);
 }
 
+/** Plant both feet before lowering the hips, then move each leg along its bend plane. */
+function makeSquat() {
+  const duration = 0.86, count = 26;
+  const frames = [], times = [], roots = [];
+  const quaternions = Object.fromEntries(jointOrder.map(joint => [joint.name, []]));
+  for (let i = 0; i <= count; i++) {
+    const phase = i / count;
+    const depth = MathUtils.smoothstep(phase, 0.12, 1);
+    const plant = MathUtils.smoothstep(phase, 0, 0.33);
+    const hips = bind.get(hip).position.clone();
+    hips.y -= 0.52 * depth;
+    hips.z -= 0.245 * MathUtils.smoothstep(phase, 0.08, 0.84);
+    hip.position.copy(hip.parent.worldToLocal(hips.clone()));
+    hip.updateWorldMatrix(false, true);
+
+    const lean = rad(34) * depth;
+    worldRotation(pelvis, new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -lean * 0.28)
+      .multiply(bind.get(pelvis).world));
+    worldRotation(spine, new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), lean)
+      .multiply(bind.get(spine).world));
+    worldRotation(head, new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), lean * 0.36)
+      .multiply(bind.get(head).world));
+    for (const leg of tags) {
+      const foot = bind.get(leg.foot).position.clone();
+      foot.x = leg.sign * MathUtils.lerp(0.119, 0.165, plant);
+      foot.y += Math.sin(Math.PI * plant) * 0.012;
+      foot.z = MathUtils.lerp(foot.z + 0.023 * leg.sign, 0.018, plant);
+      const yaw = leg.sign * rad(MathUtils.lerp(7, 18, plant));
+      const pitch = pitchOf(bindDelta(leg.foot, leg.toe));
+      const toe = new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+      solveLeg(leg, foot, toe, new Vector3(Math.sin(yaw), 0, Math.cos(yaw)), legLimits.squat);
+      const upperPitch = rad(MathUtils.lerp(5, 17 + 4 * leg.sign, depth));
+      const elbow = rad(MathUtils.lerp(12, 48 + 5 * leg.sign, depth));
+      orientArm(leg, upperPitch, rad(MathUtils.lerp(8, 13, depth)), elbow,
+        armDirection(upperPitch + elbow - rad(6), 0), MathUtils.lerp(25, 33, depth), MathUtils.lerp(0.30, 1.15, depth));
+    }
+    groundPose(hips, 0);
+    times.push(duration * phase);
+    roots.push(...hip.position.toArray());
+    for (const joint of jointOrder) quaternions[joint.name].push(...joint.quaternion.toArray());
+    saveFrame('squat', i, frames, [0, 6, 13, 20, 26].includes(i));
+  }
+  preview.squat = { frames, duration, authored: true };
+  return pack(times, 0, roots, quaternions);
+}
+
 const clips = {};
 for (const stage of stages) {
   for (const [bone, rest] of bind) bone.quaternion.copy(rest.local);
@@ -516,6 +575,10 @@ for (const [bone, rest] of bind) bone.quaternion.copy(rest.local);
 hip.position.copy(positions);
 scene.updateMatrixWorld(true);
 clips.idle = makeIdle();
+for (const [bone, rest] of bind) bone.quaternion.copy(rest.local);
+hip.position.copy(positions);
+scene.updateMatrixWorld(true);
+clips.squat = makeSquat();
 const data = { format: 'siberian-kino.accad-locomotion.1', clips };
 writeFileSync(`${sourceDirectory}/retarget-preview.json`, JSON.stringify(preview));
 if (meshSample) writeFileSync(`${sourceDirectory}/retarget-mesh.json`, JSON.stringify({ frames: meshFrames,

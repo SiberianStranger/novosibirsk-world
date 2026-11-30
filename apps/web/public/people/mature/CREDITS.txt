@@ -14,7 +14,8 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 Short hair mesh and strand mask from MakeHuman short04 via CharacterCreator
 by kblood, CC0 1.0. The cut was fitted, swept, tapered, recolored, trimmed
-to opaque geometry and simplified for the game.
+to opaque geometry and simplified for the game. The face atlas carries a
+matching short-hair underlayer to cover gaps between the textured locks.
 https://github.com/kblood/CharacterCreator/blob/master/LICENSE-NOTES.md
 https://creativecommons.org/publicdomain/zero/1.0/
 
@@ -35,4 +36,4 @@ https://creativecommons.org/licenses/by/3.0/
 Siberian Kino selected takes, retargeted joint motion to this character, aligned
 shoe contact, removed root travel, closed walk and run cycles and adapted the
 running stride for sprint. The retarget aligns the left and right steps and
-adjusts the head, palms, and fingers. The standing idle is original game animation.
+adjusts the head, palms, and fingers. The standing idle and the standing-to-squat transition are original game animations.
