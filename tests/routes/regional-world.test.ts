@@ -257,6 +257,39 @@ test('the native pedestrian climbs the Opera House stairs and stops against the 
   } finally { world.engine.dispose(); }
 });
 
+test('the city capsule jumps from a legacy running save onto the parked starter bonnet', async t => {
+  await initRigidPhysics();
+  const { region, map } = create();
+  const network = JSON.parse(readFileSync('apps/web/public/world/p3/transit.json', 'utf8')) as PassengerNetwork;
+  const city = createCitySession({ ...old, streetMap: map }, map, network, { id: 'starter-car', position: [12, -233], headingDeg: 168.7 },
+    old.runtimeRoads ?? [], ground => new CityRigidPhysics(map, (x, z) => map.legacyCovered(x, z), region, ground.surfaceAt));
+  const car = city.starterDriving(), sin = Math.sin(car.yaw), cos = Math.cos(car.yaw), yaw = Math.atan2(-sin, -cos);
+  const actor = Object.assign(spawnWalker(map), { x: car.x + sin * 3.17, z: car.z + cos * 3.17,
+    yaw, cameraYaw: yaw, velocityX: -sin * 4.2, velocityZ: -cos * 4.2 });
+  const traffic = { trafficStep() {}, trafficObstacles: () => [], reseatTraffic() {} };
+  const saved = createSnapshot({ ...actor, worldRelease: 'native-bonnet', locale: 'en', driving: car });
+  const prepared = city.prepare(parseSave(exportSave(saved)));
+  assert.ok(prepared);
+  city.restore(prepared, actor, traffic);
+  const controls = { throttle: 0, steer: 0, brake: 0 };
+  let peak = -Infinity;
+  const samples = [];
+  try {
+    for (let i = 0; i < 96; i++) {
+      city.tick(actor, { side: 0, forward: 1, turn: 0, run: false, jump: i === 0 }, controls, 1 / 60, traffic);
+      const frame = city.physics?.pedestrianFrame();
+      if (frame) peak = Math.max(peak, frame.foot.y);
+      if (i % 8 === 0) samples.push({ i, x: actor.x, z: actor.z, y: frame?.foot.y, mode: frame?.mode,
+        speedY: frame?.velocity.y, jumpElapsed: actor.jumpElapsed });
+      if (actor.vehicleRide?.deck === 'bonnet') {
+        t.diagnostic(JSON.stringify({ landedTick: i, peak, deckHeight: actor.vehicleRide.height }));
+        return;
+      }
+    }
+    assert.fail('The actual seat-area capsule missed the starter bonnet: ' + JSON.stringify({ peak, samples }));
+  } finally { city.physics!.engine.dispose(); }
+});
+
 test('the normal city session carries a passenger on the physical route bus and resumes its exact body', async t => {
   await initRigidPhysics();
   const { region, map } = create();

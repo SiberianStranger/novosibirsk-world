@@ -419,6 +419,7 @@ export function createCitySession(
       const live = passenger.busFrame()?.occupied ? passenger.busFrame()! : driving.frame();
       return live.physical ? Math.hypot(live.physical.velocity.x, live.physical.velocity.z) : Math.abs(live.speed);
     }
+    if (nativePerson) return Math.hypot(actor.velocityX, actor.velocityZ);
     return Math.hypot(actor.x - oldX, actor.z - oldZ) / dt;
   }
 

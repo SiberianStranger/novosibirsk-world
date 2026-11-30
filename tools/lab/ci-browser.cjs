@@ -828,7 +828,8 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
     yaw: Math.PI / 2 + opera.yaw,
     cameraYaw: Math.PI / 2 + opera.yaw,
   });
-  const { rigidWalker: _nativeWalker, ...streetCheckpoint } = opening;
+  const { rigidWalker: _nativeWalker, flightBase: _flightBase, jumpOrigin: _jumpOrigin, dropping: _dropping, ...oldStreetCheckpoint } = opening;
+  const streetCheckpoint = { ...oldStreetCheckpoint, jumpElapsed: 0 };
   await importFile(await writeSave('opera-stair-approach', { ...streetCheckpoint, ...operaApproach(-90), velocityX: 0, velocityZ: 0 }));
   assert.ok((await probe()).walkingGround < 0.2);
   await holdKey('KeyW', 'w', 87, async () => {
@@ -897,11 +898,15 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
     canvas.addEventListener('focus', () => {
       const state = window.nskProbe();
       window.ciBonnetTakeoff = { x: state.x, z: state.z, tick: state.tick };
+      window.ciBonnetTrace = [];
       for (const [code, key] of [['KeyW', 'w'], ['Space', ' ']])
         canvas.dispatchEvent(new KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true }));
-      const deadline = performance.now() + 12000;
+      const deadline = performance.now() + 45000;
       function finishApproach() {
-        if (window.nskProbe().vehicleRide?.deck === 'bonnet' || performance.now() >= deadline)
+        const next = window.nskProbe(), trace = window.ciBonnetTrace;
+        if (trace.at(-1)?.tick !== next.tick) trace.push({ tick: next.tick, x: next.x, z: next.z,
+          feet: next.walkingFeet, ground: next.walkingGround, jump: next.jumpElapsed, vy: next.pedestrianPhysics?.velocity.y });
+        if (next.vehicleRide?.deck === 'bonnet' || next.tick - state.tick > 90 || performance.now() >= deadline)
           canvas.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w', bubbles: true }));
         else requestAnimationFrame(finishApproach);
       }
@@ -915,7 +920,9 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
     console.log('Parked bonnet takeoff', takeoff);
     await waitFor('bonnet jump leaves the ground', async () => {
       const state = await probe();
-      return state.jumpElapsed > 0 || state.vehicleRide?.deck === 'bonnet';
+      return state.vehicleRide?.deck === 'bonnet' || evaluate('window.ciBonnetTrace.some(p => p.feet > p.ground + .35)');
+    }, 50000).catch(async error => {
+      throw new Error(`${error.message}: ${JSON.stringify(await evaluate('window.ciBonnetTrace.slice(0, 35)'))}`, { cause: error });
     });
     await waitFor('lands on the actual parked bonnet', async () => {
       const state = await probe();
