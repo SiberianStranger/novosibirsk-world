@@ -3,6 +3,7 @@ import { clamp, starterCar } from './car-physics';
 import { sedan } from './car-ground';
 import { urbanBus } from './bus-driving';
 import type { DriveInput } from './driving';
+import { starterShell } from './traffic-car-body';
 
 export const rigidStep = 1 / 120;
 const gravity = 9.81;
@@ -153,10 +154,23 @@ export class RigidWorld {
       this.dynamicCollider(Rapier.ColliderDesc.cuboid(wide / 2, (top - bottom) / 2, (finish - start) / 2)
         .setTranslation(0, (bottom + top) / 2 - centerHeight, (start + finish) / 2), car);
     };
-    shellBox(width, archTop, belt, -end, end);
-    shellBox(width * 0.76, lower, archTop, -end, end);
-    for (const [start, finish] of [[-end, -profile.wheelbase / 2 - arch], [-profile.wheelbase / 2 + arch,
-      profile.wheelbase / 2 - arch], [profile.wheelbase / 2 + arch, end]]) shellBox(width, lower, archTop, start, finish);
+    const sillEnd = profile.driveFront ? profile.wheelbase / 2 + arch : end;
+    shellBox(width, archTop, belt, -sillEnd, sillEnd);
+    shellBox(width * 0.76, lower, archTop, -sillEnd, sillEnd);
+    for (const [start, finish] of [[-sillEnd, -profile.wheelbase / 2 - arch], [-profile.wheelbase / 2 + arch,
+      profile.wheelbase / 2 - arch], [profile.wheelbase / 2 + arch, sillEnd]]) shellBox(width, lower, archTop, start, finish);
+    if (profile.driveFront) {
+      // The overhangs follow the drawn bonnet and trunk slopes, including the lowered nose.
+      for (const direction of [-1, 1]) {
+        const edge = sillEnd * direction;
+        const profileEnd = starterShell.filter(([z]) => z * direction >= sillEnd);
+        const outline = [[edge, lower], [edge, belt], ...profileEnd];
+        const vertices = Float32Array.from(outline.flatMap(([z, y]) => [-width / 2, width / 2]
+          .flatMap(x => [x, y - centerHeight, z])));
+        const hull = Rapier.ColliderDesc.convexHull(vertices);
+        if (hull) this.dynamicCollider(hull, car);
+      }
+    }
     this.dynamicCollider(Rapier.ColliderDesc.cuboid(width * (profile.driveFront ? 0.40 : 0.49),
       (height - belt) / 2, length * (profile.driveFront ? 0.28 : 0.49))
       .setTranslation(0, (belt + height) / 2 - centerHeight, profile.driveFront ? -0.10 : 0), car);
@@ -295,7 +309,7 @@ export class RigidWorld {
     const close = floor && floor.timeOfImpact < restingDepth + 0.10;
     if (magnitude(spin) > 8) body.setAngvel(scale(spin, 8 / magnitude(spin)), true);
     if (p.mode === 'falling') {
-      if (close) {
+      if (close && (p.age > 0.68 || p.age > 0.24 && upright.y < 0.84)) {
         body.setAngvel(scale(body.angvel(), Math.exp(-7 * rigidStep)), true);
         body.applyImpulse({ x: -velocity.x * pedestrianMass * rigidStep * 6, y: 0,
           z: -velocity.z * pedestrianMass * rigidStep * 6 }, true);
@@ -401,7 +415,10 @@ export class RigidWorld {
         point ??= { ...center, y: center.y - 0.22 };
         if (magnitude(other.body.velocityAtPoint(point)) < 1.1) continue;
         const received = scale(subtract(actor.body.linvel(), actor.before), pedestrianMass);
-        const torque = cross(subtract(point, center), received);
+        const contactTorque = cross(subtract(point, center), received);
+        // A struck standing capsule also pivots over its supported foot during the first impact.
+        const footTorque = actor.grounded ? cross({ x: 0, y: -0.42, z: 0 }, scale(received, -0.36)) : stopped;
+        const torque = { x: contactTorque.x + footTorque.x, y: contactTorque.y, z: contactTorque.z + footTorque.z };
         actor.body.lockRotations(false, true);
         actor.body.applyTorqueImpulse(scale(torque, Math.min(1, 116 / (magnitude(torque) || 1))), true);
         actor.mode = 'falling';

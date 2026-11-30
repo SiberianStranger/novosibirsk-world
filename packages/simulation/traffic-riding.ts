@@ -1,7 +1,7 @@
 import type { StreetMap } from '../world/area';
 import type { DrivePoint, DrivingFrame, DrivingObstacle } from './driving';
 import { sedan } from './car-ground';
-import { fromTrafficLocal, rideBodyTop, rideDeck, starterDeck, toTrafficLocal, trafficBodyScale, trafficShellHalfWidth,
+import { fromTrafficLocal, rideBodyTop, rideDeck, starterDeck, toTrafficLocal, trafficBodyScale, trafficDeck, trafficShellHalfWidth,
   type RideCarFrame, type TrafficCarFrame, type VehicleDeck } from './traffic-car-body';
 import { advanceWalker, angle, clearFlight, JUMP_DURATION, jumpLimit, SPRINT_SPEED, step, walkerFeetHeight, WALK_SPEED, type Motion, type Walker } from './walk';
 
@@ -172,7 +172,7 @@ export function createTrafficRiding(map: StreetMap) {
       const deck = rideDeck(frame, index, x, z);
       if (!deck || willDrop || !wasAirborne) return null;
       const carried = carrierVelocity(frame, { x, z }, deck.height);
-      if (Math.hypot(p.velocityX - carried.x, p.velocityZ - carried.z) > 4.8) return null;
+      if (Math.hypot(p.velocityX - carried.x, p.velocityZ - carried.z) > 7.8) return null;
       const feet = walkerFeetHeight(p, ground(x, z));
       const top = rideBodyTop(frame, index, x, z, radius * 0.62) ?? deck.height;
       // The capsule reaches the higher side of the sloped plate first. Settle

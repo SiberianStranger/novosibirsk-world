@@ -36,7 +36,7 @@ export function createChaseCamera() {
     offsetZ = damp(offsetZ, 0, 9, frame);
     walkTransition = damp(walkTransition, 0, 11, frame);
 
-    const lateral = car?.dynamics?.lateralSpeed ?? 0;
+    const lateral = car?.physical?.lateralSpeed ?? car?.dynamics?.lateralSpeed ?? 0;
     const forward = car?.speed ?? 0;
     const speed = Math.hypot(lateral, forward);
     if (!car) {
@@ -53,7 +53,7 @@ export function createChaseCamera() {
     }
     const orbit = car ? angle(pose.cameraYaw - car.yaw) : 0;
     const center = 1 - MathUtils.smoothstep(Math.abs(orbit), 0.2, 1.15);
-    const drift = Math.atan2(lateral, Math.max(2.5, Math.abs(forward))) * (forward < 0 ? -1 : 1);
+    const drift = Math.atan2(lateral, Math.max(2.5, Math.abs(forward))) * (1 - 2 * reverse);
     const yawTarget = pose.cameraYaw + (inCar ? center * (reverse * Math.PI + drift * 0.45) : 0);
     const pitchTarget = pose.cameraPitch;
     const armTarget = pose.cameraDistance + (inCar ? 3 + Math.min(1.6, speed * 0.072) : 0);
