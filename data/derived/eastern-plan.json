@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "novosibirsk-eastern-sector",
+  "tileSize": 2048,
+  "indexPageSpan": 8,
+  "westLongitude": 80.2007692,
+  "oblastRelation": 140294,
+  "kargatRelation": 7602834,
+  "boundaries": [
+    {"file":"relation-140294.osm","url":"https://api.openstreetmap.org/api/0.6/relation/140294/full","sha256":"892ac351fa222d2309b69490b853aac7bf1b9e9ced1e625a2ee8cf277b06fa37"},
+    {"file":"relation-7602834.osm","url":"https://api.openstreetmap.org/api/0.6/relation/7602834/full","sha256":"973b8565927ea11d987aafcc01ebab847348dac3a513b578e2962d6eaeafd2ef"}
+  ],
+  "geographyFilterWGS84": [79.95,53.05,85.36,57.48],
+  "source": {"file":"novosibirsk_oblast.osm.pbf","url":"https://download.openstreetmap.fr/extracts/russia/siberian_federal_district/novosibirsk_oblast.osm.pbf","sha256":"c336c9b2115c7773cc945cfbf87e74dac74051721f74994c530108a0cf488031"},
+  "metroMaskSha256": "69c927a5c4add0c3bdc7786ed91d6a21858080bf923d3240a4f89ce5f57d6fa1",
+  "metroManifestSha256": "0250b745860865efdd447e04351ccb77f9f870673e065203b95da4fd375a27db",
+  "anchors": [
+    {"id":"kargat","ru":"Каргат","en":"Kargat","osmId":"node/281433268","lonLat":[80.2828252,55.1929899]},
+    {"id":"chulym","ru":"Чулым","en":"Chulym","osmId":"node/281433500","lonLat":[80.970459,55.09]},
+    {"id":"kochenevo","ru":"Коченёво","en":"Kochenevo","osmId":"node/378946571","lonLat":[82.207718,55.021442]},
+    {"id":"prokudskoye","ru":"Прокудское","en":"Prokudskoye","osmId":"node/472661744","lonLat":[82.4593467,55.0101158]},
+    {"id":"ob","ru":"Обь","en":"Ob","osmId":"node/660581639","lonLat":[82.6933946,54.9951335]},
+    {"id":"kolyvan","ru":"Колывань","en":"Kolyvan","osmId":"node/2713736090","lonLat":[82.7433464,55.3068791]},
+    {"id":"novosibirsk","ru":"Новосибирск","en":"Novosibirsk","osmId":"node/54","lonLat":[82.9226887,55.0288307]},
+    {"id":"pashino","ru":"Пашино","en":"Pashino","osmId":"node/2580398426","lonLat":[82.9733507,55.1692568]},
+    {"id":"sokur","ru":"Сокур","en":"Sokur","osmId":"node/332066989","lonLat":[83.3208502,55.2138096]},
+    {"id":"moshkovo","ru":"Мошково","en":"Moshkovo","osmId":"node/667953317","lonLat":[83.611855,55.304806]},
+    {"id":"bolotnoye","ru":"Болотное","en":"Bolotnoye","osmId":"node/293591177","lonLat":[84.388557,55.6715707]},
+    {"id":"toguchin","ru":"Тогучин","en":"Toguchin","osmId":"node/672612000","lonLat":[84.402458,55.23769]},
+    {"id":"boyarka","ru":"Боярка","en":"Boyarka","osmId":"node/890084029","lonLat":[82.74057,55.617168]},
+    {"id":"pikhtovka","ru":"Пихтовка","en":"Pikhtovka","osmId":"node/890070532","lonLat":[82.711868,55.989109]},
+    {"id":"krasnoobsk","ru":"Краснообск","en":"Krasnoobsk","osmId":"node/252975800","lonLat":[82.9905861,54.9211081]},
+    {"id":"koltsovo","ru":"Кольцово","en":"Koltsovo","osmId":"node/1282776137","lonLat":[83.187139,54.9367736]},
+    {"id":"berdsk","ru":"Бердск","en":"Berdsk","osmId":"node/280304251","lonLat":[83.1068095,54.75795]},
+    {"id":"iskitim","ru":"Искитим","en":"Iskitim","osmId":"node/281431605","lonLat":[83.3035676,54.6426269]},
+    {"id":"maslyanino","ru":"Маслянино","en":"Maslyanino","osmId":"node/291860771","lonLat":[84.21067,54.345501]},
+    {"id":"cherepanovo","ru":"Черепаново","en":"Cherepanovo","osmId":"node/281431442","lonLat":[83.370468,54.226101]},
+    {"id":"suzun","ru":"Сузун","en":"Suzun","osmId":"node/281427282","lonLat":[82.316231,53.783924]},
+    {"id":"kochki","ru":"Кочки","en":"Kochki","osmId":"node/280352878","lonLat":[80.487846,54.334766]},
+    {"id":"ordynskoye","ru":"Ордынское","en":"Ordynskoye","osmId":"node/278991732","lonLat":[81.904022,54.366676]},
+    {"id":"kamen-na-obi","ru":"Камень-на-Оби","en":"Kamen-na-Obi","osmId":"node/278992054","lonLat":[81.3516358,53.7936761]}
+  ]
+}

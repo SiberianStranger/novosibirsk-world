@@ -210,9 +210,9 @@ def classify_way(tags):
     return layer, kind, width or fallback[kind], width_source
 
 
-def geometry_location(wkb):
+def geometry_location(wkb, geographic_filter=GEOGRAPHIC_FILTER):
     geometry = from_wkb(bytes.fromhex(wkb))
-    if geometry.is_empty or not overlaps(GEOGRAPHIC_FILTER, geometry.bounds):
+    if geometry.is_empty or not overlaps(geographic_filter, geometry.bounds):
         return None
     return transform(geometry, xy, interleaved=False)
 
@@ -228,7 +228,7 @@ def source_record(path, url, sha256):
     return {"file": path.name, "url": url, "sha256": sha256, "bytes": path.stat().st_size}
 
 
-def ingest(path, location_path, region, explicit_relation):
+def ingest(path, location_path, region, explicit_relation, geographic_filter=GEOGRAPHIC_FILTER):
     thread_pool = osmium.io.ThreadPool(1)
     processor = (osmium.FileProcessor(path, thread_pool=thread_pool)
                  .with_locations(f"sparse_file_array,{location_path}")
@@ -241,14 +241,14 @@ def ingest(path, location_path, region, explicit_relation):
         if kind == "n":
             if obj.location.valid():
                 lon, lat = obj.location.lon, obj.location.lat
-                if overlaps(GEOGRAPHIC_FILTER, (lon, lat, lon, lat)):
+                if overlaps(geographic_filter, (lon, lat, lon, lat)):
                     region.point(f"node/{obj.id}", obj.location, dict(obj.tags))
         elif kind == "w":
             tags = dict(obj.tags)
             match = classify_way(tags)
             if match:
                 try:
-                    geometry = geometry_location(OSM_GEOMETRY.create_linestring(obj))
+                    geometry = geometry_location(OSM_GEOMETRY.create_linestring(obj), geographic_filter)
                 except (osmium.InvalidLocationError, RuntimeError, ValueError):
                     region.summary["incomplete_line_source"] += 1
                     continue
@@ -261,7 +261,7 @@ def ingest(path, location_path, region, explicit_relation):
             if not ground(tags) or not (building_type(tags) or area_kind(tags)):
                 continue
             try:
-                geometry = geometry_location(OSM_GEOMETRY.create_multipolygon(obj))
+                geometry = geometry_location(OSM_GEOMETRY.create_multipolygon(obj), geographic_filter)
             except (osmium.InvalidLocationError, RuntimeError, ValueError):
                 region.summary["incomplete_area_source"] += 1
                 continue
@@ -277,11 +277,10 @@ def ensure_space(path):
         raise OSError("Regional import requires 2 GB of free working space")
 
 
-def deliver(region, report, inputs, output):
+def write_tiles(region, output):
     (output / "tiles").mkdir(parents=True)
-    index = []
-    for key, (coverage, _) in region.tiles.items():
-        if len(index) % 128 == 0:
+    for number, (key, (coverage, _)) in enumerate(region.tiles.items()):
+        if number % 128 == 0:
             ensure_space(output)
         identifier = tile_id(*key)
         bounds = box_record(tile_bounds(*key, region.size))
@@ -295,8 +294,12 @@ def deliver(region, report, inputs, output):
         size = target.stat().st_size
         if size > MAX_TILE_BYTES:
             raise ValueError(f"{identifier} exceeds the regional tile limit: {size} bytes")
-        index.append({"id": identifier, "ix": key[0], "iz": key[1], "bounds": bounds, "url": relative, "bytes": size,
-                      "sha256": file_digest(target), "featureCounts": {layer: len(tile[layer]) for layer in LAYERS}})
+        yield {"id": identifier, "ix": key[0], "iz": key[1], "bounds": bounds, "url": relative, "bytes": size,
+               "sha256": file_digest(target), "featureCounts": {layer: len(tile[layer]) for layer in LAYERS}}
+
+
+def deliver(region, report, inputs, output):
+    index = list(write_tiles(region, output))
     manifest = {
         "schemaVersion": 1, "id": "novosibirsk-region", "crs": CRS, "origin": ORIGIN, "tileSize": region.size,
         "bounds": box_record(region.bounds), "legacy": {"manifest": "../p2/manifest.json", "cellSize": 256},
