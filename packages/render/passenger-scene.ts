@@ -253,7 +253,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
     }
     for (const [index, bus] of scheduled.entries()) {
       if (!extraBuses[index]) {
-        const model = streetBus(network.bus.route, bus.destination);
+        const model = streetBus(bus.routeNumber, bus.destination);
         model.group.visible = false;
         root.add(model.group);
         extraBuses[index] = model;

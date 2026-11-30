@@ -758,7 +758,8 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     const portal = entrance?.portal ?? (state.zone === 'passage' ? metroExit() : undefined);
     return { state: snapshot(), scene, action, waitSeconds: action === 'wait' ? Math.ceil(waiting(state.mode ?? 'bus')) : 0,
       direction: fleetTrip?.destination ?? (isMetro && origin === 1 ? selected.reverseDirection ?? selected.stops[0].label : selected.direction),
-      route: selected.route, stop: fleetTrip ? state.zone === 'arrived' ? fleetTrip.target : fleetTrip.start : stop.label,
+      route: fleetTrip?.routeNumber ?? selected.route,
+      stop: fleetTrip ? state.zone === 'arrived' ? fleetTrip.target : fleetTrip.start : stop.label,
       doorsOpen, progress, travelSeconds: fleetTrip ? 0 : selected.travelSeconds, vehiclePose, busPose,
       busDoorsOpen: streetBusStopped(), busSignal: bus?.signal ?? 0, driverExit: manual?.driverPosition() ?? null,
       driverHandover: bus?.handover ?? 1,

@@ -316,7 +316,7 @@ test('the stationary service bus shows the passenger prompt along its right door
 
 test('an open fleet bus carries the passenger in its own body, resumes from a file and stops at the next curb', () => {
   const path: TrafficPath = { length: 200, at: (z) => ({ x: 0, z, yaw: 0 }), crossings: [] };
-  const routes = [{ path, stations: [15, 113], stopNames: ['First Stop', 'Next Stop'],
+  const routes = [{ path, routeNumber: '21', stations: [15, 113], stopNames: ['First Stop', 'Next Stop'],
     initial: [0], destination: 'Terminal' }];
   const ground = { isBlocked: () => false, isRoad: (x: number) => Math.abs(x) < 1.75 };
   const fleet = createScheduledBusTraffic(routes, ground.isBlocked);
@@ -332,6 +332,7 @@ test('an open fleet bus carries the passenger in its own body, resumes from a fi
   assert.equal(p.presentation(door).action, 'board');
   assert.equal(p.presentation(busPoint(bus.pose, 2, urbanBus.passengerDoor)).action, 'none');
   assert.equal(p.presentation(door).ambientJourney?.target, 'Next Stop');
+  assert.equal(p.presentation(door).route, '21');
   assert.equal(p.interact(door, fleet.obstacles(p.ambientDoorSlot(door))).result, 'board');
   assert.deepEqual(p.presentation().vehiclePose, bus.pose);
   assert.equal(p.presentation().ambientBusSlot, 0);
@@ -346,6 +347,7 @@ test('an open fleet bus carries the passenger in its own body, resumes from a fi
   assert.equal(restoredFleet.frames()[0].active, false, 'preparing a save does not mutate the fleet');
   restored.resumeAmbient();
   assert.deepEqual(restored.presentation().vehiclePose, p.presentation().vehiclePose);
+  assert.equal(restored.presentation().route, '21');
   assert.equal(restored.snapshot().stopRequested, true);
   for (let i = 0; i < 600 && restored.snapshot().zone !== 'arrived'; i++) tick(restoredFleet, restored);
   assert.equal(restored.snapshot().zone, 'arrived');
@@ -567,7 +569,11 @@ test('both verified directions of route 8 bring separate buses through the squar
   const { world, streetMap } = await loadStreamedSquare(new URL('p2/manifest.json', base), {
     fetch: async (input) => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
   });
-  const routes = makeScheduledBusRoutes(world.roads, world.playableCells);
+  const services = makeScheduledBusRoutes(world.roads, world.playableCells);
+  assert.deepEqual(services.map(route => [route.routeNumber, route.relation]), [
+    ['8', 1694925], ['8', 1694926], ['21', 13766528], ['54', 13761755], ['21', 13766533], ['54', 13761757],
+  ]);
+  const routes = services.filter(route => route.routeNumber === '8');
   assert.deepEqual(routes.map(({ destination }) => destination), ['Цветной проезд', 'Новосибирск-Главный']);
   assert.ok(routes.every(({ stations }) => stations.length === 3));
   for (const { path } of routes) for (const distance of [0, path.length]) {
