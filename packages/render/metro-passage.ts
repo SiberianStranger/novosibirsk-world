@@ -27,7 +27,18 @@ export function addMetroPassages(m:MetroMesh,portals:readonly MetroPortal[],base
   }
   zs.add(L.hallStart);zs.add(L.hallEnd);
   const X=[...xs].sort((a,b)=>a-b),Z=[...zs].sort((a,b)=>a-b);
-  const level=(x:number,z:number)=>stationFloor(z,x,portals)-base;
+  // The outer corners of a bend lie outside the capsule corridor. Sample their
+  // supporting landing on the corresponding centreline, including its grade.
+  const level=(x:number,z:number)=>{
+    let nearest=Infinity,sampleX=x,sampleZ=z;
+    for(const path of paths)for(let i=1;i<path.length;i++){
+      const [ax,az]=path[i-1],[bx,bz]=path[i],dx=bx-ax,dz=bz-az;
+      const fraction=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1)));
+      const px=ax+fraction*dx,pz=az+fraction*dz,distance=(px-x)**2+(pz-z)**2;
+      if(distance<nearest){nearest=distance;sampleX=px;sampleZ=pz;}
+    }
+    return stationFloor(sampleZ,sampleX,portals)-base;
+  };
   const cells=new Map<string,number>();
   for(let i=0;i<X.length-1;i++)for(let j=0;j<Z.length-1;j++){
     const x=(X[i]+X[i+1])/2,z=(Z[j]+Z[j+1])/2;
