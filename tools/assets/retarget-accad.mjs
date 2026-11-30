@@ -20,7 +20,7 @@ const rad = MathUtils.degToRad;
 // Degrees relative to this rig's neutral calf and shoe. The clip budgets keep
 // the captured mechanics while bounding reconstruction through gait blending.
 const legLimits = {
-  squat: { knee: 132, down: 25, up: 31, yaw: 28, swing: 24 },
+  squat: { knee: 146, down: 25, up: 33, yaw: 30, swing: 65 },
   idle: { knee: 26, down: 18, up: 16, yaw: 18, swing: 18 },
   walk: { knee: 83, down: 33, up: 23, yaw: 20, swing: 17 },
   run: { knee: 119, down: 42, up: 26, yaw: 22, swing: 25 },
@@ -530,12 +530,14 @@ function makeSquat() {
     const depth = MathUtils.smoothstep(phase, 0.12, 1);
     const plant = MathUtils.smoothstep(phase, 0, 0.33);
     const hips = bind.get(hip).position.clone();
-    hips.y -= 0.52 * depth;
-    hips.z -= 0.245 * MathUtils.smoothstep(phase, 0.08, 0.84);
+    hips.y -= 0.604 * depth;
+    hips.z -= 0.211 * MathUtils.smoothstep(phase, 0.08, 0.67);
+    hips.z += 0.212 * MathUtils.smoothstep(phase, 0.48, 1);
     hip.position.copy(hip.parent.worldToLocal(hips.clone()));
     hip.updateWorldMatrix(false, true);
 
-    const lean = rad(34) * depth;
+    const lean = rad(52) * MathUtils.smoothstep(phase, 0.05, 0.43)
+      - rad(18) * MathUtils.smoothstep(phase, 0.55, 1);
     worldRotation(pelvis, new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -lean * 0.28)
       .multiply(bind.get(pelvis).world));
     worldRotation(spine, new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), lean)
@@ -544,14 +546,14 @@ function makeSquat() {
       .multiply(bind.get(head).world));
     for (const leg of tags) {
       const foot = bind.get(leg.foot).position.clone();
-      foot.x = leg.sign * MathUtils.lerp(0.119, 0.165, plant);
+      foot.x = leg.sign * MathUtils.lerp(0.119, 0.264, plant);
       foot.y += Math.sin(Math.PI * plant) * 0.012;
       foot.z = MathUtils.lerp(foot.z + 0.023 * leg.sign, 0.018, plant);
-      const yaw = leg.sign * rad(MathUtils.lerp(7, 18, plant));
+      const yaw = leg.sign * rad(MathUtils.lerp(7, 41, plant));
       const pitch = pitchOf(bindDelta(leg.foot, leg.toe));
       const toe = new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-      solveLeg(leg, foot, toe, new Vector3(Math.sin(yaw), 0, Math.cos(yaw)), legLimits.squat);
-      const upperPitch = rad(MathUtils.lerp(5, 17 + 4 * leg.sign, depth));
+      solveLeg(leg, foot, toe, new Vector3(Math.sin(yaw * 1.64), 0, Math.cos(yaw * 1.64)), legLimits.squat);
+      const upperPitch = rad(MathUtils.lerp(5, 20 + 3 * leg.sign, depth));
       const elbow = rad(MathUtils.lerp(12, 48 + 5 * leg.sign, depth));
       orientArm(leg, upperPitch, rad(MathUtils.lerp(8, 13, depth)), elbow,
         armDirection(upperPitch + elbow - rad(6), 0), MathUtils.lerp(25, 33, depth), MathUtils.lerp(0.30, 1.15, depth));

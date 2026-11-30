@@ -11,12 +11,12 @@ const directory = 'apps/web/public/people/mature';
 const packed = JSON.parse(readFileSync(process.env.NSK_ANATOMY_MOTION ?? `${directory}/locomotion.json`, 'utf8'));
 const capture = decodeMatureLocomotion(packed);
 const limits = {
-  squat: [133, 26, 32, 29, 26],
+  squat: [147, 26, 34, 31, 67],
   idle: [27, 19, 17, 19, 20], walk: [84, 34, 24, 21, 27],
   run: [120, 43, 27, 23, 27], sprint: [124, 46, 27, 23, 27],
   jump: [127, 45, 29, 25, 34], stop: [93, 36, 25, 23, 30],
   turnLeft: [91, 36, 25, 27, 34], turnRight: [91, 36, 25, 27, 34],
-  blend: [133, 50, 34, 32, 40],
+  blend: [133, 50, 34, 32, 40], squatBlend: [147, 50, 34, 32, 67],
 } as const;
 type Style = keyof typeof limits;
 
@@ -54,6 +54,21 @@ function collectShoeEdges(mesh: SkinnedMesh) {
   assert.ok(edges.length >= 30, 'the asset supplies real shoemaking and ankle-cuff edges');
   assert.ok(edges.some(edge => edge.rigid) && edges.some(edge => !edge.rigid), 'both sole and cuff are represented');
   return edges;
+}
+
+function soleHull(points: Vector3[]) {
+  const turn = (a: Vector3, b: Vector3, c: Vector3) =>
+    (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+  const half = (vertices: Vector3[]) => {
+    const chain: Vector3[] = [];
+    for (const vertex of vertices) {
+      while (chain.length >= 2 && turn(chain.at(-2)!, chain.at(-1)!, vertex) <= 0) chain.pop();
+      chain.push(vertex);
+    }
+    return chain.slice(0, -1);
+  };
+  points.sort((a, b) => a.x - b.x || a.z - b.z);
+  return [...half(points), ...half(points.reverse())];
 }
 
 test('the player clips and live gait blends keep the knee, ankle and skinned shoe inside the rig envelope at all LODs', async () => {
@@ -94,6 +109,32 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
     let greatestDorsiflexion = 0, deepestKnee = 0, maximumCuff = 0, soleLow = 1, maximumGroundLift = 0;
     const vertex = new Vector3(), a = new Vector3(), b = new Vector3();
     const previous = new Map<string, Quaternion>();
+
+    // Approximate the projected centre of mass with de Leva's male segment
+    // fractions and this avatar's joint locations (rather than a skin origin).
+    function squatSupport(label: string) {
+      const part = (start: string, end: string, t: number, mass: number) =>
+        position(start).lerp(position(end), t).multiplyScalar(mass);
+      const centre = part('Pelvis', 'NeckTwist01', 0.56, 0.4346).addScaledVector(position('Head'), 0.0694);
+      for (const side of ['L', 'R']) {
+        for (const [a, b, t, mass] of [
+          ['Thigh', 'Calf', 0.4095, 0.1416], ['Calf', 'Foot', 0.4459, 0.0433],
+          ['Foot', 'ToeBase', 0.5, 0.0137], ['Upperarm', 'Forearm', 0.5772, 0.0271],
+          ['Forearm', 'Hand', 0.4574, 0.0162], ['Hand', 'Index1', 0.5, 0.0061],
+        ] as const) centre.add(part(`${side}_${a}`, `${side}_${b}`, t, mass));
+      }
+      const soles = samples.map(index => mesh.getVertexPosition(index, new Vector3()).applyMatrix4(mesh.matrixWorld));
+      const floor = Math.min(...soles.map(v => v.y));
+      const hull = soleHull(soles.filter(v => v.y <= floor + 0.026));
+      assert.ok(hull.length >= 3, `${label} has a sole support polygon`);
+      const margin = Math.min(...hull.map((a, i) => {
+        const b = hull[(i + 1) % hull.length];
+        return ((b.x - a.x) * (centre.z - a.z) - (b.z - a.z) * (centre.x - a.x)) /
+          Math.hypot(b.x - a.x, b.z - a.z);
+      }));
+      assert.ok(margin >= 0, `${label} estimated mass projection outside support by ${(-margin * 1000).toFixed(0)} mm (mass z ${centre.z.toFixed(3)}, sole z ${Math.min(...hull.map(v => v.z)).toFixed(3)} to ${Math.max(...hull.map(v => v.z)).toFixed(3)})`);
+      return { margin, heel: Math.min(...hull.map(v => v.z)), centre: centre.z };
+    }
 
     function observe(style: Style, label: string, skin: boolean) {
       root.updateMatrixWorld(true);
@@ -136,7 +177,7 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
       for (const index of samples) {
         mesh.getVertexPosition(index, vertex).applyMatrix4(mesh.matrixWorld);
         assert.ok(vertex.toArray().every(Number.isFinite), `${label} skinned sole is finite`);
-        if (style === 'blend') assert.ok(vertex.y >= 0.005, `${label} skinned sole crosses the walking surface`);
+        if (style === 'blend' || style === 'squatBlend') assert.ok(vertex.y >= 0.005, `${label} skinned sole crosses the walking surface`);
         else soleLow = Math.min(soleLow, vertex.y);
       }
       if (!skin) return;
@@ -158,7 +199,9 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
       for (let frame = 0; frame <= 48; frame++) {
         action.time = frame * clip.duration / 48;
         mixer.update(0);
-        observe(style as Style, `LOD ${lod} ${style} frame ${frame}`, frame % 4 === 0);
+        const label = `LOD ${lod} ${style} frame ${frame}`;
+        observe(style as Style, label, frame % 4 === 0);
+        if (style === 'squat') squatSupport(label);
       }
       mixer.stopAllAction();
       mixer.uncacheRoot(scene);
@@ -169,7 +212,7 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
     const tick = 1 / 60;
     let yaw = 0;
     previous.clear();
-    const play = (frames: number, speed: number, turn = 0, jumping = false, squatting = false) => {
+    const play = (frames: number, speed: number, turn = 0, jumping = false, squatting = false, checkBalance = squatting) => {
       for (let frame = 0; frame < frames; frame++) {
         const elapsed = jumping ? (frame + 1) * tick : 0;
         const jump = elapsed < JUMP_DURATION ? elapsed : 0;
@@ -180,7 +223,8 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
           fitSolesToTerrain(root, mesh, samples, () => 0, 0);
           maximumGroundLift = Math.max(maximumGroundLift, root.position.y - 0.01);
         }
-        observe('blend', `LOD ${lod} live ${speed}/${turn}/${jump.toFixed(2)}`, frame % 7 === 0);
+        observe(checkBalance ? 'squatBlend' : 'blend', `LOD ${lod} live ${speed}/${turn}/${jump.toFixed(2)}`, frame % 7 === 0);
+        if (checkBalance) squatSupport(`LOD ${lod} ${squatting ? 'squat down' : 'rise'} frame ${frame}`);
       }
     };
     play(45, 0);
@@ -197,13 +241,19 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
     const standingHip = position('Hip').y;
     play(68, 0, 0, false, true);
     const seatedHip = position('Hip').y;
-    assert.ok(standingHip - seatedHip > 0.35, `LOD ${lod} the animated squat lowers the hips`);
+    const support = squatSupport(`LOD ${lod} live squat hold`);
+    // The rig has no coccyx joint: 35 mm behind the pelvis pivot locates the
+    // base of the spine on this mesh. It should project next to the heel line.
+    const coccyx = position('Pelvis').z - 0.035;
+    assert.ok(Math.abs(coccyx - support.heel) <= 0.02, `LOD ${lod} lower spine stays above the heel line`);
+    if (lod === 0) console.log(`Held LOD0 squat: heel z ${support.heel.toFixed(3)}, lower spine z ${coccyx.toFixed(3)}, mass z ${support.centre.toFixed(3)} m`);
+    assert.ok(standingHip - seatedHip > 0.57, `LOD ${lod} the animated squat lowers the hips`);
     const ankles = ['L_Foot', 'R_Foot'].map(position);
     play(72, 0, 0, false, true);
     assert.ok(Math.abs(position('Hip').y - seatedHip) < 0.001, `LOD ${lod} the squat holds the final pose`);
     for (const [i, foot] of ['L_Foot', 'R_Foot'].entries())
       assert.ok(position(foot).distanceTo(ankles[i]) < 0.001, `LOD ${lod} ${foot} stays planted in the squat`);
-    play(72, 0);
+    play(72, 0, 0, false, false, true);
     assert.ok(Math.abs(position('Hip').y - standingHip) < 0.05, `LOD ${lod} rising returns to the standing height`);
     assert.ok(soleLow > -0.056, `LOD ${lod} lowest uncorrected interpolation sole ${soleLow.toFixed(3)} m`);
 
