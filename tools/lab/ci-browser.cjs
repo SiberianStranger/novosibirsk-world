@@ -1244,13 +1244,18 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
     return frame.passenger.x <= 0.7 && frame.speed >= 3.8 && frame.speed <= 4.201;
   });
   const beforeDeparture = await ride();
-  let lastPassenger = beforeDeparture;
+  let lastPassenger = beforeDeparture, lastTick = beforeDeparture.clock, progressAt = Date.now();
   await waitFor('metro travelling between stations', async () => {
     lastPassenger = await ride();
+    if(lastPassenger.clock>lastTick){
+      lastTick=lastPassenger.clock;
+      progressAt=Date.now();
+    }
+    assert.ok(Date.now()-progressAt<45000,'station simulation stopped advancing');
     assert.equal(lastPassenger.zone, 'onboard');
     assert.ok([lastPassenger.clock, lastPassenger.elapsed, lastPassenger.x, lastPassenger.z].every(Number.isFinite));
     return lastPassenger.elapsed > 3;
-  }, 90000).catch(error => {
+  }, 210000).catch(error => {
     throw new Error(`${error.message}: ${JSON.stringify({ before: beforeDeparture, after: lastPassenger, issues })}`,
       { cause: error });
   });
