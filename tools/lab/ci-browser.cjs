@@ -560,7 +560,8 @@ async function checkNaturalTakeover({ probe, begin, pause, save, writeSave, impo
   try {
     candidate = await waitFor('a normal traffic queue at the signal', async () => {
       const state = await probe();
-      for (const car of state.naturalTraffic) seen.set(car.index, car);
+      for (const car of state.naturalTraffic)
+        if (!seen.has(car.index) || Math.abs(car.speed) < Math.abs(seen.get(car.index).speed)) seen.set(car.index, car);
       return state.naturalTraffic.filter(car => car.eligible && Math.hypot(car.x - state.x, car.z - state.z) < 28)
         .sort((a, b) => Math.hypot(a.x - state.x, a.z - state.z) - Math.hypot(b.x - state.x, b.z - state.z))[0];
     }, 90_000);
@@ -579,7 +580,7 @@ async function checkNaturalTakeover({ probe, begin, pause, save, writeSave, impo
     await waitFor('ordinary driver-side takeover prompt', prompt, 12_000);
   } catch (error) {
     const state = await probe();
-    console.log('Natural traffic approach evidence', { x: state.x, z: state.z, offered: [...seen.values()], last: state.naturalTraffic });
+    console.log('Natural traffic approach evidence', { phase: state.phase, tick: state.tick, x: state.x, z: state.z, offered: [...seen.values()], last: state.naturalTraffic });
     await capture('car-takeover-natural-approach');
     throw error;
   }
