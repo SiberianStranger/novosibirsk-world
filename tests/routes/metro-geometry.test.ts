@@ -33,6 +33,16 @@ test('the two 100 m public platforms have independent vault/column envelopes and
     assert.equal(stationOpen(1.13,72,[],1),false);
     assert.equal(stationOpen(2.81,18.8,[],1),false);
     assert.equal(stationOpen(1.76,72,[],1),true);
+    const placard=hall.children.find(obj=>obj instanceof T.Mesh && obj.material.name==='Transfer destination');
+    assert.ok(placard);
+    const middle=new T.Box3().setFromObject(placard).getCenter(new T.Vector3());
+    for(const side of [-1,1]){
+      const right=new T.Vector3(middle.x+side*.3,middle.y,middle.z+side);
+      const left=new T.Vector3(middle.x-side*.3,middle.y,middle.z+side);
+      const dir=new T.Vector3(0,0,-side);
+      const a=ray(placard,left,dir)[0],b=ray(placard,right,dir)[0];
+      assert.ok(a?.uv&&b?.uv&&a.uv.x<b.uv.x,'transfer label must read left to right from either approach');
+    }
   }
   else {const side=ray(hall,new T.Vector3(-9,1,6),new T.Vector3(0,-1,0))[0];assert.ok(side&&side.point.y<0);}
  }

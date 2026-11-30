@@ -2,7 +2,7 @@
 
 ## 0.5.0 — Novosibirsk Oblast and the metro
 
-Release candidate. The previous public version is [0.4.1](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.4.1).
+The previous release is [0.4.1](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.4.1).
 
 - Stream OpenStreetMap roads, building footprints, water and Copernicus terrain across Novosibirsk Oblast, preserving the original city centre and existing save coordinates. The measured 01К-02 corridor connects Kamen-na-Obi to the oblast street network. Terrain uses 32, 64 or 128 m spacing according to local detail. [Regional measurements](docs/research/oblast-streaming.md)
 - Rebuild the Lenin Square and Krasny Prospekt passenger halls, platform approaches, entrances and train. Distinct architecture, station signs, passenger camera controls and journey information are covered by the game scenarios. [Station research](docs/research/metro-stations.md)
