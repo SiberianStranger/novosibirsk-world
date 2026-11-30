@@ -31,7 +31,9 @@ async function inspect() {
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
     window.cspErrors = [];
-    document.addEventListener("securitypolicyviolation", event => window.cspErrors.push(event.violatedDirective));
+    document.addEventListener("securitypolicyviolation", event => {
+      window.cspErrors.push({ directive: event.violatedDirective, blocked: event.blockedURI });
+    });
   });
   const tiles = [];
   let tilesAvailable = true;

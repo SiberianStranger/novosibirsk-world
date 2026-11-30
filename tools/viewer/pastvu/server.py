@@ -371,9 +371,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        # Leaflet cancels pending tiles with a transparent data-URI image.
         self.send_header("Content-Security-Policy",
                          "default-src 'none'; script-src 'self'; style-src 'self'; "
-                         "img-src 'self' https://tile.openstreetmap.org; "
+                         "img-src 'self' data: https://tile.openstreetmap.org; "
                          "connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
         self.end_headers()
 
