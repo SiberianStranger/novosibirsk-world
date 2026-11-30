@@ -15,8 +15,8 @@ export function addMetroPassages(m:MetroMesh,portals:readonly MetroPortal[],base
     const r={x0:Math.min(x,xx)-(along?0:hw),x1:Math.max(x,xx)+(along?0:hw),
       z0:Math.min(z,zz)-(along?hw:0),z1:Math.max(z,zz)+(along?hw:0)};
     rects.push(r);xs.add(r.x0);xs.add(r.x1);zs.add(r.z0);zs.add(r.z1);
-    const span=Math.hypot(xx-x,zz-z),n=Math.max(1,Math.ceil(span/.36));
-    if(Math.abs(path[i][2]-path[i-1][2])>.01)for(let j=1;j<n;j++)
+    const span=Math.hypot(xx-x,zz-z),n=Math.max(1,Math.ceil(span/.23));
+    if(Math.abs(stationFloor(zz,xx,portals)-stationFloor(z,x,portals))>.01)for(let j=1;j<n;j++)
       (along?xs:zs).add(along?x+(xx-x)*j/n:z+(zz-z)*j/n);
   }
   for(const path of paths)for(let i=1;i<path.length-1;i++){
