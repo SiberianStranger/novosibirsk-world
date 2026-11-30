@@ -263,6 +263,11 @@ test('walking through each metro coach door requires the open platform side and 
     }
     assert.equal(p.snapshot().zone, 'onboard');
     assert.ok(Math.abs(L.firstDoorZ - p.snapshot().z - z) < 1e-8);
+    const moving = createPassenger(network);
+    assert.ok(moving.restore({ ...p.snapshot(), elapsed: 40, x: 0.64 }));
+    advance(moving, 1, { side: -1, forward: 0, run: true });
+    assert.equal(moving.snapshot().zone, 'onboard', 'the same door stays closed during travel');
+    assert.equal(moving.snapshot().x, L.cabinWalkHalfWidth);
     const copy = createPassenger(network);
     assert.ok(copy.restore(JSON.parse(JSON.stringify(p.snapshot()))), 'an open coach doorway is portable');
     for (let step = 0; step < 12 && copy.snapshot().zone === 'onboard'; step++)
@@ -288,7 +293,8 @@ test('each mapped street entrance requires a directed walk through its real mout
     assert.ok(Number.isFinite(rotation), portal.id);
     assert.equal(p.snapshot().zone, 'passage');
     assert.equal(p.isMetroStreetAnchor(atGate(0.06)), true);
-    assert.ok(Math.abs(stationFloor(p.snapshot().z, p.snapshot().x, stop.portals, p.snapshot().station) - gate.height) < 0.08);
+    assert.ok(Math.abs(stationFloor(p.snapshot().z, p.snapshot().x, stop.portals, p.snapshot().station) - gate.height) < 0.08,
+      `${portal.id} preserves the step level across the opening`);
     const before = p.snapshot();
     p.step(0.08, { side: Math.sin(before.yaw), forward: -Math.cos(before.yaw) });
     const exit = p.exitMetroOnFoot(before);

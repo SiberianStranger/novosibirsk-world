@@ -277,7 +277,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     const street = metroPortalStreetGate(portal, stationPortals[station]);
     if (!street) return [];
     const entrance = corridorGate(portal, street.height);
-    const passage = street.height < -0.25 ? entrance : { ...entrance, ...gatePosition(entrance, 0, 0.35) };
+    const passage = street.height < -0.25 ? entrance : { ...entrance, ...gatePosition(entrance, 0, 0.08) };
     return [{ station, street, passage }];
   }));
   const streetEntrance = (person?: PassengerPoint) => {
