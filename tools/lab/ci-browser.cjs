@@ -357,7 +357,7 @@ async function main() {
     if (scenario !== 'walking') {
       const probe = () => evaluate('window.nskProbe()');
       const session = {
-        probe, begin, key, holdKey, pause, save, writeSave, importFile, evaluate, mouse,
+        probe, begin, key, holdKey, pause, save, writeSave, importFile, evaluate, mouse, issues,
         async capture(name, selector, includeImage = false) {
           const clip = selector && await evaluate(`(() => {
             const { x, y, width, height } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
@@ -1187,7 +1187,7 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
   console.log(`Passed P3 bus ${bus.route}, stop request, portable passenger resume and arrival exit`);
 }
 
-async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, capture }) {
+async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, capture, issues }) {
   const { metro } = await readAsset('world/p3/transit.json');
   const [exitX, exitZ] = metro.stops[1].streetSpawn;
   // The lower landing of the published L-shaped stair 2. Start one normal
@@ -1240,9 +1240,20 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   });
   await walk('KeyA', 'a', 65, 'running inside the coach drives the native animation speed', async () => {
     const frame = await probe();
+    assert.equal(frame.passenger.zone, 'onboard');
     return frame.passenger.x <= 0.7 && frame.speed >= 3.8 && frame.speed <= 4.201;
   });
-  await waitFor('metro travelling between stations', async () => (await ride()).elapsed > 3, 90000);
+  const beforeDeparture = await ride();
+  let lastPassenger = beforeDeparture;
+  await waitFor('metro travelling between stations', async () => {
+    lastPassenger = await ride();
+    assert.equal(lastPassenger.zone, 'onboard');
+    assert.ok([lastPassenger.clock, lastPassenger.elapsed, lastPassenger.x, lastPassenger.z].every(Number.isFinite));
+    return lastPassenger.elapsed > 3;
+  }, 90000).catch(error => {
+    throw new Error(`${error.message}: ${JSON.stringify({ before: beforeDeparture, after: lastPassenger, issues })}`,
+      { cause: error });
+  });
   await capture('passenger-metro-onboard');
   await waitFor('metro HUD shows next station, ETA and distance', () => evaluate(
     "/Следующая Красный проспект/.test(document.querySelector('#journey-stops').textContent) && /Двери закрыты.+До прибытия.+Осталось/.test(document.querySelector('#journey-status').textContent)"));
