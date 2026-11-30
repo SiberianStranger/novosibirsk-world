@@ -166,6 +166,13 @@ try {
         $savedZ = -30761.421
         $inputDocument['x'] = [System.Text.Json.Nodes.JsonValue]::Create([double]$savedX)
         $inputDocument['z'] = [System.Text.Json.Nodes.JsonValue]::Create([double]$savedZ)
+        # A synthetic relocation starts on the new street, without vertical state from the old location.
+        foreach ($field in @('rigidWalker','flightBase','jumpOrigin','dropping','vehicleDeck')) {
+            [void]$inputDocument.Remove($field)
+        }
+        foreach ($field in @('jumpElapsed','velocityX','velocityZ')) {
+            $inputDocument[$field] = [System.Text.Json.Nodes.JsonValue]::Create([double]0)
+        }
     }
     $inputDocument['locale'] = [System.Text.Json.Nodes.JsonValue]::Create([string]'en')
     $inputDocument['yaw'] = [System.Text.Json.Nodes.JsonValue]::Create([double]0.72)
