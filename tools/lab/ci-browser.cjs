@@ -458,7 +458,7 @@ async function main() {
 async function checkRigid({ send, evaluate, holdKey, key }) {
   const probe = () => evaluate('window.nskRigidProbe?.()');
   const vehicle = async id => (await probe()).vehicles.find(item => item.id === id);
-  await waitFor('rigid yard draws', () => evaluate("document.body.classList.contains('rigid-ready')"), 60000);
+  await waitFor('rigid yard draws', () => evaluate("document.body?.classList.contains('rigid-ready')"), 60000);
   await waitFor('four grounded sedan wheels', async () => (await vehicle('sedan')).wheels.every(wheel => wheel.planted), 30000);
   const initial = await vehicle('sedan');
   await holdKey('KeyW', 'w', 87, () => waitFor('rigid sedan responds to W', async () => {
