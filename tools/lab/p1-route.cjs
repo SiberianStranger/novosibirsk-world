@@ -39,7 +39,7 @@ fs.mkdirSync(dir,{recursive:true});fs.mkdirSync('local/qa',{recursive:true});
   const fork=stop(57.99,-204.89);
   const legs=[
     {name:'04-monument',points:[stop(60,-135)],look:stop(78.25,-115.34)},
-    {name:'05-metro',points:[spawn,stop(41.05,-209.86),fork,stop(51.5,-202.91)],look:stop(51.5,-202.91)},
+    {name:'05-metro',points:[spawn,stop(42.11,-198.94),stop(40.50,-208.59),stop(41.05,-209.86),fork,stop(51.5,-202.91)],look:stop(51.5,-202.91)},
     {name:'06-opera-house',points:[fork,stop(83.05,-168.87),stop(87.01,-152.43),stop(96.76,-130.02),stop(119.43,-133.67),stop(169.15,-141.69),stop(173.89,-142.45),stop(183.38,-143.98),stop(198.70,-140.78)],look:stop(240,-145)}
   ];
   const reached=[];

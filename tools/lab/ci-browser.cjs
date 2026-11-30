@@ -257,7 +257,8 @@ async function main() {
         await waitFor('save import confirmation', () => visible('apply'));
       } catch (error) {
         const status = await evaluate("document.querySelector('#status')?.textContent");
-        throw new Error(`${path.basename(filename)}: ${status || error.message}`, { cause: error });
+        const streaming = await evaluate('window.nskProbe?.()?.regional?.lastFailure');
+        throw new Error(`${path.basename(filename)}: ${status || error.message}${streaming ? ' — ' + streaming : ''}`, { cause: error });
       }
       await mouse('apply');
       await waitFor('imported game', () => evaluate(`window.nskProbe?.().phase === 'walk'`));
@@ -966,10 +967,24 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
   assert.equal(resumed.routeId, bus.id);
   assert.equal(resumed.stopRequested, true);
   assert.ok(Math.abs(resumed.elapsed - riding.snapshot.passenger.elapsed) < 1);
-  await waitFor('bus arrives at destination', async () => {
-    const { passenger } = await probe();
-    return passenger.zone === 'arrived' && passenger.station === 1;
-  }, 240000);
+  // SwiftShader renders the actual moving city outside the cabin. Measure the trip
+  // with simulation clocks so a slow renderer can be distinguished from blocked traffic.
+  const began = Date.now();
+  let lastMove = resumed.elapsed, lastMoveClock = resumed.clock, lastLogged = began;
+  while (true) {
+    const frame = await probe(), trip = frame.passenger;
+    if (trip.zone === 'arrived' && trip.station === 1) break;
+    assert.equal(frame.phase, 'walk');
+    assert.equal(trip.zone, 'onboard');
+    assert.equal(trip.mode, 'bus');
+    if (trip.elapsed > lastMove + 0.1) {lastMove = trip.elapsed; lastMoveClock = trip.clock;}
+    const detail = {elapsed:trip.elapsed, clock:trip.clock, busClock:trip.busClock, tick:frame.tick,
+      nominalSeconds:bus.travelSeconds, wallSeconds:Math.round((Date.now()-began)/1000)};
+    if (Date.now()-lastLogged > 30000) {console.log('Bus trip progress', JSON.stringify(detail));lastLogged=Date.now();}
+    assert.ok(trip.clock-lastMoveClock < 75, 'Stationary bus for 75 simulated seconds: '+JSON.stringify(detail));
+    assert.ok(Date.now()-began < 600000, 'Full bus journey did not complete: '+JSON.stringify(detail));
+    await delay(350);
+  }
   await key('KeyE', 'e', 69);
   await waitFor('bus exit after E', async () => {
     const state = await probe();

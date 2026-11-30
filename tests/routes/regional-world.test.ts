@@ -223,7 +223,11 @@ test('directed province road traces remain covered, seven settlements load safe 
 });
 
 test('two nearby tiles share one verified full page on HTTP 200-only hosts',async()=>{
-  const {stream,catalog}=province(files);
+  const browserFetch:typeof fetch=function(this:unknown,input,init) {
+    if (this!==undefined && this!==globalThis) throw new TypeError('Illegal invocation');
+    return files(input,init);
+  };
+  const {stream,catalog}=province(browserFetch);
   const [px,pz,mask]=catalog.pages.find(p=>p[2]==='ffffffffffffffff')!;
   assert.ok(mask);
   const first=await stream.load(px*8,pz*8,new AbortController().signal);
