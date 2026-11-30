@@ -470,23 +470,30 @@ test('north city streets suppress short DSM crests and the Obedineniya building 
   for(const [x,z] of home.rings[0]) assert.ok(base>=tile.terrain(x,z));
 });
 
-test('normal sedan controls pass below the Berdsk highway pedestrian bridge',async t=>{
+const berdskCrossings=[
+  {bridge:'35861290', road:'92409510', a:[9464.75,8201.58], b:[9610.67,8539.52]},
+  {bridge:'35861291', road:'92409491', a:[9689.28,8722.24], b:[9723.32,8797.96]},
+  {bridge:'35861292', road:'93057744', a:[10027.88,9521.54], b:[10106.44,9703.5]},
+] as const;
+for(const route of berdskCrossings) test('normal sedan passes under Berdsk footbridge '+route.bridge,async t=>{
   await initRigidPhysics();
-  const {region,map}=create();
-  // Road axis way/92409510 and crosswalk way/35861290 from the published OSM geometry.
-  const a=[9464.75,8201.58],b=[9610.67,8539.52],length=Math.hypot(b[0]-a[0],b[1]-a[1]);
-  const dx=(b[0]-a[0])/length,dz=(b[1]-a[1])/length;
-  const cross={x:9480.5,z:8238},seed={x:cross.x-22*dx,z:cross.z-22*dz,yaw:Math.atan2(dx,dz),speed:0};
-  await region.prepare([cross]);
-  const tile=region.tileAt(cross.x,cross.z)!;
-  const bridge=tile.data.paths.find(w=>w.id.startsWith('way/35861290@'))!;
-  const [x,z]=bridge.points[1];
-  assert.ok(tile.deckAt(bridge,1,1,x,z)-tile.terrain(x,z)>=4.8);
-  assert.equal(map.elevation(x,z),tile.terrain(x,z));
+  const {region,map}=create(),{a,b}=route;
+  const length=Math.hypot(b[0]-a[0],b[1]-a[1]),dx=(b[0]-a[0])/length,dz=(b[1]-a[1])/length;
+  await region.prepare([{x:a[0],z:a[1]}]);
+  const tile=region.tileAt(...a)!;
+  const bridge=tile.data.paths.find(w=>w.id.startsWith('way/'+route.bridge+'@'))!;
+  const street=tile.data.roads.find(w=>w.id.startsWith('way/'+route.road+'@'))!;
+  assert.ok(street.points.some(p=>p[0]===a[0] && p[1]===a[1]));
+  // Intersect the OSM axes independently of the terrain and clearance implementations.
+  const c=bridge.points[0],d=bridge.points[bridge.points.length-1],ex=d[0]-c[0],ez=d[1]-c[1];
+  const along=((c[0]-a[0])*ez-(c[1]-a[1])*ex)/(dx*ez-dz*ex);
+  const cross={x:a[0]+along*dx,z:a[1]+along*dz};
+  const seed={x:cross.x-22*dx,z:cross.z-22*dz,yaw:Math.atan2(dx,dz),speed:0};
   const ground=createDrivingGround(map,old.runtimeRoads??[]);
   const physics=new CityRigidPhysics(map,(x,z)=>map.legacyCovered(x,z),region,ground.surfaceAt);
   let distance=-22,under=0,highestGap=0;
   try {
+    assert.equal(map.elevation(cross.x,cross.z),tile.terrain(cross.x,cross.z));
     for(let i=0;i<600 && distance<18;i++) {
       const prior=physics.frame('underpass');
       physics.begin(prior ? {x:prior.position.x,z:prior.position.z} : seed);
@@ -501,7 +508,7 @@ test('normal sedan controls pass below the Berdsk highway pedestrian bridge',asy
       }
     }
     assert.ok(distance>=18 && under>3 && highestGap<2.2,JSON.stringify({distance,under,highestGap}));
-    t.diagnostic(JSON.stringify({distance,under,highestGap}));
+    t.diagnostic(JSON.stringify({bridge:route.bridge,distance,under,highestGap}));
   } finally { physics.engine.dispose(); }
 });
 

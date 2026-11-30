@@ -3,7 +3,7 @@ import type { Point, StreetMap } from '../world/area';
 import type { RegionalTile, RegionWay } from '../world/regional-tile';
 import type { RegionalWorld } from '../world/regional-world';
 import { roadFaces } from '../world/regional-road';
-import { bridgeSections, buildingDatum, terrainTriangles } from '../world/physical-terrain';
+import { bridgeSections, footbridgeStructure, buildingDatum, terrainTriangles } from '../world/physical-terrain';
 
 const terrainColors: Record<string,string> = {
   water:'#7093a4', wood:'#798963', park:'#94a87a', grass:'#a4b88b', farmland:'#b3ad82',
@@ -79,18 +79,37 @@ class Faces {
     g.setIndex(this.indices);g.computeVertexNormals();group.add(new T.Mesh(g,material));
   }
 }
-function structures(tile:RegionalTile, group:T.Group, wall:T.Material, roof:T.Material, deck:T.Material, pavement:T.Material, track:T.Material) {
+function laneTexture(lanes:number) {
+  const canvas=document.createElement('canvas');
+  canvas.width=lanes*96;canvas.height=256;
+  const ctx=canvas.getContext('2d')!;
+  ctx.fillStyle='#606466';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#dbd9cc';
+  for(let lane=1;lane<lanes;lane++) ctx.fillRect(lane*96-2,0,4,64);
+  for(const u of [5,canvas.width-8]) ctx.fillRect(u,0,3,256);
+  const texture=new T.CanvasTexture(canvas);
+  texture.wrapT=T.RepeatWrapping;texture.anisotropy=8;texture.colorSpace=T.SRGBColorSpace;
+  return texture;
+}
+
+function structures(tile:RegionalTile, group:T.Group, wall:T.Material, roof:T.Material, deck:T.Material, pavement:T.Material, track:T.Material, marked:(lanes:number)=>T.Material) {
   const b=tile.data.bounds, origin:Point=[b.minX,b.minZ];
-  const walls=new Faces(origin),roofs=new Faces(origin),bridges=new Faces(origin);
-  const roads=new Faces(origin), tracks=new Faces(origin);
+  const walls=new Faces(origin),plinths=new Faces(origin),roofs=new Faces(origin),bridges=new Faces(origin);
+  const roadGroups=new Map<T.Material,Faces>();
   for (const way of tile.data.roads) {
-    const faces=way.kind==='track' ? tracks : roads;
-    roadFaces(tile,way,polygon=>{
-      const indices=polygon.map(([x,z])=>faces.vertex(x,tile.terrain(x,z),z,0,0));
-      for(let i=2;i<indices.length;i++) faces.triangle(indices[0],indices[i-1],indices[i]);
+    const lanes=Number(way.lanes);
+    const arterial=['motorway','trunk','primary','secondary','tertiary'].includes(way.kind);
+    const material=arterial && Number.isInteger(lanes) && lanes>=2 && lanes<=8 ? marked(lanes) :
+      way.kind==='track' ? track : pavement;
+    let faces=roadGroups.get(material);
+    if(!faces) roadGroups.set(material,faces=new Faces(origin));
+    const road=faces;
+    roadFaces(tile,way,(polygon,uv)=>{
+      const indices=polygon.map(([x,z])=>road.vertex(x,tile.terrain(x,z),z,...uv(x,z)));
+      for(let i=2;i<indices.length;i++) road.triangle(indices[0],indices[i-1],indices[i]);
     });
   }
-  roads.add(group,pavement);tracks.add(group,track);
+  for(const [material,faces] of roadGroups) faces.add(group,material);
   for (const house of tile.data.buildings) {
     const ring=house.rings[0], cx=ring[0][0],cz=ring[0][1];
     // A crossing building is repeated in its colliding tiles. Draw the copy that owns its first vertex.
@@ -105,8 +124,12 @@ function structures(tile:RegionalTile, group:T.Group, wall:T.Material, roof:T.Ma
       const a=loop[i],c=loop[(i+1)%loop.length],u=a.distanceTo(c)/14;
       const lowA=house.baseHeight>0 ? base+house.baseHeight : tile.terrain(a.x,a.y)-.3;
       const lowC=house.baseHeight>0 ? base+house.baseHeight : tile.terrain(c.x,c.y)-.3;
-      walls.quad(walls.vertex(a.x,lowA,a.y,0,lowA/6),walls.vertex(c.x,lowC,c.y,u,lowC/6),
-        walls.vertex(c.x,top,c.y,u,top/6),walls.vertex(a.x,top,a.y,0,top/6));
+      const firstFloor=house.baseHeight>0 ? base+house.baseHeight : Math.min(top,base+.42);
+      const floors=house.levels ?? Math.max(1,Math.round((top-firstFloor)/3.2));
+      if(house.baseHeight<=0) plinths.quad(plinths.vertex(a.x,lowA,a.y,0,0),plinths.vertex(c.x,lowC,c.y,0,0),
+        plinths.vertex(c.x,firstFloor,c.y,0,0),plinths.vertex(a.x,firstFloor,a.y,0,0));
+      walls.quad(walls.vertex(a.x,firstFloor,a.y,0,0),walls.vertex(c.x,firstFloor,c.y,u,0),
+        walls.vertex(c.x,top,c.y,u,floors/2),walls.vertex(a.x,top,a.y,0,floors/2));
     }
     const triangles=T.ShapeUtils.triangulateShape(loops[0],loops.slice(1));
     const points=loops.flat().map(p=>roofs.vertex(p.x,top,p.y,p.x/8,p.y/8));
@@ -121,8 +144,12 @@ function structures(tile:RegionalTile, group:T.Group, wall:T.Material, roof:T.Ma
         if(j)bridges.quad(prevL,l,r,prevR);
         prevL=l;prevR=r;
       });
+    if(tile.data.paths.includes(way)) footbridgeStructure(way,
+      (i,t,x,z)=>Math.max(tile.terrain(x,z),tile.deckAt(way,i,t,x,z))+.035,
+      (x,z)=>tile.terrain(x,z),tile.data.roads,
+      (a,b,c,d)=>bridges.quad(bridges.vertex(...a,0,0),bridges.vertex(...b,0,0),bridges.vertex(...c,0,0),bridges.vertex(...d,0,0)));
   }
-  walls.add(group,wall);roofs.add(group,roof);bridges.add(group,deck);
+  plinths.add(group,roof);walls.add(group,wall);roofs.add(group,roof);bridges.add(group,deck);
 }
 
 export function regionalScene(world:RegionalWorld,facade:T.Texture) {
@@ -134,6 +161,15 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture) {
     polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
   const pavement=surfaceMaterial(0x777c7b),track=surfaceMaterial(0xa89d7d);
   const shared=new Set<T.Material>([wall,roof,deck,pavement,track]);
+  const laneMaterials=new Map<number,T.MeshLambertMaterial>();
+  const marked=(lanes:number)=>{
+    let material=laneMaterials.get(lanes);
+    if(!material){
+      material=surfaceMaterial(0xffffff);material.map=laneTexture(lanes);
+      laneMaterials.set(lanes,material);shared.add(material);
+    }
+    return material;
+  };
   const drawn=new Set<string>();
   let revision=-1;
   function sync(){
@@ -154,7 +190,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture) {
       const terrain=terrainMesh(tile,world.legacy);
       terrain.onAfterRender=()=>{drawn.add(id);};
       group.add(terrain);
-      structures(tile,group,wall,roof,deck,pavement,track);
+      structures(tile,group,wall,roof,deck,pavement,track,marked);
       meshes.set(id,group);root.add(group);
       // Keep mesh construction for separate tiles on separate animation frames.
       if (meshes.size<world.resident.size) return;

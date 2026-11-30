@@ -1,4 +1,4 @@
-import type { Point } from './area';
+import { segmentDistance, type Point } from './area';
 
 export interface TerrainGrid {
   readonly nodes: number;
@@ -56,4 +56,49 @@ export function buildingDatum(ring: readonly Point[], elevation: (x: number,z: n
     }
   }
   return base;
+}
+
+type Position3 = [number,number,number];
+type Quad = (a:Position3,b:Position3,c:Position3,d:Position3)=>void;
+
+/** Side girders, handrails and land-side piers of a raised pedestrian deck. */
+export function footbridgeStructure(way:BridgeWay, elevation:(i:number,t:number,x:number,z:number)=>number,
+  terrain:(x:number,z:number)=>number, roads:readonly BridgeWay[], face:Quad) {
+  const beam=(a:Position3,b:Position3,width:number,height:number)=>{
+    const dx=b[0]-a[0],dz=b[2]-a[2],len=Math.hypot(dx,dz);
+    if(!len) return;
+    const nx=-dz/len*width/2,nz=dx/len*width/2;
+    const corners=(p:Position3):Position3[]=>[
+      [p[0]+nx,p[1],p[2]+nz],[p[0]-nx,p[1],p[2]-nz],
+      [p[0]-nx,p[1]+height,p[2]-nz],[p[0]+nx,p[1]+height,p[2]+nz]];
+    const l=corners(a),r=corners(b);
+    for(let i=0;i<4;i++){const j=(i+1)%4;face(l[i],r[i],r[j],l[j]);}
+    face(l[3],l[2],l[1],l[0]);face(r[0],r[1],r[2],r[3]);
+  };
+  let previous:Position3[]=[];
+  bridgeSections(way,elevation,(x,y,z,nx,nz,j)=>{
+    const ends:Position3[]=[[x+nx,y,z+nz],[x-nx,y,z-nz]];
+    if(j) {
+      beam([previous[0][0],previous[0][1]-.24,previous[0][2]],
+        [ends[0][0],y-.24,ends[0][2]],.13,.24);
+      beam([previous[1][0],previous[1][1]-.24,previous[1][2]],
+        [ends[1][0],y-.24,ends[1][2]],.13,.24);
+      for(const side of [0,1]){
+        const a=previous[side],b=ends[side];
+        for(const h of [.54,1.0]) beam([a[0],a[1]+h,a[2]],[b[0],b[1]+h,b[2]],.055,.065);
+        const count=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[2]-a[2])/2));
+        for(let n=0;n<count;n++){
+          const t=n/count,px=a[0]+t*(b[0]-a[0]),py=a[1]+t*(b[1]-a[1]),pz=a[2]+t*(b[2]-a[2]);
+          beam([px-.027,py,pz],[px+.027,py,pz],.054,1.04);
+        }
+      }
+    }
+    previous=ends;
+  });
+  for(const i of [0,way.points.length-1]){
+    const [x,z]=way.points[i],ground=terrain(x,z);
+    const height=elevation(i===0?1:i,i===0?0:1,x,z)-ground-.2;
+    const onRoad=roads.some(road=>road.points.some((b,i)=>i>0 && segmentDistance(x,z,road.points[i-1],b)<road.width/2+.5));
+    if(height>1.2 && !onRoad) beam([x-.27,ground-.1,z],[x+.27,ground-.1,z],.54,height+.1);
+  }
 }
