@@ -233,7 +233,12 @@ export function createCitySession(
       return 'exited-car';
     }
     const oldRide = passenger.snapshot();
-    if (oldRide.zone === 'street' && (actor.jumpElapsed > 0 || actor.vehicleRide || actor.dropping || pedestrianFall)) return 'none';
+    if (oldRide.zone === 'street') {
+      const body = physics?.pedestrianFrame();
+      const airborne = body ? !body.grounded &&
+        (Math.abs(body.velocity.y) > 0.85 || body.foot.y > surface.elevation(actor.x, actor.z) + 0.18) : actor.jumpElapsed > 0;
+      if (airborne || actor.vehicleRide || actor.dropping || pedestrianFall) return 'none';
+    }
     const ride = passenger.interact(actor, [...traffic.trafficObstacles(), ...driving.obstacles(), ...scheduledBuses.obstacles(), ...people]);
     if (ride.result === 'drive-bus') {
       removeStreetBody(actor);

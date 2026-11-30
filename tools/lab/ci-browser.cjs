@@ -1253,6 +1253,10 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   await waitFor('re-entered Krasny Prospekt after E', async () => {
     const p = await ride();
     return p.zone === 'passage' && p.mode === 'metro' && p.station === 1;
+  }).catch(async error => {
+    const frame = await probe();
+    throw new Error(`${error.message}: ${JSON.stringify({ x: frame.x, z: frame.z, feet: frame.walkingFeet, ground: frame.walkingGround,
+      jump: frame.jumpHeight, body: frame.pedestrianPhysics, passenger: frame.passenger })}`, { cause: error });
   });
   console.log('Passed P3 metro walk to platform, ride, portable resume, exit 6 and street re-entry');
 }
