@@ -552,7 +552,7 @@ async function checkNaturalTakeover({ probe, begin, pause, save, writeSave, impo
   const { rigidWalker, ...outside } = (await save()).snapshot;
   // Start alongside the regular Krasny Prospekt approach, where both directions use the normal signal cycle.
   await importFile(await writeSave('near-central-traffic', {
-    ...outside, x: 46, z: -222.1, yaw: 0, cameraYaw: 0, velocityX: 0, velocityZ: 0,
+    ...outside, x: 44.7, z: -217.35, yaw: 0, cameraYaw: 0, velocityX: 0, velocityZ: 0,
   }));
   const seen = new Map();
   const prompt = () => evaluate("document.querySelector('#interact-hint').textContent.includes('Забрать машину')");
