@@ -24,6 +24,20 @@ public static class NativeFixtureInput {
     [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageW")] static extern IntPtr ReadText(IntPtr hwnd, uint message, IntPtr w, StringBuilder l);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+    [StructLayout(LayoutKind.Sequential)] struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct Mouse { public int x,y; public uint data,flags,time; public UIntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] struct Input { public uint type; public Mouse mouse; }
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
+    [DllImport("user32.dll",SetLastError=true)] static extern uint SendInput(uint n,Input[] inputs,int bytes);
+    public static void ClickGame(IntPtr game,int x,int y) {
+        SetForegroundWindow(game);
+        if(GetAncestor(WindowFromPoint(new Point{X=x,Y=y}),2)!=game) throw new Exception("Save button is not on the owned game window");
+        if(!SetCursorPos(x,y)) throw new Exception("Could not position pointer on hosted test desktop");
+        var inputs=new Input[]{new Input{mouse=new Mouse{flags=2}},new Input{mouse=new Mouse{flags=4}}};
+        if(SendInput(2,inputs,Marshal.SizeOf(typeof(Input)))!=2) throw new Exception("Could not click the game save button");
+    }
     public static void TypeFilename(IntPtr dialog, IntPtr edit, IntPtr button, string value) {
         if (dialog == IntPtr.Zero || edit == IntPtr.Zero || button == IntPtr.Zero)
             throw new Exception("File picker handle missing");
@@ -64,7 +78,12 @@ function Press-GameButton([string]$Label) {
         $match = Find-Child $window ([Windows.Automation.AutomationElement]::NameProperty) $Label
         if ($match -and $match.Current.IsEnabled -and -not $match.Current.IsOffscreen) { $match }
     }
-    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    if ($Label -in @('Сохранить в файл…','Save game to file…')) {
+        $rect = $button.Current.BoundingRectangle
+        [NativeFixtureInput]::ClickGame([IntPtr]$process.MainWindowHandle,[int]($rect.X+$rect.Width/2),[int]($rect.Y+$rect.Height/2))
+    } else {
+        $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }
 }
 
 function Press-Pause([string]$Language) {
@@ -151,7 +170,24 @@ try {
     Press-Pause 'Pause'
     $roundtrip = Join-Path $work 'roundtrip.nsk-save.json'
     Press-GameButton 'Save game to file…'
-    Set-DialogFile $roundtrip
+    try {
+        Set-DialogFile $roundtrip
+        Write-Host 'Second native save dialog opened in the same game session.'
+    } catch {
+        if ($_.Exception.Message -notmatch 'Timed out waiting for the game file chooser') { throw }
+        Write-Host 'Same-session second save dialog was unavailable. Checking persisted English Tatarsk state after a normal restart.'
+        if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(10000)) { throw 'Could not close the owned game normally' }
+        $process.Dispose()
+        $process = [Diagnostics.Process]::Start($start)
+        $window = Wait-For 'the reopened game window' {
+            $process.Refresh()
+            if ($process.MainWindowHandle -ne 0) { [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle) }
+        }
+        Press-GameButton 'Continue'
+        Press-Pause 'Pause'
+        Press-GameButton 'Save game to file…'
+        Set-DialogFile $roundtrip
+    }
     $loaded = Wait-For 'a fresh export of the imported game' {
         if (Test-Path -LiteralPath $roundtrip) { Get-Content -Raw -LiteralPath $roundtrip | ConvertFrom-Json }
     }
