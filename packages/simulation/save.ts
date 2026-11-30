@@ -3,7 +3,7 @@ import { readDrivingDynamics, starterCar } from "./car-physics";
 import type { DrivingSnapshot } from "./driving";
 import type { PassengerSnapshot } from "./passenger";
 import { readBusDriveState } from "./bus-driving";
-import { readRigidCheckpoint, readRigidWalker, type RigidWalkerCheckpoint } from "./rigid-checkpoint";
+import { readRigidCheckpoint, readRigidVehicle, readRigidWalker, type RigidWalkerCheckpoint } from "./rigid-checkpoint";
 import { streetLevels } from "../world/street-levels";
 import type { VehicleDeck } from "./traffic-car-body";
 
@@ -153,8 +153,11 @@ function passengerSnapshot(value: unknown): PassengerSnapshot | null {
   const clock = inRange(record.clock, 0, Number.MAX_SAFE_INTEGER, "passenger.clock");
   const busClock = record.busClock === undefined ? undefined : inRange(record.busClock, 0, clock + 1e-6, "passenger.busClock");
   const bus = record.bus === undefined ? undefined : readBusDriveState(record.bus);
+  const serviceBus = record.serviceBus === undefined ? undefined : readRigidVehicle(record.serviceBus);
   if (bus === null || bus?.occupied && zone !== "street")
     throw new SaveError("data", "Invalid bus state.");
+  if (record.serviceBus !== undefined && (!serviceBus || bus || mode !== "bus" || zone !== "onboard" && zone !== "arrived"))
+    throw new SaveError("data", "Invalid service bus state.");
   return {
     zone, mode, station, stopRequested,
     routeId: record.routeId === null ? null : activityId(record.routeId, "passenger.routeId"),
@@ -166,6 +169,7 @@ function passengerSnapshot(value: unknown): PassengerSnapshot | null {
     ...(busClock !== undefined ? { busClock } : {}),
     ...(metroOrigin !== undefined ? { metroOrigin } : {}),
     ...(bus ? { bus } : {}),
+    ...(serviceBus ? { serviceBus } : {}),
   };
 }
 

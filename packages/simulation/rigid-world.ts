@@ -58,7 +58,7 @@ export type RigidVehicle = {
 };
 export type RigidPedestrian = {
   id: string; body: RigidBody; mode: 'standing' | 'falling' | 'rising';
-  age: number; quiet: number; target: Vector3; yaw: number; impactImpulse: number; contactImpulse: number;
+  age: number; quiet: number; target: Vector3; yaw: number; impactImpulse: number; contactImpulse: number; grounded: boolean;
 };
 type Route = { points: readonly { x: number; z: number }[]; speed: number; next: number };
 export const pedestrianHalfHeight = 0.82;
@@ -108,7 +108,7 @@ export class RigidWorld {
   }
 
   private dynamicCollider(desc: ColliderDesc, actor: Movable) {
-    const collider = this.world.createCollider(desc.setMass(0).setFriction(0.72).setRestitution(0.12)
+    const collider = this.world.createCollider(desc.setMass(0).setFriction('mode' in actor ? 0.32 : 0.72).setRestitution(0.12)
       .setActiveEvents(Rapier.ActiveEvents.CONTACT_FORCE_EVENTS), actor.body);
     this.owners.set(collider.handle, actor);
   }
@@ -166,7 +166,7 @@ export class RigidWorld {
       .setTranslation(pose.x, pose.y + pedestrianHalfHeight, pose.z).setRotation(course(pose.yaw))
       .setAdditionalMassProperties(pedestrianMass, { x: 0, y: 0, z: 0 }, { x: 19, y: 3.1, z: 19 }, identity)
       .setCcdEnabled(true).setLinearDamping(0.12).setAngularDamping(0.2));
-    const pedestrian: RigidPedestrian = { id, body, mode: 'standing', age: 0, quiet: 0,
+    const pedestrian: RigidPedestrian = { id, body, mode: 'standing', age: 0, quiet: 0, grounded: false,
       impactImpulse: 0, contactImpulse: 0, target: { x: 0, y: 0, z: 0 }, yaw: pose.yaw };
     this.dynamicCollider(Rapier.ColliderDesc.capsule(pedestrianHalfHeight - 0.28, 0.28), pedestrian);
     this.pedestrians.push(pedestrian);
@@ -250,6 +250,7 @@ export class RigidWorld {
     const upright = rotate(body.rotation(), up);
     const ground = this.world.castRay(new Rapier.Ray(position, { x: 0, y: -1, z: 0 }), 1.35, true,
       Rapier.QueryFilterFlags.EXCLUDE_DYNAMIC);
+    p.grounded = Boolean(ground && ground.timeOfImpact <= pedestrianHalfHeight + 0.13 && upright.y > 0.75 && Math.abs(velocity.y) < 0.6);
     p.age += rigidStep;
     if (p.mode === 'falling') {
       p.quiet = ground && magnitude(velocity) < 0.55 && magnitude(spin) < 1 ? p.quiet + rigidStep : 0;
@@ -260,8 +261,8 @@ export class RigidWorld {
     }
     const recover = p.mode === 'rising';
     const tiltX = upright.y < -0.98 ? 1 : -upright.z;
-    const torqueLimit = recover ? 270 : ground ? 520 : 120;
-    const spring = recover ? 640 : 1100, damping = recover ? 124 : 205;
+    const torqueLimit = recover ? 270 : ground ? 1850 : 160;
+    const spring = recover ? 640 : 3200, damping = recover ? 124 : 275;
     const heading = rotate(body.rotation(), forward);
     const yaw = p.yaw - Math.atan2(heading.x, heading.z);
     body.applyTorqueImpulse({

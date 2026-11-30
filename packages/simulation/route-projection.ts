@@ -1,7 +1,8 @@
 import type { TrafficPath } from './driving';
 
 /** Use the previous route cursor to disambiguate nearby parallel segments. */
-export function projectingDistance(path: TrafficPath, distance: number, position: { x: number; z: number }) {
+export function projectingDistance(path: { length: number; at(distance: number): Pick<ReturnType<TrafficPath['at']>, 'x' | 'z'> },
+  distance: number, position: { x: number; z: number }) {
   let best = distance, error = Infinity;
   const lower = Math.max(0, distance - 5), upper = Math.min(path.length, distance + 9);
   for (let d = lower; d < upper; d += 1) {

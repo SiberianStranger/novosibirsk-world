@@ -43,6 +43,11 @@ test("portable saves preserve mobility state and reject malformed or conflicting
   const rideSave = createSnapshot({ ...base, passenger: ride });
   assert.deepEqual(parseSave(exportSave(driveSave)).driving, car);
   assert.deepEqual(parseSave(exportSave(rideSave)).passenger, ride);
+  const serviceBus = { x: 72, z: 205, yaw: 0.16, rigid: { y: 1.4, steering: 0.05,
+    orientation: { x: 0, y: Math.sin(0.08), z: 0, w: Math.cos(0.08) },
+    velocity: { x: 0.8, y: 0.03, z: 5 }, angularVelocity: { x: 0.1, y: 0.02, z: -0.3 } } };
+  const physicalRide = createSnapshot({ ...base, passenger: { ...ride, serviceBus } });
+  assert.deepEqual(parseSave(exportSave(physicalRide)).passenger?.serviceBus, serviceBus);
   assert.equal(parseSave(exportSave(createSnapshot({ ...base, velocityX: 3, velocityZ: -4 }))).velocityZ, -4);
   for (const patch of [
     { driving: { ...car, vehicleId: "../starter-car" } },
@@ -52,6 +57,8 @@ test("portable saves preserve mobility state and reject malformed or conflicting
     { passenger: { ...ride, stopRequested: "true" } },
     { passenger: { ...ride, routeId: "/unknown" } },
     { passenger: { ...ride, elapsed: null } },
+    { passenger: { ...ride, serviceBus: { ...serviceBus, rigid: { ...serviceBus.rigid, y: Infinity } } } },
+    { passenger: { ...ride, mode: "metro", serviceBus } },
     { driving: car, passenger: ride },
     { velocityX: 6, velocityZ: 6 },
     { velocityX: 1, velocityZ: undefined },

@@ -65,6 +65,7 @@ const t = () => strings[locale],
 let city: ReturnType<typeof createCitySession>, actor: Walker, view: Awaited<ReturnType<typeof createSquare>> | undefined;
 let region: RegionalWorld;
 let labRestoredDriving: SaveSnapshot['driving'];
+let labRestoredPassenger: SaveSnapshot['passenger'];
 let districtDestinations: DistrictDestination[] = [];
 let cached: SaveSnapshot | null = null,
   pending: SaveSnapshot | null = null,
@@ -534,7 +535,7 @@ function closeOverlay() {
   if (phase === 'walk') canvas.focus({ preventScroll: true });
 }
 async function prepareSave(s: SaveSnapshot) {
-  const vehicles = [s.driving, s.passenger?.bus].filter((v): v is NonNullable<typeof v> => v != null);
+  const vehicles = [s.driving, s.passenger?.bus, s.passenger?.serviceBus].filter((v): v is NonNullable<typeof v> => v != null);
   await region.prepare([s, ...vehicles]);
   return city.prepare(s);
 }
@@ -560,7 +561,10 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
   if (view) {
     city.restore(prepared, actor, view);
     view.resetCamera();
-    if (labEnabled) labRestoredDriving = city.driving();
+    if (labEnabled) {
+      labRestoredDriving = city.driving();
+      labRestoredPassenger = city.passenger();
+    }
   }
   region.update(actor.x, actor.z);
   region.releasePins();
@@ -1113,6 +1117,7 @@ async function boot() {
             cityPhysics: city.physics?.report(),
             physicalDrive: city.activity(actor).driving.physical,
             restoredDriving: labRestoredDriving,
+            restoredPassenger: labRestoredPassenger, pedestrianPhysics: city.physics?.pedestrianFrame(),
             passenger: city.passenger(), grid: city.activity(actor).grid,
           };
         },

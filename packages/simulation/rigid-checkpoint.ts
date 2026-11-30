@@ -1,4 +1,5 @@
 import type { Quaternion, Vector3 } from './rigid-world';
+import type { CityRigidFrame } from './city-rigid-physics';
 
 export interface RigidCheckpoint {
   y: number;
@@ -11,6 +12,13 @@ export interface RigidCheckpoint {
 export interface RigidWalkerCheckpoint extends RigidCheckpoint {
   mode: 'standing' | 'falling' | 'rising';
   age: number;
+}
+
+export interface RigidVehicleCheckpoint {
+  x: number;
+  z: number;
+  yaw: number;
+  rigid: RigidCheckpoint;
 }
 
 const record = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
@@ -41,4 +49,16 @@ export function readRigidWalker(value: unknown): RigidWalkerCheckpoint | undefin
   if (!data || !body || (data.mode !== 'standing' && data.mode !== 'falling' && data.mode !== 'rising') ||
       !number(data.age, 120) || data.age < 0) return undefined;
   return { ...body, mode: data.mode, age: data.age };
+}
+
+export function readRigidVehicle(value: unknown): RigidVehicleCheckpoint | undefined {
+  const data = record(value), rigid = readRigidCheckpoint(data?.rigid);
+  if (!rigid || !data || !number(data.x, 1e6) || !number(data.z, 1e6) || !number(data.yaw, Math.PI)) return undefined;
+  return { x: data.x, z: data.z, yaw: data.yaw, rigid };
+}
+
+export function rigidVehicleCheckpoint(frame: NonNullable<CityRigidFrame>): RigidVehicleCheckpoint {
+  return { x: frame.position.x, z: frame.position.z, yaw: frame.yaw,
+    rigid: { y: frame.position.y, orientation: frame.rotation, velocity: frame.velocity,
+      angularVelocity: frame.spin, steering: frame.steering } };
 }

@@ -1118,7 +1118,11 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
 
   await reset();
   await importFile(riding.filename);
-  const resumed = (await probe()).passenger;
+  const restored = await probe(), resumed = restored.passenger;
+  if (restored.cityPhysics) {
+    assert.ok(riding.snapshot.passenger.serviceBus?.rigid.orientation);
+    assert.deepEqual(restored.restoredPassenger.serviceBus, riding.snapshot.passenger.serviceBus);
+  }
   assert.equal(resumed.zone, 'onboard');
   assert.equal(resumed.mode, 'bus');
   assert.equal(resumed.routeId, bus.id);

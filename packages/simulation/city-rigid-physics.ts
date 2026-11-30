@@ -148,11 +148,8 @@ export class CityRigidPhysics {
     const actor = this.person;
     actor.target = velocity;
     actor.yaw = position.yaw;
-    if (jump && actor.mode === 'standing') {
-      const pos = this.absolute(actor.body.translation());
-      if (pos.y - this.map.elevation(pos.x, pos.z) < pedestrianHalfHeight + 0.12 && Math.abs(actor.body.linvel().y) < 0.6)
-        actor.body.applyImpulse(vector(0, actor.body.mass() * Math.sqrt(2 * 9.81 * 1.06), 0), true);
-    }
+    if (jump && actor.mode === 'standing' && actor.grounded)
+      actor.body.applyImpulse(vector(0, actor.body.mass() * Math.sqrt(2 * 9.81 * 1.06), 0), true);
     return actor;
   }
 
@@ -163,11 +160,11 @@ export class CityRigidPhysics {
 
   pedestrianFrame() {
     if (!this.person) return;
-    const { body, mode, age, contactImpulse } = this.person;
+    const { body, mode, age, contactImpulse, grounded } = this.person;
     const position = this.absolute(body.translation()), rotation = body.rotation();
     const foot = rotate(rotation, vector(0, -pedestrianHalfHeight, 0));
     return { position, rotation, foot: vector(position.x + foot.x, position.y + foot.y, position.z + foot.z),
-      velocity: body.linvel(), angularVelocity: body.angvel(), mode, age, contactImpulse };
+      velocity: body.linvel(), angularVelocity: body.angvel(), mode, age, contactImpulse, grounded };
   }
 
   step(dt: number) {
@@ -216,9 +213,4 @@ export class CityRigidPhysics {
     this.removePedestrian();
     this.focus = undefined;
   }
-}
-
-export function checkpoint(frame: NonNullable<CityRigidFrame>): RigidCheckpoint {
-  return { y: frame.position.y, orientation: frame.rotation, velocity: frame.velocity,
-    angularVelocity: frame.spin, steering: frame.steering };
 }

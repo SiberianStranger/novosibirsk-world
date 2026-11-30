@@ -381,7 +381,6 @@ export function createCitySession(
           velocityZ: Math.abs(p.velocity.z) < 0.001 ? 0 : p.velocity.z * factor,
           rigidWalker: { y: p.position.y, orientation: p.rotation, velocity: p.velocity, angularVelocity: p.angularVelocity,
             steering: 0, mode: p.mode, age: Math.min(120, p.age) } });
-        const ground = surface.elevation(actor.x, actor.z);
         const starterFrame = driving.frame();
         const deck = actor.jumpElapsed > 0 && p.mode === 'standing' && p.velocity.y < 0.4 &&
           !starterFrame.occupied && driven && driven.upright > 0.9 && starterDeck(starterFrame, actor.x, actor.z);
@@ -393,7 +392,7 @@ export function createCitySession(
             delete actor.rigidFeet;
           }
         }
-        if (p.foot.y - ground < 0.12 && Math.abs(p.velocity.y) < 0.5) clearFlight(actor);
+        if (p.grounded) clearFlight(actor);
         else if (p.mode === 'standing' && !actor.vehicleRide) actor.jumpElapsed = Math.max(dt, actor.jumpElapsed);
         pedestrianImpact = p.contactImpulse / pedestrianMass;
         pedestrianFall = p.mode === 'standing' ? undefined : { direction: Math.atan2(p.velocity.x, p.velocity.z),
