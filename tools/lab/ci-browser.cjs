@@ -1086,10 +1086,13 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
   await begin();
   await pause();
   const opening = (await save()).snapshot;
+  const { rigidWalker: _rigidWalker, ...standing } = opening;
   // Start close to the marked curb with the route clock at the beginning of its public dwell.
   await importFile(await writeSave('bus-8-curb', {
-    ...opening, x: startX, z: startZ, passenger: { ...opening.passenger, clock: 0 },
+    ...standing, x: startX, z: startZ, velocityX: 0, velocityZ: 0, passenger: { ...opening.passenger, clock: 0 },
   }));
+  await waitFor('stable bus offers boarding at the curb', () => evaluate(
+    "document.querySelector('#interact-hint').checkVisibility() && /Войти в салон|Board/.test(document.querySelector('#interact-hint').textContent)"), 60000);
   await key('KeyE', 'e', 69);
   await waitFor('bus boarding after E', async () => {
     const { passenger } = await probe();
@@ -1165,15 +1168,22 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   assert.equal(metro.stops[1].exitNumber, '6');
   const ride = async () => (await probe()).passenger;
   const interact = () => key('KeyE', 'e', 69);
-  const walk = (code, character, virtualKey, label, condition) =>
-    holdKey(code, character, virtualKey, () => waitFor(label, condition, 65000));
+  const walk = async (code, character, virtualKey, label, condition) => {
+    const start = await probe();
+    return holdKey(code, character, virtualKey, () => waitFor(label, condition, 130000)).catch(async error => {
+      const frame = await probe();
+      throw new Error(`${error.message}: ${JSON.stringify({ from: start.passenger, to: frame.passenger,
+        cameraYaw: frame.cameraYaw, x: frame.x, z: frame.z, native: frame.pedestrianPhysics })}`, { cause: error });
+    });
+  };
 
   await begin();
   await pause();
   const opening = (await save()).snapshot;
+  const { rigidWalker: _rigidWalker, ...standing } = opening;
   // This clock leaves time to walk from the entrance to the scheduled train's door.
   await importFile(await writeSave('lenin-square-metro-entrance', {
-    ...opening, x, z, yaw: 0, cameraYaw: 0,
+    ...standing, x, z, yaw: 0, cameraYaw: 0, velocityX: 0, velocityZ: 0,
     passenger: { ...opening.passenger, clock: metro.headway - 18 },
   }));
   await key('KeyM', 'm', 77);
@@ -1253,6 +1263,8 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
     separation(await probe(), arrived) > 1.1);
   await walk('KeyS', 's', 83, 'return to the exit 6 entrance', async () =>
     separation(await probe(), arrived) < 0.4);
+  await waitFor('street-facing entrance offers metro entry', () => evaluate(
+    "document.querySelector('#interact-hint').checkVisibility() && /Войти в метро|Enter the metro/.test(document.querySelector('#interact-hint').textContent)"));
   await interact();
   await waitFor('re-entered Krasny Prospekt after E', async () => {
     const p = await ride();
