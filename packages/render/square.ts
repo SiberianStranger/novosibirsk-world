@@ -367,7 +367,26 @@ function shadeTexture() {
   ctx.fillRect(0, 0, 128, 128);
   return new T.CanvasTexture(c);
 }
-function trees(group: T.Group, world: Square, map: StreetMap, loader: T.TextureLoader, planting: ReturnType<typeof parkPlanting>) {
+// Bounds only select candidates. The original ring and segment tests decide placement.
+function plantingGrid<T>(items: Iterable<T>, bounds: (item: T) => ReturnType<typeof polyBounds>) {
+  const size = 64;
+  const cells = new Map<string, T[]>();
+  for (const item of items) {
+    const b = bounds(item);
+    for (let x = Math.floor(b.minX / size); x <= Math.floor(b.maxX / size); x++) {
+      for (let z = Math.floor(b.minZ / size); z <= Math.floor(b.maxZ / size); z++) {
+        const key = `${x},${z}`;
+        const cell = cells.get(key);
+        if (cell) cell.push(item);
+        else cells.set(key, [item]);
+      }
+    }
+  }
+  return (x: number, z: number): readonly T[] => cells.get(`${Math.floor(x / size)},${Math.floor(z / size)}`) ?? [];
+}
+
+async function trees(group: T.Group, world: Square, map: StreetMap, loader: T.TextureLoader,
+  planting: ReturnType<typeof parkPlanting>, yieldIfBusy: YieldIfBusy) {
   const random = rng(44132),
     chosen: { x: number; z: number; h: number; variant: number; diameter?: number; shade?: number }[] = [...planting.crowns];
   const studied = world.surfaces.filter(s => Object.values(parkIds).includes(s.id));
@@ -378,26 +397,39 @@ function trees(group: T.Group, world: Square, map: StreetMap, loader: T.TextureL
   const wood = world.surfaces.filter(
     (s) => s.kind === 'wood' || s.kind === 'grass' || s.kind === 'park',
   );
-  const hardscape = world.surfaces.filter((s) => ['paving', 'parking', 'memorial'].includes(s.kind));
+  const hardscape = plantingGrid(world.surfaces.filter(s => ['paving', 'parking', 'memorial'].includes(s.kind)),
+    s => polyBounds(s.rings[0]));
+  const woods = plantingGrid(wood.filter(s => s.kind === 'wood'), s => polyBounds(s.rings[0]));
+  const segments: { a: Point; b: Point; gap: number }[] = [];
+  for (const [ways, clearance] of [[world.paths, 1.3], [world.roads, 2]] as const) {
+    for (const way of ways) {
+      const pause = yieldIfBusy();
+      if (pause) await pause;
+      for (let i = 1; i < way.points.length; i++) {
+        segments.push({ a: way.points[i - 1], b: way.points[i], gap: way.width * 0.5 + clearance });
+      }
+    }
+  }
+  const nearbyWays = plantingGrid(segments, ({ a, b, gap }) => ({
+    minX: Math.min(a[0], b[0]) - gap, maxX: Math.max(a[0], b[0]) + gap,
+    minZ: Math.min(a[1], b[1]) - gap, maxZ: Math.max(a[1], b[1]) + gap,
+  }));
   const noTrees = (x: number, z: number) =>
-    hardscape.some((s) => insideSurface(x, z, s)) ||
-    world.paths.some((p) =>
-      p.points.some((v, i) => i > 0 && distanceTo(x, z, p.points[i - 1], v) < p.width * 0.5 + 1.3),
-    ) ||
-    world.roads.some((p) =>
-      p.points.some((v, i) => i > 0 && distanceTo(x, z, p.points[i - 1], v) < p.width * 0.5 + 2),
-    );
+    hardscape(x, z).some(s => insideSurface(x, z, s)) ||
+    nearbyWays(x, z).some(({ a, b, gap }) => distanceTo(x, z, a, b) < gap);
   for (const s of wood) {
     if (studied.includes(s)) continue;
     const b = polyBounds(s.rings[0]),
       spacing = s.kind === 'wood' ? 8 : s.kind === 'grass' ? 14 : 20;
     for (let x = b.minX + 2; x < b.maxX; x += spacing)
       for (let z = b.minZ + 2; z < b.maxZ; z += spacing) {
+        const pause = yieldIfBusy();
+        if (pause) await pause;
         const px = x + random() * spacing * 0.9,
           pz = z + random() * spacing * 0.9;
         if (
           s.kind === 'park' &&
-          world.surfaces.some((other) => other.kind === 'wood' && insideSurface(px, pz, other))
+          woods(px, pz).some(other => insideSurface(px, pz, other))
         )
           continue;
         if (studied.some(site => insideSurface(px, pz, site)) || planting.firs.some(f => Math.hypot(px - f[0], pz - f[1]) < 4)) continue;
@@ -465,7 +497,7 @@ export async function createSquare(
   survey: SurveyView | null,
   options: CityOptions,
 ) {
-  const assemblySteps = 8;
+  const assemblySteps = 11;
   let assembled = 0;
   let sliceStarted = performance.now();
   let stepStarted = sliceStarted;
@@ -575,11 +607,14 @@ export async function createSquare(
         o.castShadow = true;
       }
     });
+  await assembledStep('landmarks');
   const planting = parkPlanting(world);
-  const foliage = trees(root, world, map, loader, planting);
+  await assembledStep('park-planting');
+  const foliage = await trees(root, world, map, loader, planting, yieldIfBusy);
+  await assembledStep('trees');
   const props = makeStreetProps(world, (x, z, radius) => !map.ambientDrivingOpen(x, z, radius), options.physics);
   root.add(props.root);
-  await assembledStep('landmarks-and-props');
+  await assembledStep('street-props');
   registered = true;
   manager.itemEnd(registration);
   let modelsLoaded = 0;

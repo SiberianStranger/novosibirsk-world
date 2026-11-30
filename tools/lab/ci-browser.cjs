@@ -304,11 +304,11 @@ async function main() {
           const stage = document.querySelector('#loading-stage')?.textContent;
           const screen = document.querySelector('#loading-screen');
           const counts = document.querySelector('#loading-counts')?.textContent;
+          if (lastFrame) frames.push({ from: lastFrame, to: time, stage: activeStage, counts });
           if (screen?.hidden) {
-            observer.disconnect();
+            lastFrame = time;
             return;
           }
-          if (lastFrame) frames.push({ from: lastFrame, to: time, stage: activeStage, counts });
           lastFrame = time;
           activeStage = stage;
           requestAnimationFrame(frame);
@@ -317,12 +317,16 @@ async function main() {
         window.nskLoadingProfile = () => {
           const start = frames.find(f => /кварталы/.test(f.stage))?.from ?? 0;
           const rounded = n => Math.round(n * 10) / 10;
+          for (const e of observer.takeRecords()) tasks.push([e.startTime, e.duration]);
+          observer.disconnect();
           return {
             totalMs: rounded(lastFrame - start),
             longTasks: tasks.filter(([t]) => t >= start).map(([t, ms]) => {
               const frame = frames.find(f => f.from <= t && t <= f.to);
               return { stage: frame?.stage, ms: rounded(ms) };
             }),
+            largestFrameGaps: frames.filter(f => f.from >= start)
+              .map(f => ({ stage: f.stage, ms: rounded(f.to - f.from) })).sort((a, b) => b.ms - a.ms).slice(0, 5),
             assemblyFrameGapsMs: frames.filter(f => /городскую сцену/.test(f.stage))
               .map(f => rounded(f.to - f.from)).sort((a, b) => b - a).slice(0, 8),
             visibleAssemblyCounts: [...new Set(frames.map(f => f.counts).filter(s => /Этапы сборки/.test(s)))],
@@ -376,7 +380,7 @@ async function main() {
       console.log('Loading profile ' + JSON.stringify(bootProfile));
       if (baseline) return;
       assert.ok(bootProfile.visibleAssemblyCounts.length >= 2, 'Assembly progress missed a browser frame');
-      assert.equal(Object.keys(bootProfile.measuresMs).filter(name => name.startsWith('nsk:assembly:')).length, 9);
+      assert.equal(Object.keys(bootProfile.measuresMs).filter(name => name.startsWith('nsk:assembly:')).length, 12);
 
       await send('Page.navigate', { url: 'about:blank' });
       await waitFor('unloaded prior document', () => evaluate("location.href === 'about:blank'"));
