@@ -19,9 +19,13 @@ jobs:
       - run: node tools/lab/ci-browser.cjs docs/play survey
         env:
           NSK_BROWSER_CAPTURES: /tmp/metro-survey
+      - run: node tools/lab/ci-browser.cjs docs/play metro
+        env:
+          NSK_BROWSER_CAPTURES: /tmp/metro-survey
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: metro-survey
           path: /tmp/metro-survey/*.png
+
 
