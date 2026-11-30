@@ -1167,6 +1167,24 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
       deck: state.vehicleRide, expected: bonnet.vehicleRide })}`, { cause: error });
   });
   await pause();
+  const rolling = { ...standing.snapshot, cameraYaw: standing.snapshot.driving.yaw + 0.86,
+    driving: { ...standing.snapshot.driving, rigid: { ...standing.snapshot.driving.rigid,
+      velocity: { x: 1.44 * cs, y: 0, z: 1.44 * cc } } } };
+  await importFile(await writeSave('squat-on-rolling-bonnet', rolling));
+  await key('KeyC', 'c', 67);
+  const crouched = await waitFor('normal C squats on the native rolling bonnet', async () => {
+    const state = await probe();
+    return state.squatting && state.vehicleRide?.deck === 'bonnet' &&
+      state.vehicleRide.vehicleId === starterCar.id && separation(state, rolling) > 0.72 && state;
+  }, 45000);
+  await capture('starter-bonnet-squat');
+  await key('KeyC', 'c', 67);
+  await waitFor('normal C stands up on the same rolling bonnet', async () => {
+    const state = await probe();
+    return !state.squatting && state.vehicleRide?.vehicleId === starterCar.id && separation(state, crouched) < 2;
+  });
+  console.log('Passed normal squat and stand on a bonnet in native motion');
+  await pause();
 
   // A normal portable save places the walker next to the real GIS starter car.
   const door = { x: spawn.x + Math.cos(spawn.yaw) * 1.7, z: spawn.z - Math.sin(spawn.yaw) * 1.7 };
