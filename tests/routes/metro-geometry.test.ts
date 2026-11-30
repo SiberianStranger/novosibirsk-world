@@ -116,3 +116,15 @@ test('both crossing galleries clear the train portals and their approaches meet 
     assert.ok(Math.abs(last-base)<.06);
   }
 });
+
+test('each clock faces the island over the right-hand departure bore at its end',()=>{
+  const hall=createMetroStation(0,net.metro.stops[0].label,net.metro.stops[0].portals);
+  const y=stationFloor(L.hallStart+1)+3.84;
+  for(const [end,side] of [[L.hallStart,-1],[L.hallEnd,1]]){
+    for(const track of [-1,1]){
+      const hits=ray(hall,new T.Vector3(track*L.trackX,y,end-side*3),new T.Vector3(0,0,side));
+      const dial=hits.some(hit=>hit.distance<3&&material(hit).name==='Departure clock');
+      assert.equal(dial,track===-side,'departure dial at '+end+' track '+track);
+    }
+  }
+});

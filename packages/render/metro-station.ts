@@ -65,17 +65,26 @@ function bronzeRelief(m:MetroMesh,z:number,side:number){
 
 export function createMetroStation(index:0|1,label:string,portals:readonly MetroPortal[]=[]){
   const m=new MetroMesh(), lenin=index===0;
-  const clock=lettering('Departure clock','00:00:00','#151718','#ff432e',512);
+  const clock=graphic('Departure clock',768,192,()=>{});
+  const cityTime=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Novosibirsk',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
   let lastSecond=-1;
-  const updateClock=(seconds:number)=>{
+  const updateClock=(seconds:number,headway:number,dwell:number)=>{
     const tick=Math.floor(seconds);
     if(tick===lastSecond||!clock.map)return;
     lastSecond=tick;
     const canvas=clock.map.image as HTMLCanvasElement,ctx=canvas.getContext('2d');
     if(!ctx)return;
-    const time=[Math.floor(tick/3600)%24,Math.floor(tick/60)%60,tick%60].map(n=>String(n).padStart(2,'0')).join(':');
-    ctx.fillStyle='#151718';ctx.fillRect(0,0,canvas.width,canvas.height);
-    ctx.fillStyle='#ff432e';ctx.font='bold 86px monospace';ctx.fillText(time,canvas.width/2,canvas.height/2);
+    const interval=Math.floor(((seconds-dwell)%headway+headway)%headway);
+    const sinceDeparture=Math.floor(interval/60)+':'+String(interval%60).padStart(2,'0');
+    ctx.fillStyle='#17191a';ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='#ff513b';ctx.font='bold 65px monospace';ctx.textBaseline='middle';
+    const time=cityTime.format(new Date());
+    for(const [row,track] of [-1,1].entries()){
+      ctx.fillText(time,15,48+row*96);
+      // A train is scheduled on the positive-x track in this two-stop service.
+      // Keep the other interval unlit until that direction has a departure.
+      if(track===1)ctx.fillText(sinceDeparture,565,48+row*96);
+    }
     clock.map.needsUpdate=true;
   };
   const floor=stone('Polished granite platform',lenin?[139,117,109]:[152,124,111],.56,true);
@@ -236,7 +245,9 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
       m.box(lower,x,4.94,z,3.57,2.68,.45);
       if(metroDepartureEnd(track)===side){
         m.box(charcoal,x,3.84,z-side*.90,1.82,.48,.12);
-        m.add(clock,new T.PlaneGeometry(1.70,.38).rotateY(side===1?Math.PI:0),[x,3.84,z-side*.97]);
+        const face=new T.PlaneGeometry(1.70,.38).rotateY(side===1?Math.PI:0),uv=face.attributes.uv;
+        for(let i=0;i<uv.count;i++)uv.setY(i,uv.getY(i)*.5+(track<0?.5:0));
+        m.add(clock,face,[x,3.84,z-side*.97]);
         const edge=track*4.85;
         for(const dz of [.45,1.65,2.85])m.box(metal,edge,.50,z-side*dz,.045,.98,.045);
         for(const height of [.42,.98])m.box(metal,edge,height,z-side*1.65,.046,.046,2.45);

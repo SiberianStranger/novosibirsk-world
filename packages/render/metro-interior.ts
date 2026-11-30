@@ -15,7 +15,7 @@ export function createMetroInterior(network:PassengerNetwork) {
   function showHall(index:0|1,offset:number,seconds=0) {
     let hall=halls.get(index);
     if(!hall){const stop=network.metro.stops[index];hall=createMetroStation(index,stop.label,stop.portals);halls.set(index,hall);root.add(hall);}
-    hall.visible=true;hall.position.z=offset;hall.userData.updateClock(seconds);
+    hall.visible=true;hall.position.z=offset;hall.userData.updateClock(seconds,network.metro.headway,network.metro.dwell);
   }
   function passingTunnel(){
     if(tunnel)return tunnel;
