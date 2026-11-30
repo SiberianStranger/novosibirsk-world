@@ -1,0 +1,36 @@
+name: Assemble western open geometry
+on:
+  push:
+    branches:
+      - verify/western-sector-*
+permissions:
+  contents: read
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install pinned GIS dependencies
+        run: python -m pip install -r tools/geo/requirements-region.txt
+      - name: Fetch the pinned OSM source
+        run: |
+          mkdir -p local/west/sources
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 71370741 https://download.openstreetmap.fr/extracts/russia/siberian_federal_district/novosibirsk_oblast.osm.pbf -o local/west/sources/novosibirsk_oblast.osm.pbf
+          sha256sum local/west/sources/novosibirsk_oblast.osm.pbf
+      - name: Recheck the whole oblast union and build the western package
+        run: |
+          fixture=data/verification/west
+          python -B tools/geo/western_mask.py --boundary "$fixture/oblast.osm" --east-mask "$fixture/inherited-mask.json" --east-catalog "$fixture/inherited-catalog.json" --east-profile "$fixture/inherited-profile.json" --output local/west/scope
+          cmp local/west/scope/tile-addresses.json "$fixture/tile-addresses.json"
+          cmp local/west/scope/western-addresses.json "$fixture/western-addresses.json"
+          python -B tools/geo/western_import.py --boundary "$fixture/oblast.osm" --east-mask "$fixture/inherited-mask.json" --east-catalog "$fixture/inherited-catalog.json" --east-profile "$fixture/inherited-profile.json" --reviewed-scope local/west/scope/coverage.json --osm local/west/sources/novosibirsk_oblast.osm.pbf --output local/west/world
+      - uses: actions/upload-artifact@v7
+        with:
+          name: western-sector-odbl
+          path: local/west/world
+          if-no-files-found: error
+          retention-days: 2

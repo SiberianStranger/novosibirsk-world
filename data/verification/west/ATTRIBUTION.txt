@@ -1,0 +1,2 @@
+These public verification fixtures are derived from OpenStreetMap contributor data.
+They are distributed under ODbL 1.0. https://www.openstreetmap.org/copyright
