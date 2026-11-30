@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Архив PastVu</title>
+  <link rel="stylesheet" href="/viewer.css">
+  <script src="/viewer.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap masthead-content">
+      <div>
+        <p class="collection">Новосибирск и область</p>
+        <h1>Архив PastVu</h1>
+      </div>
+      <dl class="totals" aria-label="Состав архива">
+        <div><dt>Сохранено</dt><dd id="saved">…</dd></div>
+        <div><dt>Размечено</dt><dd id="annotated">…</dd></div>
+      </dl>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <form id="search">
+      <div class="search-row">
+        <label class="query">Поиск
+          <input name="q" type="search" maxlength="160" placeholder="Улица, название или номер карточки">
+        </label>
+        <label>Ориентир
+          <select name="landmark">
+            <option value="">Все ориентиры</option>
+            <option value="theatre">Театры</option>
+            <option value="station">Железнодорожный вокзал</option>
+            <option value="station_area">Привокзальная площадь и магистраль</option>
+            <option value="circus">Цирк</option>
+            <option value="mayor">Мэрия и городская дума</option>
+            <option value="philharmonic">Филармония</option>
+            <option value="trading_house">Торговые дома</option>
+            <option value="oblp">Облпотребсоюз</option>
+            <option value="bank">Банки</option>
+          </select>
+        </label>
+        <button class="primary" type="submit">Найти</button>
+      </div>
+      <details class="filters" open>
+        <summary>Фильтры <span id="active-filters" hidden></span></summary>
+        <div class="filter-row">
+          <fieldset>
+            <legend>Годы съёмки</legend>
+            <div class="years">
+              <input name="from" type="number" inputmode="numeric" min="1" max="3000" aria-label="С какого года" placeholder="От">
+              <input name="to" type="number" inputmode="numeric" min="1" max="3000" aria-label="По какой год" placeholder="До">
+            </div>
+          </fieldset>
+          <label>Место съёмки
+            <select name="scene">
+              <option value="">Любое</option>
+              <option value="indoor">В помещении</option>
+              <option value="outdoor">Снаружи</option>
+              <option value="unknown">Не определено</option>
+            </select>
+          </label>
+          <label>Разметка
+            <select name="annotated">
+              <option value="">Любая</option>
+              <option value="yes">Есть</option>
+              <option value="no">Нет</option>
+            </select>
+          </label>
+          <label>Сцена
+            <select name="class">
+              <option value="">Любая</option>
+              <option value="street_exterior">Улица и фасады</option>
+              <option value="interior">Интерьер</option>
+              <option value="aerial">Вид сверху</option>
+              <option value="portrait">Портрет</option>
+              <option value="map_or_drawing">Карта или рисунок</option>
+              <option value="other">Другая сцена</option>
+              <option value="unknown">Не определена</option>
+            </select>
+          </label>
+          <label>Уверенность
+            <select name="confidence">
+              <option value="">Любая</option>
+              <option value="high">Высокая</option>
+              <option value="medium">Средняя</option>
+              <option value="low">Низкая</option>
+              <option value="unknown">Не указана</option>
+            </select>
+          </label>
+          <label>Координаты
+            <select name="geo">
+              <option value="">Любые</option>
+              <option value="yes">Есть</option>
+              <option value="no">Нет</option>
+            </select>
+          </label>
+          <label>Тип источника
+            <select name="type">
+              <option value="">Любой</option>
+              <option value="photo">Фотография</option>
+              <option value="drawing">Рисунок</option>
+            </select>
+          </label>
+        </div>
+      </details>
+      <div class="catalog-bar">
+        <p id="results" aria-live="polite">Загрузка карточек…</p>
+        <div class="catalog-actions">
+          <button class="secondary" type="reset" id="reset" hidden>Сбросить поиск</button>
+          <label for="sort" class="sr-only">Порядок карточек</label>
+          <select name="sort" id="sort">
+            <option value="near">От площади Ленина</option>
+            <option value="year">Сначала ранние</option>
+            <option value="recent">Недавно добавленные</option>
+          </select>
+        </div>
+      </div>
+    </form>
+
+    <noscript><p class="empty">Для поиска по архиву включите JavaScript в браузере.</p></noscript>
+    <p id="connection" role="status" hidden></p>
+    <div id="cards" class="cards" aria-label="Карточки архива"></div>
+    <p id="empty" class="empty" hidden>По этим условиям карточек нет.</p>
+    <nav id="pages" class="pages" aria-label="Страницы каталога" hidden>
+      <button id="previous" class="secondary">Предыдущая</button>
+      <label>Страница <input id="page-number" type="number" min="1" inputmode="numeric" aria-label="Номер страницы"><span id="page-total"></span></label>
+      <button id="next" class="secondary">Следующая</button>
+    </nav>
+  </main>
+
+  <template id="card-template">
+    <article class="card">
+      <button type="button" class="card-button">
+        <span class="preview"><img loading="lazy" decoding="async" alt=""><span class="image-missing" hidden>Изображение недоступно</span></span>
+        <span class="card-info">
+          <span class="card-note"><span class="stamp"></span><span class="card-id"></span></span>
+          <span class="title"></span>
+          <span class="card-detail"></span>
+        </span>
+      </button>
+    </article>
+  </template>
+
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="detail-frame">
+      <header class="detail-head">
+        <div><p id="detail-id" class="collection"></p><h2 id="detail-title">Карточка</h2></div>
+        <form method="dialog"><button class="secondary" autofocus>Закрыть</button></form>
+      </header>
+      <p id="detail-error" class="empty" role="status" hidden></p>
+      <div id="detail-content" class="detail-body" hidden>
+        <figure class="detail-figure">
+          <div class="detail-preview">
+            <img id="detail-image" alt="">
+            <p id="detail-image-error" hidden>Изображение недоступно.</p>
+          </div>
+          <figcaption>
+            <a id="full-image" target="_blank" rel="noopener noreferrer">Открыть изображение</a>
+            <a id="original" target="_blank" rel="noopener noreferrer">Карточка на PastVu</a>
+          </figcaption>
+        </figure>
+        <div class="detail-information">
+          <section>
+            <h3>Данные PastVu</h3>
+            <dl id="metadata"></dl>
+            <p id="coordinates-note" class="note" hidden>Координаты относятся к отметке на карточке. Точка съёмки может отличаться.</p>
+            <p id="description"></p>
+          </section>
+          <section>
+            <h3>Визуальная разметка</h3>
+            <p id="annotation-empty" hidden>Разметки пока нет.</p>
+            <dl id="annotations"></dl>
+          </section>
+        </div>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>

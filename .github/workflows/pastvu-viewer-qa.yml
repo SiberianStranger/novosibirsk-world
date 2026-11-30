@@ -1,0 +1,30 @@
+name: PastVu viewer Chromium proof
+on:
+  push:
+    branches: ['codex/pastvu-viewer-qa-*']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install Chromium and run the synthetic archive check
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pastvu-playwright" --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/pastvu-playwright/node_modules/.bin/playwright" install chromium --only-shell
+          NODE_PATH="$RUNNER_TEMP/pastvu-playwright/node_modules" node tools/viewer/pastvu/qa/chromium.cjs
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pastvu-viewer-synthetic-chromium
+          path: local/screenshots/pastvu-viewer
+          if-no-files-found: error
+          retention-days: 3
