@@ -314,6 +314,52 @@ test('the stationary service bus shows the passenger prompt along its right door
   assert.equal(p.interact(doorApproach).result, 'board');
 });
 
+test('an open fleet bus carries the passenger in its own body, resumes from a file and stops at the next curb', () => {
+  const path: TrafficPath = { length: 200, at: (z) => ({ x: 0, z, yaw: 0 }), crossings: [] };
+  const routes = [{ path, stations: [15, 113], stopNames: ['First Stop', 'Next Stop'],
+    initial: [0], destination: 'Terminal' }];
+  const ground = { isBlocked: () => false, isRoad: (x: number) => Math.abs(x) < 1.75 };
+  const fleet = createScheduledBusTraffic(routes, ground.isBlocked);
+  const p = createPassenger(network, ground, undefined, fleet);
+  const tick = (traffic: typeof fleet, passenger: typeof p) => {
+    traffic.step(0.125, [], undefined, undefined, passenger.ambientReservation());
+    passenger.step(0.125);
+  };
+  for (let i = 0; i < 300 && !fleet.frames()[0].open; i++) tick(fleet, p);
+  const bus = fleet.frames()[0];
+  assert.equal(bus.open, true);
+  const door = busPoint(bus.pose, -2, urbanBus.passengerDoor);
+  assert.equal(p.presentation(door).action, 'board');
+  assert.equal(p.presentation(busPoint(bus.pose, 2, urbanBus.passengerDoor)).action, 'none');
+  assert.equal(p.presentation(door).ambientJourney?.target, 'Next Stop');
+  assert.equal(p.interact(door, fleet.obstacles(p.ambientDoorSlot(door))).result, 'board');
+  assert.deepEqual(p.presentation().vehiclePose, bus.pose);
+  assert.equal(p.presentation().ambientBusSlot, 0);
+  for (let i = 0; i < 400 && fleet.frames()[0].pose.z < 45; i++) tick(fleet, p);
+  assert.ok(fleet.frames()[0].pose.z >= 45 && !p.presentation().doorsOpen);
+  assert.equal(p.interact().result, 'request-stop');
+  const initial = parseSave(readFileSync('tests/fixtures/p1.nsk-save.json', 'utf8'));
+  const checkpoint = parseSave(exportSave(createSnapshot({ ...initial, passenger: p.snapshot() })));
+  const restoredFleet = createScheduledBusTraffic(routes, ground.isBlocked);
+  const restored = createPassenger(network, ground, undefined, restoredFleet);
+  assert.ok(restored.restore(checkpoint.passenger!));
+  assert.equal(restoredFleet.frames()[0].active, false, 'preparing a save does not mutate the fleet');
+  restored.resumeAmbient();
+  assert.deepEqual(restored.presentation().vehiclePose, p.presentation().vehiclePose);
+  assert.equal(restored.snapshot().stopRequested, true);
+  for (let i = 0; i < 600 && restored.snapshot().zone !== 'arrived'; i++) tick(restoredFleet, restored);
+  assert.equal(restored.snapshot().zone, 'arrived');
+  assert.equal(restoredFleet.frames()[0].pose.z, 113);
+  for (let i = 0; i < 75; i++) tick(restoredFleet, restored);
+  assert.equal(restoredFleet.frames()[0].open, true, 'the actual arrived bus waits for the passenger');
+  assert.equal(restored.interact(undefined, [{ x: -1.58, z: 113, radius: 0.5 }]).result, 'cannot-exit-bus');
+  const off = restored.interact();
+  assert.equal(off.result, 'alight');
+  assert.deepEqual(off.position, { x: -1.8, z: 113 });
+  assert.equal(off.snapshot.ambientBus, undefined);
+  assert.equal(restoredFleet.frames()[0].active, true);
+});
+
 test('portable metro checkpoints preserve mapped position across old and new movement curves', () => {
   const p = createPassenger(network);
   const file = parseSave(readFileSync('tests/fixtures/p1.nsk-save.json', 'utf8'));

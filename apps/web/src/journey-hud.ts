@@ -57,7 +57,7 @@ function duration(seconds: number, locale: SaveLocale) {
 }
 
 export function journeyHud(passenger: PassengerPresentation, network: PassengerNetwork, locale: SaveLocale, streetPose: Point) {
-  const { state, scene, metroJourney, action, doorsOpen } = passenger;
+  const { state, scene, metroJourney, ambientJourney, action, doorsOpen } = passenger;
   const busAtCurb = scene === 'street' && (action === 'board' || action === 'wait');
   if (scene === 'street' && action !== 'enter-metro' && !busAtCurb) return null;
   const l = strings[locale], c = copy[locale];
@@ -67,7 +67,7 @@ export function journeyHud(passenger: PassengerPresentation, network: PassengerN
   const lines = { route, stops: '', status: '', direction: '' };
   if (busAtCurb) {
     const [start, target] = network.bus.stops;
-    lines.stops = `${c.here} ${station(start.label)} · ${c.next} ${station(target.label)}`;
+    lines.stops = `${c.here} ${station(ambientJourney?.start ?? start.label)} · ${c.next} ${station(ambientJourney?.target ?? target.label)}`;
     lines.status = action === 'board' ? `${c.boarding} · ${l.doorsOpen}`
       : `${l.passengerActions.wait} ${duration(passenger.waitSeconds, locale)}`;
     return lines;
@@ -105,9 +105,11 @@ export function journeyHud(passenger: PassengerPresentation, network: PassengerN
     return lines;
   }
   const [start, target] = network.bus.stops;
-  const arrived = state.zone === 'arrived', travelling = !arrived && state.elapsed >= 0;
-  lines.stops = arrived ? `${c.here} ${station(target.label)}`
-    : [travelling ? '' : `${c.here} ${station(start.label)}`, `${c.next} ${station(target.label)}`].filter(Boolean).join(' · ');
+  const arrived = state.zone === 'arrived', travelling = !arrived && (ambientJourney ? !doorsOpen : state.elapsed >= 0);
+  const originName = station(ambientJourney?.start ?? start.label);
+  const targetName = station(ambientJourney?.target ?? target.label);
+  lines.stops = arrived ? `${c.here} ${targetName}`
+    : [travelling ? '' : `${c.here} ${originName}`, `${c.next} ${targetName}`].filter(Boolean).join(' · ');
   const seconds = passenger.travelSeconds - Math.max(state.elapsed, 0);
   lines.status = [arrived ? c.arrival : travelling ? c.moving : c.boarding,
     doorsOpen ? l.doorsOpen : l.doorsClosed,

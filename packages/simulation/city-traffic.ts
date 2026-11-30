@@ -249,6 +249,7 @@ function stationAlong(path: TrafficPath, point: Point) {
 export interface ScheduledBusRoute {
   path: TrafficPath;
   stations: number[];
+  stopNames?: string[];
   initial: number[];
   destination: string;
 }
@@ -262,19 +263,21 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
       138097968, 1028682513, 93333339, 56179210, 1421789846, 521706066],
       core: ['way/25657592', 'way/264491952'],
       stations: [[-107.42, -207.12], [58.91, 102.43], [112.01, 409.91]] as Point[],
+      stopNames: ['Площадь Ленина', 'Дом Ленина', 'Кинотеатр Маяковского'],
       near: [-138, -218] as Point, destination: 'Цветной проезд',
       signals: [{ point: [77, 205] as Point, phase: 1 as const }] },
     { ids: [215285376, 250099448, 250099443, 1026597860, 1028682512, 93333370,
       138097969, 173152690, 173152691, 173152696, -25657620, ...[...western].reverse().map((id) => -id), -389191733, 26004804],
       core: ['way/138097969', 'way/25657592'],
       stations: [[165.39, 529.89], [83.53, 119.05], [-107.42, -207.12]] as Point[],
+      stopNames: ['Кинотеатр Маяковского', 'Дом Ленина', 'Площадь Ленина'],
       near: [51, -47] as Point, destination: 'Новосибирск-Главный',
       signals: [{ point: [106, 215] as Point, phase: 1 as const }, { point: [0, -210] as Point, phase: 0 as const }] },
   ];
   const available = new Map(roads.map((road) => [road.id, road as Road]));
   const { covered, extendToEdge } = routeBoundary([...available.values()], coverage, 4.4);
   const laneCoverage = coverage && { size: coverage.size, covered };
-  return runs.flatMap(({ ids, core, stations, near, destination, signals }) => {
+  return runs.flatMap(({ ids, core, stations, stopNames, near, destination, signals }) => {
     const selected = ids.map((id) => {
       const road = available.get('way/' + Math.abs(id));
       if (!road || road.points.length < 2 || !allowed(road, id < 0)) return undefined;
@@ -297,9 +300,9 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
       const { x, z } = path.at(distance);
       return covered([x, z]);
     })) return [];
-    const stops = stations.map((point) => stationAlong(path, point))
+    const stops = stations.map((point, index) => ({ ...stationAlong(path, point), name: stopNames[index] }))
       .filter(({ station, gap }) => station > 10 && path.length - station > 10 && gap < 14)
-      .map(({ station }) => station).sort((a, b) => a - b);
+      .sort((a, b) => a.station - b.station);
     if (stops.length !== stations.length) return [];
     for (const { point, phase } of signals) {
       const { station: distance, gap } = stationAlong(path, point);
@@ -312,7 +315,7 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
     const spacing = Math.min(620, path.length / 4);
     const rest = [path.length - spacing, path.length * 0.31, path.length * 0.57];
     const initial = [first, ...rest.map((offset) => (first + offset) % path.length)];
-    return [{ path, stations: stops, initial, destination }];
+    return [{ path, stations: stops.map(stop => stop.station), stopNames: stops.map(stop => stop.name), initial, destination }];
   });
 }
 
