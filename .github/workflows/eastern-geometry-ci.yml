@@ -20,8 +20,8 @@ jobs:
         run: |
           mkdir -p local/east/sources
           curl -fsSL --retry 2 --max-time 180 --max-filesize 71370741 https://download.openstreetmap.fr/extracts/russia/siberian_federal_district/novosibirsk_oblast.osm.pbf -o local/east/sources/novosibirsk_oblast.osm.pbf
-          curl -fsSL --retry 2 --max-time 60 --max-filesize 45000000 https://api.openstreetmap.org/api/0.6/relation/140294/full -o local/east/sources/relation-140294.osm
-          curl -fsSL --retry 2 --max-time 60 --max-filesize 2000000 https://api.openstreetmap.org/api/0.6/relation/7602834/full -o local/east/sources/relation-7602834.osm
+          cp data/verification/east/boundaries/*.osm local/east/sources/
+          sha256sum local/east/sources/*
       - name: Reproduce the reviewed area and assemble the package
         run: |
           python -B tools/geo/eastern_mask.py --boundary-dir local/east/sources --metro-mask data/verification/east/metro-mask.json --metro-manifest data/verification/east/world/manifest.json --output local/east/ci-scope
