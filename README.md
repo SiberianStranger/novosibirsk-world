@@ -1,6 +1,6 @@
 # Novosibirsk 1:1 — Siberian Kino
 
-[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Download 0.5.0 for Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/download/v0.5.0/Siberian-Kino-v0.5.0-windows-x64.zip)
+[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Download 0.5.1 for Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/download/v0.5.1/Siberian-Kino-v0.5.1-windows-x64.zip)
 
 Siberian Kino is a third-person 1:1 game set in Novosibirsk Oblast. Start beside the monument on Lenin Square and explore the detailed original city centre. Beyond it, 43,443 independently addressed terrain tiles cover the oblast, the Ob Reservoir shore and the mapped approach to Kamen-na-Obi. The regional roads and buildings use OpenStreetMap geometry with general-purpose facades and Copernicus relief.
 
@@ -17,7 +17,7 @@ Drive to Tolmachevo Airport or Akademgorodok, ride bus No. 8 from Lenin House to
 | M | Open the map |
 | Esc | Pause, download a save, or restore a save from a file |
 
-Version 0.5.0 is available in Russian and English. The Windows ZIP includes WebView2 and can run offline after extraction. The [roadmap](ROADMAP.md) tracks district expansion and the four-season cycle. The [changelog](CHANGELOG.md) records shipped changes.
+Version 0.5.1 brings shared rigid-body vehicle physics and physical save state to the regular city game. It is available in Russian and English. The Windows ZIP includes WebView2 and runs offline after extraction. [Physics checks](docs/research/city-rigid-physics.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md).
 
 ## Run locally
 

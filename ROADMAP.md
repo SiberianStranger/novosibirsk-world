@@ -1,6 +1,6 @@
 # Siberian Kino roadmap
 
-Version 0.5.0 preserves the 16.97 km² detailed city centre and streams the rest of Novosibirsk Oblast, both shores of the reservoir and the 01К-02 approach to Kamen-na-Obi. Walking and driving use the same 1:1 coordinates in both clients. Bus No. 8 serves the original two-stop journey, and the metro connects Ploshchad Lenina and Krasny Prospekt in both directions. Four seasons, the full regional passenger network and more individually modeled landmarks remain planned.
+Version 0.5.1 adds shared rigid-body traffic and vehicle saves to the existing 1:1 city. The game preserves the 16.97 km² detailed centre and streams the rest of Novosibirsk Oblast, both reservoir shores and the 01К-02 approach to Kamen-na-Obi. Bus No. 8 serves the original two-stop journey, and the metro connects Ploshchad Lenina and Krasny Prospekt in both directions. Four seasons, the full regional passenger network and additional individually modeled landmarks remain planned. [Version milestones and playable quality](knowledge/decisions/0005-release-milestones.md).
 
 | Stage | Available today | Further work and verification |
 | --- | --- | --- |
@@ -11,6 +11,10 @@ Version 0.5.0 preserves the 16.97 km² detailed city centre and streams the rest
 | P4. Metropolitan corridors | Roads, terrain, water and building massing connect the city, Tolmachevo, Pashino, Krasnoobsk, Akademgorodok, Koltsovo, Berdsk and the northern bypass | Improve street-level detail, elevation control, lower road decks and integrated-GPU measurements |
 | P5. Region | 43,443 terrain addresses cover the pinned oblast boundary and the Kamen access road. Six directed journeys from Kargat are verified | Add local landmarks, rail passenger services, broader seasonal and land-cover detail; evaluate neighboring regions separately |
 | P6. Full release | Planned | Complete final journeys on both platforms and target laptops. Verify offline installation, updates, migrations, and rollback |
+
+## Acceptance for 0.5.1
+
+The release passes 109 unit tests, all three complete GIS driving routes and nine Chromium scenarios. The ordinary browser checks include vehicle impact and audio, saved airborne motion, the Ob bridge, the Opera House steps, bonnet boarding and restoration, seven oblast checkpoints, bus and metro journeys, and old portable saves. Windows packages the exact tested web payload and launches it offline. [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46486306143) · [Windows packaging](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46488777075).
 
 ## Acceptance for 0.5.0
 

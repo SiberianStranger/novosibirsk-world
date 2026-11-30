@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.5.1 — City vehicle physics
+
+Released November 30, 2026. [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.1) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46486306143) · [Windows packaging](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46488777075).
+
+### Added
+
+- Use Rapier at 120 Hz in the regular city for the player sedan, nearby traffic, buses and the player capsule. Vehicle contacts transfer spatial linear and angular motion, and the wheel controller supplies independent suspension support. [Physics implementation and measurements](docs/research/city-rigid-physics.md)
+- Store optional native pose and velocity in sedan, bus, and passenger saves. Earlier portable files remain readable. [Save contract](docs/spec/10-portable-save.md)
+
+### Changed
+
+- Read the rendered chassis, wheels and vehicle audio from the native frame. The northern bypass bridge uses the same deck sections for rendering and support. Active vehicles can retain already loaded terrain collision through visual tile eviction.
+- Use actual route progress and a physically stable stop to drive the passenger bus journey and its arrival state.
+
+### Fixed
+
+- Climb the Opera House stairs to the recessed entrance, restore the moving pose from earlier walking saves, and jump immediately after import. Contact on the parked sedan supports bonnet boarding and the player can save and restore on the bonnet.
+
+### Known limitations
+
+- The player uses one physical capsule. Articulated limb contacts, water buoyancy, more detailed vehicle models and target integrated-graphics measurements remain follow-up work.
+
 ## 0.5.0 — Novosibirsk Oblast and the metro
 
 Released November 30, 2026. [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.0) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46387795554) · [Windows packaging](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46389479917). The previous release is [0.4.1](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.4.1).
