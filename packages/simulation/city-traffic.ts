@@ -104,6 +104,9 @@ function routeBoundary(roads: readonly Road[], coverage?: Square['playableCells'
 
 function lanesAcross(road: Way) {
   const tagged = Number(road.lanes);
+  // The untagged Krasny Prospekt connector continues three lanes between
+  // OSM ways 378307480 and 91833466 at the same 9.6 m road width.
+  if (!tagged && road.id === 'way/91833671' && road.oneway === 'yes' && road.width === 9.6) return 3;
   return tagged > 0 ? tagged : ['yes', '1', 'true', '-1'].includes(road.oneway ?? '') ? 1 : 2;
 }
 
