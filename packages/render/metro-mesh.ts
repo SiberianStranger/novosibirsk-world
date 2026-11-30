@@ -6,14 +6,16 @@ export const finish = (color:number, ambient=.14, roughness=.78, metalness=.03) 
   new T.MeshStandardMaterial({color,roughness,metalness,emissive:color,emissiveIntensity:ambient,side:T.DoubleSide});
 
 export function stone(name:string, rgb:V3, size:number, darkSeams=false) {
-  const n=128, texels=new Uint8Array(n*n*4);
+  const n=darkSeams?256:128, texels=new Uint8Array(n*n*4);
   let seed=137;
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
     const a=Math.sin(2*Math.PI*(3*x/n+y/n)+1.7*Math.sin(2*Math.PI*y/n));
     const vein=Math.pow(Math.max(0,1-Math.abs(a)),6);
-    const joint=darkSeams && (x===0||y===0) ? -23 : 0;
-    const grain=(seed/4294967296-.5)*18+(darkSeams ? joint*.45 : 8*Math.sin(2*Math.PI*(x/n+2*y/n))-21*vein);
+    const tile=64, iTile=Math.floor(x/tile),jTile=Math.floor(y/tile);
+    const shade=(((iTile*17+jTile*11+iTile*jTile*5)%17)-8)*1.15;
+    const joint=(x%tile===0||y%tile===0) ? -16 : 0;
+    const grain=(seed/4294967296-.5)*18+(darkSeams ? shade+joint : 8*Math.sin(2*Math.PI*(x/n+2*y/n))-21*vein);
     const i=(y*n+x)*4;
     for(let k=0;k<3;k++)texels[i+k]=Math.max(0,Math.min(255,rgb[k]+grain));
     texels[i+3]=255;
@@ -21,7 +23,7 @@ export function stone(name:string, rgb:V3, size:number, darkSeams=false) {
   const map=new T.DataTexture(texels,n,n);
   map.wrapS=map.wrapT=T.RepeatWrapping;map.colorSpace=T.SRGBColorSpace;
   map.generateMipmaps=true;map.minFilter=T.LinearMipmapLinearFilter;map.magFilter=T.LinearFilter;map.anisotropy=4;map.needsUpdate=true;
-  const m=finish(0xffffff,.07,.65);m.name=name;m.map=map;m.emissiveMap=map;m.userData.metres=size;return m;
+  const m=finish(0xffffff,.07,.65);m.name=name;m.map=map;m.emissiveMap=map;m.userData.metres=darkSeams?size*4:size;return m;
 }
 
 export class MetroMesh {
