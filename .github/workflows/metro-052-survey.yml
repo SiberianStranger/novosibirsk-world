@@ -15,7 +15,7 @@ jobs:
           node-version: '24'
       - run: npm ci
       - run: npm run build
-      - run: npx vitest run tests/routes/metro-geometry.test.ts
+      - run: npm test
       - run: node tools/lab/ci-browser.cjs docs/play survey
         env:
           NSK_BROWSER_CAPTURES: /tmp/metro-survey
@@ -24,3 +24,4 @@ jobs:
         with:
           name: metro-survey
           path: /tmp/metro-survey/*.png
+
