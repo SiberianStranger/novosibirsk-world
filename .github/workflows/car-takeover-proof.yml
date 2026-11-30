@@ -1,0 +1,46 @@
+name: Real traffic car takeover proof
+
+on:
+  push:
+    branches: [verify/car-takeover]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - run: node tools/lab/ci-browser.cjs docs/play car-takeover
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/takeover
+      - uses: actions/upload-artifact@v6
+        if: '!cancelled()'
+        with:
+          name: car-takeover-${{ github.sha }}
+          path: ${{ runner.temp }}/takeover/*.png
+          if-no-files-found: ignore
+          retention-days: 1
