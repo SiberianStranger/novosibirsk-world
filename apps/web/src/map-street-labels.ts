@@ -1,25 +1,22 @@
-import { segmentDistance, type Point, type Way } from '../../../packages/world/area';
+import { type Point, type Way } from '../../../packages/world/area';
 import type { SaveLocale } from '../../../packages/simulation/save';
 
 type Box = { point: Point; angle: number; halfWidth: number; halfHeight: number };
 const latin = 'a b v g d e yo zh z i y k l m n o p r s t u f kh ts ch sh shch _ y _ e yu ya'.split(' ');
-const transliterated = new Map<string, string>();
+
 const shortRoadTypes: Record<string, string> = {
   'улица': 'ул.', 'проспект': 'пр-т', 'переулок': 'пер.', 'бульвар': 'бул.', 'шоссе': 'ш.',
 };
 function shortName(name: string) {
   return name.split(' ').map((word) => shortRoadTypes[word.toLowerCase()] ?? word).join(' ');
 }
-function localized(name: string, locale: SaveLocale) {
+export function localizedStreetName(name: string, locale: SaveLocale) {
   if (locale === 'ru') return name;
-  const cached = transliterated.get(name);
-  if (cached !== undefined) return cached;
   const result = name.replace(/[а-яё]/giu, (letter) => {
     const lower = letter.toLowerCase();
     const replacement = latin[lower === 'ё' ? 6 : lower.charCodeAt(0) - 1072 + Number(lower > 'е')];
     return replacement === '_' ? '' : letter === lower ? replacement : replacement[0].toUpperCase() + replacement.slice(1);
   });
-  transliterated.set(name, result);
   return result;
 }
 
@@ -33,69 +30,84 @@ function overlaps(a: Box, b: Box) {
     Math.abs(dx * Math.cos(angle) + dy * Math.sin(angle)) < extents(a, angle) + extents(b, angle));
 }
 
+type StreetAnchor = { point: Point; angle: number };
+const anchorsByRoad = new WeakMap<Way, StreetAnchor[]>();
+
+export function streetAnchors(road: Way): readonly StreetAnchor[] {
+  const saved = anchorsByRoad.get(road);
+  if (saved) return saved;
+  const anchors: StreetAnchor[] = [];
+  const points = road.points;
+  const first = points[0], last = points.at(-1);
+  // Orient both versions of a way the same way if the source reverses its vertices.
+  const ordered = first && last && (first[0] > last[0] || first[0] === last[0] && first[1] > last[1])
+    ? [...points].reverse() : points;
+  const segments = ordered.slice(1).map((end, i) => {
+    const begin = ordered[i];
+    const dx = end[0] - begin[0], dz = end[1] - begin[1];
+    return { begin, dx, dz, length: Math.hypot(dx, dz) };
+  });
+  const length = segments.reduce((sum, segment) => sum + segment.length, 0);
+  if (length >= 6) {
+    const count = Math.ceil(length / 105);
+    const interval = length / count;
+    let distance = interval / 2, start = 0;
+    for (const segment of segments) {
+      const { begin, dx, dz, length: span } = segment;
+      let angle = Math.atan2(dz, dx);
+      if (angle > Math.PI / 2) angle -= Math.PI;
+      if (angle < -Math.PI / 2) angle += Math.PI;
+      while (span > 0 && distance < start + span && distance < length) {
+        const t = (distance - start) / span;
+        anchors.push({ point: [begin[0] + dx * t, begin[1] + dz * t], angle });
+        distance += interval;
+      }
+      start += span;
+    }
+  }
+  anchorsByRoad.set(road, anchors);
+  return anchors;
+}
+
 export function paintStreetLabels(context: CanvasRenderingContext2D, roads: readonly Way[], project: (point: Point) => Point,
   player: Point, markers: readonly Point[], width: number, height: number, scale: number, locale: SaveLocale) {
   const obstacles: Box[] = [
-    { point: player, angle: 0, halfWidth: 13, halfHeight: 14 },
+    { point: player, angle: 0, halfWidth: 9, halfHeight: 10 },
     { point: [width - 18, 14], angle: 0, halfWidth: 15, halfHeight: 9 },
-    ...markers.map((point) => ({ point, angle: 0, halfWidth: 8, halfHeight: 8 })),
+    ...markers.map((point) => ({ point, angle: 0, halfWidth: 7, halfHeight: 7 })),
   ];
-  const fontSize = scale >= 1.65 ? 15 : 14;
+  const fontSize = width >= 400 ? 12 : 13;
   context.font = `600 ${fontSize}px sans-serif`;
-  const names = new Map<string, number>();
-  const candidates: (Box & { name: string; roadName: string; score: number; textWidth: number })[] = [];
+  const widths = new Map<string, number>();
+  const candidates: (Box & { name: string; road: Way; worldPoint: Point; textWidth: number })[] = [];
   for (const road of roads) {
     if (!road.name) continue;
-    const roadName = road.name;
-    for (const display of new Set([roadName, shortName(roadName)])) {
-      const name = localized(display, locale);
-      let textWidth = names.get(name);
-      if (textWidth === undefined) {
-        textWidth = context.measureText(name)?.width;
-        if (!Number.isFinite(textWidth)) continue;
-        names.set(name, textWidth);
-      }
-      const halfHeight = fontSize / 2 + 2;
-      for (let i = 1; i < road.points.length; i++) {
-        const a = project(road.points[i - 1]), b = project(road.points[i]);
-        const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
-        let angle = Math.atan2(dy, dx);
-        if (angle > Math.PI / 2) angle -= Math.PI;
-        if (angle < -Math.PI / 2) angle += Math.PI;
-        const clearance = Math.max(0, segmentDistance(player[0], player[1], a, b) - road.width * scale / 2);
-        for (const displayedWidth of [textWidth, textWidth * 0.8]) {
-          const halfWidth = displayedWidth / 2 + 4;
-          const inset = halfWidth / length;
-          if (inset > 0.5) continue;
-          const px = extents({ point: a, angle, halfWidth, halfHeight }, 0) + 3;
-          const py = extents({ point: a, angle, halfWidth, halfHeight }, Math.PI / 2) + 3;
-          // A long segment can enter from outside the map. Limit candidate centers to the visible part.
-          let min = inset, max = 1 - inset;
-          for (const [start, delta, padding, size] of [[a[0], dx, px, width], [a[1], dy, py, height]]) {
-            if (delta === 0) {
-              if (start < padding || start > size - padding) max = -1;
-            } else {
-              const entry = (padding - start) / delta, exit = (size - padding - start) / delta;
-              min = Math.max(min, Math.min(entry, exit));
-              max = Math.min(max, Math.max(entry, exit));
-            }
-          }
-          if (min > max) continue;
-          for (const pos of [0.5, 0, 1]) {
-            const along = min + (max - min) * pos;
-            const point: Point = [a[0] + dx * along, a[1] + dy * along];
-            candidates.push({ point, angle, halfWidth, halfHeight, name, roadName, textWidth: displayedWidth,
-              score: clearance + Math.hypot(point[0] - player[0], point[1] - player[1]) * 0.12 +
-                (display === roadName ? 0 : 6) + (displayedWidth === textWidth ? 0 : 11) });
-          }
-        }
-      }
+    const name = localizedStreetName(shortName(road.name), locale);
+    let textWidth = widths.get(name);
+    if (textWidth === undefined) {
+      const measured = context.measureText(name)?.width;
+      if (!Number.isFinite(measured) || measured <= 0) continue;
+      textWidth = Math.min(width * 0.48, measured);
+      widths.set(name, textWidth);
+    }
+    for (const anchor of streetAnchors(road)) {
+      const point = project(anchor.point);
+      const candidate = { point, angle: anchor.angle, halfWidth: textWidth / 2 + 3,
+        halfHeight: fontSize / 2 + 1, name, road, worldPoint: anchor.point, textWidth };
+      const x = extents(candidate, 0) + 2, y = extents(candidate, Math.PI / 2) + 2;
+      if (point[0] >= x && point[0] <= width - x && point[1] >= y && point[1] <= height - y)
+        candidates.push(candidate);
     }
   }
-  const placed = new Set<string>();
-  for (const candidate of candidates.sort((a, b) => a.score - b.score)) {
-    if (placed.has(candidate.roadName) || obstacles.some((box) => overlaps(candidate, box))) continue;
+  // Priority is independent of the camera position, including ties between fragments of a street.
+  candidates.sort((a, b) => b.road.width - a.road.width || a.road.id.localeCompare(b.road.id)
+    || a.worldPoint[0] - b.worldPoint[0] || a.worldPoint[1] - b.worldPoint[1]);
+  const placed = new Map<string, Point[]>();
+  for (const candidate of candidates) {
+    const previous = placed.get(candidate.name) ?? [];
     const { point, angle, name } = candidate;
+    if (previous.some(([x, y]) => Math.hypot(x - point[0], y - point[1]) < Math.max(125, scale * 100))
+      || obstacles.some((box) => overlaps(candidate, box))) continue;
     context.save();
     context.translate(...point);
     context.rotate(angle);
@@ -107,8 +119,8 @@ export function paintStreetLabels(context: CanvasRenderingContext2D, roads: read
     context.strokeText(name, 0, 0, candidate.textWidth);
     context.fillText(name, 0, 0, candidate.textWidth);
     context.restore();
-    placed.add(candidate.roadName);
+    previous.push(point);
+    placed.set(name, previous);
     obstacles.push(candidate);
-    if (placed.size === 4) break;
   }
 }
