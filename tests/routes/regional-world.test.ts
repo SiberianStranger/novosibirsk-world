@@ -1,6 +1,6 @@
 import { gunzipSync } from 'node:zlib';
 import { roadFaces } from '../../packages/world/regional-road';
-import { buildingDatum, terrainTriangles } from '../../packages/world/physical-terrain';
+import { buildingDatum, foundationEdge, terrainTriangles } from '../../packages/world/physical-terrain';
 import assert from 'node:assert/strict';
 import { open, readFile } from 'node:fs/promises';
 import { OblastStream, type OblastCatalog } from '../../packages/world/oblast-stream';
@@ -737,14 +737,22 @@ test('enumerate mapped pedestrian overpasses and large seam footprints in city c
       checkedFootprints.add(h.id);owners.add(tile.id);
       const points=[{x:box.l,z:box.t},{x:box.r,z:box.b},{x:box.l,z:box.b},{x:box.r,z:box.t}];
       await region.prepare(points);
-      const ring=h.rings[0],base=buildingDatum(ring,(x,z)=>tile.terrain(x,z),tile.spacing);
+      const ring=h.rings[0],base=buildingDatum(ring,(x,z)=>tile.footprintHeight(x,z),Math.min(32,tile.spacing));
       for(let i=1;i<ring.length;i++){
         const a=ring[i-1],b=ring[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/2));
+        const edge=foundationEdge(a,b,Math.min(32,tile.spacing));
+        const edges=edge.slice(1).map((q,k)=>{
+          const p=edge[k],d=Math.hypot(q[0]-p[0],q[1]-p[1]);
+          return {p,q,d,low:tile.footprintHeight(...p)-.3,high:tile.footprintHeight(...q)-.3};
+        }).filter(e=>e.d>1e-8);
         for(let j=0;j<=n;j++){
           const x=a[0]+(b[0]-a[0])*j/n,z=a[1]+(b[1]-a[1])*j/n;
           const other=region.tileAt(x,z);
           if(!other || other.id===tile.id) continue;
-          const actual=other.terrain(x,z),floating=tile.terrain(x,z)-.3-actual;
+          const wall=edges.find(e=>Math.hypot(x-e.p[0],z-e.p[1])+Math.hypot(x-e.q[0],z-e.q[1])<=e.d+1e-7);
+          if(!wall)continue;
+          const weight=Math.hypot(x-wall.p[0],z-wall.p[1])/wall.d;
+          const actual=other.terrain(x,z),floating=wall.low+(wall.high-wall.low)*weight-actual;
           if(floating>maxFloatingFoundation){maxFloatingFoundation=floating;worstHouse=h.id;}
           maxFloorIntrusion=Math.max(maxFloorIntrusion,actual-base);edgeSamples++;
         }
@@ -755,6 +763,7 @@ test('enumerate mapped pedestrian overpasses and large seam footprints in city c
     footprintOwners:owners.size,largeFootprints:checkedFootprints.size,edgeSamples,maxFloorIntrusion,maxFloatingFoundation,worstHouse}));
   assert.ok(crossings.size>=6 && checkedFootprints.size>=4 && edgeSamples>50);
   assert.deepEqual(failures,[]);
+  assert.ok(maxFloorIntrusion<.05 && maxFloatingFoundation<.05,JSON.stringify({maxFloorIntrusion,maxFloatingFoundation,worstHouse}));
 });
 
 test('conditioned urban seam grades against original DEM profiles',async t=>{

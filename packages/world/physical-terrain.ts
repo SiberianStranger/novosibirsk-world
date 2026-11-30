@@ -44,21 +44,27 @@ export function bridgeSections(way: BridgeWay, elevation: (segment: number, t: n
   }
 }
 
-/** Horizontal building floor at the uphill wall, with foundations extending to the local ground. */
-export function buildingDatum(ring: readonly Point[], elevation:(x:number,z:number)=>number, spacing:number) {
-  let base=-Infinity;
-  for(let i=0;i<ring.length;i++){
-    const a=ring[i],b=ring[(i+1)%ring.length],dx=b[0]-a[0],dz=b[1]-a[1];
-    base=Math.max(base,elevation(...a));
-    // The ground is linear between crossings of these three grid-line families.
-    for(const [start,delta] of [[a[0],dx],[a[1],dz],[a[0]+a[1],dx+dz]]){
-      const end=start+delta,first=Math.floor(Math.min(start,end)/spacing)+1;
-      for(let k=first;k*spacing<Math.max(start,end);k++){
-        const t=(k*spacing-start)/delta;
-        base=Math.max(base,elevation(a[0]+t*dx,a[1]+t*dz));
-      }
-    }
+/** Break the wall exactly where the ground plane changes under it. */
+export function foundationEdge(a:Point,b:Point,spacing:number):Point[]{
+  const dx=b[0]-a[0],dz=b[1]-a[1],cuts:number[]=[];
+  for(const [start,delta] of [[a[0],dx],[a[1],dz],[a[0]+a[1],dx+dz]]){
+    const end=start+delta,first=Math.floor(Math.min(start,end)/spacing)+1;
+    for(let k=first;k*spacing<Math.max(start,end);k++)cuts.push((k*spacing-start)/delta);
   }
+  cuts.sort((a,b)=>a-b);
+  const points:Point[]=[a];
+  for(let i=0;i<cuts.length;i++){
+    if(i && cuts[i]-cuts[i-1]<1e-8)continue;
+    points.push([a[0]+cuts[i]*dx,a[1]+cuts[i]*dz]);
+  }
+  points.push(b);return points;
+}
+
+/** Horizontal floor at the uphill wall, with foundations extending to the local ground. */
+export function buildingDatum(ring:readonly Point[],elevation:(x:number,z:number)=>number,spacing:number){
+  let base=-Infinity;
+  for(let i=0;i<ring.length;i++)for(const p of foundationEdge(ring[i],ring[(i+1)%ring.length],spacing))
+    base=Math.max(base,elevation(...p));
   return base;
 }
 

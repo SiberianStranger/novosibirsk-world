@@ -3,7 +3,7 @@ import type { Point, StreetMap } from '../world/area';
 import type { RegionalTile, RegionWay } from '../world/regional-tile';
 import type { RegionalWorld } from '../world/regional-world';
 import { roadFaces } from '../world/regional-road';
-import { bridgeSections, footbridgeStructure, buildingDatum, terrainTriangles } from '../world/physical-terrain';
+import { bridgeSections, footbridgeStructure, foundationEdge, buildingDatum, terrainTriangles } from '../world/physical-terrain';
 
 const terrainColors: Record<string,string> = {
   water:'#7093a4', wood:'#798963', park:'#94a87a', grass:'#a4b88b', farmland:'#b3ad82',
@@ -91,9 +91,42 @@ function laneTexture(lanes:number) {
   return texture;
 }
 
+function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],group:T.Group,wall:T.Material,roof:T.Material){
+  const origin:Point=[tile.data.bounds.minX,tile.data.bounds.minZ];
+  const walls=new Faces(origin),plinths=new Faces(origin),roofs=new Faces(origin);
+  for (const house of houses) {
+    const ring=house.rings[0];
+    const base=buildingDatum(ring,(x,z)=>tile.footprintHeight(x,z),Math.min(32,tile.spacing)), top=base+Math.max(house.height,house.baseHeight+.1);
+    const loops=house.rings.map(loop=>{
+      const pts=loop.map(([x,z])=>new T.Vector2(x,z));
+      if (pts.length>2 && pts[0].equals(pts[pts.length-1])) pts.pop();
+      return pts;
+    });
+    for (const loop of loops) for (let i=0;i<loop.length;i++) {
+      const a=loop[i],c=loop[(i+1)%loop.length],u=a.distanceTo(c)/14;
+      const firstFloor=house.baseHeight>0 ? base+house.baseHeight : Math.min(top,base+.42);
+      const floors=house.levels ?? Math.max(1,Math.round((top-firstFloor)/3.2));
+      if(house.baseHeight<=0){
+        const edge=foundationEdge([a.x,a.y],[c.x,c.y],Math.min(32,tile.spacing));
+        for(let j=1;j<edge.length;j++){
+          const [px,pz]=edge[j-1],[qx,qz]=edge[j];
+          plinths.quad(plinths.vertex(px,tile.footprintHeight(px,pz)-.3,pz,0,0),plinths.vertex(qx,tile.footprintHeight(qx,qz)-.3,qz,0,0),
+            plinths.vertex(qx,firstFloor,qz,0,0),plinths.vertex(px,firstFloor,pz,0,0));
+        }
+      }
+      walls.quad(walls.vertex(a.x,firstFloor,a.y,0,0),walls.vertex(c.x,firstFloor,c.y,u,0),
+        walls.vertex(c.x,top,c.y,u,floors/2),walls.vertex(a.x,top,a.y,0,floors/2));
+    }
+    const triangles=T.ShapeUtils.triangulateShape(loops[0],loops.slice(1));
+    const points=loops.flat().map(p=>roofs.vertex(p.x,top,p.y,p.x/8,p.y/8));
+    for (const [i,j,k] of triangles) roofs.triangle(points[k],points[j],points[i]);
+  }
+  plinths.add(group,roof);walls.add(group,wall);roofs.add(group,roof);
+}
+
 function structures(tile:RegionalTile, group:T.Group, wall:T.Material, roof:T.Material, deck:T.Material, pavement:T.Material, track:T.Material, path:T.Material, marked:(lanes:number)=>T.Material) {
   const b=tile.data.bounds, origin:Point=[b.minX,b.minZ];
-  const walls=new Faces(origin),plinths=new Faces(origin),roofs=new Faces(origin),bridges=new Faces(origin);
+  const bridges=new Faces(origin);
   const roadGroups=new Map<T.Material,Faces>();
   const paths=new Set(tile.data.paths);
   for (const way of [...tile.data.paths,...tile.data.roads]) {
@@ -110,31 +143,6 @@ function structures(tile:RegionalTile, group:T.Group, wall:T.Material, roof:T.Ma
     });
   }
   for(const [material,faces] of roadGroups) faces.add(group,material);
-  for (const house of tile.data.buildings) {
-    const ring=house.rings[0], cx=ring[0][0],cz=ring[0][1];
-    // A crossing building is repeated in its colliding tiles. Draw the copy that owns its first vertex.
-    if (cx<b.minX || cx>=b.maxX || cz<b.minZ || cz>=b.maxZ) continue;
-    const base=buildingDatum(ring,(x,z)=>tile.terrain(x,z),tile.spacing), top=base+Math.max(house.height,house.baseHeight+.1);
-    const loops=house.rings.map(loop=>{
-      const pts=loop.map(([x,z])=>new T.Vector2(x,z));
-      if (pts.length>2 && pts[0].equals(pts[pts.length-1])) pts.pop();
-      return pts;
-    });
-    for (const loop of loops) for (let i=0;i<loop.length;i++) {
-      const a=loop[i],c=loop[(i+1)%loop.length],u=a.distanceTo(c)/14;
-      const lowA=house.baseHeight>0 ? base+house.baseHeight : tile.terrain(a.x,a.y)-.3;
-      const lowC=house.baseHeight>0 ? base+house.baseHeight : tile.terrain(c.x,c.y)-.3;
-      const firstFloor=house.baseHeight>0 ? base+house.baseHeight : Math.min(top,base+.42);
-      const floors=house.levels ?? Math.max(1,Math.round((top-firstFloor)/3.2));
-      if(house.baseHeight<=0) plinths.quad(plinths.vertex(a.x,lowA,a.y,0,0),plinths.vertex(c.x,lowC,c.y,0,0),
-        plinths.vertex(c.x,firstFloor,c.y,0,0),plinths.vertex(a.x,firstFloor,a.y,0,0));
-      walls.quad(walls.vertex(a.x,firstFloor,a.y,0,0),walls.vertex(c.x,firstFloor,c.y,u,0),
-        walls.vertex(c.x,top,c.y,u,floors/2),walls.vertex(a.x,top,a.y,0,floors/2));
-    }
-    const triangles=T.ShapeUtils.triangulateShape(loops[0],loops.slice(1));
-    const points=loops.flat().map(p=>roofs.vertex(p.x,top,p.y,p.x/8,p.y/8));
-    for (const [i,j,k] of triangles) roofs.triangle(points[k],points[j],points[i]);
-  }
   for (const way of [...tile.data.roads,...tile.data.paths]) {
     if (!way.bridge || !way.deckHeightsM) continue;
     let prevL=0,prevR=0;
@@ -149,7 +157,8 @@ function structures(tile:RegionalTile, group:T.Group, wall:T.Material, roof:T.Ma
       (x,z)=>tile.terrain(x,z),tile.data.roads,
       (a,b,c,d)=>bridges.quad(bridges.vertex(...a,0,0),bridges.vertex(...b,0,0),bridges.vertex(...c,0,0),bridges.vertex(...d,0,0)));
   }
-  plinths.add(group,roof);walls.add(group,wall);roofs.add(group,roof);bridges.add(group,deck);
+  bridges.add(group,deck);
+  buildingMeshes(tile,tile.localBuildings,group,wall,roof);
 }
 
 export function regionalScene(world:RegionalWorld,facade:T.Texture) {
@@ -171,12 +180,25 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture) {
     }
     return material;
   };
+  const seamGroups=new Map<string,{group:T.Group;signature:string}>();
+  function syncBuildings(tile:RegionalTile,parent:T.Group){
+    if(!tile.seamBuildings.length)return;
+    const previous=seamGroups.get(tile.id);
+    if(previous?.signature===tile.footprintSignature)return;
+    const group=new T.Group();
+    buildingMeshes(tile,tile.seamBuildings,group,wall,roof);
+    if(previous){
+      parent.remove(previous.group);
+      previous.group.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});
+    }
+    parent.add(group);seamGroups.set(tile.id,{group,signature:tile.footprintSignature});
+  }
   const drawn=new Set<string>();
   let revision=-1;
   function sync(){
     if (revision===world.revision) return;
     for (const [id,group] of meshes) if (!world.resident.has(id)) {
-      root.remove(group);meshes.delete(id);
+      root.remove(group);meshes.delete(id);seamGroups.delete(id);
       group.traverse(o=>{
         if (!(o instanceof T.Mesh)) return;
         o.geometry.dispose();
@@ -184,7 +206,8 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture) {
       });
     }
     for (const [id,tile] of world.resident) {
-      if (meshes.has(id)) continue;
+      const existing=meshes.get(id);
+      if(existing){syncBuildings(tile,existing);continue;}
       const group=new T.Group();
       group.name=id;
       group.position.set(tile.data.bounds.minX,0,tile.data.bounds.minZ);
@@ -192,6 +215,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture) {
       terrain.onAfterRender=()=>{drawn.add(id);};
       group.add(terrain);
       structures(tile,group,wall,roof,deck,pavement,track,path,marked);
+      syncBuildings(tile,group);
       meshes.set(id,group);root.add(group);
       // Keep mesh construction for separate tiles on separate animation frames.
       if (meshes.size<world.resident.size) return;
