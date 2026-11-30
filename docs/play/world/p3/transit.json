@@ -37,6 +37,7 @@
     "direction": "Заельцовская",
     "reverseDirection": "Площадь Маркса",
     "routeOsmId": "relation/7733914",
+    "reverseRouteOsmId": "relation/3737231",
     "operatorMap": "https://nsk-metro.ru/map",
     "stops": [
       {
@@ -64,6 +65,10 @@
     "trackCenterline": [[36.99,-117.35],[-165.62,-1201.27],[-168.35,-1215.63],[-174.65,-1249.73],[-198.72,-1380.13]],
     "verticalSource": "unmeasured",
     "path": [[36.99,-117.35],[-165.62,-1201.27],[-168.35,-1215.63],[-174.65,-1249.73],[-198.72,-1380.13]],
+    "reversePath": [[-209.61,-1378.58],[-184.72,-1248.12],[-175.75,-1199.15],[25.30,-114.90]],
+    "reverseTrackWay": "way/807127699",
+    "reverseStopOsmIds": ["node/7547777107","node/7547777108"],
+    "reverseCenterlineLengthM": 1285.33,
     "sourceCenterlineLengthM": 1284.59,
     "headway": 88,
     "dwell": 13,
