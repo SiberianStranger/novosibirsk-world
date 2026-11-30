@@ -533,7 +533,7 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
   const { seeds, signals } = makeCityTraffic(world.roads, world.paths, world.playableCells);
   const paths = [...new Set(seeds.map(({ path }) => path))];
   assert.equal(paths.length, 6);
-  assert.equal(seeds.length, 49);
+  assert.equal(seeds.length, 45);
   assert.equal(signals.length, 8);
   for (const path of paths) {
     assert.equal(path.crossings.length, 2);
@@ -552,9 +552,11 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
     }
     throw new Error('Mapped northbound lane does not reach the test section');
   };
-  const northAt = section(north, 500), neighborAt = section(neighboringLane, 500);
-  const offset = Math.abs(north.at(northAt).x - neighboringLane.at(neighborAt).x);
-  assert.ok(offset > 3 && offset < 3.5, 'two separate northbound lane centers fit the mapped 3.2m lane widths');
+  const northAt = section(north, 500);
+  for (const z of [500, -845]) {
+    const offset = Math.abs(north.at(section(north, z)).x - neighboringLane.at(section(neighboringLane, z)).x);
+    assert.ok(offset > 3 && offset < 3.5, `northbound lane spacing at z=${z} is ${offset.toFixed(2)} m`);
+  }
   const gorkogo = world.roads.find(road => road.id === 'way/25926779')!;
   assert.equal(gorkogo.kind, 'tertiary');
   const [a, b] = gorkogo.points;

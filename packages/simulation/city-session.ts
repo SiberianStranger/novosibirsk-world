@@ -2,7 +2,7 @@ import { insideSurface, polyBounds, roadLookup, StreetMap, type Point, type Surf
 import type { DistrictZone, loadStreamedSquare } from '../world/streamed-square';
 import { createDriving, type DriveInput, type DrivingObstacle, type DrivingSnapshot, type DrivingSurface } from './driving';
 import { createPassenger, type PassengerNetwork, type PassengerPoint, type PassengerSnapshot } from './passenger';
-import { metroLayout } from '../world/metro-layout';
+import { metroCabinPoint, metroCabinRotation, metroTrackSide } from '../world/metro-layout';
 import type { BusSignal } from './bus-driving';
 import { makeScheduledBusRoutes } from './city-traffic';
 import { createScheduledBusTraffic } from './scheduled-buses';
@@ -338,11 +338,16 @@ export function createCitySession(
     const after = passenger.snapshot();
     const inCoach = (ride: PassengerSnapshot) => ride.mode === 'metro' &&
       (ride.zone === 'onboard' || ride.zone === 'arrived');
-    const stationPoint = (ride: PassengerSnapshot) => inCoach(ride)
-      ? { x: metroLayout.trackX - ride.x, z: metroLayout.firstDoorZ - ride.z }
-      : ride;
-    if (inCoach(before) !== inCoach(after)) actor.cameraYaw = angle(actor.cameraYaw + Math.PI);
-    const from = stationPoint(before), to = stationPoint(after);
+    let from: PassengerPoint = before, to: PassengerPoint = after;
+    if (inCoach(before) !== inCoach(after)) {
+      const cabin = inCoach(before) ? before : after;
+      const station = inCoach(before) ? after : before;
+      const side = metroTrackSide(station.station, cabin.metroOrigin!);
+      const point = metroCabinPoint(cabin.x, cabin.z, side);
+      if (inCoach(before)) from = point;
+      else to = point;
+      actor.cameraYaw = angle(actor.cameraYaw + metroCabinRotation(side));
+    }
     const distance = Math.hypot(to.x - from.x, to.z - from.z);
     const speed = dt > 0 ? Math.min(RUN_SPEED, distance / dt) : 0;
     const exit = passenger.exitMetroOnFoot(before);

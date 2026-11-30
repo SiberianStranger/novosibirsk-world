@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { stationFloor, stationOpen, type PassengerNetwork, type PassengerPresentation } from '../simulation/passenger';
-import { metroLayout as L } from '../world/metro-layout';
+import { metroCabinPoint, metroCabinRotation, metroLayout as L, metroTrackSide, metroTrackZ, type MetroTrackSide } from '../world/metro-layout';
 import { createMetroStation } from './metro-station';
 import { createMetroTrain } from './metro-train';
 import { finish, MetroMesh } from './metro-mesh';
@@ -12,10 +12,12 @@ export function createMetroInterior(network:PassengerNetwork) {
   let consist:ReturnType<typeof createMetroTrain>|null=null,tunnel:T.Group|null=null;
   const railFloor=stationFloor(L.hallStart+.5);
 
-  function showHall(index:0|1,offset:number) {
+  function showHall(index:0|1,offset:number,side:MetroTrackSide=1) {
     let hall=halls.get(index);
     if(!hall){const stop=network.metro.stops[index];hall=createMetroStation(index,stop.label,stop.portals);halls.set(index,hall);root.add(hall);}
-    hall.visible=true;hall.position.z=offset;
+    hall.visible=true;
+    hall.rotation.y=side===1?0:Math.PI;
+    hall.position.z=metroTrackZ(0,side)+offset;
   }
   function passingTunnel(){
     if(tunnel)return tunnel;
@@ -33,23 +35,29 @@ export function createMetroInterior(network:PassengerNetwork) {
     if(!root.visible)return;
     for(const hall of halls.values())hall.visible=false;
     if(!consist){consist=createMetroTrain([network.metro.direction,network.metro.reverseDirection??'Площадь Маркса']);root.add(consist.group);}
-    consist.direction(p.state.metroOrigin??p.state.station);
+    const origin=p.state.metroOrigin??p.metroBerthOrigin??p.state.station;
+    consist.direction(origin);
     if(tunnel)tunnel.visible=false;
-    const train=consist.group;train.position.set(0,railFloor,0);train.visible=true;
+    const train=consist.group;
+    const track=p.scene==='station'?metroTrackSide(p.state.station,origin):1;
+    train.position.set(0,railFloor,metroTrackZ(0,track));
+    train.rotation.y=track===1?0:Math.PI;
+    train.visible=true;
     consist.doors(p.doorsOpen?1:0);
     if(p.scene==='station'){
       showHall(p.state.station,0);
       const phase=p.state.clock%network.metro.headway,dwell=network.metro.dwell;
-      if(p.doorsOpen)train.position.z=0;
-      else if(phase<dwell+9)train.position.z=-1.6*(phase-dwell)**2;
-      else if(phase>network.metro.headway-9)train.position.z=1.6*(network.metro.headway-phase)**2;
+      if(p.doorsOpen)train.position.z=metroTrackZ(0,track);
+      else if(p.metroDepartureSeconds!==undefined)train.position.z=metroTrackZ(-1.6*p.metroDepartureSeconds**2,track);
+      else if(phase<dwell+9)train.position.z=metroTrackZ(-1.6*(phase-dwell)**2,track);
+      else if(phase>network.metro.headway-9)train.position.z=metroTrackZ(1.6*(network.metro.headway-phase)**2,track);
       else train.visible=false;
     }else{
-      const origin=p.state.metroOrigin??0,destination=origin===0?1:0;
+      const destination=origin===0?1:0;
       const length=p.metroJourney?.lengthMeters??1285;
       const distance=p.progress*length,left=length-distance;
       if(distance<120)showHall(origin,distance);
-      else if(left<120)showHall(destination,-left);
+      else if(left<120)showHall(destination,-left,metroTrackSide(destination,origin));
       // The public platform remains visible through the actual windows at dwell.
       // While passing into a tunnel, only add the wall beyond the end of the hall.
       const tube=passingTunnel();
@@ -62,8 +70,8 @@ export function createMetroInterior(network:PassengerNetwork) {
 
   function view(p:PassengerPresentation,offset:number,orbit:PassengerOrbit) {
     const st=p.state,inside=p.scene==='metro';
-    const x=inside?L.trackX-st.x:st.x,z=inside?L.firstDoorZ-st.z:st.z;
-    const yaw=inside?st.yaw+Math.PI:st.yaw;
+    const {x,z}=inside?metroCabinPoint(st.x,st.z,1):st;
+    const yaw=inside?st.yaw+metroCabinRotation(1):st.yaw;
     const portals=network.metro.stops[st.station].portals;
     const y=offset+(inside?railFloor:stationFloor(st.z,st.x,portals,st.station));
     const car=L.firstCarZ+Math.round((z-L.firstCarZ)/L.carPitch)*L.carPitch;
@@ -82,7 +90,8 @@ export function createMetroInterior(network:PassengerNetwork) {
     for(const hall of halls.values())hall.visible=false;
     showHall(index,0);
     if(!consist){consist=createMetroTrain([network.metro.direction,network.metro.reverseDirection??'Площадь Маркса']);root.add(consist.group);}
-    consist.group.visible=true;consist.group.position.set(0,railFloor,0);consist.doors(open?1:0);consist.direction(index);
+    consist.group.visible=true;consist.group.position.set(0,railFloor,0);consist.group.rotation.y=0;
+    consist.doors(open?1:0);consist.direction(index);
     if(tunnel)tunnel.visible=false;
     return railFloor;
   }

@@ -1576,7 +1576,7 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   for (let coach = 0; coach < 4; coach++) for (const direction of [-1, 1]) {
     const center = -2.35 - coach * 19.21, boundary = center + direction * 8.55;
     const id = `metro-coach-${coach + 1}-${direction < 0 ? 'front' : 'rear'}`;
-    await reset();
+    await pause();
     await importFile(await writeSave(id, {
       ...travelling.snapshot, cameraYaw: Math.PI,
       passenger: { ...travelling.snapshot.passenger, x: 0, z: boundary - direction * 0.34, elapsed: 72 },
@@ -1619,17 +1619,21 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
     "/Сейчас Красный проспект/.test(document.querySelector('#journey-stops').textContent) && /Прибыли.+Двери открыты/.test(document.querySelector('#journey-status').textContent)"));
   await walk('KeyD', 'd', 68, 'walking onto the destination platform', async () => {
     const p = await ride();
-    return p.zone === 'platform' && p.station === 1;
+    return p.zone === 'platform' && p.station === 1 && p.x < 0 && p.z > 90;
   });
+  await walk('KeyW', 'w', 87, 'clear the column beside the arrival door', async () => (await ride()).z <= 101.05);
+  await holdKey('ShiftLeft', 'Shift', 16, () =>
+    walk('KeyD', 'd', 68, 'align with the aisle past the transfer stair', async () => (await ride()).x >= -2));
+  await walk('KeyW', 'w', 87, 'walk past the transfer stair to the exit end', async () => (await ride()).z <= 16);
   await walk('KeyD', 'd', 68, 'aligned with destination passage', async () => Math.abs((await ride()).x) < 0.45);
-  await walk('KeyS', 's', 83, 'walking out of Krasny Prospekt exit 6', async () => (await ride()).zone === 'street');
+  await walk('KeyW', 'w', 87, 'walking out of Krasny Prospekt exit 6', async () => (await ride()).zone === 'street');
   const arrived = await waitFor('outside Krasny Prospekt exit 6', async () => {
     const p = await probe();
     return p.passenger.zone === 'street' && p.grid.center === 'c-1_-5' && separation(p, { x: exitX, z: exitZ }) < 2.5 && p;
   });
-  await walk('KeyS', 's', 83, 'walk on the exit 6 exterior sidewalk', async () =>
+  await walk('KeyW', 'w', 87, 'walk on the exit 6 exterior sidewalk', async () =>
     separation(await probe(), arrived) > 1.1);
-  await walk('KeyW', 'w', 87, 'walking back through entrance 6', async () => {
+  await walk('KeyS', 's', 83, 'walking back through entrance 6', async () => {
     const p = await ride();
     return p.zone === 'passage' && p.mode === 'metro' && p.station === 1;
   }).catch(async error => {

@@ -19,15 +19,15 @@ type LaneVertex = { point: Point; limit: number; curb: number; transfer: boolean
 // A negative way ID reverses the point order. A tuple selects an inclusive
 // range when the route joins a mapped way between its end nodes.
 const corridors = [
-  { ways: [138097969, 173152690, 173152691, 1026597859, 173152688, 378307480], phase: 1, counts: [9, 9], cruise: 14 },
-  { ways: [91833465, 1026597862, 173302579, 264491952], phase: 1, counts: [9, 9], cruise: 14 },
+  { ways: [138097969, 173152690, 173152691, 1026597859, 173152688, 378307480], phase: 1, counts: [8, 8], cruise: 14 },
+  { ways: [91833465, 1026597862, 173302579, 264491952], phase: 1, counts: [8, 8], cruise: 14 },
   { ways: [[222857786, 17, 14], [38907481, 22, 11], 25926779, 173152694, 55883939,
-    55883785, 55883787, 392111040, 54263765, 392111039], phase: 0, counts: [7], cruise: 13.8 },
+    55883785, 55883787, 392111040, 54263765, 392111039], phase: 0, counts: [6], cruise: 13.8 },
   { ways: [[35135152, 1, 0], [91837653, 1, 0], [417185471, 2, 0], [417185497, 0, 2],
     [673316179, 0, 1], [673316184, 0, 4], [1165036389, 1, 0], [1165036390, 2, 0], [23293096, 2, 0],
     -25786660, 54179104, 173152697, -25657620, -138362440, -138362441, -172805396, -172805394, -172805395,
     -172805393, -132903876, -132903879, -1130684495, -132905065, -25657592, -389191733,
-    26004804, 1026597864, 448085386, 306633437, 26004805, 54672533, 120056209, 25926911], phase: 0, counts: [6], cruise: 11.2 },
+    26004804, 1026597864, 448085386, 306633437, 26004805, 54672533, 120056209, 25926911], phase: 0, counts: [5], cruise: 11.2 },
 ] as const;
 
 const between = (a: Point, b: Point, t: number): Point =>
@@ -104,6 +104,9 @@ function routeBoundary(roads: readonly Road[], coverage?: Square['playableCells'
 
 function lanesAcross(road: Way) {
   const tagged = Number(road.lanes);
+  // The untagged Krasny Prospekt connector continues three lanes between
+  // OSM ways 378307480 and 91833466 at the same 9.6 m road width.
+  if (!tagged && road.id === 'way/91833671' && road.oneway === 'yes' && road.width === 9.6) return 3;
   return tagged > 0 ? tagged : ['yes', '1', 'true', '-1'].includes(road.oneway ?? '') ? 1 : 2;
 }
 
@@ -456,7 +459,7 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
       }
     }
   }
-  const seeds: TrafficSeed[] = lanes.flatMap(({ path, count, cruise, index, phase }) => {
+  const seeds: TrafficSeed[] = lanes.flatMap(({ path, count, cruise, index, phase, corridor }) => {
     const roster: TrafficSeed[] = Array.from({ length: count }, (_, i) => ({
       path, distance: path.length * (i + 0.32 + index * 0.43) / count,
       cruise: cruise - ((i * 7 + index * 2) % 5) * 0.28,
@@ -481,6 +484,19 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
       seed.distance = distance;
       seed.speed = 0.68 * Math.min(seed.cruise, path.speedLimitAt?.(distance) ?? Infinity);
       placed.add(seed);
+    }
+    if (corridor === 0) {
+      // Insert into a free interval on the two northbound lanes. Keep the
+      // existing fleet spacing at the southern approach and shared merge.
+      const distances = [0, ...roster.map(seed => seed.distance), path.length].sort((a, b) => a - b);
+      let gap = 0, distance = 0;
+      for (let i = 1; i < distances.length; i++) {
+        const width = distances[i] - distances[i - 1];
+        if (width <= gap) continue;
+        gap = width;
+        distance = distances[i - 1] + gap / 2;
+      }
+      if (gap > 20) roster.push({ path, distance, cruise: cruise - .56 });
     }
     return roster;
   });
