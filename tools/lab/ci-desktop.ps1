@@ -154,20 +154,27 @@ try {
         if (Test-Path -LiteralPath $export) { Get-Content -Raw -LiteralPath $export | ConvertFrom-Json }
     }
     if ($save.format -cne 'novosibirsk-world.save' -or $save.locale -cne 'ru') { throw 'Unexpected native export.' }
+    # Edit the actual JSON tree. ConvertFrom-Json treats ISO timestamps as dates and
+    # ConvertTo-Json can remove trailing millisecond zeros (".120Z" becomes ".12Z").
+    $inputDocument = [System.Text.Json.Nodes.JsonNode]::Parse([IO.File]::ReadAllText($export))
+    $timestamp = $inputDocument['savedAt'].ToJsonString()
     $savedX = $save.x
     $savedZ = $save.z
     $regional = Test-Path -LiteralPath (Join-Path $work 'Siberian Kino/content/world/oblast/catalog.json')
     if ($regional) {
-        # Verified Tatarsk road checkpoint; the offline package must supply its local tiles.
         $savedX = -443081.924
         $savedZ = -30761.421
-        $save.x = $savedX
-        $save.z = $savedZ
+        $inputDocument['x'] = [System.Text.Json.Nodes.JsonValue]::Create([double]$savedX)
+        $inputDocument['z'] = [System.Text.Json.Nodes.JsonValue]::Create([double]$savedZ)
     }
-    $save.locale = 'en'
-    $save.yaw = 0.72
+    $inputDocument['locale'] = [System.Text.Json.Nodes.JsonValue]::Create([string]'en')
+    $inputDocument['yaw'] = [System.Text.Json.Nodes.JsonValue]::Create([double]0.72)
     $import = Join-Path $work 'english.nsk-save.json'
-    [IO.File]::WriteAllText($import, ($save | ConvertTo-Json -Depth 18), [Text.UTF8Encoding]::new($false))
+    $encoded = $inputDocument.ToJsonString()
+    if ([System.Text.Json.Nodes.JsonNode]::Parse($encoded)['savedAt'].ToJsonString() -cne $timestamp) {
+        throw 'Test fixture changed the original timestamp.'
+    }
+    [IO.File]::WriteAllText($import, $encoded, [Text.UTF8Encoding]::new($false))
     Press-GameButton 'Загрузить из файла…'
     Set-DialogFile $import
     Press-GameButton 'Продолжить отсюда'
