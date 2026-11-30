@@ -203,4 +203,3 @@ export class RegionalTile {
     return path || bin?.paving.some(s=>insideSurface(x,z,s)) ? 'paving' : 'grass';
   }
 }
-

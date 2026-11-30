@@ -618,3 +618,62 @@ for(const site of [
     t.diagnostic(JSON.stringify({street:site.name,travelled,maxLateralM}));
   } finally { physics.engine.dispose(); }
 });
+
+const cityCorridors=JSON.parse(readFileSync('tests/fixtures/regional-city-corridors.json','utf8')) as Record<string,Point[]>;
+for(const [name,points] of Object.entries(cityCorridors)) test('uninterrupted native corridor '+name,async t=>{
+  await initRigidPhysics();
+  const {region,map}=create();
+  const segments=points.slice(1).map((b,i)=>{
+    const a=points[i],length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    return {a,b,length,dx:(b[0]-a[0])/length,dz:(b[1]-a[1])/length,start:0};
+  });
+  let total=0;
+  for(const s of segments){s.start=total;total+=s.length;}
+  const point=(distance:number)=>{
+    const s=segments.find(s=>s.start+s.length>=distance)??segments.at(-1)!;
+    const d=Math.max(0,Math.min(s.length,distance-s.start));
+    return {x:s.a[0]+s.dx*d,z:s.a[1]+s.dz*d};
+  };
+  const seed={...point(3),yaw:Math.atan2(segments[0].dx,segments[0].dz),speed:0};
+  region.update(seed.x,seed.z);await region.settled();
+  const ground=createDrivingGround(map,old.runtimeRoads??[]);
+  const physics=new CityRigidPhysics(map,(x,z)=>map.legacyCovered(x,z),region,ground.surfaceAt);
+  const visited=new Set<string>();
+  let segment=0,distance=3,lastProgress=0,stalled=0,maxLateralM=0,seams=0,lastTile='';
+  let nextUpdate=0,maxSeamGrade=0;
+  try{
+    for(let frame=0;frame<total*30 && distance<total-4;frame++){
+      const car=physics.frame('corridor'),p=car?.position??seed;
+      let nearest=Infinity;
+      for(let i=Math.max(0,segment-2),end=Math.min(segments.length-1,segment+4);i<=end;i++){
+        const s=segments[i],d=Math.max(0,Math.min(s.length,(p.x-s.a[0])*s.dx+(p.z-s.a[1])*s.dz));
+        const lateral=Math.hypot(p.x-s.a[0]-s.dx*d,p.z-s.a[1]-s.dz*d);
+        if(lateral<nearest){nearest=lateral;segment=i;distance=s.start+d;}
+      }
+      maxLateralM=Math.max(maxLateralM,nearest);
+      assert.ok(nearest<5,JSON.stringify({name,distance,nearest,p,segment}));
+      if(distance>=nextUpdate){
+        region.update(p.x,p.z);await region.settled();nextUpdate=distance+24;
+      }
+      const tile=region.tileAt(p.x,p.z)!;
+      assert.ok(tile,JSON.stringify({name,distance,p}));visited.add(tile.id);
+      if(lastTile && lastTile!==tile.id){
+        seams++;
+        const profile=[-32,-16,0,16,32].map(offset=>{const q=point(distance+offset);return region.tileAt(q.x,q.z)!.terrain(q.x,q.z);});
+        for(let j=1;j<profile.length;j++) maxSeamGrade=Math.max(maxSeamGrade,Math.abs(profile[j]-profile[j-1])/16);
+      }
+      lastTile=tile.id;
+      if(distance>lastProgress+1){lastProgress=distance;stalled=0;}else stalled++;
+      assert.ok(stalled<480,JSON.stringify({name,distance,segment,p,speed:car?.speed,stalled}));
+      const target=point(distance+9),yaw=car?.yaw??seed.yaw;
+      const angle=Math.atan2(target.x-p.x,target.z-p.z)-yaw;
+      const steer=Math.max(-1,Math.min(1,1.45*Math.atan2(Math.sin(angle),Math.cos(angle))));
+      physics.begin(p);
+      physics.drive('corridor',seed,{steer,throttle:frame>30 && (car?.speed??0)<10 ? .56 : 0,brake:frame<=30?1:0});
+      physics.step(1/60);
+    }
+    assert.ok(distance>=total-4 && region.metrics.failures===0,JSON.stringify({name,distance,total}));
+    assert.ok(maxSeamGrade<.20,JSON.stringify({name,maxSeamGrade}));
+    t.diagnostic(JSON.stringify({name,total,drivenM:distance-3,maxLateralM,visited:[...visited],seams,maxSeamGrade}));
+  }finally{physics.engine.dispose();}
+});
