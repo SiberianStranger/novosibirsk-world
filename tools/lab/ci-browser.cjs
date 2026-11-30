@@ -520,8 +520,8 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
     driving: { ...legacyCar, ...rear, occupied: true, speed: 13.8 },
     passenger: { ...opening.passenger, bus: { x, z, yaw, speed: 0, steer: 0, remainder: 0, occupied: false, handover: 1,
       signal: 0, driverExit: { x: exitX, z: exitZ, yaw } } } };
-  await importFile(await writeSave('city-native-bus-contact', hitSave));
   const beforeImpact = (await audio.read()).impact;
+  await importFile(await writeSave('city-native-bus-contact', hitSave));
   const struck = await holdKey('KeyW', 'w', 87, () => waitFor('a dynamic city bus receives a collision impulse', async () => {
     const state = await probe();
     const body = state.cityPhysics.vehicles.find(vehicle => vehicle.id === `service/${bus.id}`);
@@ -539,11 +539,28 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
     return frame && frame.upright < 0.25 && frame.position.y > settled.rigid.y + 0.8 && !frame.wheels.some(wheel => wheel.planted) && frame;
   }, 35000);
   await capture('city-rigid-airborne');
+  await pause();
+  const region = await readAsset('world/region/manifest.json');
+  const bridge = region.anchors.find(anchor => anchor.id === 'bypass-ob');
+  const [bridgeX, bridgeZ] = bridge.position, bridgeYaw = 1.4064;
+  const crossing = { x: bridgeX, z: bridgeZ, yaw: bridgeYaw };
+  await importFile(await writeSave('city-native-bridge', { ...withoutWalker, ...crossing, cameraYaw: bridgeYaw,
+    driving: { ...legacyCar, ...crossing, occupied: true, speed: 0 } }));
+  const bridgeDrive = await holdKey('KeyW', 'w', 87, () => waitFor('native sedan drives on the visible Ob bridge deck', async () => {
+    const state = await probe(), frame = state.physicalDrive;
+    if (!frame || !state.drawnRegionalTiles.includes(bridge.tileId) || frame.wheels.some(wheel => !wheel.planted)) return;
+    const height = frame.position.y - state.walkingGround;
+    return height > 0.35 && height < 0.80 && frame.speed > 3 &&
+      Math.hypot(frame.position.x - bridgeX, frame.position.z - bridgeZ) > 3 && state;
+  }, 60000));
+  await capture('city-rigid-bypass-ob');
   console.log('CITY_RIGID_RUNTIME ' + JSON.stringify({ ticks: moved.cityPhysics.ticks, vehicles: moved.cityPhysics.actors,
     peakVehicles: moved.cityPhysics.peakVehicles, terrain: moved.cityPhysics.terrain, speed: moved.physicalDrive.speed,
     suspension: moved.physicalDrive.wheels, bus: { mass: struck.mass, impulse: struck.impulse,
       displaced: Math.hypot(struck.position.x - x, struck.position.z - z), rotation: struck.rotation },
     airborne: { position: airborne.position, rotation: airborne.rotation, spin: airborne.spin },
+    bridge: { tile: bridge.tileId, position: bridgeDrive.physicalDrive.position, ground: bridgeDrive.walkingGround,
+      speed: bridgeDrive.physicalDrive.speed },
     engineRms: engineAudio.rms, impactRms: impactAudio.rms,
     jsHeapBytes: await evaluate('performance.memory?.usedJSHeapSize ?? null'), browserMemory: await memory?.report() }));
 }

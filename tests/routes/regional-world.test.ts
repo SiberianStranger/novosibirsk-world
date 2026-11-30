@@ -6,6 +6,7 @@ import test from 'node:test';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
 import { StreetMap, type Point } from '../../packages/world/area';
+import { entranceRuns, streetMetroMouths } from '../../packages/world/metro-entrances';
 import { createDriving } from '../../packages/simulation/driving';
 import { createDrivingGround } from '../../packages/simulation/city-session';
 import { spawnWalker, step } from '../../packages/simulation/walk';
@@ -197,6 +198,34 @@ test('native bypass deck remains under a moving body across tile eviction and co
     world.remove('bridge-car');
     world.begin({ x: farX, z: farZ });
     assert.equal(world.terrain.stats.retainedTiles, 0);
+  } finally { world.engine.dispose(); }
+});
+
+test('the native pedestrian descends the real Lenin Square entrance steps below the surrounding paving', async t => {
+  await initRigidPhysics();
+  const { region, map } = create();
+  const site = streetMetroMouths.find(mouth => mouth.id === 'lenin-2')!;
+  const [{ a: [x, z], tx, tz }] = entranceRuns(site);
+  const ground = createDrivingGround(map, old.runtimeRoads ?? []);
+  const world = new CityRigidPhysics(map, (u, v) => map.legacyCovered(u, v), region, ground.surfaceAt);
+  try {
+    const yaw = Math.atan2(tx, tz);
+    let actor = { x: x - tx, z: z - tz, yaw };
+    for (let i = 0; i < 320; i++) {
+      world.begin(actor);
+      world.pedestrian(actor, { x: tx * 1.2, y: 0, z: tz * 1.2 }, false);
+      world.step(1 / 60);
+      const pose = world.pedestrianFrame()!;
+      actor = { x: pose.position.x, z: pose.position.z, yaw };
+      const traveled = (actor.x - x) * tx + (actor.z - z) * tz;
+      if (traveled < 3.9) continue;
+      assert.equal(pose.mode, 'standing');
+      assert.ok(pose.foot.y < -0.65 && pose.foot.y > -2.5, JSON.stringify(pose));
+      assert.ok(Math.abs(pose.foot.y - map.elevation(actor.x, actor.z)) < 0.45, JSON.stringify(pose));
+      t.diagnostic(JSON.stringify({ traveled, foot: pose.foot, mapY: map.elevation(actor.x, actor.z) }));
+      return;
+    }
+    assert.fail('The street capsule did not cross the opening: ' + JSON.stringify(world.pedestrianFrame()));
   } finally { world.engine.dispose(); }
 });
 

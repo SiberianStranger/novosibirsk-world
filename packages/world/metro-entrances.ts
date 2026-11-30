@@ -71,7 +71,30 @@ export function metroStreetStair(x:number,z:number){
 }
 export function metroStreetLevel(x:number,z:number){return metroStreetStair(x,z)?.height;}
 
-const parapets=streetMetroMouths.flatMap(site=>{
+export function metroStreetTreads(site: StreetMouth) {
+  const radius = site.width / 2;
+  const runs = entranceRuns(site);
+  const steps = runs.flatMap(({ a, tx, tz, length }, i) => {
+    const start = runs.length === 2 && i === 1 ? radius : 0;
+    const end = runs.length === 2 && i === 0 ? length - radius : length;
+    const count = Math.max(4, Math.round((end - start) / 0.33));
+    const depth = (end - start) / count;
+    return Array.from({ length: count }, (_, j) => {
+      const distance = start + (j + 0.5) * depth;
+      const x = a[0] + tx * distance, z = a[1] + tz * distance;
+      return { x, z, y: streetStairHeight(site, x, z) ?? 0, yaw: Math.atan2(tx, tz),
+        width: site.width, depth: depth + 0.012, marked: j === 0 || j === count - 1 };
+    });
+  });
+  if (runs.length === 2) {
+    const [x, z] = site.line[1];
+    steps.push({ x, z, y: streetStairHeight(site, x, z) ?? -1.5, yaw: Math.atan2(runs[0].tx, runs[0].tz),
+      width: site.width, depth: site.width, marked: false });
+  }
+  return steps;
+}
+
+export const metroParapets=streetMetroMouths.flatMap(site=>{
   const runs=entranceRuns(site),hw=site.width/2;
   const walls:{a:Point;b:Point}[]=[];
   for(const [j,run] of runs.entries()){
@@ -86,13 +109,13 @@ const parapets=streetMetroMouths.flatMap(site=>{
   }
   return walls;
 }).map(w=>({...w,minX:Math.min(w.a[0],w.b[0]),maxX:Math.max(w.a[0],w.b[0]),minZ:Math.min(w.a[1],w.b[1]),maxZ:Math.max(w.a[1],w.b[1])}));
-const parapetBounds={minX:Math.min(...parapets.map(w=>w.minX)),maxX:Math.max(...parapets.map(w=>w.maxX)),
-  minZ:Math.min(...parapets.map(w=>w.minZ)),maxZ:Math.max(...parapets.map(w=>w.maxZ))};
+const parapetBounds={minX:Math.min(...metroParapets.map(w=>w.minX)),maxX:Math.max(...metroParapets.map(w=>w.maxX)),
+  minZ:Math.min(...metroParapets.map(w=>w.minZ)),maxZ:Math.max(...metroParapets.map(w=>w.maxZ))};
 
 export function touchesMetroParapet(x:number,z:number,radius:number){
   const r=radius+.12;
   if(x<parapetBounds.minX-r||x>parapetBounds.maxX+r||z<parapetBounds.minZ-r||z>parapetBounds.maxZ+r)return false;
-  return parapets.some(({a,b,minX,maxX,minZ,maxZ})=>{
+  return metroParapets.some(({a,b,minX,maxX,minZ,maxZ})=>{
     if(x<minX-r||x>maxX+r||z<minZ-r||z>maxZ+r)return false;
     const dx=b[0]-a[0],dz=b[1]-a[1];
     const t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz)));

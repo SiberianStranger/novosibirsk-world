@@ -1,6 +1,8 @@
 import type { Collider } from 'rapier-rigid';
+import polygonClipping from 'polygon-clipping';
 import { ShapeUtils, Vector2 } from 'three';
 import { insideSurface, polyBounds, type Point, type StreetMap, type Surface, type Way } from '../world/area';
+import { metroParapets, metroStreetLevel, metroStreetTreads, mouthRings, streetMetroMouths } from '../world/metro-entrances';
 import { bridgeSections, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
 import { landmarkWorld, memorialApron, memorialApronHeight, memorialDais, memorialDaisNosing, memorialPedestals,
   memorialPlacement, operaApproach, operaLampPlinths, operaLanding, operaPierPlinths, operaPlacement, operaTreads,
@@ -22,6 +24,10 @@ type BodyRegion = { colliders: Collider[]; triangles: number };
 const cellSize = 32;
 const activeDistance = 112;
 const continuationDistance = 64;
+const metroCutouts = streetMetroMouths.flatMap(site => mouthRings(site).map(ring => ({ ring, bounds: polyBounds(ring) })));
+
+const intersects = (a: ReturnType<typeof polyBounds>, b: ReturnType<typeof polyBounds>) =>
+  a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ;
 
 class Mesh {
   vertices: number[] = [];
@@ -92,11 +98,15 @@ export class CityPhysicalTerrain {
     const nodes = 17, spacing = 2;
     const heights = Float32Array.from({ length: nodes * nodes }, (_, i) => {
       // Raised centre landmarks have their own exact stepped solids.
-      return Math.min(0.155, this.map.elevation(bx + (i % nodes) * spacing, bz + Math.floor(i / nodes) * spacing));
+      const px = bx + (i % nodes) * spacing, pz = bz + Math.floor(i / nodes) * spacing;
+      return metroStreetLevel(px, pz) === undefined ? Math.min(0.155, this.map.elevation(px, pz)) : 0;
     });
     const grid = terrainTriangles({ nodes, spacing, heights, data: { bounds: { minX: bx, minZ: bz } } },
       (u, v) => !this.legacy(u, v) || this.water.some(water => insideSurface(u, v, water)) && !this.map.drivingOpen(u, v, 0));
-    this.installArrays(grid.vertices, grid.indices, bx, bz, result, origin);
+    const bounds = { minX: bx, minZ: bz, maxX: bx + cellSize, maxZ: bz + cellSize };
+    const cuts = metroCutouts.filter(cut => intersects(cut.bounds, bounds));
+    if (cuts.length) this.cutMetroOpenings(grid, cuts, result, bx, bz, origin);
+    else this.installArrays(grid.vertices, grid.indices, bx, bz, result, origin);
     const mesh = new Mesh(bx, bz);
     // A footprint can touch several cells. Install it where its first vertex belongs.
     const houses = (this.buildings.get(`${x}/${z}`) ?? []).filter(house => {
@@ -106,6 +116,37 @@ export class CityPhysicalTerrain {
     this.walls(mesh, houses, (u, v) => this.map.elevation(u, v));
     this.install(mesh, result, origin);
     return result;
+  }
+
+  private cutMetroOpenings(grid: ReturnType<typeof terrainTriangles>, cuts: typeof metroCutouts,
+    region: BodyRegion, x: number, z: number, origin: Vector3) {
+    const mesh = new Mesh(x, z), { vertices, indices } = grid;
+    for (let i = 0; i < vertices.length; i += 3) mesh.vertices.push(vertices[i], vertices[i + 1], vertices[i + 2]);
+    for (let i = 0; i < indices.length; i += 3) {
+      const ids = [indices[i], indices[i + 1], indices[i + 2]];
+      const ring = ids.map((id): Point => [x + vertices[id * 3], z + vertices[id * 3 + 2]]);
+      const bounds = polyBounds(ring), crossing = cuts.filter(cut => intersects(cut.bounds, bounds));
+      if (!crossing.length) {
+        mesh.indices.push(...ids);
+        continue;
+      }
+      const [a, b, c] = ring;
+      const [h, j, k] = ids.map(id => vertices[id * 3 + 1]);
+      const dx = b[0] - a[0], dz = b[1] - a[1], ex = c[0] - a[0], ez = c[1] - a[1];
+      const area = dx * ez - dz * ex;
+      const clipped = polygonClipping.difference([[...ring, a]], ...crossing.map(cut => [cut.ring]));
+      for (const polygon of clipped) {
+        const rings = polygon.map(loop => loop.slice(0, -1).map(([u, v]) => new Vector2(u, v)));
+        const base = mesh.vertices.length / 3;
+        for (const { x: px, y: pz } of rings.flat()) {
+          const u = px - a[0], v = pz - a[1];
+          const y = h + ((u * ez - v * ex) * (j - h) + (v * dx - u * dz) * (k - h)) / area;
+          mesh.point(px, y, pz);
+        }
+        for (const [a, b, c] of ShapeUtils.triangulateShape(rings[0], rings.slice(1))) mesh.indices.push(base + c, base + b, base + a);
+      }
+    }
+    this.install(mesh, region, origin);
   }
 
   private tileSurface(tile: PhysicalTile, origin: Vector3) {
@@ -164,6 +205,23 @@ export class CityPhysicalTerrain {
     return result;
   }
 
+  private metro(origin: Vector3) {
+    const result: BodyRegion = { colliders: [], triangles: 0 };
+    const box = (x: number, y: number, z: number, width: number, height: number, depth: number, yaw: number) => {
+      result.colliders.push(this.physics.addGround({ center: { x: x - origin.x, y: y - origin.y, z: z - origin.z },
+        size: { x: width, y: height, z: depth }, rotation: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) } }));
+    };
+    for (const site of streetMetroMouths) {
+      for (const step of metroStreetTreads(site)) box(step.x, step.y - 0.104, step.z, step.width, 0.21, step.depth, step.yaw);
+    }
+    for (const { a, b } of metroParapets) {
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const length = Math.hypot(dx, dz);
+      if (length > 0.01) box((a[0] + b[0]) / 2, -1.05, (a[1] + b[1]) / 2, 0.24, 3.86, length, Math.atan2(dx, dz));
+    }
+    return result;
+  }
+
   sync(focus: Vector3, origin: Vector3, vehicles: readonly Vector3[]) {
     const minX = Math.floor((focus.x - activeDistance) / cellSize), maxX = Math.floor((focus.x + activeDistance) / cellSize);
     const minZ = Math.floor((focus.z - activeDistance) / cellSize), maxZ = Math.floor((focus.z + activeDistance) / cellSize);
@@ -186,7 +244,9 @@ export class CityPhysicalTerrain {
     }
     const atLandmarks = ({ x, z }: Vector3) => Math.hypot(x - 170, z + 140) < 275;
     const landmarks = atLandmarks(focus) || vehicles.some(atLandmarks);
-    const signature = `${minX},${maxX},${minZ},${maxZ},${landmarks},${this.region?.revision ?? 0},${[...this.tiles.keys()].sort()},${[...extra.keys()].sort()}`;
+    const atMetro = ({ x, z }: Vector3) => Math.hypot(x, z + 120) < 220;
+    const metro = atMetro(focus) || vehicles.some(atMetro);
+    const signature = `${minX},${maxX},${minZ},${maxZ},${landmarks},${metro},${this.region?.revision ?? 0},${[...this.tiles.keys()].sort()},${[...extra.keys()].sort()}`;
     if (signature === this.last) return;
     this.last = signature;
     this.stats.rebuilds++;
@@ -203,6 +263,7 @@ export class CityPhysicalTerrain {
       if (this.legacy((x + 0.5) * cellSize, (z + 0.5) * cellSize)) retain(key, () => this.oldSurface(x, z, origin));
     }
     if (landmarks) retain('landmarks', () => this.landmarks(origin));
+    if (metro) retain('metro', () => this.metro(origin));
     for (const tile of this.tiles.values()) retain(tile.id, () => this.tileSurface(tile, origin));
     for (const [key, region] of this.active) if (!wanted.has(key)) {
       region.colliders.forEach(collider => this.physics.removeTerrain(collider));
