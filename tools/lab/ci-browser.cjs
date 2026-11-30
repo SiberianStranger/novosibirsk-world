@@ -552,31 +552,29 @@ async function checkNaturalTakeover({ probe, begin, pause, save, writeSave, impo
   const { rigidWalker, ...outside } = (await save()).snapshot;
   // Start alongside the regular Krasny Prospekt approach, where both directions use the normal signal cycle.
   await importFile(await writeSave('near-central-traffic', {
-    ...outside, x: 18.6, z: -223.2, yaw: 0, cameraYaw: 0, velocityX: 0, velocityZ: 0,
+    ...outside, x: 46, z: -222.1, yaw: 0, cameraYaw: 0, velocityX: 0, velocityZ: 0,
   }));
   const seen = new Map();
   const prompt = () => evaluate("document.querySelector('#interact-hint').textContent.includes('Забрать машину')");
   let candidate;
   try {
-    candidate = await waitFor('a normal traffic queue at the signal', async () => {
+    await waitFor('approach to a normal traffic queue at the signal', async () => {
+      if (await prompt()) return true;
       const state = await probe();
       for (const car of state.naturalTraffic)
         if (!seen.has(car.index) || Math.abs(car.speed) < Math.abs(seen.get(car.index).speed)) seen.set(car.index, car);
-      return state.naturalTraffic.filter(car => car.eligible && Math.hypot(car.x - state.x, car.z - state.z) < 28)
+      const target = state.naturalTraffic.filter(car => car.eligible && Math.hypot(car.x - state.x, car.z - state.z) < 7)
         .sort((a, b) => Math.hypot(a.x - state.x, a.z - state.z) - Math.hypot(b.x - state.x, b.z - state.z))[0];
-    }, 90_000);
-    console.log('Natural car available at a traffic stop', candidate);
-    for (let attempt = 0; attempt < 12 && !await prompt(); attempt++) {
-      const state = await probe();
-      const target = state.naturalTraffic.find(car => car.index === candidate.index);
-      if (!target) break;
+      if (!target) return;
+      if (candidate?.index !== target.index) console.log('Natural car available at a traffic stop', target);
+      candidate = target;
       const dx = target.x - state.x, dz = target.z - state.z;
-      if (Math.max(Math.abs(dx), Math.abs(dz)) < 0.2) break;
+      if (Math.max(Math.abs(dx), Math.abs(dz)) < 0.2) return;
       const horizontal = Math.abs(dx) > Math.abs(dz);
       const press = horizontal ? (dx > 0 ? ['KeyA', 'a', 65] : ['KeyD', 'd', 68]) : (dz > 0 ? ['KeyW', 'w', 87] : ['KeyS', 's', 83]);
-      const duration = Math.min(1_100, Math.max(175, Math.abs(horizontal ? dx : dz) * 650));
+      const duration = Math.min(720, Math.max(165, Math.abs(horizontal ? dx : dz) * 560));
       await key(...press, duration);
-    }
+    }, 90_000);
     await waitFor('ordinary driver-side takeover prompt', prompt, 12_000);
   } catch (error) {
     const state = await probe();
