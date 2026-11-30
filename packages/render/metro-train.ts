@@ -48,6 +48,11 @@ function doorLeaf(p:Palette,side:number,hand:number) {
 
 function coach(p:Palette,isCab:boolean) {
   const m=new MetroMesh();
+  const ads=[
+    lettering('Bakery carriage advert','ПЕКАРНЯ «КОЛОС»   •   ЛЕСНАЯ, 12','#f3da9e','#674838'),
+    lettering('Cinema carriage advert','КИНО «ЭКРАН»   •   ВЕЧЕРНИЕ СЕАНСЫ','#2c5261','#fff0b8'),
+    lettering('Repair carriage advert','МАСТЕРСКАЯ «ТАКТ»   •   ПАРКОВАЯ, 8','#e5e3d3','#93483a')
+  ];
   m.box(p.floor,0,-.10,0,L.carWidth-.08,.18,L.carLength-.16);
   m.box(p.liner,0,2.37,0,L.carWidth-.22,.105,L.carLength-.15);
   // The rounded upper shoulders, ribs and ventilators belong to the blue shell.
@@ -63,6 +68,10 @@ function coach(p:Palette,isCab:boolean) {
       const hi=i===4?half-.12:L.doorOffsets[i]-L.clearDoorWidth/2;
       const span=hi-lo;
       windowOpening(m,p,side,(lo+hi)/2,span);
+      if(i>0&&i<4){
+        const ad=new T.PlaneGeometry(1.12,.24).rotateY(-side*Math.PI/2);
+        m.add(ads[(i+(side>0?1:0))%ads.length],ad,[side*(radius-.065),2.22,(lo+hi)/2]);
+      }
       // Through the panes both the seat squabs and the opposite seats remain visible.
       const z=(lo+hi)/2,seatLen=span-.42;
       if(seatLen>.5){
@@ -74,7 +83,11 @@ function coach(p:Palette,isCab:boolean) {
     for(const door of L.doorOffsets){
       m.box(p.seal,side*radius,2.30,door,.12,.18,L.clearDoorWidth+.08);
       m.box(p.metal,side*radius,.014,door,.27,.032,L.clearDoorWidth);
-      for(const edge of [-1,1])m.box(p.metal,side*.80,1.20,door+edge*.81,.044,2.33,.044);
+      for(const edge of [-1,1]){
+        const z=door+edge*.81;
+        const curve=new T.CatmullRomCurve3([[side*.92,.18,z],[side*.92,.76,z],[side*.81,1.02,z],[side*.78,1.28,z],[side*.78,1.95,z],[side*.72,2.16,z]].map(v=>new T.Vector3(...v)));
+        m.add(p.metal,new T.TubeGeometry(curve,16,.022,8,false),[0,0,0]);
+      }
     }
     m.box(p.metal,side*.72,2.16,0,.044,.048,L.carLength-1.05);
     for(let i=-4;i<=4;i++)m.box(p.light,side*.48,2.294,i*2.0,.18,.060,1.55);

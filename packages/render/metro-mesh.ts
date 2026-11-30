@@ -13,7 +13,7 @@ export function stone(name:string, rgb:V3, size:number, darkSeams=false) {
     const a=Math.sin(2*Math.PI*(3*x/n+y/n)+1.7*Math.sin(2*Math.PI*y/n));
     const vein=Math.pow(Math.max(0,1-Math.abs(a)),6);
     const joint=darkSeams && (x===0||y===0) ? -23 : 0;
-    const grain=(seed/4294967296-.5)*14+8*Math.sin(2*Math.PI*(x/n+2*y/n))-21*vein+joint;
+    const grain=(seed/4294967296-.5)*18+(darkSeams ? joint*.45 : 8*Math.sin(2*Math.PI*(x/n+2*y/n))-21*vein);
     const i=(y*n+x)*4;
     for(let k=0;k<3;k++)texels[i+k]=Math.max(0,Math.min(255,rgb[k]+grain));
     texels[i+3]=255;

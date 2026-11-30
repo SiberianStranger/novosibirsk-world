@@ -65,18 +65,27 @@ function bronzeRelief(m:MetroMesh,z:number,side:number){
 
 export function createMetroStation(index:0|1,label:string,portals:readonly MetroPortal[]=[]){
   const m=new MetroMesh(), lenin=index===0;
-  const floor=stone('Polished granite platform',lenin?[137,99,88]:[152,124,111],1.1,true);
-  if(lenin&&typeof document!=='undefined'){
-    const fallback=floor.map;floor.userData.metres=3.2;
-    new T.TextureLoader().load(import.meta.env.BASE_URL+'scenery/metro-platform-stone.webp',map=>{
-      map.wrapS=map.wrapT=T.RepeatWrapping;map.repeat.set(1,2);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
-      floor.map=map;floor.emissiveMap=map;floor.needsUpdate=true;fallback?.dispose();
-    });
-  }
-  const lower=stone('Track wall stone',lenin?[69,63,63]:[104,65,63],1.45,true);
-  const marble=stone('Light entrance marble',[173,166,149],1.2,true);
+  const clock=lettering('Departure clock','00:00:00','#151718','#ff432e',512);
+  let lastSecond=-1;
+  const updateClock=(seconds:number)=>{
+    const tick=Math.floor(seconds);
+    if(tick===lastSecond||!clock.map)return;
+    lastSecond=tick;
+    const canvas=clock.map.image as HTMLCanvasElement,ctx=canvas.getContext('2d');
+    if(!ctx)return;
+    const time=[Math.floor(tick/3600)%24,Math.floor(tick/60)%60,tick%60].map(n=>String(n).padStart(2,'0')).join(':');
+    ctx.fillStyle='#151718';ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='#ff432e';ctx.font='bold 86px monospace';ctx.fillText(time,canvas.width/2,canvas.height/2);
+    clock.map.needsUpdate=true;
+  };
+  const floor=stone('Polished granite platform',lenin?[139,117,109]:[152,124,111],.56,true);
+  const lower=stone('Track wall stone',lenin?[98,97,95]:[104,65,63],.72,true);
+  const marble=stone('Light entrance stone',[186,185,178],.64,true);
+  const trim=stone('Grey platform nosing',[126,126,121],.48,true);
+  const upper=stone('Ivory ceramic track wall',[202,202,195],.60,true);
+  upper.map!.repeat.y=2;
   const column=stone('Banded beige column marble',[178,151,117],1.35);
-  const shell=finish(lenin?0xe5dec8:0xe3e1d8,.36), shadow=finish(0x3d3a39,.1),
+  const shell=finish(lenin?0xdadbd7:0xe3e1d8,.36), shadow=finish(0x3d3a39,.1),
     charcoal=finish(0x292d30,.14), metal=finish(0x909492,.16,.47,.31),
     glowing=finish(0xfff2cc,.93,.55), gold=finish(0xd2b14f,.35), timber=finish(0x704737,.25);
   const letters=finish(lenin?0x5c3f33:0xc9bdab,.20,.46,.40);
@@ -103,13 +112,18 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
     }
   }
   for(const dir of [-1,1]){
-    m.box(marble,dir*4.75,.008,middle,.48,.018,end-start);
-    m.box(gold,dir*4.59,.023,middle,.075,.015,end-start);
+    m.box(trim,dir*4.75,.008,middle,.48,.018,end-start);
+    for(let z=start+.75;z<end-.5;z+=1.4){
+      const x=dir*4.59;
+      m.box(gold,x,.024,z,.14,.014,.37);
+      m.quad(gold,[x-.13,.032,z+.15],[x+.13,.032,z+.15],[x+.012,.032,z+.31],[x-.012,.032,z+.31]);
+    }
     m.box(lower,dir*4.92,-.52,middle,.17,.88,end-start);
     m.box(charcoal,dir*L.trackX,-1.38,middle,3.16,.18,end-start+6);
     for(const off of [-.76,.76]) m.box(metal,dir*L.trackX+off,-L.railHeadBelowPlatform,middle,.07,.12,end-start+6);
     m.box(lower,dir*8.39,.57,middle,.22,3.85,end-start);
     m.box(charcoal,dir*8.22,-.60,middle,.12,1.15,end-start);
+    if(lenin)m.box(upper,dir*8.32,2.31,middle,.16,1.60,end-start);
     if(!lenin){
       m.box(marble,dir*8.22,2.49,middle,.11,.32,end-start);
       m.box(lower,dir*8.31,3.43,middle,.19,1.65,end-start);
@@ -128,24 +142,23 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
     const flatLength=(end-start-L.leninVaultLength)/2,vaultStart=start+flatLength,vaultEnd=end-flatLength,flatY=6.34;
     for(let i=0;i<36;i++){
       const a=-8.35*Math.cos(i*Math.PI/36),b=-8.35*Math.cos((i+1)*Math.PI/36);
-      m.quad(shell,[a,archY(a),vaultStart],[b,archY(b),vaultStart],[b,archY(b),vaultEnd],[a,archY(a),vaultEnd]);
+      const panel=(mat:T.Material,z0:number,z1:number,rise:number)=>
+        m.quad(mat,[a,archY(a)+rise,z0],[b,archY(b)+rise,z0],[b,archY(b)+rise,z1],[a,archY(a)+rise,z1]);
+      let last=vaultStart;
+      for(let z=vaultStart+1;z<vaultEnd-1;z+=3.85){
+        panel(shell,last,z-.25,0);
+        for(const lip of [z-.25,z+.25])m.quad(shell,[a,archY(a),lip],[b,archY(b),lip],[b,archY(b)+.22,lip],[a,archY(a)+.22,lip]);
+        panel(shadow,z-.25,z+.25,.22);
+        if(Math.abs((a+b)/2)<6.4)panel(glowing,z-.085,z+.085,.19);
+        last=z+.25;
+      }
+      panel(shell,last,vaultEnd,0);
       for(const z of [vaultStart,vaultEnd])m.quad(shell,[a,flatY,z],[b,flatY,z],[b,archY(b),z],[a,archY(a),z]);
     }
     for(const z of [start+flatLength/2,end-flatLength/2]){
       m.box(shell,0,flatY+.09,z,16.8,.18,flatLength);
       for(const side of [-1,1])m.box(shell,side*8.34,(flatY+2.37)/2,z,.16,flatY-2.37,flatLength);
       for(let i=-5;i<=5;i++)m.box(shell,i*1.48,flatY-.14,z,.25,.28,flatLength);
-    }
-    // Each transverse light has folded facets and three closely spaced luminous ribbons.
-    for(let z=vaultStart+1;z<vaultEnd-1;z+=3.85){
-      m.strip(metal,[0,archY(0),z],[0,archY(0)-.45,z],.048,.07);
-      const span=4.65;
-      for(let i=0;i<14;i++){
-        const a=-span+span*2*i/14,b=-span+span*2*(i+1)/14;
-        const ay=archY(a)-.54+(i%2)*.15,by=archY(b)-.54+((i+1)%2)*.15;
-        m.strip(metal,[a,ay+.045,z],[b,by+.045,z],.08,.50);
-        for(const dz of [-.16,0,.16])m.strip(glowing,[a,ay,z+dz],[b,by,z+dz],.045,.105);
-      }
     }
   }else{
     m.box(shell,0,L.krasnyCeiling+.1,middle,17,.2,end-start);
@@ -168,11 +181,40 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
   }
   // The mural/relief is above the passenger passage, never across the opening.
   for(const [side,z] of [[-1,start],[1,end]]){
+    const depth=48, tunnelZ=z+side*depth/2;
+    for(const track of [-1,1]){
+      const x=track*L.trackX;
+      m.box(shadow,x,3.50,tunnelZ,3.62,.22,depth);
+      m.box(charcoal,x,-1.42,tunnelZ,3.62,.14,depth);
+      for(const wall of [-1,1])m.box(shadow,x+wall*1.76,1.00,tunnelZ,.14,4.9,depth);
+      for(const off of [-.76,.76])m.box(metal,x+off,-L.railHeadBelowPlatform,tunnelZ+side*1.5,.07,.12,depth-3);
+      for(let i=1;i<depth;i+=.84)m.box(charcoal,x,-1.26,z+side*i,2.1,.13,.22);
+      m.box(charcoal,x,1,z+side*depth,3.62,4.9,.15);
+      m.box(lower,x,4.94,z,3.57,2.68,.45);
+      if(track===side){
+        m.box(charcoal,x,4.04,z-side*.26,1.82,.48,.12);
+        m.add(clock,new T.PlaneGeometry(1.70,.38).rotateY(side===1?Math.PI:0),[x,4.04,z-side*.33]);
+        const mirror=finish(0x9eabb0,.25,.18,.56);
+        m.box(metal,track*4.88,1.18,z-side*.65,.065,2.36,.065);
+        m.add(mirror,new T.CylinderGeometry(.31,.31,.06,24).rotateX(Math.PI/2),[track*4.88,2.28,z-side*.65],track*.40);
+      }
+    }
     const opening=2.3, lintel=lenin?3.05:3.35;
     for(const d of [-1,1])m.box(lower,d*(opening+5)/2,1.55,z,5-opening,3.10,.36);
     m.box(marble,0,lintel+.24,z,10,.48,.4);
     if(lenin){
       const art=endArt(side===1);
+      if(side<0&&typeof document!=='undefined'){
+        const fallback=art.map;
+        new T.TextureLoader().load(import.meta.env.BASE_URL+'scenery/metro-torch-frieze.webp',map=>{
+          map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
+          art.map=art.emissiveMap=map;art.needsUpdate=true;fallback?.dispose();
+        });
+        for(const edge of [-1,1])for(let i=0;i<3;i++){
+          const prism=new T.OctahedronGeometry(1).scale(.16,.68+i*.20,.20);
+          m.add(marble,prism,[edge*(4.14+i*.29),lintel+1.38+i*.24,z-side*.26]);
+        }
+      }
       m.add(art,new T.PlaneGeometry(9.96,2.73).rotateY(side===1?Math.PI:0),[0,lintel+1.84,z-side*.23]);
       for(let i=-3;i<=3;i++)m.box(shell,i*1.48,6.15,z,1.37,.30,2.3);
     }else{
@@ -187,7 +229,7 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
   addMetroPassages(m,portals,floorY,marble,shell,metal,glowing,lenin?{dark:charcoal,indicator:finish(0x5199c3,.6)}:undefined);
   stationPylons(m,metroBenchPositions[index],directionBoard(!lenin),lower,timber,metal,charcoal);
   const group=m.finish(index===0?'Ploshchad Lenina — vaulted hall':'Krasny Prospekt — column hall');
-  group.position.y=floorY;
+  group.position.y=floorY;group.userData.updateClock=updateClock;
   group.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=false;o.receiveShadow=false;}});
   return group;
 }

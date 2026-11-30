@@ -12,10 +12,10 @@ export function createMetroInterior(network:PassengerNetwork) {
   let consist:ReturnType<typeof createMetroTrain>|null=null,tunnel:T.Group|null=null;
   const railFloor=stationFloor(L.hallStart+.5);
 
-  function showHall(index:0|1,offset:number) {
+  function showHall(index:0|1,offset:number,seconds=0) {
     let hall=halls.get(index);
     if(!hall){const stop=network.metro.stops[index];hall=createMetroStation(index,stop.label,stop.portals);halls.set(index,hall);root.add(hall);}
-    hall.visible=true;hall.position.z=offset;
+    hall.visible=true;hall.position.z=offset;hall.userData.updateClock(seconds);
   }
   function passingTunnel(){
     if(tunnel)return tunnel;
@@ -38,7 +38,7 @@ export function createMetroInterior(network:PassengerNetwork) {
     const train=consist.group;train.position.set(0,railFloor,0);train.visible=true;
     consist.doors(p.doorsOpen?1:0);
     if(p.scene==='station'){
-      showHall(p.state.station,0);
+      showHall(p.state.station,0,p.state.clock);
       const phase=p.state.clock%network.metro.headway,dwell=network.metro.dwell;
       if(phase<dwell){train.position.z=0;consist.doors(1);}
       else if(phase<dwell+9)train.position.z=-1.6*(phase-dwell)**2;
@@ -48,8 +48,8 @@ export function createMetroInterior(network:PassengerNetwork) {
       const origin=p.state.metroOrigin??0,destination=origin===0?1:0;
       const length=p.metroJourney?.lengthMeters??1285;
       const distance=p.progress*length,left=length-distance;
-      if(distance<120)showHall(origin,distance);
-      else if(left<120)showHall(destination,-left);
+      if(distance<120)showHall(origin,distance,p.state.clock);
+      else if(left<120)showHall(destination,-left,p.state.clock);
       // The public platform remains visible through the actual windows at dwell.
       // While passing into a tunnel, only add the wall beyond the end of the hall.
       const tube=passingTunnel();

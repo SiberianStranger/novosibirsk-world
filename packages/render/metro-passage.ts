@@ -19,6 +19,12 @@ export function addMetroPassages(m:MetroMesh,portals:readonly MetroPortal[],base
     if(Math.abs(path[i][2]-path[i-1][2])>.01)for(let j=1;j<n;j++)
       (along?xs:zs).add(along?x+(xx-x)*j/n:z+(zz-z)*j/n);
   }
+  for(const path of paths)for(let i=1;i<path.length-1;i++){
+    const [x,z]=path[i],prev=path[i-1],next=path[i+1];
+    if(Math.abs((x-prev[0])*(next[1]-z)-(z-prev[1])*(next[0]-x))<.01)continue;
+    rects.push({x0:x-hw,x1:x+hw,z0:z-hw,z1:z+hw});
+    xs.add(x-hw);xs.add(x+hw);zs.add(z-hw);zs.add(z+hw);
+  }
   zs.add(L.hallStart);zs.add(L.hallEnd);
   const X=[...xs].sort((a,b)=>a-b),Z=[...zs].sort((a,b)=>a-b);
   const level=(x:number,z:number)=>stationFloor(z,x,portals)-base;
@@ -34,7 +40,15 @@ export function addMetroPassages(m:MetroMesh,portals:readonly MetroPortal[],base
     m.box(stone,x,y-.12,z,w,.24,d);
     m.box(ceiling,x,y+3.61,z,w,.13,d);
     for(const [di,dj] of [[-1,0],[1,0],[0,-1],[0,1]]) {
-      if(cells.has((i+di)+','+(j+dj)))continue;
+      const adjacent=cells.get((i+di)+','+(j+dj));
+      if(adjacent!==undefined){
+        if(adjacent>y+.001){
+          const rise=adjacent-y;
+          m.box(ceiling,x+di*w/2,y+3.61+rise/2,z+dj*d/2,di?.05:w,rise+.13,dj?.05:d);
+          m.box(stone,x+di*w/2,y+rise/2-.08,z+dj*d/2,di?.05:w,rise+.14,dj?.05:d);
+        }
+        continue;
+      }
       if((dj===1&&Math.abs(z1-L.hallStart)<.03)||(dj===-1&&Math.abs(z0-L.hallEnd)<.03))continue;
       const xx=x+di*w/2,zz=z+dj*d/2;
       m.box(stone,xx,y+1.69,zz,di?.12:w,3.68,dj?.12:d);
