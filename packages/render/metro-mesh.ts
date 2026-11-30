@@ -47,10 +47,10 @@ export class MetroMesh {
     g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize()));
     this.add(m,g,from.lerp(to,.5).toArray() as V3);
   }
-  quad(m:T.Material,a:V3,b:V3,c:V3,d:V3){
+  quad(m:T.Material,a:V3,b:V3,c:V3,d:V3,uv=[0,0,1,0,1,1,0,1]){
     const g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute([...a,...b,...c,...d],3));
-    g.setAttribute('uv',new T.Float32BufferAttribute([0,0,1,0,1,1,0,1],2));
+    g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
     g.setIndex([0,1,2,0,2,3]);g.computeVertexNormals();this.add(m,g,[0,0,0]);
   }
   finish(name:string){return this.batch.finish(name);}

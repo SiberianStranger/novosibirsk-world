@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { metroBenchPositions, metroLayout as L } from '../world/metro-layout';
+import { metroBenchPositions, metroLayout as L, metroDepartureEnd } from '../world/metro-layout';
 import { stationFloor, type MetroPortal } from '../simulation/passenger';
 import { addMetroPassages } from './metro-passage';
 import { directionBoard, raisedStationName, stationPylons } from './metro-signs';
@@ -234,9 +234,9 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
       }
       m.box(charcoal,x,1,z+side*depth,3.62,4.9,.15);
       m.box(lower,x,4.94,z,3.57,2.68,.45);
-      if(track===side){
-        m.box(charcoal,x,4.04,z-side*.26,1.82,.48,.12);
-        m.add(clock,new T.PlaneGeometry(1.70,.38).rotateY(side===1?Math.PI:0),[x,4.04,z-side*.33]);
+      if(metroDepartureEnd(track)===side){
+        m.box(charcoal,x,3.84,z-side*.90,1.82,.48,.12);
+        m.add(clock,new T.PlaneGeometry(1.70,.38).rotateY(side===1?Math.PI:0),[x,3.84,z-side*.97]);
         const edge=track*4.85;
         for(const dz of [.45,1.65,2.85])m.box(metal,edge,.50,z-side*dz,.045,.98,.045);
         for(const height of [.42,.98])m.box(metal,edge,height,z-side*1.65,.046,.046,2.45);
@@ -256,12 +256,23 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
           map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
           art.map=art.emissiveMap=map;art.needsUpdate=true;fallback?.dispose();
         });
-        for(const edge of [-1,1])for(let i=0;i<3;i++){
-          const prism=new T.OctahedronGeometry(1).scale(.16,.68+i*.20,.20);
-          m.add(marble,prism,[edge*(4.14+i*.29),lintel+1.38+i*.24,z-side*.26]);
-        }
       }
-      m.add(art,new T.PlaneGeometry(9.96,2.73).rotateY(side===1?Math.PI:0),[0,lintel+1.84,z-side*.23]);
+      if(side<0){
+        const bottom=lintel+.48,top=6.34,front=z+.28;
+        m.add(art,new T.PlaneGeometry(3.82,top-bottom),[0,(top+bottom)/2,front]);
+        // Cut the folded side panels from the unfigured granite and pale
+        // limestone areas in the same inlay atlas as the central medallion.
+        const granite=[.006,.02,.10,.02,.10,.70,.006,.70];
+        const limestone=[.70,.70,.76,.70,.73,.87,.68,.87];
+        for(const edge of [-1,1])for(let i=0;i<3;i++){
+          const a=edge*(1.91+i*2.12),b=a+edge*.56,c=a+edge*2.12;
+          m.quad(art,[a,bottom,front],[b,bottom+.03,front+.49],[b,top,front+.49],[a,top,front],granite);
+          m.quad(art,[b,bottom+.03,front+.49],[c,bottom+.37,front],[c,top,front],[b,top,front+.49],limestone);
+          m.quad(art,[a,bottom-.03,front-.03],[c,bottom-.03,front-.03],[c,bottom+.37,front],[b,bottom+.03,front+.49],granite);
+        }
+      }else m.add(art,new T.PlaneGeometry(9.96,2.73).rotateY(Math.PI),[0,lintel+1.84,z-.23]);
+      for(const x of [-5.18,-3.70,3.70,5.18])for(const dz of [1.35,3.65,5.95])
+        m.box(glowing,x,6.32,z-side*dz,.20,.055,1.26);
       for(let i=-3;i<=3;i++)m.box(shell,i*1.48,6.15,z,1.37,.30,2.3);
     }else{
       m.box(lower,0,4.36,z,9.92,1.60,.39);

@@ -29,3 +29,7 @@ export const metroLayout = {
 } as const;
 
 export const metroBenchPositions = [[43, 69, 94], [43, 94]] as const;
+
+/** Looking toward either end from the island, approaching trains are on the
+ * left and departing trains on the right. Positive x runs toward decreasing z. */
+export const metroDepartureEnd = (trackSide:number) => trackSide>0 ? -1 : 1;
