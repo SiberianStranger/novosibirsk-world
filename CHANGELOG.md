@@ -2,7 +2,7 @@
 
 ## 0.5.2 — Street movement and transit
 
-[Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/). Windows archives and checksums are listed in the [release ledger](knowledge/releases.md).
+Published December 1, 2026 (Moscow time). [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.2) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46526001951) · [Windows packaging](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46529246204).
 
 ### Added
 

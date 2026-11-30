@@ -14,7 +14,7 @@ Version 0.5.2 improves pedestrian and vehicle stability, lets the player take ov
 
 ## Acceptance for 0.5.2
 
-Use ordinary controls to approach and take over a stopped traffic car, squat and stand on a moving bonnet, and complete the two-direction metro journey. Verify fixed street lettering and district labels, native driving across regional terrain seams, and compatibility with prior portable saves. Validate the same tested browser files in the Windows portable archive. [Changes](CHANGELOG.md#052--street-movement-and-transit)
+Use ordinary controls to approach and take over a stopped traffic car, squat and stand on a moving bonnet, and complete the two-direction metro journey. Verify fixed street lettering and district labels, native driving across regional terrain seams, and compatibility with prior portable saves. The release passed 149 unit tests, three full GIS drives and eleven Chromium scenarios. Both public editions contain the same tested browser files. [Changes](CHANGELOG.md#052--street-movement-and-transit) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46526001951) · [Windows packaging](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46529246204).
 
 ## Acceptance for 0.5.1
 

@@ -1,5 +1,11 @@
 # Release handoff
 
+## Published 0.5.2
+
+Source tag `v0.5.2` resolves to `607e3f50f1dedec14593c402bd08040b11fa71e0`. The exact source passed 149 unit tests, three complete GIS driving routes, and eleven Chromium scenarios. A second attempt passed the live-traffic takeover scenario after the first reached the red-light queue late under software rendering. Normal play confirmed street recovery, a moving bonnet squat, a takeover from the driver’s side, uninterrupted bus travel, and a full metro journey with a left arrival and right departure visible to a stationary platform passenger. [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46526001951) · [Changelog](../../CHANGELOG.md#052--street-movement-and-transit).
+
+Pages deployed `74fc34bd2b1cf117ed5a6eb6a13f97e1b48b64a5`. Anonymous HTTPS matched all 4,231 files and 169,321,414 bytes from the hosted game artifact. The versioned entry script has SHA-256 `489a7e87dfc27bf3f5007ce9aa9853d00a7e9d0b270a50775fb692d591d87cf1`. Windows includes those same browser files and starts offline with the packaged WebView2 runtime. Anonymous HTTPS verified the 643,386,440-byte ZIP with SHA-256 `01829f9cbcf7ccf3c7d34a2c1247e9c5ee689332ec0ef517235b639d7ea2f90c`. The native-dialog check exported a save and imported an English save on a real Tatarsk street before confirming position and heading by exporting again. [Public game](https://siberianstranger.github.io/novosibirsk-world/play/) · [Public Pages hashes](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46529964109) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.2) · [Independent Windows checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46529976761).
+
 ## Published 0.5.1
 
 Source tag `v0.5.1` resolves to `44b05eee1737f66201dbaeede86f792ce97ee494`. Rapier 0.21.0 runs the regular city. Nearby cars, buses and the player's capsule share a 120 Hz world. Vehicle checkpoints preserve native pose and linear and angular velocity. The shipped geography, metro stations and transparent train-window assets come from 0.5.0. [Game verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46486306143) · [Physics measurements](../../docs/research/city-rigid-physics.md).
