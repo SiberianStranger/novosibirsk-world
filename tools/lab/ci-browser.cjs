@@ -10,7 +10,7 @@ const { browserAudio, installAudioProbe } = require('./browser-audio.cjs');
 const basename = '/novosibirsk-world/play/';
 const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
-assert.ok(['walking', 'p2', 'p3', 'metro', 'survey', 'loading'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['walking', 'p2', 'p3', 'metro', 'survey', 'loading', 'region'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -336,19 +336,27 @@ async function main() {
       const probe = () => evaluate('window.nskProbe()');
       const session = {
         probe, begin, key, holdKey, pause, save, writeSave, importFile, evaluate, mouse,
-        async capture(name) {
-          const frame = await send('Page.captureScreenshot', { format: 'png' }, 60000);
+        async capture(name, selector) {
+          const clip = selector && await evaluate(`(() => {
+            const { x, y, width, height } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+            return { x, y, width, height, scale: 2 };
+          })()`);
+          const frame = await send('Page.captureScreenshot', { format: 'png', ...(clip && { clip }) }, 60000);
           assert.ok(frame.data.length > 5000, `Empty frame ${name}`);
+          const bytes = Buffer.from(frame.data, 'base64');
           if (process.env.NSK_BROWSER_CAPTURES) {
             const directory = path.resolve(process.env.NSK_BROWSER_CAPTURES);
             await fs.mkdir(directory, { recursive: true });
-            await fs.writeFile(path.join(directory, `${name}.png`), frame.data, 'base64');
+            await fs.writeFile(path.join(directory, `${name}.png`), bytes);
           }
+          return { bytes: bytes.length, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20),
+            sha256: require('node:crypto').createHash('sha256').update(bytes).digest('hex') };
         },
         reset: () => cleanStart(target),
       };
       if (scenario === 'p2') await checkDriving(session);
       else if (scenario === 'p3') await checkPassenger(session);
+      else if (scenario === 'region') await checkRegion(session);
       else await checkMetro(session);
       for (const required of scenario === 'p2'
         ? ['world/p2/manifest.json', 'world/p2/driving-surface.json', 'world/p2/cells/c0_-1.json',
@@ -554,6 +562,55 @@ async function checkControls({ evaluate, key, holdKey, mouse, menu, initial: spa
 const readAsset = async (name) => JSON.parse(await fs.readFile(path.join(root, name), 'utf8'));
 const separation = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
+async function checkRegion({ probe, begin, holdKey, pause, save, writeSave, importFile, evaluate, capture }) {
+  const manifest = await readAsset('world/region/manifest.json');
+  const traces = JSON.parse(await fs.readFile('tests/fixtures/regional-routes.json', 'utf8'));
+  const opening = await probe();
+  assert.equal(opening.regional.fetchedBytes, 0, 'fresh title should only need the region index');
+  await begin();
+  await pause();
+  const template = (await save()).snapshot;
+  const frames = new Set();
+  for (const id of ['tolmachevo', 'akademgorodok', 'bypass-ob']) {
+    const anchor = manifest.anchors.find(a => a.id === id);
+    const trace = traces[id]?.points;
+    const [x,z] = trace ? trace.at(-1) : anchor.position;
+    const previous = trace?.at(-2);
+    const yaw = previous ? Math.atan2(previous[0]-x, previous[1]-z) : 0;
+    const pose = { ...template, x, z, yaw, cameraYaw: yaw, velocityX: 0, velocityZ: 0 };
+    await importFile(await writeSave(id, pose));
+    const state = await waitFor('visible regional terrain at ' + id, async () => {
+      const p = await probe();
+      return p.drawnRegionalTiles.includes(anchor.tileId) && separation(p, pose) < 1 && p;
+    }, 60000);
+    assert.ok(state.regional.resident.length <= 4 && state.regional.peakInFlight <= 2 && state.regional.failures === 0);
+    assert.ok(Math.abs(state.walkingGround) > 1);
+    const image = await capture('region-' + id);
+    frames.add(image.sha256);
+    const rendering = await evaluate(`new Promise(resolve => {
+      const intervals = [];
+      let previous;
+      function sample(time) {
+        if (previous !== undefined) intervals.push(time - previous);
+        previous = time;
+        if (intervals.length < 12) { requestAnimationFrame(sample); return; }
+        const sorted = intervals.slice().sort((a, b) => a - b);
+        resolve({ frames: intervals.length, p50Ms: sorted[Math.floor((sorted.length - 1) * 0.5)],
+          p95Ms: sorted[Math.ceil(sorted.length * 0.95) - 1], jsHeapBytes: performance.memory?.usedJSHeapSize ?? null });
+      }
+      requestAnimationFrame(sample);
+    })`, 60000);
+    const travelled = await holdKey('KeyW', 'w', 87, () => waitFor('walking outside the original city at ' + id,
+      async () => { const metres = separation(await probe(), pose); return metres > 1.2 && metres; }, 60000));
+    assert.ok(await evaluate("document.getElementById('minimap').getContext('2d').getImageData(0,0,128,128).data.some((v,i)=>i%4===0 && v>70)"));
+    console.log('REGIONAL_RENDER ' + JSON.stringify({ id, x, z, groundM: state.walkingGround, travelled,
+      drawn: state.drawnRegionalTiles, streaming: state.regional, rendering, image }));
+    await pause();
+  }
+  assert.equal(frames.size, 3, 'the rendered locations must produce distinct images');
+  console.log('Verified normal regional save import, rendered terrain, walking and local map at three distant locations.');
+}
+
 async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, mouse, capture }) {
   const audio = browserAudio(evaluate, waitFor);
   const manifest = await readAsset('world/p2/manifest.json');
@@ -742,6 +799,22 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   await pause();
 
   const road = await readAsset('world/p2/driving.json');
+  await evaluate(`(() => {
+    const pen = document.querySelector('#minimap').getContext('2d');
+    const fillText = pen.fillText.bind(pen);
+    window.ciMinimapNames = [];
+    pen.fillText = (value, ...args) => {
+      if (value !== 'N ↑' && !window.ciMinimapNames.includes(value)) window.ciMinimapNames.push(value);
+      fillText(value, ...args);
+    };
+  })()`);
+  const avenue = { x: -13, z: -263, yaw: 0, cameraYaw: 0 };
+  await importFile(await writeSave('krasny-minimap-labels', {
+    ...opening, ...avenue, velocityX: 0, velocityZ: 0,
+  }));
+  await waitFor('road title painted in the minimap', () => evaluate("window.ciMinimapNames.some(name => /^Красный (проспект|пр-т)$/.test(name))"));
+  await capture('krasny-minimap-road-labels', '#map-button');
+  await pause();
   const [[ax, az], [bx, bz]] = road.edges.find(({ id }) => id === '173152688/1/1').rightLanePoints;
   const z = -249, x = ax + (bx - ax) * (z - az) / (bz - az);
   const yaw = Math.atan2(bx - ax, bz - az), speed = 100 / 3.6;

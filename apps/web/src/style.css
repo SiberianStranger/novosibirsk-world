@@ -372,8 +372,8 @@ footer a {
 }
 #minimap {
   display: block;
-  width: 166px;
-  height: 108px;
+  width: 184px;
+  height: 124px;
 }
 #map-caption {
   display: block;
@@ -561,8 +561,8 @@ footer a {
     left: auto;
   }
   #minimap {
-    width: 108px;
-    height: 73px;
+    width: 140px;
+    height: 94px;
   }
   .target {
     bottom: 119px;

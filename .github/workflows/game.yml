@@ -35,6 +35,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: python3 -B -X utf8 tools/geo/p2_verify.py
+      - run: python3 -B -X utf8 tools/geo/regional_verify_delivery.py apps/web/public/world/region
       - run: npm test
 
   web:
@@ -96,7 +97,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [walking, p2, p3, metro, survey, loading]
+        scenario: [walking, p2, p3, metro, survey, loading, region]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -113,6 +114,24 @@ jobs:
       - name: Verify the built web artifact
         run: GITHUB_SHA="$(git rev-parse HEAD)" node tools/lab/ci-web-files.cjs verify "$RUNNER_TEMP/tested-web/play" "$RUNNER_TEMP/tested-web/web-manifest.json"
       - run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" ${{ matrix.scenario }}
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures
+      - name: Save the minimap screenshot
+        if: matrix.scenario == 'p2' && !cancelled()
+        uses: actions/upload-artifact@v6
+        with:
+          name: minimap-road-labels-${{ github.sha }}
+          path: ${{ runner.temp }}/browser-captures/krasny-minimap-road-labels.png
+          if-no-files-found: ignore
+          retention-days: 1
+      - name: Save regional terrain captures
+        if: matrix.scenario == 'region' && !cancelled()
+        uses: actions/upload-artifact@v6
+        with:
+          name: regional-terrain-${{ github.sha }}
+          path: ${{ runner.temp }}/browser-captures/region-*.png
+          if-no-files-found: ignore
+          retention-days: 1
 
   windows:
     name: Windows portable
@@ -160,7 +179,7 @@ jobs:
             $jobs = (gh api "$api/jobs" | ConvertFrom-Json).jobs
             $required = @('Web build', 'Map and unit tests', 'Drive both complete GIS circuits',
                 'Browser scenario (walking)', 'Browser scenario (p2)', 'Browser scenario (p3)',
-                'Browser scenario (metro)', 'Browser scenario (survey)', 'Browser scenario (loading)')
+                'Browser scenario (metro)', 'Browser scenario (survey)', 'Browser scenario (loading)', 'Browser scenario (region)')
             foreach ($name in $required) {
               if (-not ($jobs | Where-Object { $_.name -ceq $name -and $_.conclusion -ceq 'success' })) {
                 throw "Required job did not pass in the selected run: $name"

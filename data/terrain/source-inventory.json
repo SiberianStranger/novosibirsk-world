@@ -1,0 +1,519 @@
+{
+  "schema": 1,
+  "rawLocation": "local/terrain/raw",
+  "sources": {
+    "glo30/N54E082": {
+      "bytes": 26230436,
+      "etag": "\"a888c568aa6cd31042086b57f5142115\"",
+      "last_modified": "Mon, 09 May 2022 14:32:41 GMT",
+      "sha256": "4633082324bbf940b48b98af6e6f7a068aa72d92c30a608e3405930a466d3996",
+      "file": "glo30/Copernicus_DSM_COG_10_N54_00_E082_00_DEM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N54_00_E082_00_DEM/Copernicus_DSM_COG_10_N54_00_E082_00_DEM.tif",
+      "acquired_utc": "2026-11-29T22:35:47+00:00"
+    },
+    "fabdem/N54E082": {
+      "bytes": 24689724,
+      "etag": "\"7a69530924f31b6dd7cefd7c37c503c5a24c6d1a24fb34cb60fb7da5538b6a27\"",
+      "last_modified": null,
+      "sha256": "b2ef2132a8384b620fcd8ba86e21843e799a7355ea87684f88a697ce6b68baea",
+      "file": "fabdem/N54E082_FABDEM_V1-2.tif",
+      "url": "https://huggingface.co/buckets/links-ads/fabdem/resolve/tiles/N50E080-N60E090_FABDEM_V1-2/N54E082_FABDEM_V1-2.tif",
+      "acquired_utc": "2026-11-29T22:36:00+00:00"
+    },
+    "glo30/N54E083": {
+      "bytes": 29757866,
+      "etag": "\"2f49806c1fac129beecf3f32beb9a292\"",
+      "last_modified": "Mon, 09 May 2022 14:32:41 GMT",
+      "sha256": "631a025e314daab86fe9c598f0a16641afa41ba07ee571d7baf21ee34091bb60",
+      "file": "glo30/Copernicus_DSM_COG_10_N54_00_E083_00_DEM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N54_00_E083_00_DEM/Copernicus_DSM_COG_10_N54_00_E083_00_DEM.tif",
+      "acquired_utc": "2026-11-29T22:36:21+00:00"
+    },
+    "fabdem/N54E083": {
+      "bytes": 31876212,
+      "etag": "\"227f8914f80079ebcddc3db1cdafa61d90cab20accc8777185bb1a4ef99b6af3\"",
+      "last_modified": null,
+      "sha256": "906e8c3afde9055f30566c52cfa75df63646da6482564a93a4a6f76cf1d522cf",
+      "file": "fabdem/N54E083_FABDEM_V1-2.tif",
+      "url": "https://huggingface.co/buckets/links-ads/fabdem/resolve/tiles/N50E080-N60E090_FABDEM_V1-2/N54E083_FABDEM_V1-2.tif",
+      "acquired_utc": "2026-11-29T22:36:38+00:00"
+    },
+    "glo30/N55E082": {
+      "bytes": 30138244,
+      "etag": "\"169be1ad96f0bd794bc921d17661de44\"",
+      "last_modified": "Mon, 09 May 2022 14:33:30 GMT",
+      "sha256": "bcbab630f33fc9c5a5b82d369e144bce8227a3ab5e4fc3a5faa59a9d0633c7cc",
+      "file": "glo30/Copernicus_DSM_COG_10_N55_00_E082_00_DEM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N55_00_E082_00_DEM/Copernicus_DSM_COG_10_N55_00_E082_00_DEM.tif",
+      "acquired_utc": "2026-11-29T22:37:06+00:00"
+    },
+    "fabdem/N55E082": {
+      "bytes": 24664381,
+      "etag": "\"f2764005b98377031da1952ec0625a4bd346784f1b3d78adf5c24020f4edd649\"",
+      "last_modified": null,
+      "sha256": "76683ccf992005ab9a3820570ccb0026d73005dc0e8a626013d49194a0662ec0",
+      "file": "fabdem/N55E082_FABDEM_V1-2.tif",
+      "url": "https://huggingface.co/buckets/links-ads/fabdem/resolve/tiles/N50E080-N60E090_FABDEM_V1-2/N55E082_FABDEM_V1-2.tif",
+      "acquired_utc": "2026-11-29T22:37:21+00:00"
+    },
+    "glo30/N55E083": {
+      "bytes": 31143611,
+      "etag": "\"8cad4f7d0c3c53e1e9ee18afbc75c020\"",
+      "last_modified": "Mon, 09 May 2022 14:33:31 GMT",
+      "sha256": "d6414bd53b9ad6ccad39fdf2c400435f529385063efdae196696bb815def1756",
+      "file": "glo30/Copernicus_DSM_COG_10_N55_00_E083_00_DEM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N55_00_E083_00_DEM/Copernicus_DSM_COG_10_N55_00_E083_00_DEM.tif",
+      "acquired_utc": "2026-11-29T22:37:53+00:00"
+    },
+    "fabdem/N55E083": {
+      "bytes": 29014217,
+      "etag": "\"851d71b2ef0409fd1f0ae9ab2f2307f47747a13cad63bd6c18bdba1b1e020e3c\"",
+      "last_modified": null,
+      "sha256": "dee2dd3b2293c48623adb38889520f57e15ba7c8e0fd7163f552b61e8a82b971",
+      "file": "fabdem/N55E083_FABDEM_V1-2.tif",
+      "url": "https://huggingface.co/buckets/links-ads/fabdem/resolve/tiles/N50E080-N60E090_FABDEM_V1-2/N55E083_FABDEM_V1-2.tif",
+      "acquired_utc": "2026-11-29T22:38:08+00:00"
+    },
+    "glo30/N53E081": {
+      "bytes": 28705891,
+      "etag": "\"3d59f6d13028f671371e266bc0817b03\"",
+      "last_modified": "Mon, 09 May 2022 14:31:51 GMT",
+      "sha256": "111edb7c91a0ab9f31a05e59a993e4c21b81bf6e58b9260127f3ba97baa92746",
+      "file": "glo30/Copernicus_DSM_COG_10_N53_00_E081_00_DEM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N53_00_E081_00_DEM/Copernicus_DSM_COG_10_N53_00_E081_00_DEM.tif",
+      "acquired_utc": "2026-11-29T22:38:28+00:00"
+    },
+    "fabdem/N53E081": {
+      "bytes": 25419350,
+      "etag": "\"4966df739498449618c7df44f8af0c70d8cab0ce8e8703abca9bc7b907d3e038\"",
+      "last_modified": null,
+      "sha256": "1ec8617bb073260edc22d8d04f6d351712f93e62447fd506f811aebf22b03360",
+      "file": "fabdem/N53E081_FABDEM_V1-2.tif",
+      "url": "https://huggingface.co/buckets/links-ads/fabdem/resolve/tiles/N50E080-N60E090_FABDEM_V1-2/N53E081_FABDEM_V1-2.tif",
+      "acquired_utc": "2026-11-29T22:38:42+00:00"
+    },
+    "glo30/N53E082": {
+      "bytes": 29619762,
+      "etag": "\"c2e831f07ba0e58fc2d282061ac29617\"",
+      "last_modified": "Mon, 09 May 2022 14:31:51 GMT",
+      "sha256": "cc7ab2ce15cdbf5886acc1fb2e94a7664dfa4d6b3a66dded9caef2fd3ee8811a",
+      "file": "glo30/Copernicus_DSM_COG_10_N53_00_E082_00_DEM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N53_00_E082_00_DEM/Copernicus_DSM_COG_10_N53_00_E082_00_DEM.tif",
+      "acquired_utc": "2026-11-29T22:39:42+00:00"
+    },
+    "fabdem/N53E082": {
+      "bytes": 26610026,
+      "etag": "\"b9103fd17884d3f754bb73c0098985cda9d0e969f0e180052a3ac5dec8270653\"",
+      "last_modified": null,
+      "sha256": "d713079f67fcf0e8ebe9875f084d31a4ac1cd3e3b111e09557bfc8c8849c02c0",
+      "file": "fabdem/N53E082_FABDEM_V1-2.tif",
+      "url": "https://huggingface.co/buckets/links-ads/fabdem/resolve/tiles/N50E080-N60E090_FABDEM_V1-2/N53E082_FABDEM_V1-2.tif",
+      "acquired_utc": "2026-11-29T22:39:57+00:00"
+    },
+    "glo30/N53E083": {
+      "bytes": 29639888,
+      "etag": "\"10523ceb29f85d1146ad4b3ab7123ea8\"",
+      "last_modified": "Mon, 09 May 2022 14:31:51 GMT",
+      "sha256": "a308a6eaa60a591d18fb2eb2c962adc09011b128b0cefff8fdc3f5e5e045f149",
+      "file": "glo30/Copernicus_DSM_COG_10_N53_00_E083_00_DEM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N53_00_E083_00_DEM/Copernicus_DSM_COG_10_N53_00_E083_00_DEM.tif",
+      "acquired_utc": "2026-11-29T22:40:16+00:00"
+    },
+    "fabdem/N53E083": {
+      "bytes": 27470446,
+      "etag": "\"91c40d5aeb2a2382b36dba32b02b4bc1acb0558043170eb42ebdad1eb47a576d\"",
+      "last_modified": null,
+      "sha256": "a4483eb2a331997faa0b3c3e97fdb5484bafb1cd409c31e14147493fa7edd6dd",
+      "file": "fabdem/N53E083_FABDEM_V1-2.tif",
+      "url": "https://huggingface.co/buckets/links-ads/fabdem/resolve/tiles/N50E080-N60E090_FABDEM_V1-2/N53E083_FABDEM_V1-2.tif",
+      "acquired_utc": "2026-11-29T22:40:31+00:00"
+    },
+    "glo30/N54E081": {
+      "bytes": 29327665,
+      "etag": "\"af19685958bd8b332931c4fc535df471\"",
+      "last_modified": "Mon, 09 May 2022 14:32:41 GMT",
+      "sha256": "9e0517b1bb4eac3645dca2f65bef4a68e3ee080787993bcbc6e8503d85a7ee5a",
+      "file": "glo30/Copernicus_DSM_COG_10_N54_00_E081_00_DEM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N54_00_E081_00_DEM/Copernicus_DSM_COG_10_N54_00_E081_00_DEM.tif",
+      "acquired_utc": "2026-11-29T22:42:05+00:00"
+    },
+    "fabdem/N54E081": {
+      "bytes": 25947086,
+      "etag": "\"fd4f3b39c67095d3c88962d7458ce4a2979f84d7ec6617aecf415eb3054ff194\"",
+      "last_modified": null,
+      "sha256": "abaf7be243a788393abed8f224a4a543ad44bd0f8417e05c5670357c1e01afe4",
+      "file": "fabdem/N54E081_FABDEM_V1-2.tif",
+      "url": "https://huggingface.co/buckets/links-ads/fabdem/resolve/tiles/N50E080-N60E090_FABDEM_V1-2/N54E081_FABDEM_V1-2.tif",
+      "acquired_utc": "2026-11-29T22:43:31+00:00"
+    },
+    "geoid/global": {
+      "bytes": 80585622,
+      "etag": "\"c873f04972c6df1749dc7295028a0882-10\"",
+      "last_modified": "Tue, 28 Jan 2020 14:45:44 GMT",
+      "sha256": "4191d471eefebf24091b56dbc604353cb3b8cf8cc70e448bb9ae56a272bef17a",
+      "file": "geoid/us_nga_egm08_25.tif",
+      "url": "https://cdn.proj.org/us_nga_egm08_25.tif",
+      "acquired_utc": "2026-11-29T22:44:12+00:00"
+    },
+    "glo30-wbm/N54E082": {
+      "bytes": 58188,
+      "etag": "\"e2cee99aaad645a37c7e7f06023a9fa1\"",
+      "last_modified": "Mon, 09 May 2022 14:32:41 GMT",
+      "sha256": "773460ecb09c991b8dbb8ee70e60feeef43278090ff56be2fcb3cb69d0f672e9",
+      "file": "glo30-wbm/Copernicus_DSM_COG_10_N54_00_E082_00_WBM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N54_00_E082_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N54_00_E082_00_WBM.tif",
+      "acquired_utc": "2026-11-29T22:46:31+00:00"
+    },
+    "glo30-edm/N54E082": {
+      "bytes": 367962,
+      "etag": "\"d5796a2055885f9be4a120ad80d1e66e\"",
+      "last_modified": "Mon, 09 May 2022 14:32:41 GMT",
+      "sha256": "d8167b5a405cc73d808395fba77afab77ac0539ad01ad928d3312f4d44aeb224",
+      "file": "glo30-edm/Copernicus_DSM_COG_10_N54_00_E082_00_EDM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N54_00_E082_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N54_00_E082_00_EDM.tif",
+      "acquired_utc": "2026-11-29T22:46:34+00:00"
+    },
+    "glo30-flm/N54E082": {
+      "bytes": 356960,
+      "etag": "\"5ab4746eb97a43f8c7e648710ca6ba14\"",
+      "last_modified": "Mon, 09 May 2022 14:32:41 GMT",
+      "sha256": "e783d4537f377f04fface3382c6e6f3a39143ff4fe737ffaa15bfc31047632f0",
+      "file": "glo30-flm/Copernicus_DSM_COG_10_N54_00_E082_00_FLM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N54_00_E082_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N54_00_E082_00_FLM.tif",
+      "acquired_utc": "2026-11-29T22:46:37+00:00"
+    },
+    "glo30-meta/N54E082": {
+      "bytes": 44712,
+      "etag": "\"d52d67beca2da128a533a94f6f30f37e\"",
+      "last_modified": "Mon, 09 May 2022 14:32:41 GMT",
+      "sha256": "9011e58a0a6461ca625bcca9e60e4bcaa63ae1b6ccd4148ae1d4fe5e14b886de",
+      "file": "glo30-meta/Copernicus_DSM_10_N54_00_E082_00.xml",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N54_00_E082_00_DEM/Copernicus_DSM_10_N54_00_E082_00.xml",
+      "acquired_utc": "2026-11-29T22:46:38+00:00"
+    },
+    "glo30-wbm/N54E083": {
+      "bytes": 47058,
+      "etag": "\"483bc1e3177f44dccb50908c15987a14\"",
+      "last_modified": "Mon, 09 May 2022 14:32:41 GMT",
+      "sha256": "90ad24e85a7b83e8a1f6158929d41d787867837e479725b2f583d5b00b6c271d",
+      "file": "glo30-wbm/Copernicus_DSM_COG_10_N54_00_E083_00_WBM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N54_00_E083_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N54_00_E083_00_WBM.tif",
+      "acquired_utc": "2026-11-29T22:46:40+00:00"
+    },
+    "glo30-edm/N54E083": {
+      "bytes": 505106,
+      "etag": "\"677fc0db0a97e0af8423b97a623b864e\"",
+      "last_modified": "Mon, 09 May 2022 14:32:41 GMT",
+      "sha256": "c46b7593bdcba91bdb9ab625d02567c0585a427979f31586d2cbd56b5f579ecf",
+      "file": "glo30-edm/Copernicus_DSM_COG_10_N54_00_E083_00_EDM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N54_00_E083_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N54_00_E083_00_EDM.tif",
+      "acquired_utc": "2026-11-29T22:46:42+00:00"
+    },
+    "glo30-flm/N54E083": {
+      "bytes": 485818,
+      "etag": "\"156154f80765df13f71987deb8a1d4da\"",
+      "last_modified": "Mon, 09 May 2022 14:32:41 GMT",
+      "sha256": "9de7f1afb09476aa707b2ea297d228059cafc1392cc9b7c7574383d0c9ea50f9",
+      "file": "glo30-flm/Copernicus_DSM_COG_10_N54_00_E083_00_FLM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N54_00_E083_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N54_00_E083_00_FLM.tif",
+      "acquired_utc": "2026-11-29T22:46:45+00:00"
+    },
+    "glo30-meta/N54E083": {
+      "bytes": 44711,
+      "etag": "\"f5008719020007b47f9acd9e1a79fd11\"",
+      "last_modified": "Mon, 09 May 2022 14:32:41 GMT",
+      "sha256": "8b9fd3cc1cc816882a93ab5ca217161b11ae70a64e8f32e816af62571bd5610c",
+      "file": "glo30-meta/Copernicus_DSM_10_N54_00_E083_00.xml",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N54_00_E083_00_DEM/Copernicus_DSM_10_N54_00_E083_00.xml",
+      "acquired_utc": "2026-11-29T22:46:46+00:00"
+    },
+    "glo30-wbm/N55E082": {
+      "bytes": 53379,
+      "etag": "\"b1044a74630236e52b15b7ac6aeea455\"",
+      "last_modified": "Mon, 09 May 2022 14:33:30 GMT",
+      "sha256": "69883c63fdaac01ece73257c072c183013d4a728be58ffbca41fb02613af7b56",
+      "file": "glo30-wbm/Copernicus_DSM_COG_10_N55_00_E082_00_WBM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N55_00_E082_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N55_00_E082_00_WBM.tif",
+      "acquired_utc": "2026-11-29T22:46:48+00:00"
+    },
+    "glo30-edm/N55E082": {
+      "bytes": 352986,
+      "etag": "\"49fa9953e2eedd29947314809b477027\"",
+      "last_modified": "Mon, 09 May 2022 14:33:30 GMT",
+      "sha256": "601b576e531a13373bdc40b4aaa70a341fc5a30187f3594525d83618caf6358b",
+      "file": "glo30-edm/Copernicus_DSM_COG_10_N55_00_E082_00_EDM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N55_00_E082_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N55_00_E082_00_EDM.tif",
+      "acquired_utc": "2026-11-29T22:46:50+00:00"
+    },
+    "glo30-flm/N55E082": {
+      "bytes": 337644,
+      "etag": "\"5a74c156efc6c2d6eac770f6b81ed417\"",
+      "last_modified": "Mon, 09 May 2022 14:33:30 GMT",
+      "sha256": "891bea473811556bf9daded49da8c4b362fe9220b59ea80e37f42c37580b9ded",
+      "file": "glo30-flm/Copernicus_DSM_COG_10_N55_00_E082_00_FLM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N55_00_E082_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N55_00_E082_00_FLM.tif",
+      "acquired_utc": "2026-11-29T22:46:54+00:00"
+    },
+    "glo30-meta/N55E082": {
+      "bytes": 44712,
+      "etag": "\"25b71379e92b32002bb0243d33651ed2\"",
+      "last_modified": "Mon, 09 May 2022 14:33:30 GMT",
+      "sha256": "2869e0987507bb7877771d4a9e91d618b116b48f5ea11bbf6c2ca967b96e4f24",
+      "file": "glo30-meta/Copernicus_DSM_10_N55_00_E082_00.xml",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N55_00_E082_00_DEM/Copernicus_DSM_10_N55_00_E082_00.xml",
+      "acquired_utc": "2026-11-29T22:46:56+00:00"
+    },
+    "glo30-wbm/N55E083": {
+      "bytes": 68628,
+      "etag": "\"4bd8a9de8ea219807f17e64981a6179e\"",
+      "last_modified": "Mon, 09 May 2022 14:33:31 GMT",
+      "sha256": "a837a9f80f9adf0e3f2d0d20095b74773804d7d3f10f857a806bcee97be0e427",
+      "file": "glo30-wbm/Copernicus_DSM_COG_10_N55_00_E083_00_WBM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N55_00_E083_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N55_00_E083_00_WBM.tif",
+      "acquired_utc": "2026-11-29T22:46:57+00:00"
+    },
+    "glo30-edm/N55E083": {
+      "bytes": 442878,
+      "etag": "\"d3dd27df4137fe51d6d5e0c4e2a68a50\"",
+      "last_modified": "Mon, 09 May 2022 14:33:31 GMT",
+      "sha256": "b5c24c5b5d965b96a9688df86ed835c49280f5d6e416391b4371924d1b68e7b5",
+      "file": "glo30-edm/Copernicus_DSM_COG_10_N55_00_E083_00_EDM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N55_00_E083_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N55_00_E083_00_EDM.tif",
+      "acquired_utc": "2026-11-29T22:47:02+00:00"
+    },
+    "glo30-flm/N55E083": {
+      "bytes": 424352,
+      "etag": "\"db62d45e6c91a47e28891e877399f5ac\"",
+      "last_modified": "Mon, 09 May 2022 14:33:31 GMT",
+      "sha256": "7c35d50b683bae8b5fe61579a05d20bf3693f3bad905a9b3e99247afb3e0a521",
+      "file": "glo30-flm/Copernicus_DSM_COG_10_N55_00_E083_00_FLM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N55_00_E083_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N55_00_E083_00_FLM.tif",
+      "acquired_utc": "2026-11-29T22:47:04+00:00"
+    },
+    "glo30-meta/N55E083": {
+      "bytes": 44712,
+      "etag": "\"33acf83b9716d700ab92b43abacb8cb0\"",
+      "last_modified": "Mon, 09 May 2022 14:33:31 GMT",
+      "sha256": "6d5a8b5cbdce7fabe77903adcca6375b75ad4a6627d6ea6130350b8d0f6b6cbf",
+      "file": "glo30-meta/Copernicus_DSM_10_N55_00_E083_00.xml",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N55_00_E083_00_DEM/Copernicus_DSM_10_N55_00_E083_00.xml",
+      "acquired_utc": "2026-11-29T22:47:06+00:00"
+    },
+    "glo30-wbm/N53E081": {
+      "bytes": 121872,
+      "etag": "\"c45901bd2f1524d224b0ef901c4c0bf9\"",
+      "last_modified": "Mon, 09 May 2022 14:31:51 GMT",
+      "sha256": "14f5b60d1131cd0b29b999dbd2bc4131e222d362ebb5559229d6894f930068da",
+      "file": "glo30-wbm/Copernicus_DSM_COG_10_N53_00_E081_00_WBM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N53_00_E081_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N53_00_E081_00_WBM.tif",
+      "acquired_utc": "2026-11-29T22:47:07+00:00"
+    },
+    "glo30-edm/N53E081": {
+      "bytes": 410862,
+      "etag": "\"cbb0efead10bce1a4196c9dadca6e7e3\"",
+      "last_modified": "Mon, 09 May 2022 14:31:51 GMT",
+      "sha256": "669229bb9adc7d3d13418d6a71ad6c2fa08a0b9fe6505966a3996fb6df4e4c41",
+      "file": "glo30-edm/Copernicus_DSM_COG_10_N53_00_E081_00_EDM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N53_00_E081_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N53_00_E081_00_EDM.tif",
+      "acquired_utc": "2026-11-29T22:47:12+00:00"
+    },
+    "glo30-flm/N53E081": {
+      "bytes": 390223,
+      "etag": "\"7c4792a1a03d73137b313bae8ff552e2\"",
+      "last_modified": "Mon, 09 May 2022 14:31:51 GMT",
+      "sha256": "a553530e398920c6af53e6d62b390ea7a3080816f90e19cf38815bd7aff47134",
+      "file": "glo30-flm/Copernicus_DSM_COG_10_N53_00_E081_00_FLM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N53_00_E081_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N53_00_E081_00_FLM.tif",
+      "acquired_utc": "2026-11-29T22:47:14+00:00"
+    },
+    "glo30-meta/N53E081": {
+      "bytes": 44713,
+      "etag": "\"9052ca0ec8fe4a65269ac348a970acb6\"",
+      "last_modified": "Mon, 09 May 2022 14:31:51 GMT",
+      "sha256": "c58f68d8a3b4907d58df3c92d36dd2751ddb19834e1a762e908d32f694a13fd2",
+      "file": "glo30-meta/Copernicus_DSM_10_N53_00_E081_00.xml",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N53_00_E081_00_DEM/Copernicus_DSM_10_N53_00_E081_00.xml",
+      "acquired_utc": "2026-11-29T22:47:16+00:00"
+    },
+    "glo30-wbm/N53E082": {
+      "bytes": 37035,
+      "etag": "\"dd829a5d39dcb153b330a71e6344bbdf\"",
+      "last_modified": "Mon, 09 May 2022 14:31:51 GMT",
+      "sha256": "51026765da082432de6d7a6278862b218421d8c14eb7cf8ce4f8530bc6d0f0a2",
+      "file": "glo30-wbm/Copernicus_DSM_COG_10_N53_00_E082_00_WBM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N53_00_E082_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N53_00_E082_00_WBM.tif",
+      "acquired_utc": "2026-11-29T22:47:17+00:00"
+    },
+    "glo30-edm/N53E082": {
+      "bytes": 453171,
+      "etag": "\"7e8398a5787769c3b0fd2f3f30c0a711\"",
+      "last_modified": "Mon, 09 May 2022 14:31:51 GMT",
+      "sha256": "67be58f3e9255b96413081bef7bc8881dc6cc1e2ab6cbe912231e70fd1cabb2a",
+      "file": "glo30-edm/Copernicus_DSM_COG_10_N53_00_E082_00_EDM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N53_00_E082_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N53_00_E082_00_EDM.tif",
+      "acquired_utc": "2026-11-29T22:47:20+00:00"
+    },
+    "glo30-flm/N53E082": {
+      "bytes": 443348,
+      "etag": "\"ba803a21e4dfea5a0aaa6d680dad5c61\"",
+      "last_modified": "Mon, 09 May 2022 14:31:51 GMT",
+      "sha256": "dad6bc7a3adf5e0574c850f8d1d0f21747ef3c5991ccd3f986b6a540aa15d4c8",
+      "file": "glo30-flm/Copernicus_DSM_COG_10_N53_00_E082_00_FLM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N53_00_E082_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N53_00_E082_00_FLM.tif",
+      "acquired_utc": "2026-11-29T22:47:23+00:00"
+    },
+    "glo30-meta/N53E082": {
+      "bytes": 44711,
+      "etag": "\"a21887f192f0efafed9fa63d001c29dc\"",
+      "last_modified": "Mon, 09 May 2022 14:31:51 GMT",
+      "sha256": "c46c4dc800653b85624014cc5a28e51c24b12a81adeec9620ea5f30134e41c02",
+      "file": "glo30-meta/Copernicus_DSM_10_N53_00_E082_00.xml",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N53_00_E082_00_DEM/Copernicus_DSM_10_N53_00_E082_00.xml",
+      "acquired_utc": "2026-11-29T22:47:24+00:00"
+    },
+    "glo30-wbm/N53E083": {
+      "bytes": 97830,
+      "etag": "\"b38097e3579c8eb2c9907540646b6ab6\"",
+      "last_modified": "Mon, 09 May 2022 14:31:51 GMT",
+      "sha256": "bb22fa0ffc286b7b5354e6e56d696f562c7f0dc38f0af56ec3bdfdc59f9287c0",
+      "file": "glo30-wbm/Copernicus_DSM_COG_10_N53_00_E083_00_WBM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N53_00_E083_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N53_00_E083_00_WBM.tif",
+      "acquired_utc": "2026-11-29T22:47:26+00:00"
+    },
+    "glo30-edm/N53E083": {
+      "bytes": 525842,
+      "etag": "\"447df003daa7e8fe2244db5da6d9b9c2\"",
+      "last_modified": "Mon, 09 May 2022 14:31:51 GMT",
+      "sha256": "b970081d1eeb685d580a7e7e0e17dc48524102109ef6143192e34a158c3ded2e",
+      "file": "glo30-edm/Copernicus_DSM_COG_10_N53_00_E083_00_EDM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N53_00_E083_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N53_00_E083_00_EDM.tif",
+      "acquired_utc": "2026-11-29T22:47:29+00:00"
+    },
+    "glo30-flm/N53E083": {
+      "bytes": 503438,
+      "etag": "\"b5568a9f14929970e7a29886ddd1f8dd\"",
+      "last_modified": "Mon, 09 May 2022 14:31:51 GMT",
+      "sha256": "087d541b19059fdf36efa0dd3cdbf99a47659076be65e99e9c8d7ec97f96af57",
+      "file": "glo30-flm/Copernicus_DSM_COG_10_N53_00_E083_00_FLM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N53_00_E083_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N53_00_E083_00_FLM.tif",
+      "acquired_utc": "2026-11-29T22:47:31+00:00"
+    },
+    "glo30-meta/N53E083": {
+      "bytes": 44713,
+      "etag": "\"ce7150d3b3ff236afa76fc2b0e0c763b\"",
+      "last_modified": "Mon, 09 May 2022 14:31:51 GMT",
+      "sha256": "138b9701f67ba7cf1a145c90854837c4aedc4edcb5c81f19209fb2244de4f7a9",
+      "file": "glo30-meta/Copernicus_DSM_10_N53_00_E083_00.xml",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N53_00_E083_00_DEM/Copernicus_DSM_10_N53_00_E083_00.xml",
+      "acquired_utc": "2026-11-29T22:47:33+00:00"
+    },
+    "glo30-wbm/N54E081": {
+      "bytes": 49051,
+      "etag": "\"e53fa7dec0ddd57f01d742b8edf1add8\"",
+      "last_modified": "Mon, 09 May 2022 14:32:41 GMT",
+      "sha256": "e24db6825dfffead16de10dd78fcbf42c1f4a2c82fc38908daf81b5e0f8405ef",
+      "file": "glo30-wbm/Copernicus_DSM_COG_10_N54_00_E081_00_WBM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N54_00_E081_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N54_00_E081_00_WBM.tif",
+      "acquired_utc": "2026-11-29T22:47:34+00:00"
+    },
+    "glo30-edm/N54E081": {
+      "bytes": 432154,
+      "etag": "\"27d740e92e61d96a44dc92915c273464\"",
+      "last_modified": "Mon, 09 May 2022 14:32:40 GMT",
+      "sha256": "8cafab27594695353100453952e06ab4a2c9f04114aa6f8bbf2c81987d035baa",
+      "file": "glo30-edm/Copernicus_DSM_COG_10_N54_00_E081_00_EDM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N54_00_E081_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N54_00_E081_00_EDM.tif",
+      "acquired_utc": "2026-11-29T22:47:37+00:00"
+    },
+    "glo30-flm/N54E081": {
+      "bytes": 413799,
+      "etag": "\"20b509bfb3ecea971804f19440bd9a8e\"",
+      "last_modified": "Mon, 09 May 2022 14:32:40 GMT",
+      "sha256": "8a363e043fafa87c847b78564213265b8fc478a07f0046a9da969423a005ae9c",
+      "file": "glo30-flm/Copernicus_DSM_COG_10_N54_00_E081_00_FLM.tif",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N54_00_E081_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N54_00_E081_00_FLM.tif",
+      "acquired_utc": "2026-11-29T22:47:39+00:00"
+    },
+    "glo30-meta/N54E081": {
+      "bytes": 44696,
+      "etag": "\"4eb0bc6fe0315ee26327f2ee87f583b8\"",
+      "last_modified": "Mon, 09 May 2022 14:32:41 GMT",
+      "sha256": "0ecf9704e3ab76d3851a86d6933014f11a4c6e32b435bed7fac0c7118ec4e04c",
+      "file": "glo30-meta/Copernicus_DSM_10_N54_00_E081_00.xml",
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N54_00_E081_00_DEM/Copernicus_DSM_10_N54_00_E081_00.xml",
+      "acquired_utc": "2026-11-29T22:47:41+00:00"
+    }
+  },
+  "copernicusXmlEditions": {
+    "N54E082": {
+      "edition": "02",
+      "editionDate": "2018-11-21",
+      "demTileVersion": "1"
+    },
+    "N54E083": {
+      "edition": "01",
+      "editionDate": "2018-04-26",
+      "demTileVersion": "1"
+    },
+    "N55E082": {
+      "edition": "01",
+      "editionDate": "2018-05-14",
+      "demTileVersion": "1"
+    },
+    "N55E083": {
+      "edition": "02",
+      "editionDate": "2020-01-16",
+      "demTileVersion": "1"
+    },
+    "N53E081": {
+      "edition": "02",
+      "editionDate": "2020-01-16",
+      "demTileVersion": "1"
+    },
+    "N53E082": {
+      "edition": "02",
+      "editionDate": "2020-01-16",
+      "demTileVersion": "1"
+    },
+    "N53E083": {
+      "edition": "01",
+      "editionDate": "2018-05-07",
+      "demTileVersion": "1"
+    },
+    "N54E081": {
+      "edition": "02",
+      "editionDate": "2020-01-16",
+      "demTileVersion": "1"
+    }
+  },
+  "summary": {
+    "fabdem": {
+      "files": 8,
+      "bytes": 215691442
+    },
+    "geoid": {
+      "files": 1,
+      "bytes": 80585622
+    },
+    "glo30": {
+      "files": 8,
+      "bytes": 234563363
+    },
+    "glo30-edm": {
+      "files": 8,
+      "bytes": 3490961
+    },
+    "glo30-flm": {
+      "files": 8,
+      "bytes": 3355582
+    },
+    "glo30-meta": {
+      "files": 8,
+      "bytes": 357680
+    },
+    "glo30-wbm": {
+      "files": 8,
+      "bytes": 533041
+    }
+  }
+}

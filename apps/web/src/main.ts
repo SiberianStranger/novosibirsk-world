@@ -1,4 +1,5 @@
 import './style.css';
+import { loadRegionalWorld, type RegionalWorld } from '../../../packages/world/regional-world';
 import { StreetLabel, leninSquare } from './driving-street';
 import { readSurvey } from '../../../packages/world/survey';
 import { StreetMap, WORLD_RELEASE, goal, type Square, type Point } from '../../../packages/world/area';
@@ -60,6 +61,7 @@ const t = () => strings[locale],
   audio = new StreetAudio(renderAudioUi),
   keys = new Set<string>();
 let city: ReturnType<typeof createCitySession>, actor: Walker, view: Awaited<ReturnType<typeof createSquare>> | undefined;
+let region: RegionalWorld;
 let labRestoredDriving: SaveSnapshot['driving'];
 let districtDestinations: DistrictDestination[] = [];
 let cached: SaveSnapshot | null = null,
@@ -333,7 +335,7 @@ function drawMap(activity: CityActivity, markers: readonly MapMarker[]) {
   if (activity.passenger.scene !== 'street') paintInteriorMap(element, activity.passenger, zoom);
   else {
     const pose = activity.passenger.vehiclePose ?? actor;
-    paintMap(element, city.surfaceAt(pose).data, pose, wide, selected, zoom, markers);
+    paintMap(element, activity.pocket ? city.pocket.data : region.localMap(pose.x,pose.z), pose, wide, selected, zoom, markers, locale);
   }
 }
 function refreshMap(paint = true) {
@@ -377,7 +379,7 @@ function refreshMovement() {
   label('brake', l.brake);
   show('walk-controls', !driving.occupied && passenger.scene === 'street');
   const locationKey = passenger.scene === 'street'
-    ? streetLabel.update(city.surfaceAt(actor).data, actor.x, actor.z, performance.now()) : '';
+    ? streetLabel.update(activity.pocket ? city.pocket.data : region.localMap(actor.x,actor.z), actor.x, actor.z, performance.now()) : '';
   if (passenger.scene !== 'street') streetLabel.reset();
   const location = activity.pocket || (passenger.scene === 'station' && passenger.state.station === 1) ? l.krasnyi
     : passenger.scene === 'station' || locationKey === leninSquare ? l.location : locationKey;
@@ -522,6 +524,11 @@ function closeOverlay() {
   redraw = true;
   if (phase === 'walk') canvas.focus({ preventScroll: true });
 }
+async function prepareSave(s: SaveSnapshot) {
+  const vehicles = [s.driving, s.passenger?.bus].filter((v): v is NonNullable<typeof v> => v != null);
+  await region.prepare([s, ...vehicles]);
+  return city.prepare(s);
+}
 function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.prepare>>) {
   actor = {
     x: s.x,
@@ -545,6 +552,8 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
     view.resetCamera();
     if (labEnabled) labRestoredDriving = city.driving();
   }
+  region.update(actor.x, actor.z);
+  region.releasePins();
   cached = s;
   groundAt = -1;
   lastSpeed = Math.hypot(s.velocityX, s.velocityZ);
@@ -552,13 +561,14 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
   displayedLocation = '';
   streetLabel.reset();
 }
-$('start').onclick = () => {
+$('start').onclick = async () => {
   if (phase === 'error') {
     location.reload();
     return;
   }
   if (phase === 'title' && cached) {
-    const prepared = city.prepare(cached);
+    const prepared = await prepareSave(cached).catch(() => null);
+    if (!prepared) { status(t().unsafe); return; }
     if (prepared) restore(cached, prepared);
   }
   walk(true);
@@ -667,7 +677,10 @@ file.onchange = async () => {
   if (!picked) return;
   try {
     const s = await readSaveFile(picked, WORLD_RELEASE);
-    if (!city.prepare(s)) {
+    const prepared = await prepareSave(s);
+    if (file.files?.[0] !== picked) return;
+    if (!prepared) {
+      region.releasePins();
       status(t().unsafe);
       return;
     }
@@ -676,24 +689,21 @@ file.onchange = async () => {
     status();
     renderUi();
   } catch {
-    status(t().bad);
+    if (file.files?.[0] === picked) {
+      region.releasePins();
+      status(t().bad);
+    }
   }
 };
 $('cancel').onclick = () => {
   pending = null;
+  region.releasePins();
   status();
   renderUi();
 };
 $('apply').onclick = async () => {
   const s = pending;
   if (!s || importing) return;
-  const prepared = city.prepare(s);
-  if (!prepared) {
-    pending = null;
-    renderUi();
-    status(t().unsafe);
-    return;
-  }
   const btn = $<HTMLButtonElement>('apply');
   const cancel = $<HTMLButtonElement>('cancel');
   importing = true;
@@ -701,6 +711,14 @@ $('apply').onclick = async () => {
   cancel.disabled = true;
   if (enabled) audio.activate();
   try {
+    const prepared = await prepareSave(s).catch(() => null);
+    if (!prepared) {
+      pending = null;
+      region.releasePins();
+      renderUi();
+      status(t().unsafe);
+      return;
+    }
     if (!offerTemporary) await queueSave(s);
     temporary = offerTemporary;
     offerTemporary = false;
@@ -880,6 +898,7 @@ function frame(time: number) {
   const playing = phase === 'walk';
   let speed = lastSpeed;
   if (playing) {
+    region.update(actor.x, actor.z);
     let vehicleImpact = 0;
     accumulator += dt;
     while (accumulator >= tickLength) {
@@ -1014,13 +1033,15 @@ async function boot() {
     monitor.update('assemble');
     await allowLoadingPaint();
     const pocket = new StreetMap(pocketData);
+    region = await monitor.wait(loadRegionalWorld(worldUrl('region/manifest.json'), district.streetMap, monitor.signal));
+    district.streetMap.regional = region;
     city = createCitySession(district, pocket, network, starter, roads.edges);
     districtDestinations = district.manifest.destinations ?? [];
     actor = spawnWalker(district.streetMap);
     const survey = readSurvey(new URLSearchParams(location.search), district.world.bounds);
     const slotTask = survey ? Promise.resolve(null) :
-      loadSlot(WORLD_RELEASE, (save) => Boolean(city.prepare(save))).catch(() => null);
-    const scene = await monitor.wait(createSquare(canvas, district.streetMap, survey, { district, pocket, network,
+      loadSlot(WORLD_RELEASE, async (save) => Boolean(await prepareSave(save))).catch(() => null);
+    const scene = await monitor.wait(createSquare(canvas, district.streetMap, survey, { district, pocket, network, region,
       onAssets: (kind, loaded, total) => monitor.update('assets', kind, loaded, total),
     }));
     if (!survey) monitor.update('savedSlot');
@@ -1064,6 +1085,7 @@ async function boot() {
         value: () => {
           const walkingGround = city.surfaceAt(actor).elevation(actor.x, actor.z);
           return {
+            regional: { ...region.metrics, resident: [...region.resident.keys()] },
             phase, overlay, locale, ...actor, ...view?.stats(), selected,
             jumpHeight: jumpHeight(actor), walkingGround, walkingFeet: walkerFeetHeight(actor, walkingGround),
             speed: lastSpeed, atlasZoom, minimapZoom, mapTransparency,

@@ -44,6 +44,10 @@ export function createDrivingGround(map: StreetMap, roads: readonly DrivingRoad[
   }
   return {
     surfaceAt(x: number, z: number): DrivingSurface {
+      if (map.regional && !map.legacyCovered(x, z)) {
+        const ground = map.regional.ground(x, z);
+        return ground === 'grass' ? 'loose' : ground;
+      }
       if (onRoad(x, z)) return 'asphalt';
       const entries = cells.get(`${Math.floor(x / size)},${Math.floor(z / size)}`);
       if (!entries || onPath(x, z)) return 'paving';
@@ -127,7 +131,9 @@ export function createCitySession(
           Math.abs(angle(active.yaw - save.yaw)) > 0.001) return null;
     } else {
       const map = surfaceAt(save);
-      const feet = walkerFeetHeight(save, map.elevation(save.x, save.z));
+      const ground = map.elevation(save.x, save.z);
+      if (save.flightBase !== undefined && Math.abs(save.flightBase - ground) > 5) return null;
+      const feet = walkerFeetHeight(save, ground);
       if (!map.walkingOpen(save.x, save.z, deck ? deck.height : feet) || (ride.zone !== 'street' && save.jumpElapsed > 0) ||
           (ride.zone === 'street' && map === surface &&
           (!clearOfVehicles(save.x, save.z, 0.28, nextPassenger.busObstacles()) ||

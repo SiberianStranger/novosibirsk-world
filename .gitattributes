@@ -5,3 +5,4 @@
 *.tsv whitespace=-blank-at-eol
 # Preserve exact bytes of tested Vite bundles, including embedded shader sources.
 docs/play/assets/*.js binary linguist-generated
+*.bin binary

@@ -1,0 +1,18 @@
+{
+  "horizontalCrs": "EPSG:32644",
+  "verticalCrs": "EPSG:3855",
+  "originEastNorthHeightM": [622720, 6099712, 0],
+  "axes": ["east", "up", "south"],
+  "boundsOrder": ["west", "south", "east", "north"],
+  "intakeBoundsEPSG4326": {
+    "metropolitan": [82.4, 54.6, 83.4, 55.4],
+    "reservoir": [81.2, 53.7, 83.25, 54.91]
+  },
+  "boundsUse": "Conservative source rectangles. Route, municipality, shoreline and game acceptance masks are separate.",
+  "patchSizeM": 2048,
+  "nodeSpacingM": 32,
+  "heightScaleM": 0.01,
+  "nodataUInt16": 65535,
+  "sourceProduct": "glo30",
+  "sourceSurface": "DSM"
+}

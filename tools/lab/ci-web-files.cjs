@@ -43,6 +43,7 @@ const publicFiles = [
   'vegetation/fir.glb',
   'world/attribution.md',
   'world/lenin-square.json',
+  'world/region/manifest.json',
   'world/p2/attribution.md',
   'world/p2/driving.json',
   'world/p2/driving-surface.json',
@@ -71,6 +72,26 @@ const district = readJson('world/p2/manifest.json');
 if (district.cells.some(cell => cell.iz < -7)) {
   publicFiles.push('world/p2/packs/north-gagarin.json', 'world/p2/packs/north-kalinina.json');
 }
+const regional = readJson('world/region/manifest.json');
+assert.equal(regional.tileSize, 2048);
+assert.equal(regional.crs, 'EPSG:32644');
+assert.equal(regional.terrainSource.sourceProduct, 'glo30');
+const regionalHashes = new Map();
+for (const tile of regional.tiles) {
+  assert.match(tile.id, /^r-?\d+_-?\d+$/);
+  assert.equal(tile.id, 'r' + tile.ix + '_' + tile.iz);
+  for (const [folder, url, hash] of [
+    ['geometry', tile.url, tile.sha256], ['terrain', tile.terrainUrl, tile.terrainSha256],
+  ]) {
+    assert.match(hash, /^[a-f0-9]{64}$/);
+    assert.equal(url, folder + '/' + tile.id + '.' + hash.slice(0,16) + '.bin');
+    const file = 'world/region/' + url;
+    assert.ok(!regionalHashes.has(file));
+    regionalHashes.set(file, hash);
+    publicFiles.push(file);
+  }
+}
+const allowed = new Set(publicFiles);
 const files = {};
 
 function inventory(directory, prefix = '') {
@@ -82,7 +103,7 @@ function inventory(directory, prefix = '') {
     } else {
       assert.ok(entry.isFile(), `Unexpected filesystem entry ${name}`);
       assert.ok(
-        name === 'index.html' || publicFiles.includes(name) ||
+        name === 'index.html' || allowed.has(name) ||
         /^assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.(?:js|css)$/.test(name),
         `Web file is outside the release allowlist: ${name}`,
       );
@@ -94,6 +115,7 @@ function inventory(directory, prefix = '') {
 }
 
 inventory(root);
+for (const [name, sha] of regionalHashes) assert.equal(files[name], sha, 'Regional checksum ' + name);
 for (const name of ['index.html', ...publicFiles]) {
   assert.ok(files[name], `Missing web file: ${name}`);
 }

@@ -1,5 +1,7 @@
-import { goal, polyBounds, type PlaceId, type Square, type Point } from '../../../packages/world/area';
+import { goal, polyBounds, type PlaceId, type Square, type Point, type Way } from '../../../packages/world/area';
+import type { SaveLocale } from '../../../packages/simulation/save';
 import type { PassengerPresentation } from '../../../packages/simulation/passenger';
+import { paintStreetLabels } from './map-street-labels';
 export const places: PlaceId[] = ['monument', 'novat', 'metro'];
 export type MapMarker = { id: string; point: Point; label: string };
 type MarkerPose = { x: number; z: number; yaw: number };
@@ -21,7 +23,7 @@ function inView(points: Point[], x: number, z: number, halfWidth: number, halfHe
 }
 
 function drawBase(c: CanvasRenderingContext2D, world: Square, xy: (point: Point) => Point,
-  scale: number, wide: boolean, visible: (points: Point[]) => boolean) {
+  scale: number, wide: boolean, visible: (points: Point[]) => boolean, labelRoads?: Way[]) {
   const line = (points: Point[], close = false) => {
     points.forEach((v, i) => {
       const [x, y] = xy(v);
@@ -43,6 +45,7 @@ function drawBase(c: CanvasRenderingContext2D, world: Square, xy: (point: Point)
     c.strokeStyle = ways === world.roads ? '#7a8173' : '#667260';
     for (const way of ways) {
       if (!visible(way.points)) continue;
+      if (ways === world.roads && way.name) labelRoads?.push(way);
       c.lineWidth = Math.max(1, way.width * scale * 0.88);
       c.beginPath();
       line(way.points);
@@ -105,6 +108,7 @@ export function paintMap(
   selected: string | null,
   zoom = 1,
   markers: readonly MapMarker[] = places.map((id) => ({ id, point: goal(world, id), label: names.ru[id] })),
+  locale: SaveLocale = 'ru',
 ) {
   const c = canvas.getContext('2d');
   if (!c) return;
@@ -121,8 +125,11 @@ export function paintMap(
   c.fillStyle = '#29332e';
   c.fillRect(0, 0, W, H);
   const base = wide ? prepareAtlas(canvas, world) : undefined;
+  const labelRoads: Way[] | undefined = wide ? undefined : [];
   if (base) c.drawImage(base, playerX * (1 - zoom), playerY * (1 - zoom), W * zoom, H * zoom);
-  else drawBase(c, world, xy, scale, wide, (points) => wide || inView(points, cx, cz, W / (2 * scale) + 25, H / (2 * scale) + 25));
+  else drawBase(c, world, xy, scale, wide, (points) => wide || inView(points, cx, cz, W / (2 * scale) + 25, H / (2 * scale) + 25), labelRoads);
+  if (labelRoads?.length)
+    paintStreetLabels(c, labelRoads, xy, [playerX, playerY], markers.map(({ point }) => xy(point)), W, H, scale, locale);
   for (const [i, { id, point }] of markers.entries()) {
     const [x, y] = xy(point);
     c.fillStyle = id === selected ? '#eade8a' : '#cad3bb';

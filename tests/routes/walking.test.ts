@@ -17,6 +17,7 @@ import { JUMP_DURATION, jumpHeight, RUN_SPEED, SPRINT_DURATION, SPRINT_RECOVERY,
   walkerFeetHeight, walkerFlightTime, WALK_SPEED, type Motion, type Walker } from "../../packages/simulation/walk";
 import { createSnapshot, exportSave, parseSave } from "../../packages/simulation/save";
 import { paintMap } from "../../apps/web/src/atlas";
+import { paintStreetLabels } from "../../apps/web/src/map-street-labels";
 import { leninSquare, StreetLabel } from "../../apps/web/src/driving-street";
 import { createCitySession, type DrivingRoad } from "../../packages/simulation/city-session";
 import { createJunctionTraffic } from "../../packages/simulation/driving";
@@ -580,6 +581,51 @@ test("both map arrows follow body yaw and remain anchored during zoom", () => {
   }
 });
 
+test("minimap labels real street segments in Russian and English and avoid player and waypoint icons", () => {
+  const tiles = ["c0_-1", "c0_-2", "c-1_-1", "c-1_-2"];
+  const roads = tiles.flatMap((id) => (JSON.parse(readFileSync(`apps/web/public/world/p2/cells/${id}.json`, "utf8")) as Pick<Square, "roads">).roads);
+  const roadWorld = { ...world, roads: [...new Map(roads.map((road) => [road.id, road])).values()] };
+  const labels: { name: string; x: number; y: number; angle: number }[] = [];
+  let labelX = 0, labelY = 0, labelAngle = 0;
+  const labelContext = new Proxy({
+    measureText: (text: string) => ({ width: text.length * 7 }),
+    translate: (x: number, y: number) => { labelX = x; labelY = y; },
+    rotate: (angle: number) => { labelAngle = angle; },
+    fillText: (name: string) => {
+      if (name !== "N ↑") labels.push({ name, x: labelX, y: labelY, angle: labelAngle });
+    },
+  }, { get: (target, property) => Reflect.get(target, property) ?? (() => {}) });
+  const minimap = { width: 244, height: 164, getContext: () => labelContext } as unknown as HTMLCanvasElement;
+  const avenuePose = { x: 21.77, z: -249, yaw: Math.PI };
+  paintMap(minimap, roadWorld, avenuePose, false, null, 1, []);
+  assert.ok(labels.some(({ name }) => /^Красный (проспект|пр-т)$/.test(name)), JSON.stringify(labels));
+  assert.equal(new Set(labels.map(({ name }) => name)).size, labels.length, "a divided street gets one label");
+  for (const { x, y, angle } of labels) {
+    assert.ok(Math.abs(angle) <= Math.PI / 2, "road text is upright");
+    assert.ok(Math.abs(x - 122) > 13 || Math.abs(y - 82) > 14, "no road label is centered on the player");
+  }
+  const origin = labels.find(({ name }) => name.startsWith("Красный"))!;
+  const marker: Point = [avenuePose.x + (origin.x - 122) / 1.28, avenuePose.z + (origin.y - 82) / 1.28];
+  labels.length = 0;
+  paintMap(minimap, roadWorld, avenuePose, false, null, 1, [{ id: "test", point: marker, label: "" }]);
+  assert.ok(labels.every(({ x, y }) => Math.hypot(origin.x - x, origin.y - y) > 7));
+  const neighboringViews = [[-13, -263], [8, -218], [81, -230], [105, -230], [-60, -227], [28, -304],
+    [55, -180], [15, -181], [65, -208], [40, -258], [-34, -182], [92, -215]]
+    .map(([x, z]) => {
+      labels.length = 0;
+      const local = roadWorld.roads.filter((road) => road.name &&
+        road.points.some(([rx, rz]) => Math.abs(rx - x) < 140 && Math.abs(rz - z) < 140));
+      paintStreetLabels(labelContext as unknown as CanvasRenderingContext2D, local,
+        ([rx, rz]) => [122 + (rx - x) * 1.28, 82 + (rz - z) * 1.28], [122, 82], [], 244, 164, 1.28, "ru");
+      return labels.map(({ name }) => name);
+    });
+  assert.ok(neighboringViews.some((names) => names.length >= 2), JSON.stringify(neighboringViews));
+  labels.length = 0;
+  paintMap(minimap, roadWorld, avenuePose, false, null, 1.35, [], "en");
+  assert.ok(labels.some(({ name }) => /^Krasnyy (prospekt|pr-t)$/.test(name)), JSON.stringify(labels));
+
+});
+
 test("city restore preserves transit saves and crosses former district edges", async () => {
   const root = new URL("file:///siberian-kino/world/");
   const read = (path: string) => readFileSync("apps/web/public/world/" + path, "utf8");
@@ -609,7 +655,6 @@ test("city restore preserves transit saves and crosses former district edges", a
   assert.equal(baseStrokes, initialStrokes, "driving and zoom reuse the same atlas background");
   assert.equal(composites, 31);
   assert.equal(liveStrokes, 31, "only the player outline needs a vector stroke on each update");
-
   const street = new StreetLabel(), avenue = "Красный проспект";
   assert.equal(street.update(district.world, atlasStart.x, atlasStart.z, 0), leninSquare);
   assert.equal(street.update(district.world, -13, -263, 100), leninSquare, "a brief position change preserves the title");

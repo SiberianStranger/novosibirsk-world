@@ -203,9 +203,12 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
   const velocityX = hasVelocity ? boundedNumber(record.velocityX, SPRINT_SPEED + 1e-9, "velocityX") : 0;
   const velocityZ = hasVelocity ? boundedNumber(record.velocityZ, SPRINT_SPEED + 1e-9, "velocityZ") : 0;
   const jumpOrigin = legacy || record.jumpOrigin === undefined ? undefined : inRange(record.jumpOrigin, 0.01, 2, "jumpOrigin");
-  const flightBase = legacy || record.flightBase === undefined ? undefined : inRange(record.flightBase, streetLevels.base, 3, "flightBase");
+  const flightBase = legacy || record.flightBase === undefined ? undefined : boundedNumber(record.flightBase, 1024, "flightBase");
   const dropping = !legacy && record.dropping === true;
-  const flightTime = jumpLimit((jumpOrigin ?? 0) + (flightBase === undefined ? 0 : flightBase - streetLevels.base), dropping);
+  // Regional flight bases use the local terrain elevation. The map-dependent landing check runs when restoring.
+  const regionalFlight = flightBase !== undefined && (flightBase < streetLevels.base || flightBase > 3);
+  const flightTime = regionalFlight ? jumpLimit(32, dropping) :
+    jumpLimit((jumpOrigin ?? 0) + (flightBase === undefined ? 0 : flightBase - streetLevels.base), dropping);
   const jumpElapsed = legacy ? 0 : inRange(record.jumpElapsed, 0, flightTime, "jumpElapsed");
   const sprintRemaining = legacy ? 0 : inRange(record.sprintRemaining, 0, SPRINT_DURATION, "sprintRemaining");
   const sprintRecovery = legacy ? 0 : inRange(record.sprintRecovery, 0, SPRINT_RECOVERY, "sprintRecovery");
@@ -431,14 +434,24 @@ export async function storeSlot(save: SaveSnapshot, replace = false): Promise<vo
 
 export async function loadSlot(
   expectedWorldRelease?: string,
-  accepts?: (save: SaveSnapshot) => boolean,
+  accepts?: (save: SaveSnapshot) => boolean | Promise<boolean>,
 ): Promise<SaveSnapshot | null> {
   const slots = await withSlots<[unknown, unknown]>("readonly", (store, complete) => {
     const current = store.get("current");
     const previous = store.get("previous");
     previous.onsuccess = () => complete([current.result, previous.result]);
   });
-  return selectSlot(...slots, expectedWorldRelease, accepts);
+  let firstError: unknown;
+  for (const raw of slots) {
+    if (raw === undefined) continue;
+    try {
+      const save = parseSlot(raw, expectedWorldRelease);
+      if (!accepts || await accepts(save)) return save;
+      firstError ??= new SaveError("data", "Invalid saved game state.");
+    } catch (error) { firstError ??= error; }
+  }
+  if (firstError) throw firstError;
+  return null;
 }
 
 export function createTemporarySaveStore(): SaveStore {

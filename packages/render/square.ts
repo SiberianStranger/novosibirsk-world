@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { regionalScene } from './regional-scene';
+import type { RegionalWorld } from '../world/regional-world';
 import { loadStreamedSquare, type DistrictZone } from '../world/streamed-square';
 import { curbExtraWidth, memorialPlacement, operaApproach, operaApproachRing, operaPlacement, plazaPavingId, streetLevels } from '../world/street-levels';
 import { makeDistrictDetail, setDistrictDetailVisibility } from './district-detail';
@@ -20,6 +22,7 @@ import { createPedestrianContact, type PedestrianFall } from '../simulation/pede
 type District = Awaited<ReturnType<typeof loadStreamedSquare>>;
 interface CityOptions {
   district: District;
+  region?: RegionalWorld;
   pocket: StreetMap;
   network: PassengerNetwork;
   onAssets?: (kind: 'textures' | 'models', loaded: number, total: number) => void;
@@ -232,20 +235,13 @@ function addGround(group: T.Group, world: Square, loader: T.TextureLoader) {
     curb = new Batch(mat(0xcfc6ad)),
     walk = new Batch(mat(0xf0ede4, paving)),
     paint = new Batch(mat(0xd8d4c0));
-  const b = world.bounds;
-  flat(
-    core,
-    [
-      [
-        [b.minX - 1800, b.minZ - 1800],
-        [b.minX - 1800, b.maxZ + 1800],
-        [b.maxX + 1800, b.maxZ + 1800],
-        [b.maxX + 1800, b.minZ - 1800],
-      ],
-    ],
-    streetLevels.base,
-    3.1,
-  );
+  const cellGrid = world.playableCells;
+  const baseRects = cellGrid ? cellGrid.ids.map(id => {
+    const [ix,iz] = id.slice(1).split('_').map(Number), size=cellGrid.size;
+    return {minX:ix*size,minZ:iz*size,maxX:(ix+1)*size,maxZ:(iz+1)*size};
+  }) : [world.bounds];
+  for (const b of baseRects) flat(core, [[[b.minX,b.minZ],[b.minX,b.maxZ],[b.maxX,b.maxZ],[b.maxX,b.minZ]]],
+    streetLevels.base, 3.1);
   const sorted = [...world.surfaces].sort(
     (a, b) =>
       ['water', 'park', 'wood', 'grass', 'parking', 'paving', 'memorial'].indexOf(a.kind) -
@@ -457,6 +453,8 @@ export async function createSquare(
   sun.shadow.normalBias = 0.08;
   const root = new T.Group();
   scene.add(root);
+  const regional = options.region && regionalScene(options.region, facade(731, "#bdb09c"));
+  if (regional) root.add(regional.root);
   addGround(root, world, loader);
   root.add(makeRoadscape(world));
   const detail = makeDistrictDetail(world, loader);
@@ -632,6 +630,7 @@ export async function createSquare(
     const isDriving = !!activity?.driving.occupied;
     const activeMap = pocket ? options.pocket : map;
     root.visible = !interior && !pocket;
+    if (root.visible) regional?.sync();
     pocketRoot.visible = !interior && pocket;
     if(activity){
       car.update(activity.car, dt);
@@ -704,6 +703,7 @@ export async function createSquare(
     );
     foliage.forEach((fn) => fn(survey ? -T.MathUtils.degToRad(survey.heading) : yaw));
     actor.setDistance(camera.position.distanceTo(actor.root.position));
+    regional?.drawn.clear();
     if (survey?.span && surveyOrtho) {
       surveyOrtho.left=-survey.span/2;surveyOrtho.right=survey.span/2;
       surveyOrtho.top=survey.span/(2*camera.aspect);surveyOrtho.bottom=-surveyOrtho.top;
@@ -728,7 +728,7 @@ export async function createSquare(
       }
       props.reseat([...obstacles, ...walkerObstacles]);
     },
-    stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
+    stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, drawnRegionalTiles: [...(regional?.drawn ?? [])] }),
     camera,
   };
 }

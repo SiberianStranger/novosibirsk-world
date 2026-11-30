@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "originEastNorthM": [
+    622720,
+    6099712
+  ],
+  "patchSizeM": 2048,
+  "sourceMaskSha256": "69c927a5c4add0c3bdc7786ed91d6a21858080bf923d3240a4f89ce5f57d6fa1",
+  "source": "Project regional polygons derived from OpenStreetMap coverage; rectangle intersections against exterior rings in EPSG:32644 local coordinates",
+  "basePatchCount": 5501,
+  "requiredPatchCount": 1300,
+  "zones": {
+    "novosibirsk": {
+      "intersectedPatchCount": 170,
+      "beforeExtensionMissingCount": 0
+    },
+    "airport-ob": {
+      "intersectedPatchCount": 87,
+      "beforeExtensionMissingCount": 0
+    },
+    "north-bypass": {
+      "intersectedPatchCount": 328,
+      "beforeExtensionMissingCount": 3
+    },
+    "kolyvan": {
+      "intersectedPatchCount": 121,
+      "beforeExtensionMissingCount": 0
+    },
+    "left-south": {
+      "intersectedPatchCount": 106,
+      "beforeExtensionMissingCount": 0
+    },
+    "south-corridor": {
+      "intersectedPatchCount": 137,
+      "beforeExtensionMissingCount": 0
+    },
+    "koltsovo": {
+      "intersectedPatchCount": 81,
+      "beforeExtensionMissingCount": 0
+    },
+    "kamen-approach": {
+      "intersectedPatchCount": 91,
+      "beforeExtensionMissingCount": 0
+    },
+    "reservoir": {
+      "intersectedPatchCount": 616,
+      "beforeExtensionMissingCount": 4
+    }
+  },
+  "patches": [
+    {
+      "ix": -18,
+      "iz": -2,
+      "zones": [
+        "north-bypass"
+      ]
+    },
+    {
+      "ix": -18,
+      "iz": -1,
+      "zones": [
+        "north-bypass"
+      ]
+    },
+    {
+      "ix": -18,
+      "iz": 0,
+      "zones": [
+        "north-bypass"
+      ]
+    },
+    {
+      "ix": -55,
+      "iz": 59,
+      "zones": [
+        "reservoir"
+      ]
+    },
+    {
+      "ix": -55,
+      "iz": 60,
+      "zones": [
+        "reservoir"
+      ]
+    },
+    {
+      "ix": -55,
+      "iz": 61,
+      "zones": [
+        "reservoir"
+      ]
+    },
+    {
+      "ix": -55,
+      "iz": 62,
+      "zones": [
+        "reservoir"
+      ]
+    }
+  ]
+}

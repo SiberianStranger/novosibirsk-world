@@ -1,0 +1,7 @@
+[
+  {"file":"novosibirsk_oblast.osm.pbf","url":"https://download.openstreetmap.fr/extracts/russia/siberian_federal_district/novosibirsk_oblast.osm.pbf","sha256":"c336c9b2115c7773cc945cfbf87e74dac74051721f74994c530108a0cf488031"},
+  {"file":"altai_krai.osm.pbf","url":"https://download.openstreetmap.fr/extracts/russia/siberian_federal_district/altai_krai.osm.pbf","sha256":"373dbb2ace5f55d9acb26add589c2db1dfcd14165f09f6a1f50621223d25bb27"},
+  {"file":"relation-1751445.osm","url":"https://api.openstreetmap.org/api/0.6/relation/1751445/full","sha256":"04e320cdd266982c08ad1f51136ada93736761f0904d2c8219720e468ef3edec"},
+  {"file":"relation-1186282.osm","url":"https://api.openstreetmap.org/api/0.6/relation/1186282/full","sha256":"9139d52810fdec61ed3dd6d2de34400a597355d344d8c4a243473f174e7d583f"},
+  {"file":"relation-14715224.osm","url":"https://api.openstreetmap.org/api/0.6/relation/14715224/full","sha256":"61530952a1770f1d226c73a5958b71a2598da3a244c1a4095dbe592385a7ffca"}
+]
