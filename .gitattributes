@@ -6,3 +6,4 @@
 # Preserve exact bytes of tested Vite bundles, including embedded shader sources.
 docs/play/assets/*.js binary linguist-generated
 *.bin binary
+**/world/oblast/pages/*.bin -delta
