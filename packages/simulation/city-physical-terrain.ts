@@ -1,0 +1,196 @@
+import type { Collider } from 'rapier-rigid';
+import { ShapeUtils, Vector2 } from 'three';
+import { polyBounds, type Point, type StreetMap, type Way } from '../world/area';
+import { bridgeSections, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
+import { landmarkWorld, memorialApron, memorialApronHeight, memorialDais, memorialDaisNosing, memorialPedestals,
+  memorialPlacement, operaApproach, operaLampPlinths, operaLanding, operaPierPlinths, operaPlacement, operaTreads,
+  type GroundBox } from '../world/street-levels';
+import type { RigidWorld, Vector3 } from './rigid-world';
+
+type RegionBridge = BridgeWay & Way & { deckHeightsM?: number[] };
+type PhysicalBuilding = StreetMap['data']['buildings'][number];
+export interface PhysicalTile extends TerrainGrid {
+  readonly id: string;
+  readonly data: { bounds: { minX: number; minZ: number; maxX: number; maxZ: number }; buildings: PhysicalBuilding[];
+    roads: RegionBridge[]; paths: RegionBridge[] };
+  covers(x: number, z: number): boolean;
+  terrain(x: number, z: number): number;
+  deckAt(way: RegionBridge, i: number, t: number, x: number, z: number): number;
+}
+type RegionalSource = { resident: ReadonlyMap<string, PhysicalTile>; revision: number };
+type BodyRegion = { colliders: Collider[]; triangles: number };
+const cellSize = 32;
+const activeDistance = 112;
+
+class Mesh {
+  vertices: number[] = [];
+  indices: number[] = [];
+  constructor(readonly baseX: number, readonly baseZ: number) {}
+  point(x: number, y: number, z: number) {
+    const n = this.vertices.length / 3;
+    this.vertices.push(x - this.baseX, y, z - this.baseZ);
+    return n;
+  }
+  quad(a: number, b: number, c: number, d: number) { this.indices.push(a, b, c, a, c, d); }
+}
+
+export class CityPhysicalTerrain {
+  private active = new Map<string, BodyRegion>();
+  private last = '';
+  readonly stats = { colliders: 0, triangles: 0, rebuilds: 0 };
+  private buildings = new Map<string, PhysicalBuilding[]>();
+
+  constructor(private physics: RigidWorld, private map: StreetMap,
+    private legacy: (x: number, z: number) => boolean, private region?: RegionalSource) {
+    for (const house of map.data.buildings) {
+      const bounds = polyBounds(house.rings[0]);
+      for (let x = Math.floor(bounds.minX / cellSize); x <= Math.floor(bounds.maxX / cellSize); x++) {
+        for (let z = Math.floor(bounds.minZ / cellSize); z <= Math.floor(bounds.maxZ / cellSize); z++) {
+          const key = `${x}/${z}`, values = this.buildings.get(key) ?? [];
+          values.push(house);
+          this.buildings.set(key, values);
+        }
+      }
+    }
+  }
+
+  private install(mesh: Mesh, region: BodyRegion, origin: Vector3) {
+    if (!mesh.indices.length) return;
+    this.installArrays(Float32Array.from(mesh.vertices), Uint32Array.from(mesh.indices),
+      mesh.baseX, mesh.baseZ, region, origin);
+  }
+
+  private installArrays(vertices: Float32Array, indices: Uint32Array, x: number, z: number, region: BodyRegion, origin: Vector3) {
+    const collider = this.physics.addTerrain(vertices, indices, { x: x - origin.x, y: -origin.y, z: z - origin.z });
+    if (collider) {
+      region.colliders.push(collider);
+      region.triangles += indices.length / 3;
+    }
+  }
+
+  private walls(mesh: Mesh, houses: Iterable<PhysicalBuilding>, elevation: (x: number, z: number) => number) {
+    for (const house of houses) {
+      const [x, z] = house.rings[0][0];
+      const base = elevation(x, z), top = base + Math.max(house.height, house.baseHeight + 0.10);
+      for (const ring of house.rings) for (let j = 0; j < ring.length; j++) {
+        const a = ring[j], b = ring[(j + 1) % ring.length];
+        if (a[0] === b[0] && a[1] === b[1]) continue;
+        const low = (p: Point) => house.baseHeight > 0 ? base + house.baseHeight : elevation(p[0], p[1]) - 0.25;
+        mesh.quad(mesh.point(a[0], low(a), a[1]), mesh.point(b[0], low(b), b[1]),
+          mesh.point(b[0], top, b[1]), mesh.point(a[0], top, a[1]));
+      }
+    }
+  }
+
+  private oldSurface(x: number, z: number, origin: Vector3) {
+    const result: BodyRegion = { colliders: [], triangles: 0 };
+    const bx = x * cellSize, bz = z * cellSize;
+    const nodes = 17, spacing = 2;
+    const heights = Float32Array.from({ length: nodes * nodes }, (_, i) => {
+      // Raised centre landmarks have their own exact stepped solids.
+      return Math.min(0.155, this.map.elevation(bx + (i % nodes) * spacing, bz + Math.floor(i / nodes) * spacing));
+    });
+    const grid = terrainTriangles({ nodes, spacing, heights, data: { bounds: { minX: bx, minZ: bz } } },
+      (u, v) => !this.legacy(u, v));
+    this.installArrays(grid.vertices, grid.indices, bx, bz, result, origin);
+    const mesh = new Mesh(bx, bz);
+    // A footprint can touch several cells. Install it where its first vertex belongs.
+    const houses = (this.buildings.get(`${x}/${z}`) ?? []).filter(house => {
+      const [u, v] = house.rings[0][0];
+      return Math.floor(u / cellSize) === x && Math.floor(v / cellSize) === z;
+    });
+    this.walls(mesh, houses, (u, v) => this.map.elevation(u, v));
+    this.install(mesh, result, origin);
+    return result;
+  }
+
+  private tileSurface(tile: PhysicalTile, origin: Vector3) {
+    const result: BodyRegion = { colliders: [], triangles: 0 };
+    const { minX, minZ, maxX, maxZ } = tile.data.bounds;
+    const grid = terrainTriangles(tile, (x, z) => this.legacy(x, z) || !tile.covers(x, z));
+    this.installArrays(grid.vertices, grid.indices, minX, minZ, result, origin);
+    const mesh = new Mesh(minX, minZ);
+    const houses = tile.data.buildings.filter(house => {
+      const [x, z] = house.rings[0][0];
+      return x >= minX && x < maxX && z >= minZ && z < maxZ;
+    });
+    this.walls(mesh, houses, (x, z) => tile.terrain(x, z));
+    for (const way of [...tile.data.roads, ...tile.data.paths]) {
+      if (!way.bridge || !way.deckHeightsM) continue;
+      let left = 0, right = 0;
+      bridgeSections(way, (segment, t, x, z) => Math.max(tile.terrain(x, z), tile.deckAt(way, segment, t, x, z)) + 0.035,
+        (x, y, z, ox, oz, i) => {
+          const nextL = mesh.point(x + ox, y, z + oz), nextR = mesh.point(x - ox, y, z - oz);
+          if (i) mesh.quad(left, nextL, nextR, right);
+          left = nextL;
+          right = nextR;
+        });
+    }
+    this.install(mesh, result, origin);
+    return result;
+  }
+
+  private landmarks(origin: Vector3) {
+    const result: BodyRegion = { colliders: [], triangles: 0 };
+    const box = (placement: typeof operaPlacement, shape: GroundBox, altitude: number) => {
+      const [x, z] = landmarkWorld(placement, shape.x, shape.z);
+      const collider = this.physics.addGround({ center: { x: x - origin.x, y: altitude / 2 - origin.y, z: z - origin.z },
+        size: { x: shape.width, y: altitude, z: shape.depth },
+        rotation: { x: 0, y: Math.sin(placement.yaw / 2), z: 0, w: Math.cos(placement.yaw / 2) } });
+      result.colliders.push(collider);
+    };
+    box(operaPlacement, operaApproach, operaApproach.height);
+    for (const shape of [...operaTreads, operaLanding, ...operaLampPlinths, ...operaPierPlinths])
+      box(operaPlacement, shape, operaPlacement.y + shape.height);
+    for (const shape of [memorialDais, memorialDaisNosing, ...memorialPedestals])
+      box(memorialPlacement, shape, memorialPlacement.y + shape.height);
+    const mesh = new Mesh(memorialPlacement.x, memorialPlacement.z);
+    const top = memorialPlacement.y + memorialApronHeight;
+    const apron = memorialApron.map(point => landmarkWorld(memorialPlacement, ...point));
+    const vertices = apron.map(([x, z]) => mesh.point(x, top, z));
+    for (const [a, b, c] of ShapeUtils.triangulateShape(apron.map(([x, z]) => new Vector2(x, z)), []))
+      mesh.indices.push(vertices[c], vertices[b], vertices[a]);
+    for (let i = 0; i < apron.length; i++) {
+      const next = (i + 1) % apron.length, [x, z] = apron[i], [u, v] = apron[next];
+      mesh.quad(mesh.point(x, 0, z), vertices[i], vertices[next], mesh.point(u, 0, v));
+    }
+    this.install(mesh, result, origin);
+    return result;
+  }
+
+  sync(focus: Vector3, origin: Vector3) {
+    const minX = Math.floor((focus.x - activeDistance) / cellSize), maxX = Math.floor((focus.x + activeDistance) / cellSize);
+    const minZ = Math.floor((focus.z - activeDistance) / cellSize), maxZ = Math.floor((focus.z + activeDistance) / cellSize);
+    const signature = `${minX},${maxX},${minZ},${maxZ},${this.region?.revision ?? 0}`;
+    if (signature === this.last) return;
+    this.last = signature;
+    this.stats.rebuilds++;
+    const wanted = new Set<string>();
+    const retain = (key: string, create: () => BodyRegion) => {
+      wanted.add(key);
+      if (!this.active.has(key)) this.active.set(key, create());
+    };
+    for (let x = minX; x <= maxX; x++) for (let z = minZ; z <= maxZ; z++) {
+      if (this.legacy((x + 0.5) * cellSize, (z + 0.5) * cellSize))
+        retain(`legacy/${x}/${z}`, () => this.oldSurface(x, z, origin));
+    }
+    if (Math.hypot(focus.x - 170, focus.z + 140) < 275) retain('landmarks', () => this.landmarks(origin));
+    for (const tile of this.region?.resident.values() ?? []) retain(tile.id, () => this.tileSurface(tile, origin));
+    for (const [key, region] of this.active) if (!wanted.has(key)) {
+      region.colliders.forEach(collider => this.physics.removeTerrain(collider));
+      this.active.delete(key);
+    }
+    this.stats.colliders = 0;
+    this.stats.triangles = 0;
+    for (const data of this.active.values()) {
+      this.stats.colliders += data.colliders.length;
+      this.stats.triangles += data.triangles;
+    }
+  }
+
+  clear() {
+    for (const region of this.active.values()) region.colliders.forEach(collider => this.physics.removeTerrain(collider));
+    this.active.clear();
+    this.last = '';
+  }
+}

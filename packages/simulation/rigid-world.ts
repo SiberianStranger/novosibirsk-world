@@ -1,4 +1,4 @@
-import Rapier, { type ColliderDesc, type DynamicRayCastVehicleController, type RigidBody } from 'rapier-rigid';
+import Rapier, { type Collider, type ColliderDesc, type DynamicRayCastVehicleController, type RigidBody } from 'rapier-rigid';
 import { clamp, starterCar } from './car-physics';
 import { sedan } from './car-ground';
 import { urbanBus } from './bus-driving';
@@ -54,11 +54,11 @@ export const rigidBus: VehicleProfile = {
 export type RigidVehicle = {
   id: string; body: RigidBody; profile: VehicleProfile; input: DriveInput;
   controller: DynamicRayCastVehicleController; steering: number; rotation: Quaternion;
-  wheelMounts: Vector3[]; impactImpulse: number; route?: Route;
+  wheelMounts: Vector3[]; impactImpulse: number; contactImpulse: number; propulsion?: number; route?: Route;
 };
 export type RigidPedestrian = {
   id: string; body: RigidBody; mode: 'standing' | 'falling' | 'rising';
-  age: number; quiet: number; target: Vector3; yaw: number; impactImpulse: number;
+  age: number; quiet: number; target: Vector3; yaw: number; impactImpulse: number; contactImpulse: number;
 };
 type Route = { points: readonly { x: number; z: number }[]; speed: number; next: number };
 export const pedestrianHalfHeight = 0.82;
@@ -79,6 +79,7 @@ export class RigidWorld {
   private readonly terrainGrip = new Map<number, number>();
   private remainder = 0;
   ticks = 0;
+  wheelGrip?: (point: Vector3) => number;
 
   constructor() {
     this.world.timestep = rigidStep;
@@ -90,6 +91,20 @@ export class RigidWorld {
     const collider = this.world.createCollider(Rapier.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2)
       .setTranslation(center.x, center.y, center.z).setRotation(rotation).setFriction(grip).setRestitution(0.06));
     this.terrainGrip.set(collider.handle, grip);
+    return collider;
+  }
+
+  addTerrain(vertices: Float32Array, indices: Uint32Array, origin: Vector3, grip = 0.96) {
+    if (!indices.length) return undefined;
+    const collider = this.world.createCollider(Rapier.ColliderDesc.trimesh(vertices, indices)
+      .setTranslation(origin.x, origin.y, origin.z).setFriction(grip).setRestitution(0.06));
+    this.terrainGrip.set(collider.handle, grip);
+    return collider;
+  }
+
+  removeTerrain(collider: Collider) {
+    this.terrainGrip.delete(collider.handle);
+    this.world.removeCollider(collider, false);
   }
 
   private dynamicCollider(desc: ColliderDesc, actor: Movable) {
@@ -114,7 +129,8 @@ export class RigidWorld {
     const mountY = profile.wheelRadius + suspension - gravity / (4 * stiffness) - centerHeight;
     const wheelMounts = [profile.wheelbase / 2, -profile.wheelbase / 2]
       .flatMap(z => [profile.track / 2, -profile.track / 2].map(x => ({ x, y: mountY, z })));
-    const car: RigidVehicle = { id, body, controller, profile, steering: 0, rotation, wheelMounts, impactImpulse: 0, input: { ...zeroDrive } };
+    const car: RigidVehicle = { id, body, controller, profile, steering: 0, rotation, wheelMounts, impactImpulse: 0,
+      contactImpulse: 0, input: { ...zeroDrive } };
     this.vehicles.push(car);
     // Lower shell and cabin are separate compound members, with the tire openings below the shell.
     const lower = profile.driveFront ? 0.36 : 0.32;
@@ -142,10 +158,19 @@ export class RigidWorld {
       .setAdditionalMassProperties(pedestrianMass, { x: 0, y: 0, z: 0 }, { x: 19, y: 3.1, z: 19 }, identity)
       .setCcdEnabled(true).setLinearDamping(0.12).setAngularDamping(0.2));
     const pedestrian: RigidPedestrian = { id, body, mode: 'standing', age: 0, quiet: 0,
-      impactImpulse: 0, target: { x: 0, y: 0, z: 0 }, yaw: pose.yaw };
+      impactImpulse: 0, contactImpulse: 0, target: { x: 0, y: 0, z: 0 }, yaw: pose.yaw };
     this.dynamicCollider(Rapier.ColliderDesc.capsule(pedestrianHalfHeight - 0.28, 0.28), pedestrian);
     this.pedestrians.push(pedestrian);
     return pedestrian;
+  }
+
+  remove(actor: Movable) {
+    if ('controller' in actor) {
+      this.world.removeVehicleController(actor.controller);
+      this.vehicles.splice(this.vehicles.indexOf(actor), 1);
+    } else this.pedestrians.splice(this.pedestrians.indexOf(actor), 1);
+    for (let i = 0; i < actor.body.numColliders(); i++) this.owners.delete(actor.body.collider(i).handle);
+    this.world.removeRigidBody(actor.body);
   }
 
   /** A route supplies steering and pedals while the body keeps its physical state. */
@@ -192,13 +217,15 @@ export class RigidWorld {
     const opposing = throttle * speed < -0.15;
     const pedal = Math.max(clamp(brake, 0, 1), opposing ? 0.62 : 0);
     const limiter = throttle < 0 ? profile.reverseLimit : profile.forwardLimit;
-    const engineForce = !pedal ? clamp(throttle, -1, 1) * Math.min(profile.driveForce, profile.power / Math.max(2, Math.abs(speed))) *
+    const engineForce = !pedal ? (car.propulsion ?? clamp(throttle, -1, 1) *
+      Math.min(profile.driveForce, profile.power / Math.max(2, Math.abs(speed)))) *
       clamp((limiter - Math.abs(speed)) / 1.2, 0, 1) : 0;
     const coasting = Math.abs(speed) < 0.2 ? 0 : Math.min(profile.mass * 0.20, Math.abs(speed) * profile.mass / rigidStep);
     for (let index = 0; index < car.wheelMounts.length; index++) {
       const front = index < 2;
       const ground = controller.wheelGroundObject(index);
-      const grip = this.terrainGrip.get(ground?.handle ?? -1) ?? 0.96;
+      const point = controller.wheelContactPoint(index);
+      const grip = point && this.wheelGrip ? this.wheelGrip(point) : this.terrainGrip.get(ground?.handle ?? -1) ?? 0.96;
       const steering = front ? sign * Math.atan2(profile.wheelbase, radius - sign * car.wheelMounts[index].x) : 0;
       controller.setWheelSteering(index, steering);
       controller.setWheelEngineForce(index, front === profile.driveFront ? engineForce / 2 : 0);
@@ -251,11 +278,13 @@ export class RigidWorld {
     this.ticks++;
     this.contacts.drainContactForceEvents(event => {
       const a = this.owners.get(event.collider1()), b = this.owners.get(event.collider2());
-      if (!a || !b || a === b) return;
+      if (a === b) return;
       const impulse = event.totalForceMagnitude() * rigidStep;
       for (const actor of [a, b]) {
+        if (!actor) continue;
         actor.impactImpulse = Math.max(actor.impactImpulse, impulse);
-        if ('mode' in actor && actor.mode !== 'falling' && impulse > 44) {
+        actor.contactImpulse = Math.max(actor.contactImpulse, impulse);
+        if (a && b && 'mode' in actor && actor.mode !== 'falling' && impulse > 44) {
           actor.mode = 'falling';
           actor.age = actor.quiet = 0;
         }
@@ -265,6 +294,8 @@ export class RigidWorld {
 
   step(dt = rigidStep) {
     if (!Number.isFinite(dt) || dt <= 0) return;
+    for (const actor of this.vehicles) actor.contactImpulse = 0;
+    for (const actor of this.pedestrians) actor.contactImpulse = 0;
     this.remainder += Math.min(dt, 0.15);
     while (this.remainder + 1e-10 >= rigidStep) {
       this.remainder = Math.max(0, this.remainder - rigidStep);

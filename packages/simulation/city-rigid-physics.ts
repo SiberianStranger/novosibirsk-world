@@ -1,0 +1,197 @@
+import type { StreetMap } from '../world/area';
+import { CityPhysicalTerrain } from './city-physical-terrain';
+import { clamp, type DrivingSurface } from './car-physics';
+import type { DriveInput, DrivePose } from './driving';
+import type { RigidCheckpoint } from './rigid-checkpoint';
+import { RigidWorld, rigidBus, rigidSedan, pedestrianHalfHeight, rigidVehicleFrame, rotate, zeroDrive,
+  type RigidPedestrian, type RigidVehicle, type Vector3 } from './rigid-world';
+
+type TerrainOptions = ConstructorParameters<typeof CityPhysicalTerrain>;
+type Registration = DrivePose & { speed: number; sideways?: number; yawRate?: number; rigid?: RigidCheckpoint };
+type TrafficGoal = { x: number; z: number; speed: number };
+export type CityRigidFrame = ReturnType<CityRigidPhysics['frame']>;
+export const rigidTrafficRadius = 86;
+const rebaseDistance = 256;
+const vector = (x: number, y: number, z: number) => ({ x, y, z });
+
+/** One world for all interactive traffic. Route and seat code supplies intent. */
+export class CityRigidPhysics {
+  readonly engine = new RigidWorld();
+  readonly terrain: CityPhysicalTerrain;
+  private readonly vehicles = new Map<string, RigidVehicle>();
+  private origin = vector(0, 0, 0);
+  private focus?: Vector3;
+  private person?: RigidPedestrian;
+  private present = new Set<string>();
+  readonly stats = { promotions: 0, evictions: 0, rebases: 0, peakVehicles: 0 };
+
+  constructor(private map: StreetMap, legacy: TerrainOptions[2], region: TerrainOptions[3],
+    surface: (x: number, z: number) => DrivingSurface) {
+    this.terrain = new CityPhysicalTerrain(this.engine, map, legacy, region);
+    this.engine.wheelGrip = point => {
+      const state = this.absolute(point);
+      const grip = surface(state.x, state.z);
+      return grip === 'asphalt' ? 0.96 : grip === 'paving' ? 0.77 : 0.53;
+    };
+  }
+
+  private local(position: Vector3) { return vector(position.x - this.origin.x, position.y - this.origin.y, position.z - this.origin.z); }
+  private absolute(position: Vector3) { return vector(position.x + this.origin.x, position.y + this.origin.y, position.z + this.origin.z); }
+
+  begin({ x, z }: { x: number; z: number }) {
+    const y = this.map.elevation(x, z);
+    if (!this.focus || Math.hypot(x - this.origin.x, z - this.origin.z) > rebaseDistance || Math.abs(y - this.origin.y) > 96) {
+      const next = vector(Math.round(x / 32) * 32, Math.round(y / 32) * 32, Math.round(z / 32) * 32);
+      // Translate all native frames together. Velocities and local orientations remain invariant.
+      for (const { body } of [...this.engine.vehicles, ...this.engine.pedestrians]) {
+        const previous = this.absolute(body.translation());
+        body.setTranslation(vector(previous.x - next.x, previous.y - next.y, previous.z - next.z), false);
+      }
+      this.origin = next;
+      this.terrain.clear();
+      this.stats.rebases++;
+    }
+    this.focus = vector(x, y, z);
+    this.terrain.sync(this.focus, this.origin);
+    this.present.clear();
+  }
+
+  near({ x, z }: { x: number; z: number }) {
+    return !!this.focus && Math.hypot(x - this.focus.x, z - this.focus.z) <= rigidTrafficRadius;
+  }
+
+  demote(id: string) {
+    const frame = this.frame(id), focus = this.focus;
+    if (!frame || !focus || Math.hypot(frame.position.x - focus.x, frame.position.z - focus.z) < 108 ||
+        frame.upright < 0.985 || Math.abs(frame.velocity.y) > 0.16 || Math.hypot(frame.spin.x, frame.spin.z) > 0.22 ||
+        frame.wheels.filter(wheel => wheel.planted).length < 3) return false;
+    this.remove(id);
+    this.stats.evictions++;
+    return true;
+  }
+
+  private ready(id: string, value: Registration, kind: 'sedan' | 'bus') {
+    const current = this.vehicles.get(id);
+    if (current) return current;
+    if (!this.map.covered(value.x, value.z)) return undefined;
+    const profile = kind === 'bus' ? rigidBus : rigidSedan;
+    const y = value.rigid ? value.rigid.y - profile.centerHeight : this.map.elevation(value.x, value.z);
+    const car = this.engine.addVehicle(id, { ...this.local(vector(value.x, y, value.z)), yaw: value.yaw }, profile);
+    if (value.rigid) {
+      car.body.setRotation(value.rigid.orientation, true);
+      car.body.setLinvel(value.rigid.velocity, true);
+      car.body.setAngvel(value.rigid.angularVelocity, true);
+      car.steering = value.rigid.steering;
+    } else {
+      const sin = Math.sin(value.yaw), cos = Math.cos(value.yaw), slip = value.sideways ?? 0;
+      car.body.setLinvel(vector(sin * value.speed + cos * slip, 0, cos * value.speed - sin * slip), true);
+      car.body.setAngvel(vector(0, value.yawRate ?? 0, 0), true);
+    }
+    this.vehicles.set(id, car);
+    this.stats.promotions++;
+    this.stats.peakVehicles = Math.max(this.stats.peakVehicles, this.vehicles.size);
+    return car;
+  }
+
+  drive(id: string, state: Registration, input: DriveInput, kind: 'sedan' | 'bus' = 'sedan', force?: number) {
+    this.present.add(id);
+    const car = this.ready(id, state, kind);
+    if (car) {
+      car.input = input;
+      car.propulsion = force;
+    }
+    return car;
+  }
+
+  guide(id: string, state: Registration, goal: TrafficGoal | undefined, kind: 'sedan' | 'bus' = 'sedan') {
+    const body = this.vehicles.get(id);
+    if (!body && !this.near(state)) return;
+    if (!goal) return this.drive(id, state, zeroDrive, kind);
+    this.present.add(id);
+    const car = this.ready(id, state, kind);
+    if (!car) return;
+    const pose = this.absolute(car.body.translation()), forward = rotate(car.body.rotation(), vector(0, 0, 1));
+    const yaw = Math.atan2(forward.x, forward.z), dx = goal.x - pose.x, dz = goal.z - pose.z;
+    const direction = Math.atan2(dx, dz) - yaw;
+    const turn = Math.atan2(Math.sin(direction), Math.cos(direction));
+    const velocity = car.body.linvel(), speed = velocity.x * forward.x + velocity.z * forward.z + velocity.y * forward.y;
+    const desired = goal.speed * Math.max(0.12, 1 - Math.abs(turn) / 2.65);
+    car.input = { steer: Math.hypot(dx, dz) > 0.05 ? clamp(turn * 1.75, -1, 1) : 0,
+      throttle: clamp((desired - speed) * 0.45, 0, 0.76), brake: clamp((speed - desired) * 0.42, 0, 0.95) };
+    return car;
+  }
+
+  pedestrian(position: DrivePose, velocity: Vector3, jump: boolean) {
+    if (!this.person) this.person = this.engine.addPedestrian('player', {
+      ...this.local(vector(position.x, this.map.elevation(position.x, position.z), position.z)), yaw: position.yaw,
+    });
+    const actor = this.person;
+    actor.target = velocity;
+    actor.yaw = position.yaw;
+    if (jump && actor.mode === 'standing') {
+      const pos = this.absolute(actor.body.translation());
+      if (pos.y - this.map.elevation(pos.x, pos.z) < pedestrianHalfHeight + 0.12 && Math.abs(actor.body.linvel().y) < 0.6)
+        actor.body.applyImpulse(vector(0, actor.body.mass() * Math.sqrt(2 * 9.81 * 1.06), 0), true);
+    }
+    return actor;
+  }
+
+  removePedestrian() {
+    if (this.person) this.engine.remove(this.person);
+    this.person = undefined;
+  }
+
+  pedestrianFrame() {
+    if (!this.person) return;
+    const { body, mode, age, contactImpulse } = this.person;
+    const position = this.absolute(body.translation()), rotation = body.rotation();
+    const foot = rotate(rotation, vector(0, -pedestrianHalfHeight, 0));
+    return { position, rotation, foot: vector(position.x + foot.x, position.y + foot.y, position.z + foot.z),
+      velocity: body.linvel(), mode, age, contactImpulse };
+  }
+
+  step(dt: number) {
+    for (const [id, car] of this.vehicles) {
+      if (this.present.has(id)) continue;
+      const position = this.absolute(car.body.translation());
+      if (car.body.isSleeping() && !this.near(position)) {
+        this.engine.remove(car);
+        this.vehicles.delete(id);
+        this.stats.evictions++;
+      } else {
+        car.input = zeroDrive;
+        car.propulsion = undefined;
+      }
+    }
+    this.engine.step(dt);
+  }
+
+  frame(id: string) {
+    const car = this.vehicles.get(id);
+    if (!car) return;
+    const physical = rigidVehicleFrame(car), position = this.absolute(physical.position);
+    const forward = rotate(physical.rotation, vector(0, 0, 1));
+    const sideways = rotate(physical.rotation, vector(1, 0, 0));
+    return { ...physical, position, steering: car.steering, impact: car.contactImpulse / car.profile.mass,
+      yaw: Math.atan2(forward.x, forward.z),
+      speed: forward.x * physical.velocity.x + forward.y * physical.velocity.y + forward.z * physical.velocity.z,
+      lateralSpeed: sideways.x * physical.velocity.x + sideways.y * physical.velocity.y + sideways.z * physical.velocity.z };
+  }
+
+  remove(id: string) {
+    const car = this.vehicles.get(id);
+    if (car) this.engine.remove(car);
+    this.vehicles.delete(id);
+  }
+
+  reset() {
+    for (const id of this.vehicles.keys()) this.remove(id);
+    this.removePedestrian();
+    this.focus = undefined;
+  }
+}
+
+export function checkpoint(frame: NonNullable<CityRigidFrame>): RigidCheckpoint {
+  return { y: frame.position.y, orientation: frame.rotation, velocity: frame.velocity,
+    angularVelocity: frame.spin, steering: frame.steering };
+}

@@ -1,5 +1,7 @@
 import { clamp, createCarGround, createDrivingTelemetry, initialDynamics } from './car-physics';
 import { createVehicleContact, type VehicleRecoil } from './planar-contact';
+import type { CityRigidFrame } from './city-rigid-physics';
+import { readRigidCheckpoint, type RigidCheckpoint } from './rigid-checkpoint';
 import type { DriveInput, DrivePoint, DrivePose, DrivingFrame, DrivingObstacle, DrivingOptions } from './driving';
 
 export type BusSignal = -1 | 0 | 1;
@@ -12,6 +14,7 @@ export interface BusDriveState extends DrivePose {
   driverExit: DrivePose;
   handover: number;
   recoil?: VehicleRecoil;
+  rigid?: RigidCheckpoint;
 }
 
 export const urbanBus = {
@@ -121,6 +124,8 @@ export function readBusDriveState(value: unknown): BusDriveState | null {
   const { x, z, yaw, speed, steer, remainder, signal, occupied } = bus;
   const handover = bus.handover === undefined ? 1 : bus.handover;
   const recoil = bus.recoil === undefined ? undefined : record(bus.recoil);
+  const rigid = bus.rigid === undefined ? undefined : readRigidCheckpoint(bus.rigid);
+  if (bus.rigid !== undefined && !rigid) return null;
   if (!between(x, -1e6, 1e6) || !between(z, -1e6, 1e6) || !between(yaw, -Math.PI, Math.PI) ||
       !between(driverExit.x, -1e6, 1e6) || !between(driverExit.z, -1e6, 1e6) || !between(driverExit.yaw, -Math.PI, Math.PI) ||
       !between(speed, -urbanBus.reverseSpeed, urbanBus.maxSpeed) || !between(steer, -urbanBus.steerLimit, urbanBus.steerLimit) ||
@@ -136,6 +141,7 @@ export function readBusDriveState(value: unknown): BusDriveState | null {
   }
   return { x, z, yaw, speed, steer, remainder, signal, occupied, handover,
     ...(motion ? { recoil: motion } : {}),
+    ...(rigid ? { rigid } : {}),
     driverExit: { x: driverExit.x, z: driverExit.z, yaw: driverExit.yaw } };
 }
 
@@ -148,14 +154,15 @@ export function createBusDriving(value: BusDriveState, options: Omit<DrivingOpti
   const ground = createCarGround(options);
   const dynamics = initialDynamics();
   const telemetry = createDrivingTelemetry({ ...state, dynamics }, ground);
+  let physical: CityRigidFrame;
   function frame(): DrivingFrame {
     const { x, z, yaw, occupied, steer } = state;
-    const signedSpeed = state.speed + contact.longitudinalRecoil();
+    const signedSpeed = physical?.speed ?? state.speed + contact.longitudinalRecoil();
     const speed = occupied && Math.abs(signedSpeed) > 1e-6 ? signedSpeed : 0;
     const gear = speed < -0.05 ? -1 : speed > 0.05 ? Math.min(5, 1 + Math.floor(speed / 4.3)) : 0;
     const rpm = gear ? clamp(720 + (Math.abs(speed) - Math.max(0, gear - 1) * 4.3) * 265, 720, 2350) : 690;
     Object.assign(telemetry, { gear, rpm, steeringAngle: steer, surface: ground.surfaceAt(x, z) });
-    return { x, z, yaw, speed, occupied, vehicleId, telemetry };
+    return { x, z, yaw, speed, occupied, vehicleId, telemetry, ...(physical ? { physical } : {}) };
   }
   function step(dt: number, input: DriveInput, obstacles: readonly DrivingObstacle[]) {
     if (!state.occupied || state.handover < 1 || !Number.isFinite(dt) || dt <= 0) return frame();
@@ -199,8 +206,20 @@ export function createBusDriving(value: BusDriveState, options: Omit<DrivingOpti
     }
     return frame();
   }
+  function observe(frame: NonNullable<CityRigidFrame>, input: DriveInput) {
+    physical = frame;
+    Object.assign(state, { x: frame.position.x, z: frame.position.z, yaw: frame.yaw,
+      steer: frame.steering, speed: state.occupied && state.handover >= 1 ? clamp(frame.speed, -urbanBus.reverseSpeed, urbanBus.maxSpeed) : 0,
+      remainder: 0, rigid: { y: frame.position.y, orientation: frame.rotation, velocity: frame.velocity,
+        angularVelocity: frame.spin, steering: frame.steering } });
+    contact.restoreMotion(frame.speed);
+    const throttle = Math.abs(input.throttle), brake = Math.max(input.brake, input.handbrake ?? 0);
+    Object.assign(telemetry, { throttle: input.throttle, brake, handbrake: input.handbrake ?? 0, impact: frame.impact,
+      engineLoad: brake ? 0 : throttle, powerKw: brake ? 0 : Math.min(urbanBus.powerKw, 19 * Math.abs(frame.speed) * throttle),
+      groundHeight: frame.position.y - 1.34 });
+  }
   return {
-    step, frame, obstacles: contact.obstacles, body: contact.body,
+    step, frame, observe, obstacles: () => physical ? busFootprint(state) : contact.obstacles(), body: contact.body,
     snapshot: (): BusDriveState => {
       const recoil = contact.recoil();
       return { ...state, ...(recoil ? { recoil } : {}), driverExit: { ...state.driverExit } };
@@ -208,7 +227,7 @@ export function createBusDriving(value: BusDriveState, options: Omit<DrivingOpti
     driverPosition: () => state.handover < 1 ? driverRoute.at(state.handover * driverRoute.length)
       : { ...state.driverExit, height: 0.09 },
     advanceDriver(dt: number, obstacles: readonly DrivingObstacle[]) {
-      if (!state.occupied || state.handover < 1)
+      if (!physical && (!state.occupied || state.handover < 1))
         contact.move({ x: 0, z: 0, yaw: 0 }, dt, obstacles, undefined, 8);
       if (state.handover >= 1) return;
       const progress = Math.min(1, state.handover + dt * driverPace / driverRoute.length);

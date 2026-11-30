@@ -3,6 +3,7 @@ import { readDrivingDynamics, starterCar } from "./car-physics";
 import type { DrivingSnapshot } from "./driving";
 import type { PassengerSnapshot } from "./passenger";
 import { readBusDriveState } from "./bus-driving";
+import { readRigidCheckpoint } from "./rigid-checkpoint";
 import { streetLevels } from "../world/street-levels";
 import type { VehicleDeck } from "./traffic-car-body";
 
@@ -118,6 +119,8 @@ function drivingSnapshot(value: unknown): DrivingSnapshot | null {
   if (!record) return null;
   if (typeof record.occupied !== "boolean") throw new SaveError("data", "Invalid vehicle occupancy.");
   const dynamics = record.dynamics === undefined ? null : readDrivingDynamics(record.dynamics);
+  const rigid = record.rigid === undefined ? undefined : readRigidCheckpoint(record.rigid);
+  if (record.rigid !== undefined && !rigid) throw new SaveError("data", "Invalid rigid-body state.");
   if (record.dynamics !== undefined && !dynamics) throw new SaveError("data", "Invalid vehicle dynamics.");
   const speed = inRange(record.speed, dynamics ? -starterCar.maxSpeed : -4.2, dynamics ? starterCar.maxSpeed : 15, "driving.speed");
   if (!record.occupied && (speed !== 0 || (dynamics && (dynamics.lateralSpeed !== 0 || dynamics.yawRate !== 0))))
@@ -130,6 +133,7 @@ function drivingSnapshot(value: unknown): DrivingSnapshot | null {
     speed,
     occupied: record.occupied,
     ...(dynamics ? { dynamics } : {}),
+    ...(rigid ? { rigid } : {}),
   };
 }
 

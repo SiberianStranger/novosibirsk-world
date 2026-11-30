@@ -103,7 +103,7 @@ export function steeringLock(speed: number, targetLateralAcceleration = 6.8) {
   return Math.min(parkingLock, Math.atan(starterCar.wheelbase * targetLateralAcceleration / Math.max(1, speed ** 2)));
 }
 
-function powertrain(state: MovingCar, controls: Controls, telemetry: DrivingTelemetry) {
+export function powertrain(state: MovingCar, controls: Controls, telemetry: DrivingTelemetry) {
   const dyn = state.dynamics, speed = state.speed, throttle = controls.throttle;
   const direction = Math.abs(speed) > 0.25 ? Math.sign(speed) : Math.sign(throttle);
   const opposing = direction * throttle < 0;
