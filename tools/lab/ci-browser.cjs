@@ -659,6 +659,7 @@ async function checkControls({ evaluate, key, holdKey, mouse, menu, initial: spa
   await atlas(true);
   await waitFor('pointer unlock', () => evaluate('!document.pointerLockElement'));
   const initial = await probe();
+  assert.ok(initial.atlasCenter[0] < -100_000, 'initial frame covers the province');
   await holdKey('KeyW', 'w', 87, () => waitFor('W jogs with the atlas open', async () => {
     const state = await probe();
     return state.overlay === 'atlas' && state.tick > initial.tick && state.speed > 3 &&
@@ -666,7 +667,18 @@ async function checkControls({ evaluate, key, holdKey, mouse, menu, initial: spa
   }));
   await mouse('bigmap', { wheel: -280 });
   await waitFor('atlas wheel zoom', async () => (await probe()).atlasZoom > initial.atlasZoom);
+  await mouse('bigmap');
+  await key('ArrowRight', 'ArrowRight', 39);
+  await waitFor('atlas keyboard pan', async () => (await probe()).atlasCenter[0] > initial.atlasCenter[0]);
+  await mouse('map-player');
+  await waitFor('atlas finds player', async () => {
+    const state = await probe();
+    return Math.hypot(state.atlasCenter[0] - state.x, state.atlasCenter[1] - state.z) < 2;
+  });
+  await mouse('map-overview');
+  await waitFor('atlas overview restores region', async () => (await probe()).atlasZoom === 1);
   await atlas(false);
+  assert.equal(await evaluate("document.querySelector('#current-location').checkVisibility()"), true);
   await waitFor('jogging stops', async () => (await probe()).speed === 0);
   await mouse('minimap', { wheel: -280 });
   await waitFor('minimap wheel zoom', async () => (await probe()).minimapZoom > initial.minimapZoom);
@@ -713,6 +725,17 @@ async function checkControls({ evaluate, key, holdKey, mouse, menu, initial: spa
   for (let i = 0; i < 4; i++) await key('ArrowLeft', 'ArrowLeft', 37);
   assert.equal(await evaluate("document.querySelector('#map-transparency-value').textContent"), '60%');
   assert.equal(await evaluate("document.querySelector('#atlas').style.getPropertyValue('--map-opacity')"), '0.4');
+  await mouse('diagnostics-setting');
+  assert.equal(await evaluate("localStorage.getItem('nsk.diagnostics')"), 'on');
+  await mouse('settings');
+  await mouse('start');
+  await waitFor('diagnostic HUD enabled', () => evaluate(
+    "document.querySelector('#diagnostics').checkVisibility() && /X .*Z .*Y /.test(document.querySelector('#diagnostics').textContent)"));
+  await menu();
+  await mouse('settings');
+  assert.equal(await evaluate("document.querySelector('#diagnostics-setting').checked"), true);
+  await mouse('diagnostics-setting');
+  assert.equal(await evaluate("localStorage.getItem('nsk.diagnostics')"), 'off');
   await mouse('settings');
   await mouse('restart');
   await mouse('restart-cancel');

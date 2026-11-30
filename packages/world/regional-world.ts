@@ -78,7 +78,7 @@ export class RegionalWorld {
   }
   tileAt(x:number,z:number) { return this.resident.get(keyAt(x,z)); }
   localMap(x:number,z:number): Square {
-    if (this.legacy.legacyCovered(x,z) || !this.resident.size) return this.legacy.data;
+    if (!this.resident.size) return this.legacy.data;
     if (this.atlasCache?.revision === this.revision) return this.atlasCache.data;
     const tiles=[...this.resident.values()].filter(t=>this.wanted.has(t.id) || t===this.tileAt(x,z)).map(t=>t.data);
     if (!tiles.length) return this.legacy.data;

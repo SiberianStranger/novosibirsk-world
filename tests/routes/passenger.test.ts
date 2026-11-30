@@ -67,6 +67,9 @@ test('regional HUD resolves airport and Akademgorodok without claiming downtown 
   assert.equal(regionalLocation(anchors, akadem, 'en'), 'Akademgorodok');
   assert.match(regionalLocation(anchors, [airport[0], airport[1] + 900], 'en'), /^Near /);
   assert.equal(regionalLocation(anchors, [-85000, 100000], 'ru'), 'Приобье');
+  assert.equal(regionalLocation(anchors, [2700, -6400], 'ru', 'улица Богдана Хмельницкого'), 'Калининский район');
+  assert.equal(regionalLocation(anchors, [2740, -6550], 'en', 'улица 25 лет Октября'), 'Kalininsky District');
+  assert.equal(regionalLocation(anchors, [-85000, 100000], 'ru', 'улица Объединения'), 'Приобье');
 });
 
 function walkMetro(p: ReturnType<typeof createPassenger>, x: number, z: number) {

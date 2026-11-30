@@ -17,8 +17,10 @@ import { makeMonument } from "../../packages/render/landmarks";
 import { JUMP_DURATION, jumpHeight, RUN_SPEED, SPRINT_DURATION, SPRINT_RECOVERY, SPRINT_SPEED, spawnWalker, step,
   walkerFeetHeight, walkerFlightTime, WALK_SPEED, type Motion, type Walker } from "../../packages/simulation/walk";
 import { createSnapshot, exportSave, parseSave } from "../../packages/simulation/save";
-import { paintMap } from "../../apps/web/src/atlas";
-import { paintStreetLabels } from "../../apps/web/src/map-street-labels";
+import { AtlasViewport, RegionalAtlas, easeMinimapScale, paintMinimap } from "../../apps/web/src/atlas";
+import { paintStreetLabels, streetAnchors } from "../../apps/web/src/map-street-labels";
+import { OblastStream, type OblastCatalog } from "../../packages/world/oblast-stream";
+import { RegionalWorld, type RegionalManifest } from "../../packages/world/regional-world";
 import { leninSquare, StreetLabel } from "../../apps/web/src/driving-street";
 import { createCitySession, type DrivingRoad } from "../../packages/simulation/city-session";
 import { createJunctionTraffic } from "../../packages/simulation/driving";
@@ -552,7 +554,7 @@ test("the player rig plays captured gaits and grounds the mesh during walk and l
   rig.dispose();
 });
 
-test("both map arrows follow body yaw and remain anchored during zoom", () => {
+test("the minimap arrow follows body yaw and remains anchored during zoom", () => {
   const actor = spawnWalker(map);
   const turns: number[] = [];
   const anchors: Point[] = [];
@@ -560,24 +562,22 @@ test("both map arrows follow body yaw and remain anchored during zoom", () => {
     rotate: (value: number) => turns.push(value),
     translate: (x: number, y: number) => anchors.push([x, y]),
   }, { get: (target, property) => Reflect.get(target, property) ?? (() => {}) });
-  for (const wide of [false, true]) {
-    const canvas = { width: 244, height: 164, getContext: () => context } as unknown as HTMLCanvasElement;
-    for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
-      actor.yaw = yaw;
-      actor.cameraYaw = yaw + 0.75;
-      paintMap(canvas, world, actor, wide, null);
-      actor.cameraYaw -= 1.4;
-      paintMap(canvas, world, actor, wide, null, 2);
-      const [original, zoomed] = anchors.splice(0);
-      assert.ok(original);
-      assert.deepEqual(zoomed, original);
-      const bodyForward = [Math.sin(yaw), Math.cos(yaw)];
-      const drawTurns = turns.splice(0);
-      assert.equal(drawTurns.length, 2);
-      for (const turn of drawTurns) {
-        assert.ok(Math.abs(Math.sin(turn) - bodyForward[0]) < 1e-12);
-        assert.ok(Math.abs(-Math.cos(turn) - bodyForward[1]) < 1e-12);
-      }
+  const canvas = { width: 244, height: 164, getContext: () => context } as unknown as HTMLCanvasElement;
+  for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    actor.yaw = yaw;
+    actor.cameraYaw = yaw + 0.75;
+    paintMinimap(canvas, world, actor, null);
+    actor.cameraYaw -= 1.4;
+    paintMinimap(canvas, world, actor, null, 2);
+    const [original, zoomed] = anchors.splice(0);
+    assert.ok(original);
+    assert.deepEqual(zoomed, original);
+    const bodyForward = [Math.sin(yaw), Math.cos(yaw)];
+    const drawTurns = turns.splice(0);
+    assert.equal(drawTurns.length, 2);
+    for (const turn of drawTurns) {
+      assert.ok(Math.abs(Math.sin(turn) - bodyForward[0]) < 1e-12);
+      assert.ok(Math.abs(-Math.cos(turn) - bodyForward[1]) < 1e-12);
     }
   }
 });
@@ -598,7 +598,7 @@ test("minimap labels real street segments in Russian and English and avoid playe
   }, { get: (target, property) => Reflect.get(target, property) ?? (() => {}) });
   const minimap = { width: 244, height: 164, getContext: () => labelContext } as unknown as HTMLCanvasElement;
   const avenuePose = { x: 21.77, z: -249, yaw: Math.PI };
-  paintMap(minimap, roadWorld, avenuePose, false, null, 1, []);
+  paintMinimap(minimap, roadWorld, avenuePose, null, 1, []);
   assert.ok(labels.some(({ name }) => /^Красный (проспект|пр-т)$/.test(name)), JSON.stringify(labels));
   assert.equal(new Set(labels.map(({ name }) => name)).size, labels.length, "a divided street gets one label");
   for (const { x, y, angle } of labels) {
@@ -608,7 +608,7 @@ test("minimap labels real street segments in Russian and English and avoid playe
   const origin = labels.find(({ name }) => name.startsWith("Красный"))!;
   const marker: Point = [avenuePose.x + (origin.x - 122) / 1.28, avenuePose.z + (origin.y - 82) / 1.28];
   labels.length = 0;
-  paintMap(minimap, roadWorld, avenuePose, false, null, 1, [{ id: "test", point: marker, label: "" }]);
+  paintMinimap(minimap, roadWorld, avenuePose, null, 1, [{ id: "test", point: marker, label: "" }]);
   assert.ok(labels.every(({ x, y }) => Math.hypot(origin.x - x, origin.y - y) > 7));
   const neighboringViews = [[-13, -263], [8, -218], [81, -230], [105, -230], [-60, -227], [28, -304],
     [55, -180], [15, -181], [65, -208], [40, -258], [-34, -182], [92, -215]]
@@ -622,7 +622,7 @@ test("minimap labels real street segments in Russian and English and avoid playe
     });
   assert.ok(neighboringViews.some((names) => names.length >= 2), JSON.stringify(neighboringViews));
   labels.length = 0;
-  paintMap(minimap, roadWorld, avenuePose, false, null, 1.35, [], "en");
+  paintMinimap(minimap, roadWorld, avenuePose, null, 1.35, [], "en");
   assert.ok(labels.some(({ name }) => /^Krasnyy (prospekt|pr-t)$/.test(name)), JSON.stringify(labels));
 
 });
@@ -636,26 +636,6 @@ test("city restore preserves transit saves and crosses former district edges", a
   assert.equal(district.metrics.fetchedCells, 259);
   assert.equal(district.metrics.fetchedPackages, 62);
   assert.ok(district.metrics.peakInFlight <= 4);
-  let baseStrokes = 0, liveStrokes = 0, composites = 0;
-  const drawContext = (operations: Record<string, () => void>) =>
-    new Proxy(operations, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) });
-  const baseContext = drawContext({ stroke: () => { baseStrokes++; } });
-  const liveContext = drawContext({ stroke: () => { liveStrokes++; }, drawImage: () => { composites++; } });
-  const atlas = {
-    width: 700, height: 480, getContext: () => liveContext,
-    ownerDocument: { createElement: () => ({ getContext: () => baseContext }) },
-  } as unknown as HTMLCanvasElement;
-  const atlasStart = spawnWalker(district.streetMap);
-  paintMap(atlas, district.world, atlasStart, true, null);
-  const initialStrokes = baseStrokes;
-  assert.ok(initialStrokes > 8_000, "the cache contains actual full-district geometry");
-  for (let i = 1; i <= 30; i++) {
-    const pose = { x: atlasStart.x, z: atlasStart.z - i * (100 / 3.6) / 30, yaw: i * .04 };
-    paintMap(atlas, district.world, pose, true, null, 1 + i / 15);
-  }
-  assert.equal(baseStrokes, initialStrokes, "driving and zoom reuse the same atlas background");
-  assert.equal(composites, 31);
-  assert.equal(liveStrokes, 31, "only the player outline needs a vector stroke on each update");
   const street = new StreetLabel(), avenue = "Красный проспект";
   assert.equal(street.update(district.world, atlasStart.x, atlasStart.z, 0), leninSquare);
   assert.equal(street.update(district.world, -13, -263, 100), leninSquare, "a brief position change preserves the title");
@@ -877,4 +857,95 @@ test("Business House glazing has one filtered face per opening and the universit
   assert.ok(Math.hypot(left.x-25.48,left.z+286.43)<1.25);
   assert.ok(left.y>4&&left.y<4.1);
   assert.ok(sign.material.map.name.endsWith('university-sign.webp'));
+});
+
+
+test("street label points stay in world space across panning and reversed way geometry", () => {
+  const road = { id: "straight-avenue", kind: "primary", name: "Красный проспект", width: 15,
+    points: [[-300, 25], [0, 25], [300, 25]] as Point[] };
+  const anchors = streetAnchors(road);
+  assert.equal(anchors.length, 6);
+  assert.deepEqual(anchors, streetAnchors({ ...road, points: [...road.points].reverse() }));
+  const seen: Point[] = [];
+  const context = new Proxy({
+    measureText: () => ({ width: 78 }),
+    translate: (x: number, y: number) => seen.push([x, y]),
+  }, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) });
+  for (const [centerX, scale] of [[2, 1.28], [8, 1.28], [8, 0.9]]) {
+    seen.length = 0;
+    paintStreetLabels(context as unknown as CanvasRenderingContext2D, [road],
+      ([x, z]) => [122 + (x - centerX) * scale, 82 + z * scale], [122, 82], [], 244, 164, scale, "ru");
+    assert.ok(seen.length > 0);
+    for (const [x, y] of seen) {
+      assert.ok(anchors.some(({ point }) => Math.hypot(point[0] - centerX - (x - 122) / scale,
+        point[1] - (y - 82) / scale) < 1e-8), "displayed text uses a fixed world anchor");
+    }
+  }
+});
+
+test("Atlas viewport fits the province and zooms under the cursor while vehicle minimap eases", () => {
+  const viewport = new AtlasViewport({ minX: -500_000, maxX: 100_000, minZ: -170_000, maxZ: 150_000 }, 700, 480);
+  assert.ok(viewport.project([-500_000, 0])[0] >= 20);
+  assert.ok(viewport.project([100_000, 0])[0] <= 680);
+  const cursor: Point = [430, 280];
+  const hit = viewport.unproject(cursor);
+  viewport.zoomAt(5, cursor);
+  assert.ok(Math.hypot(...viewport.project(hit).map((n, i) => n - cursor[i])) < 1e-9);
+  viewport.pan(40, -60);
+  assert.deepEqual(viewport.project(hit).map(Math.round), [470, 220]);
+  viewport.zoomAt(0.01);
+  assert.equal(viewport.zoom, 1);
+  assert.deepEqual(viewport.center, [-200_000, -10_000]);
+  const fast = easeMinimapScale(1, 30, 1 / 60);
+  assert.ok(fast > 0.95 && fast < 1);
+  assert.equal(fast, easeMinimapScale(1, -30, 1 / 60));
+  const settled = easeMinimapScale(fast, 30, 3);
+  assert.ok(settled > 0.44 && settled < 0.46);
+  assert.equal(easeMinimapScale(settled, 31, 1 / 60), settled);
+  const stopped = easeMinimapScale(settled, 0, 1 / 60);
+  assert.ok(stopped > settled && stopped < 0.5);
+});
+
+
+test("province Atlas reuses its coverage image and paints zoomed geometry without additional fetches", () => {
+  const root = new URL("https://example.invalid/world/");
+  const catalog = JSON.parse(readFileSync("apps/web/public/world/oblast/catalog.json", "utf8")) as OblastCatalog;
+  const manifest = JSON.parse(readFileSync("apps/web/public/world/region/manifest.json", "utf8")) as RegionalManifest;
+  let fetched = 0;
+  const unexpectedFetch = async () => { fetched++; throw new Error("Atlas should reuse resident geometry"); };
+  const oblast = new OblastStream(catalog, root, unexpectedFetch);
+  const region = new RegionalWorld({ ...manifest, bounds: catalog.bounds }, root, map, unexpectedFetch, oblast);
+  let coverageImages = 0, composites = 0, liveStrokes = 0;
+  const rotation: number[] = [];
+  const context = new Proxy({
+    drawImage: () => { composites++; },
+    stroke: () => { liveStrokes++; },
+    rotate: (angle: number) => { rotation.push(angle); },
+    measureText: (name: string) => ({ width: name.length * 5 }),
+  }, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) });
+  const canvas = { width: 700, height: 480, getContext: () => context, ownerDocument: {
+    createElement: () => ({ getContext: () => ({
+      createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+      putImageData: ({ data }: ImageData) => {
+        coverageImages++;
+        const covered = data.reduce((total, value, i) => total + Number(i % 4 === 3 && value === 255), 0);
+        assert.ok(covered > 42_000);
+        assert.ok(data.byteLength < 500_000, "coverage uses one pixel per terrain tile");
+      },
+    }) }),
+  } } as unknown as HTMLCanvasElement;
+  const atlas = new RegionalAtlas(canvas, region);
+  const actor = spawnWalker(map);
+  atlas.paint(actor, null, [], "ru");
+  atlas.paint(actor, null, [], "ru");
+  assert.deepEqual(rotation, [Math.PI - actor.yaw]);
+  assert.equal(composites, 1, "stationary overview does not redraw");
+  assert.equal(liveStrokes, 1, "overview only needs the player outline");
+  atlas.view.center = [actor.x, actor.z];
+  atlas.view.zoomAt(0.52 / atlas.view.scale);
+  atlas.paint(actor, null, [], "ru");
+  assert.equal(composites, 2);
+  assert.ok(liveStrokes > 2, "local vector geometry is visible when zoomed in");
+  assert.equal(coverageImages, 1);
+  assert.equal(fetched, 0);
 });

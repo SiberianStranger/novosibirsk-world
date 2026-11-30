@@ -18,7 +18,10 @@ import {
 } from '../../../packages/simulation/save';
 import { StreetAudio } from '../../../packages/simulation/street-audio';
 import { createSquare } from '../../../packages/render/square';
-import { paintMap, paintInteriorMap, prepareAtlas, places, names, type MapMarker } from './atlas';
+import { paintMinimap, paintInteriorMap, RegionalAtlas, easeMinimapScale, places, names, type MapMarker } from './atlas';
+import { localizedStreetName } from './map-street-labels';
+import { version as gameVersion } from '../../../package.json';
+import { starterCar } from '../../../packages/simulation/car-physics';
 import { strings } from './strings';
 import { journeyHud, metroEntrances } from './journey-hud';
 import { regionalLocation } from './region-location';
@@ -39,7 +42,8 @@ let locale: SaveLocale = 'ru',
   languageChosen = false,
   enabled = true,
   soundVolume = 1,
-  mapTransparency = 25;
+  mapTransparency = 25,
+  diagnosticsEnabled = false;
 try {
   const savedLanguage = localStorage.getItem('nsk.language');
   if (savedLanguage === 'ru' || savedLanguage === 'en') {
@@ -47,6 +51,7 @@ try {
     languageChosen = true;
   }
   enabled = localStorage.getItem('nsk.sound') !== 'off';
+  diagnosticsEnabled = localStorage.getItem('nsk.diagnostics') === 'on';
   const savedVolume = Number(localStorage.getItem('nsk.soundVolume') ?? 1);
   if (Number.isFinite(savedVolume)) soundVolume = Math.max(0, Math.min(1, savedVolume));
   const savedTransparency = Number(localStorage.getItem('nsk.mapTransparency') ?? 25);
@@ -98,13 +103,11 @@ let noticeTimer = 0,
   lastSoundGround: 'grass' | 'paving' | 'asphalt' = 'paving',
   groundAt = -1;
 let streetTrafficProximity = 0;
-let atlasZoom = 1,
-  minimapZoom = 1;
+let minimapZoom = 1, minimapAutoScale = 1, lastMinimapFrame = 0;
+let regionalAtlas: RegionalAtlas | undefined;
+const bigMap = $<HTMLCanvasElement>('bigmap');
 let atlasMarkers: MapMarker[] = [];
-let displayedLocation = '',
-  displayedRegion = '',
-  locationUntil = 0,
-  atlasStopsKey = '',
+let atlasStopsKey = '',
   unlockingMap = false;
 const tickLength = 1 / 60;
 const coarse = matchMedia('(pointer: coarse)').matches;
@@ -164,6 +167,7 @@ function renderUi() {
   show('atlas', overlay === 'atlas');
   show('credits', overlay === 'credits');
   show('pause', phase === 'walk');
+  show('current-location', phase === 'walk' && !overlay);
   show('brand', phase !== 'pause');
   show('pause-title', phase === 'pause');
   const pauseActions = phase === 'pause' && pausePanel === 'main' && !pending;
@@ -190,12 +194,18 @@ function renderUi() {
   label('restart-prompt', l.restartPrompt);
   label('map-transparency-label', l.mapTransparency);
   renderMapTransparency();
+  label('diagnostics-label', locale === 'ru' ? 'Показывать отладочные данные' : 'Show diagnostics');
+  $<HTMLInputElement>('diagnostics-setting').checked = diagnosticsEnabled;
+  show('diagnostics', diagnosticsEnabled && phase === 'walk' && !overlay);
   label('load', l.load);
   label('pause', l.pause + '  Esc');
   show('legal', phase !== 'walk' && !overlay);
   label('credits-button', l.credits);
   label('credits-heading', l.creditTitle);
-  label('atlas-title', l.place);
+  label('atlas-title', locale === 'ru' ? 'Атлас' : 'Atlas');
+  label('map-overview', locale === 'ru' ? 'Вся область' : 'Entire region');
+  label('map-player', locale === 'ru' ? 'К игроку' : 'Find player');
+  bigMap.setAttribute('aria-label', locale === 'ru' ? 'Карта Новосибирской области' : 'Novosibirsk Oblast map');
   label('map-caption', l.map + '  M');
   label('apply', offerTemporary ? l.temporary : l.apply);
   label('cancel', l.cancel);
@@ -341,13 +351,16 @@ function mapMarkers(): MapMarker[] {
 type CityActivity = ReturnType<typeof city.activity>;
 function drawMap(activity: CityActivity, markers: readonly MapMarker[]) {
   const wide = overlay === 'atlas';
-  const element = $<HTMLCanvasElement>(wide ? 'bigmap' : 'minimap');
-  const zoom = wide ? atlasZoom : minimapZoom;
-  if (activity.passenger.scene !== 'street') paintInteriorMap(element, activity.passenger, zoom);
-  else {
-    const pose = activity.passenger.vehiclePose ?? actor;
-    paintMap(element, activity.pocket ? city.pocket.data : region.localMap(pose.x,pose.z), pose, wide, selected, zoom, markers, locale);
+  const pose = activity.passenger.vehiclePose ?? actor;
+  if (wide) {
+    regionalAtlas ??= new RegionalAtlas(bigMap, region);
+    regionalAtlas.paint(pose, selected, markers, locale, activity.pocket ? city.pocket.data : undefined);
+    return;
   }
+  const element = $<HTMLCanvasElement>('minimap');
+  if (activity.passenger.scene !== 'street') paintInteriorMap(element, activity.passenger, minimapZoom);
+  else paintMinimap(element, activity.pocket ? city.pocket.data : region.localMap(pose.x, pose.z),
+    pose, selected, minimapZoom * minimapAutoScale, markers, locale);
 }
 function refreshMap(paint = true) {
   const wide = overlay === 'atlas';
@@ -357,9 +370,7 @@ function refreshMap(paint = true) {
     if (wide) {
       atlasMarkers = markers;
       renderAtlasStops(markers);
-      const l = t(), { mode } = activity.passenger.state;
-      label('atlas-eyebrow', mode === 'bus' ? l.busInterior
-        : mode === 'metro' ? l.metroInterior : activity.pocket ? l.krasnyi : l.walk);
+      label('atlas-eyebrow', locale === 'ru' ? 'Новосибирская область' : 'Novosibirsk Oblast');
     }
     if (paint) drawMap(activity, markers);
   }
@@ -389,25 +400,19 @@ function refreshMovement() {
   label('reverse', l.reverse);
   label('brake', l.brake);
   show('walk-controls', !driving.occupied && passenger.scene === 'street');
-  const locationKey = passenger.scene === 'street'
-    ? streetLabel.update(activity.pocket ? city.pocket.data : region.localMap(actor.x,actor.z), actor.x, actor.z, performance.now()) : '';
-  if (passenger.scene !== 'street') streetLabel.reset();
   const pose = passenger.vehiclePose ?? actor;
-  const districtName = regionalLocation(region.manifest.anchors, [pose.x, pose.z], locale);
-  const location = activity.pocket || (passenger.scene === 'station' && passenger.state.station === 1) ? l.krasnyi
-    : passenger.scene === 'station' || locationKey === leninSquare ? l.location : locationKey || districtName;
+  const locationKey = passenger.scene === 'street'
+    ? streetLabel.update(activity.pocket ? city.pocket.data : region.localMap(pose.x, pose.z), pose.x, pose.z, performance.now()) : '';
+  if (passenger.scene !== 'street') streetLabel.reset();
+  const districtName = regionalLocation(region.manifest.anchors, [pose.x, pose.z], locale, locationKey);
+  const location = passenger.scene === 'bus' ? l.busInterior : passenger.scene === 'metro' ? l.metroInterior
+    : (passenger.scene === 'station' && passenger.state.station === 1) ? l.krasnyi
+    : passenger.scene === 'station' || locationKey === leninSquare ? l.location
+    : locationKey ? localizedStreetName(locationKey, locale) : activity.pocket ? l.krasnyi : districtName;
   label('district', districtName);
   show('district', districtName !== location);
-  if (phase === 'walk' && (displayedLocation !== location || displayedRegion !== districtName)) {
-    displayedLocation = location;
-    displayedRegion = districtName;
-    locationUntil = performance.now() + 2800;
-    label('location-name', location);
-    show('location-title', !!location);
-    if (location && !matchMedia('(prefers-reduced-motion: reduce)').matches)
-      $('location-name').animate([{ opacity: 0 }, { opacity: 1 }], 350);
-  }
-  show('location-title', !!location && performance.now() < locationUntil);
+  label('location-name', location);
+  if (diagnosticsEnabled && phase === 'walk' && !overlay) refreshDiagnostics(activity);
   show('speedometer', driving.occupied);
   if (driving.occupied) {
     const kmh = Math.round(3.6 * Math.hypot(driving.speed, driving.dynamics?.lateralSpeed ?? 0));
@@ -440,11 +445,49 @@ function refreshMovement() {
   show('mobility-status', !!display);
   label('mobility-status', display);
 }
+function refreshDiagnostics({ driving, passenger, pocket }: CityActivity) {
+  const ru = locale === 'ru', meters = ru ? 'м' : 'm';
+  const vehicle = driving.occupied;
+  const pose = vehicle ? driving : passenger.vehiclePose ?? actor;
+  const { x, z } = pose;
+  const ground = city.surfaceAt(pose).elevation(x, z);
+  const y = vehicle ? driving.physical?.position.y ??
+    driving.telemetry.groundHeight + driving.telemetry.bodyHeave + starterCar.centreHeight :
+    passenger.scene === 'street' ? walkerFeetHeight(actor, ground) : undefined;
+  const speed = vehicle ? Math.hypot(driving.speed, driving.dynamics?.lateralSpeed ?? 0) : lastSpeed;
+  const size = region.manifest.tileSize;
+  const localCells = region.legacy.data.playableCells;
+  const tile = pocket ? city.pocket.data.id : localCells && region.legacy.legacyCovered(x, z)
+    ? `c${Math.floor(x / localCells.size)}_${Math.floor(z / localCells.size)}`
+    : `r${Math.floor(x / size)}_${Math.floor(z / size)}`;
+  const physics = city.physics;
+  let collider: string | undefined;
+  if (physics && y !== undefined) {
+    const engine = physics.engine;
+    const origin = physics.report().origin;
+    const self = vehicle ? engine.vehicles.find(({ id }) => id === driving.vehicleId)?.body : engine.pedestrians[0]?.body;
+    const centerY = vehicle ? y : actor.rigidWalker?.y ?? y + 0.82;
+    const point = { x: x - origin.x, y: centerY - origin.y, z: z - origin.z };
+    const nearest = engine.world.projectPoint(point, true, undefined, undefined, undefined, self, candidate => !candidate.isSensor());
+    if (nearest) {
+      const distance = Math.hypot(point.x - nearest.point.x, point.y - nearest.point.y, point.z - nearest.point.z);
+      const handle = new DataView(new ArrayBuffer(8));
+      handle.setFloat64(0, nearest.collider.handle, true);
+      collider = `#${handle.getUint32(0, true)}.${handle.getUint32(4, true)} · ${distance.toFixed(2)} ${meters}`;
+    }
+  }
+  label('diagnostics', [
+    `v${gameVersion}  ·  ${tile}  ·  ${(Math.abs(speed) * 3.6).toFixed(1)} ${t().kmh}`,
+    `X ${x.toFixed(2)}   Z ${z.toFixed(2)}${y === undefined ? '' : `   Y ${y.toFixed(2)}`}`,
+    y === undefined ? '' : `${ru ? 'Рельеф' : 'Ground'} ${ground.toFixed(2)} ${meters}  ·  ΔY ${(y - ground).toFixed(2)} ${meters}`,
+    collider ? `${ru ? 'Ближайший коллайдер' : 'Nearest collider'} ${collider}` : '',
+  ].filter(Boolean).join('\n'));
+}
 function changeZoom(value: number, factor: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value * factor));
 }
-function zoomMap(wide: boolean, factor: number) {
-  if (wide) atlasZoom = changeZoom(atlasZoom, factor, 0.75, 3);
+function zoomMap(wide: boolean, factor: number, cursor?: Point) {
+  if (wide) regionalAtlas?.view.zoomAt(factor, cursor);
   else minimapZoom = changeZoom(minimapZoom, factor, 0.5, 3);
   refreshMap();
 }
@@ -520,6 +563,7 @@ function pause() {
 function openOverlay(id: 'atlas' | 'credits') {
   if (overlay || phase === 'loading' || (id === 'atlas' && phase !== 'walk')) return;
   overlay = id;
+  if (id === 'atlas') regionalAtlas?.invalidate();
   if (id === 'credits') audio.setPaused(true);
   if (document.pointerLockElement === canvas) unlockingMap = id === 'atlas';
   downPointer = null;
@@ -573,7 +617,6 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
   groundAt = -1;
   lastSpeed = Math.hypot(s.velocityX, s.velocityZ);
   arrived = false;
-  displayedLocation = '';
   streetLabel.reset();
 }
 $('start').onclick = async () => {
@@ -850,11 +893,56 @@ $('map-button').addEventListener('wheel', (e) => {
   e.preventDefault();
   zoomMap(false, wheelFactor(e));
 }, { passive: false });
-$('bigmap').addEventListener('wheel', (e) => {
-  if (overlay !== 'atlas' || e.ctrlKey) return;
-  e.preventDefault();
-  zoomMap(true, wheelFactor(e));
+function mapPointer(event: MouseEvent): Point {
+  const bounds = bigMap.getBoundingClientRect();
+  return [(event.clientX - bounds.left) * bigMap.width / bounds.width,
+    (event.clientY - bounds.top) * bigMap.height / bounds.height];
+}
+bigMap.addEventListener('wheel', (event) => {
+  if (overlay !== 'atlas' || event.ctrlKey) return;
+  event.preventDefault();
+  zoomMap(true, wheelFactor(event), mapPointer(event));
 }, { passive: false });
+let mapDrag: { pointer: number; point: Point } | undefined;
+bigMap.onpointerdown = (event) => {
+  if (event.button !== 0 || mapDrag) return;
+  mapDrag = { pointer: event.pointerId, point: mapPointer(event) };
+  bigMap.setPointerCapture(event.pointerId);
+};
+bigMap.onpointermove = (event) => {
+  if (mapDrag?.pointer !== event.pointerId || overlay !== 'atlas') return;
+  const point = mapPointer(event);
+  regionalAtlas?.view.pan(point[0] - mapDrag.point[0], point[1] - mapDrag.point[1]);
+  mapDrag.point = point;
+};
+bigMap.onlostpointercapture = (event) => {
+  if (mapDrag?.pointer === event.pointerId) mapDrag = undefined;
+};
+bigMap.onkeydown = (event) => {
+  const offset: Record<string, Point> = { ArrowLeft: [54, 0], ArrowRight: [-54, 0], ArrowUp: [0, 54], ArrowDown: [0, -54] };
+  const step = offset[event.key];
+  if (!step) return;
+  event.preventDefault();
+  event.stopPropagation();
+  regionalAtlas?.view.pan(...step);
+};
+$('map-overview').onclick = () => {
+  regionalAtlas?.view.reset();
+  refreshMap();
+};
+$('map-player').onclick = () => {
+  if (!regionalAtlas) return;
+  const pose = city.activity(actor).passenger.vehiclePose ?? actor;
+  regionalAtlas.view.reset();
+  regionalAtlas.view.center = [pose.x, pose.z];
+  regionalAtlas.view.zoomAt(0.52 / regionalAtlas.view.scale);
+  refreshMap();
+};
+$<HTMLInputElement>('diagnostics-setting').onchange = (event) => {
+  diagnosticsEnabled = (event.currentTarget as HTMLInputElement).checked;
+  try { localStorage.setItem('nsk.diagnostics', diagnosticsEnabled ? 'on' : 'off'); } catch {}
+  renderUi();
+};
 window.addEventListener('blur', () => {
   clearInput();
   if (phase === 'walk') pause();
@@ -963,15 +1051,21 @@ function frame(time: number) {
     }
     const passengerZone=city.passenger().zone;
     const driving = city.driving();
+    const mapSpeed = driving.occupied ? Math.hypot(driving.speed, driving.dynamics?.lateralSpeed ?? 0) : 0;
+    const previousScale = minimapAutoScale;
+    minimapAutoScale = easeMinimapScale(previousScale, mapSpeed, dt);
+    if (time - lastMap > 125) {
+      lastMap = lastMinimapFrame = time;
+      refreshMap(overlay !== 'atlas');
+      refreshMovement();
+    } else if (!overlay && minimapAutoScale !== previousScale && time - lastMinimapFrame >= 55) {
+      lastMinimapFrame = time;
+      drawMap(city.activity(actor), mapMarkers());
+    }
     const inVehicle=driving.occupied || passengerZone==='onboard' || passengerZone==='arrived';
     const vehicleSound = driving.occupied ? { ...city.drivingTelemetry(), speed: driving.speed } : undefined;
     audio.update(dt, actor.jumpElapsed>0 || inVehicle ? 0 : speed, lastSoundGround,
       inVehicle || passengerZone!=='street', streetTrafficProximity, vehicleSound, vehicleImpact);
-    if (time - lastMap > 125) {
-      lastMap = time;
-      refreshMap(overlay !== 'atlas');
-      refreshMovement();
-    }
     if (time - lastAutosave > 15000) {
       lastAutosave = time;
       saveLocal();
@@ -1101,9 +1195,6 @@ async function boot() {
     const button = $<HTMLButtonElement>('start');
     button.disabled = false;
     renderUi();
-    const warmAtlas = () => prepareAtlas($<HTMLCanvasElement>('bigmap'), district.world);
-    if (typeof requestIdleCallback === 'function') requestIdleCallback(warmAtlas);
-    else window.setTimeout(warmAtlas, 0);
     requestAnimationFrame(frame);
     // Read-only observations are available only for the explicit QA launch.
     if (labEnabled) {
@@ -1114,7 +1205,8 @@ async function boot() {
             regional: { ...region.metrics, oblast: region.oblast?.metrics, resident: [...region.resident.keys()] },
             phase, overlay, locale, ...actor, ...view?.stats(), selected,
             jumpHeight: jumpHeight(actor), walkingGround, walkingFeet: walkerFeetHeight(actor, walkingGround),
-            speed: lastSpeed, atlasZoom, minimapZoom, mapTransparency,
+            speed: lastSpeed, atlasZoom: regionalAtlas?.view.zoom ?? 1, atlasCenter: regionalAtlas?.view.center,
+            minimapZoom, minimapAutoScale, mapTransparency, diagnosticsEnabled,
             cameraPosition: view?.camera.position.toArray(),
             driving: city.driving(), vehicleTelemetry: city.drivingTelemetry(),
             cityPhysics: city.physics?.report(),

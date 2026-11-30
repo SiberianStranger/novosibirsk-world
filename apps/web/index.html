@@ -65,9 +65,15 @@
     <div class="vignette" aria-hidden="true"></div>
     <header id="topbar">
       <div class="wordmark"><i aria-hidden="true"></i> NSK <span>1:1</span></div>
-      <div class="tools">
-        <button id="lang" title="Русский / English">English</button><button id="sound"></button
-        ><button id="pause" hidden></button>
+      <div class="topbar-controls">
+        <div id="current-location" hidden>
+          <small id="district"></small>
+          <strong id="location-name"></strong>
+        </div>
+        <div class="tools">
+          <button id="lang" title="Русский / English">English</button><button id="sound"></button
+          ><button id="pause" hidden></button>
+        </div>
       </div>
     </header>
     <main id="sheet" hidden>
@@ -96,6 +102,10 @@
             <input id="map-transparency" type="range" min="0" max="80" step="5" value="25" />
             <output id="map-transparency-value" for="map-transparency"></output>
           </div>
+          <label class="diagnostics-option">
+            <input id="diagnostics-setting" type="checkbox" />
+            <span id="diagnostics-label"></span>
+          </label>
         </div>
         <div id="restart-card" hidden>
           <p id="restart-prompt"></p>
@@ -115,13 +125,9 @@
         <div class="dial-marks"></div><i id="speed-needle"></i>
         <div class="speed-readout"><strong id="speed-value">0</strong><small id="speed-unit"></small><span id="gear-value"></span></div>
       </div>
+      <pre id="diagnostics" hidden></pre>
       <div class="location">
-        <span class="line"></span>
         <div>
-          <div id="location-title" hidden>
-            <small id="district"></small>
-            <h2 id="location-name"></h2>
-          </div>
           <small id="sprint-status" hidden></small>
           <p id="mobility-status" hidden></p>
           <section id="journey" aria-labelledby="journey-route" hidden>
@@ -163,12 +169,14 @@
           <h2 id="atlas-title"></h2>
         </div>
         <div class="map-actions">
+          <button id="map-overview"></button>
+          <button id="map-player"></button>
           <button id="map-zoom-out" aria-label="Отдалить карту">−</button>
           <button id="map-zoom-in" aria-label="Приблизить карту">+</button>
           <button id="map-close">×</button>
         </div>
       </div>
-      <canvas id="bigmap" width="700" height="480"></canvas>
+      <canvas id="bigmap" tabindex="0" width="700" height="480"></canvas>
       <div id="stops"></div>
     </section>
     <div id="notice" role="status" hidden></div>
