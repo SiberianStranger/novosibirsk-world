@@ -11,9 +11,10 @@ export const SPRINT_SPEED = 7.4;
 export const JUMP_APEX = 1.06;
 const stepHeight = 0.24;
 const jumpCurvature = 4 * JUMP_APEX / JUMP_DURATION ** 2;
-const SPRINT_TAPER = 0.45;
+export const SPRINT_TAPER = 0.45;
 
 export interface Walker {
+  rigidFeet?: number;
   x: number;
   z: number;
   velocityX: number;
@@ -78,8 +79,9 @@ function flightOffset(p: Flight): number {
   return (p.jumpOrigin ?? 0) + jumpCurvature * time * ((p.dropping ? 0 : JUMP_DURATION) - time);
 }
 
-export function walkerFeetHeight(p: Flight & Pick<Walker, 'vehicleRide'>, elevation: number) {
+export function walkerFeetHeight(p: Flight & Pick<Walker, 'vehicleRide' | 'rigidFeet'>, elevation: number) {
   if (p.vehicleRide) return p.vehicleRide.height;
+  if (p.rigidFeet !== undefined) return p.rigidFeet;
   return p.flightBase === undefined ? elevation + jumpHeight(p) : p.flightBase + flightOffset(p);
 }
 

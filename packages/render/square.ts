@@ -21,11 +21,13 @@ import type { DrivingFrame, DrivingObstacle } from '../simulation/driving';
 import type { PassengerPresentation, PassengerNetwork } from '../simulation/passenger';
 import type { ScheduledBusFrame } from '../simulation/scheduled-buses';
 import { createPedestrianContact, type PedestrianFall } from '../simulation/pedestrian-contact';
+import type { CityRigidPhysics } from '../simulation/city-rigid-physics';
 
 type District = Awaited<ReturnType<typeof loadStreamedSquare>>;
 interface CityOptions {
   district: District;
   region?: RegionalWorld;
+  physics?: CityRigidPhysics;
   pocket: StreetMap;
   network: PassengerNetwork;
   onAssets?: (kind: 'textures' | 'models', loaded: number, total: number) => void;
@@ -34,6 +36,7 @@ interface Activity {
   driving: DrivingFrame; car: DrivingFrame; passenger: PassengerPresentation; pocket: boolean; grid: DistrictZone;
   scheduledBuses: readonly ScheduledBusFrame[];
   pedestrianFall?: PedestrianFall;
+  pedestrianPhysics?: ReturnType<CityRigidPhysics['pedestrianFrame']>;
 }
 
 import type { SurveyView } from '../world/survey';
@@ -509,7 +512,7 @@ export async function createSquare(
     });
   const planting = parkPlanting(world);
   const foliage = trees(root, world, map, loader, planting);
-  const props = makeStreetProps(world, (x, z, radius) => !map.ambientDrivingOpen(x, z, radius));
+  const props = makeStreetProps(world, (x, z, radius) => !map.ambientDrivingOpen(x, z, radius), options.physics);
   root.add(props.root);
   // Register the full texture batch before yielding to I/O.
   let modelsLoaded = 0;
@@ -653,7 +656,8 @@ export async function createSquare(
     if (root.visible) regional?.sync();
     pocketRoot.visible = !belowStreet && pocket;
     if(activity){
-      car.update(activity.car, dt);
+      if (activity.car.physical) car.updateRigid(activity.car.physical);
+      else car.update(activity.car, dt);
       const busPose=ride?.scene==='bus'?ride.vehiclePose:null;
       transport.update(activity.passenger, dt, activity.scheduledBuses,busPose?activeMap.elevation(busPose.x,busPose.z):0);
       setDistrictDetailVisibility(detail,activity.grid,options.district.featureCells);
@@ -672,9 +676,15 @@ export async function createSquare(
     const animationTime = JUMP_DURATION * (p.dropping ? 0.65 + 0.35 * phase : phase);
     actor.root.position.set(p.x, feet + 0.01, p.z);
     actor.root.rotation.set(0, p.yaw, 0);
-    actor.setFall(activity?.pedestrianFall);
+    const physical = activity?.pedestrianPhysics;
+    if (physical) {
+      const { foot, rotation } = physical;
+      actor.root.position.set(foot.x, foot.y, foot.z);
+      actor.root.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
+    }
+    actor.setFall(physical ? undefined : activity?.pedestrianFall);
     actor.update(dt, speed, animationTime, p.yaw);
-    if (!title && !interior && !isDriving) {
+    if (!title && !interior && !isDriving && (!physical || physical.mode === 'standing')) {
       const deck = p.vehicleRide;
       if (deck?.vehicleId === activity?.car.vehicleId && activity)
         actor.fitSoles((x, z) => starterDeck(activity.car, x, z)?.height ?? activeMap.elevation(x, z), feet);
@@ -741,6 +751,7 @@ export async function createSquare(
     } else renderer.render(scene, camera);
   }
   return {
+    syncPhysicalTraffic: props.syncPhysical,
     draw,
     resetCamera: chase.reset,
     trafficStep,

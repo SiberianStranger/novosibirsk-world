@@ -1,6 +1,7 @@
 import { createMetroInterior } from './metro-interior';
 import { passengerCamera, type PassengerOrbit } from './passenger-camera';
 import * as THREE from 'three';
+import type { CityRigidFrame } from '../simulation/city-rigid-physics';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type PassengerNetwork, type PassengerPresentation } from '../simulation/passenger';
 import { urbanBus } from '../simulation/bus-driving';
@@ -186,7 +187,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
   interiors.add(metro.root);
 
   function placeRoadBus(model: ReturnType<typeof streetBus>, pose: PassengerPresentation['busPose'],
-    visible: boolean, speed: number, opacity = 1) {
+    visible: boolean, speed: number, opacity = 1, physical?: CityRigidFrame) {
     const wasOnStreet = model.group.visible;
     model.group.visible = visible && pose !== null && opacity > 0;
     if (model.opacity !== opacity && model.group.visible) {
@@ -202,11 +203,24 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
       model.opacity = opacity;
     }
     if (!pose) return;
+    if (physical) {
+      const { rotation: q, position, wheels } = physical;
+      const orientation = new THREE.Quaternion(q.x, q.y, q.z, q.w);
+      model.group.position.copy(new THREE.Vector3(0, -1.34, 0).applyQuaternion(orientation)
+        .add(new THREE.Vector3(position.x, position.y, position.z)));
+      model.group.quaternion.copy(orientation);
+      [3, 1, 2, 0].forEach((source, index) => {
+        const wheel = wheels[source], mesh = model.wheels[index];
+        mesh.position.set(wheel.x, wheel.y + 1.34, wheel.z);
+        mesh.rotation.set(wheel.roll, wheel.steering, 0, 'YXZ');
+      });
+      return;
+    }
     const travel = Math.hypot(pose.x - model.group.position.x, pose.z - model.group.position.z);
     if (wasOnStreet && model.group.visible && travel < 6)
       for (const wheel of model.wheels) wheel.rotation.x += travel / 0.5 * (speed < 0 ? -1 : 1);
     model.group.position.set(pose.x, 0.05, pose.z);
-    model.group.rotation.y = pose.yaw;
+    model.group.rotation.set(0, pose.yaw, 0);
   }
 
   function update(presentation: PassengerPresentation, dt = 0, scheduled: readonly ScheduledBusFrame[] = [],ground=0) {
@@ -217,7 +231,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
       const pose=presentation.vehiclePose;
       bus.group.position.set(pose.x,ground+.59,pose.z);bus.group.rotation.y=pose.yaw;
     }
-    placeRoadBus(roadBus, busPose, scene === 'street', presentation.busSpeed);
+    placeRoadBus(roadBus, busPose, scene === 'street', presentation.busSpeed, 1, presentation.busPhysical);
     streetStops.visible = scene === 'street'||scene==='bus';
     roadBus.door.position.z = presentation.busDoorsOpen ? -0.9 : 0;
     roadBus.driverDoor.rotation.y = presentation.driverHandover < 0.32
@@ -244,7 +258,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
         extraBuses[index] = model;
       }
       const model = extraBuses[index];
-      placeRoadBus(model, bus.pose, bus.active && (scene === 'street'||scene==='bus'), bus.speed, bus.opacity);
+      placeRoadBus(model, bus.pose, bus.active && (scene === 'street'||scene==='bus'), bus.speed, bus.opacity, bus.physical);
       model.door.position.z = bus.open ? -0.9 : 0;
     }
     bus.door.visible = !doorsOpen;

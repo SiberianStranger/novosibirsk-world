@@ -126,7 +126,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       const { path, stations } = agent.route;
       agent.distance = projectingDistance(path, agent.distance, body.position);
       Object.assign(agent.pose, { x: body.position.x, z: body.position.z, yaw: body.yaw });
-      agent.contact.restoreMotion();
+      agent.contact.restoreMotion(0);
       agent.speed = Math.max(0, body.speed);
       const station = stations[agent.stop];
       if (station !== undefined && Math.abs(agent.distance - station) < 1.8 && agent.speed < 0.75 && !agent.dwell) {

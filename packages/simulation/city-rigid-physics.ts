@@ -184,6 +184,13 @@ export class CityRigidPhysics {
     this.vehicles.delete(id);
   }
 
+  report() {
+    return { ticks: this.engine.ticks, origin: this.origin, actors: this.vehicles.size,
+      terrain: { ...this.terrain.stats }, ...this.stats, vehicles: [...this.vehicles].map(([id, entry]) => ({
+        id, mass: entry.body.mass(), sleeping: entry.body.isSleeping(), impulse: entry.impactImpulse, ...this.frame(id),
+      })) };
+  }
+
   reset() {
     for (const id of this.vehicles.keys()) this.remove(id);
     this.removePedestrian();

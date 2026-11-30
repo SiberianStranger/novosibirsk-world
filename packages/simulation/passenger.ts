@@ -200,7 +200,7 @@ type PassengerGround = Omit<DrivingOptions, 'vehicle'> & {
   isMetroExitBlocked?: (x: number, z: number, radius: number) => boolean;
 };
 
-export function createPassenger(network: PassengerNetwork, ground: PassengerGround = { isBlocked: () => false }) {
+export function createPassenger(network: PassengerNetwork, ground: PassengerGround = { isBlocked: () => false }, physics?: CityRigidPhysics) {
   const { at: busAt } = pathSampler(network.bus.path);
   const { at: metroAt, length: metroLength } = pathSampler(network.metro.path);
   const metroTravel = metroMotion(metroLength, network.metro.travelSeconds);

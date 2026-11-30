@@ -1,6 +1,6 @@
 import type { Collider } from 'rapier-rigid';
 import { ShapeUtils, Vector2 } from 'three';
-import { polyBounds, type Point, type StreetMap, type Way } from '../world/area';
+import { insideSurface, polyBounds, type Point, type StreetMap, type Surface, type Way } from '../world/area';
 import { bridgeSections, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
 import { landmarkWorld, memorialApron, memorialApronHeight, memorialDais, memorialDaisNosing, memorialPedestals,
   memorialPlacement, operaApproach, operaLampPlinths, operaLanding, operaPierPlinths, operaPlacement, operaTreads,
@@ -12,7 +12,7 @@ type PhysicalBuilding = StreetMap['data']['buildings'][number];
 export interface PhysicalTile extends TerrainGrid {
   readonly id: string;
   readonly data: { bounds: { minX: number; minZ: number; maxX: number; maxZ: number }; buildings: PhysicalBuilding[];
-    roads: RegionBridge[]; paths: RegionBridge[] };
+    roads: RegionBridge[]; paths: RegionBridge[]; surfaces: Surface[] };
   covers(x: number, z: number): boolean;
   terrain(x: number, z: number): number;
   deckAt(way: RegionBridge, i: number, t: number, x: number, z: number): number;
@@ -39,9 +39,11 @@ export class CityPhysicalTerrain {
   private last = '';
   readonly stats = { colliders: 0, triangles: 0, rebuilds: 0 };
   private buildings = new Map<string, PhysicalBuilding[]>();
+  private readonly water: Surface[];
 
   constructor(private physics: RigidWorld, private map: StreetMap,
     private legacy: (x: number, z: number) => boolean, private region?: RegionalSource) {
+    this.water = map.data.surfaces.filter(surface => surface.kind === 'water');
     for (const house of map.data.buildings) {
       const bounds = polyBounds(house.rings[0]);
       for (let x = Math.floor(bounds.minX / cellSize); x <= Math.floor(bounds.maxX / cellSize); x++) {
@@ -91,7 +93,7 @@ export class CityPhysicalTerrain {
       return Math.min(0.155, this.map.elevation(bx + (i % nodes) * spacing, bz + Math.floor(i / nodes) * spacing));
     });
     const grid = terrainTriangles({ nodes, spacing, heights, data: { bounds: { minX: bx, minZ: bz } } },
-      (u, v) => !this.legacy(u, v));
+      (u, v) => !this.legacy(u, v) || this.water.some(water => insideSurface(u, v, water)) && !this.map.drivingOpen(u, v, 0));
     this.installArrays(grid.vertices, grid.indices, bx, bz, result, origin);
     const mesh = new Mesh(bx, bz);
     // A footprint can touch several cells. Install it where its first vertex belongs.
@@ -107,7 +109,9 @@ export class CityPhysicalTerrain {
   private tileSurface(tile: PhysicalTile, origin: Vector3) {
     const result: BodyRegion = { colliders: [], triangles: 0 };
     const { minX, minZ, maxX, maxZ } = tile.data.bounds;
-    const grid = terrainTriangles(tile, (x, z) => this.legacy(x, z) || !tile.covers(x, z));
+    const water = tile.data.surfaces.filter(surface => surface.kind === 'water');
+    const grid = terrainTriangles(tile, (x, z) => this.legacy(x, z) || !tile.covers(x, z) ||
+      water.some(surface => insideSurface(x, z, surface)));
     this.installArrays(grid.vertices, grid.indices, minX, minZ, result, origin);
     const mesh = new Mesh(minX, minZ);
     const houses = tile.data.buildings.filter(house => {

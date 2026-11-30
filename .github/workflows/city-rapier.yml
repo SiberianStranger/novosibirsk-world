@@ -1,0 +1,35 @@
+name: City Rapier integration
+
+on:
+  push:
+    branches: [verify/city-rapier]
+
+permissions:
+  contents: read
+
+jobs:
+  city:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: node tools/lab/ci-browser.cjs docs/play city-physics
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/city-physics
+      - name: Save public-code verification frames
+        if: '!cancelled()'
+        uses: actions/upload-artifact@v6
+        with:
+          name: city-physics-${{ github.sha }}
+          path: ${{ runner.temp }}/city-physics/city-rigid-*.png
+          if-no-files-found: ignore
+          retention-days: 1

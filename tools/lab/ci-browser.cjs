@@ -10,7 +10,7 @@ const { browserAudio, installAudioProbe } = require('./browser-audio.cjs');
 const basename = '/novosibirsk-world/play/';
 const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
-assert.ok(['walking', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['walking', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -372,6 +372,7 @@ async function main() {
         reset: () => cleanStart(target),
       };
       if (scenario === 'p2') await checkDriving(session);
+      else if (scenario === 'city-physics') await checkCityPhysics(session);
       else if (scenario === 'p3') await checkPassenger(session);
       else if (scenario === 'region') await checkRegion(session);
       else if (scenario === 'oblast') await checkOblast(session,memory);
@@ -474,6 +475,55 @@ async function main() {
     browser.kill();
     server.close();
   }
+}
+
+async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFile, key, holdKey, capture, evaluate }) {
+  await begin();
+  await pause();
+  const opening = (await save()).snapshot;
+  const car = opening.driving;
+  const near = { x: car.x + Math.cos(car.yaw) * 1.68, z: car.z - Math.sin(car.yaw) * 1.68 };
+  await importFile(await writeSave('city-native-door', { ...opening, ...near, velocityX: 0, velocityZ: 0 }));
+  await key('KeyE', 'e', 69);
+  await waitFor('seat in the city starter sedan', async () => (await probe()).driving.occupied, 30000);
+  const moved = await holdKey('KeyW', 'w', 87, () => waitFor('normal city W moves a native chassis', async () => {
+    const state = await probe(), body = state.driving.physical;
+    return body && body.speed > 4 && Math.hypot(body.position.x - car.x, body.position.z - car.z) > 3 && state;
+  }, 45000));
+  assert.ok(moved.cityPhysics.ticks > 0);
+  assert.ok(moved.cityPhysics.terrain.triangles > 1000);
+  assert.ok(moved.cityPhysics.vehicles.some(body => body.id.startsWith('ambient/')));
+  await capture('city-rigid-driving');
+  await holdKey('Space', ' ', 32, () => waitFor('the native sedan brakes through its supports', async () =>
+    Math.abs((await probe()).driving.speed) < 0.25, 35000));
+  await pause();
+  const checkpoint = await save();
+  assert.ok(checkpoint.snapshot.driving.rigid.orientation);
+  await importFile(checkpoint.filename);
+  const restored = await probe();
+  assert.deepEqual(restored.restoredDriving.rigid, checkpoint.snapshot.driving.rigid);
+  await pause();
+  const { bus } = await readAsset('world/p3/transit.json');
+  const [[x,z],[nextX,nextZ]] = bus.path;
+  const yaw = Math.atan2(nextX - x, nextZ - z), [exitX, exitZ] = bus.stops[0].boarding;
+  const rear = { x: x - 11.4 * Math.sin(yaw), z: z - 11.4 * Math.cos(yaw), yaw };
+  const { rigid: _initialRigid, ...legacyCar } = car;
+  const hitSave = { ...opening, ...rear, cameraYaw: yaw, velocityX: 0, velocityZ: 0,
+    driving: { ...legacyCar, ...rear, occupied: true, speed: 13.8 },
+    passenger: { ...opening.passenger, bus: { x, z, yaw, speed: 0, steer: 0, remainder: 0, occupied: false, handover: 1,
+      signal: 0, driverExit: { x: exitX, z: exitZ, yaw } } } };
+  await importFile(await writeSave('city-native-bus-contact', hitSave));
+  const struck = await holdKey('KeyW', 'w', 87, () => waitFor('a dynamic city bus receives a collision impulse', async () => {
+    const state = await probe();
+    const body = state.cityPhysics.vehicles.find(vehicle => vehicle.id === `service/${bus.id}`);
+    return body?.mass === 11200 && body.impulse > 200 && Math.hypot(body.position.x - x, body.position.z - z) > 0.045 && body;
+  }, 45000));
+  await capture('city-rigid-bus-contact');
+  console.log('CITY_RIGID_RUNTIME ' + JSON.stringify({ ticks: moved.cityPhysics.ticks, vehicles: moved.cityPhysics.actors,
+    peakVehicles: moved.cityPhysics.peakVehicles, terrain: moved.cityPhysics.terrain, speed: moved.driving.physical.speed,
+    suspension: moved.driving.physical.wheels, bus: { mass: struck.mass, impulse: struck.impulse,
+      displaced: Math.hypot(struck.position.x - x, struck.position.z - z), rotation: struck.rotation },
+    jsHeapBytes: await evaluate('performance.memory?.usedJSHeapSize ?? null') }));
 }
 
 async function checkRigid({ send, evaluate, holdKey, key }) {

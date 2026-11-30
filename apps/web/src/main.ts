@@ -1044,13 +1044,22 @@ async function boot() {
     const pocket = new StreetMap(pocketData);
     region = await monitor.wait(loadRegionalWorld(worldUrl('region/manifest.json'), district.streetMap, monitor.signal));
     district.streetMap.regional = region;
-    city = createCitySession(district, pocket, network, starter, roads.edges);
+    const query = new URLSearchParams(location.search);
+    const survey = readSurvey(query, district.world.bounds);
+    const native = !survey && !query.has('planar') ? await monitor.wait((async () => {
+      const [{ CityRigidPhysics }, { initRigidPhysics }] = await Promise.all([
+        import('../../../packages/simulation/city-rigid-physics'), import('../../../packages/simulation/rigid-world'),
+      ]);
+      await initRigidPhysics();
+      return CityRigidPhysics;
+    })()) : undefined;
+    city = createCitySession(district, pocket, network, starter, roads.edges, native ? ground =>
+      new native(district.streetMap, (x, z) => district.streetMap.legacyCovered(x, z), region, ground.surfaceAt) : undefined);
     districtDestinations = district.manifest.destinations ?? [];
     actor = spawnWalker(district.streetMap);
-    const survey = readSurvey(new URLSearchParams(location.search), district.world.bounds);
     const slotTask = survey ? Promise.resolve(null) :
       loadSlot(WORLD_RELEASE, async (save) => Boolean(await prepareSave(save))).catch(() => null);
-    const scene = await monitor.wait(createSquare(canvas, district.streetMap, survey, { district, pocket, network, region,
+    const scene = await monitor.wait(createSquare(canvas, district.streetMap, survey, { district, pocket, network, region, physics: city.physics,
       onAssets: (kind, loaded, total) => monitor.update('assets', kind, loaded, total),
     }));
     if (!survey) monitor.update('savedSlot');
@@ -1100,6 +1109,7 @@ async function boot() {
             speed: lastSpeed, atlasZoom, minimapZoom, mapTransparency,
             cameraPosition: view?.camera.position.toArray(),
             driving: city.driving(), vehicleTelemetry: city.drivingTelemetry(),
+            cityPhysics: city.physics?.report(),
             restoredDriving: labRestoredDriving,
             passenger: city.passenger(), grid: city.activity(actor).grid,
           };
