@@ -12,8 +12,11 @@ import { createChaseCamera } from '../../packages/render/chase-camera.ts';
 import { createDrivableCar } from '../../packages/render/drivable-car.ts';
 import { makeMonument, makeOpera } from '../../packages/render/landmarks.ts';
 import { sedanShell } from '../../packages/render/sedan-shell.ts';
+import { locateSignalPoles, makeStreetProps } from '../../packages/render/street-props.ts';
+import { centralAvenuePavement } from '../../packages/render/roadscape.ts';
+import { leninaStreet } from '../../packages/render/lenina-street.ts';
 import { trafficAxles, trafficBodyShell, trafficShellHalfWidth, trafficWheelRadius } from '../../packages/simulation/traffic-car-body.ts';
-import { StreetMap, type Square } from '../../packages/world/area.ts';
+import { insideRing, roadLookup, StreetMap, type Square } from '../../packages/world/area.ts';
 import { landmarkLocal, memorialDaisNosing, memorialPlacement, operaPlacement, operaTreads, streetLevels } from '../../packages/world/street-levels.ts';
 import { loadStreamedSquare } from '../../packages/world/streamed-square.ts';
 
@@ -664,6 +667,29 @@ test('published pedestrian links keep stripes on asphalt and hold at their banks
   });
   const crossings = confirmedCrossings(world);
   const paint = makeCrossingPaint(world);
+  const { signals } = makeCityTraffic(world.roads, world.paths, world.playableCells);
+  const onRoad = roadLookup(world.roads.filter(way => (way.layer ?? 0) >= 0), .35);
+  const asphalt = [centralAvenuePavement(world), ...leninaStreet(world.roads).aprons];
+  const sites = locateSignalPoles(world, signals, streetMap);
+  assert.ok(sites.vehicles.length >= 4);
+  assert.equal(sites.pedestrians.length, crossings.length * 2);
+  const allSites = [...sites.vehicles, ...sites.pedestrians];
+  const visiblePoles = makeStreetProps(world, undefined, undefined, streetMap).root
+    .getObjectByName('Traffic signals')!.children;
+  assert.equal(visiblePoles.length, allSites.length);
+  for (const [i, { pose: { x, z, yaw } }] of allSites.entries()) {
+    assert.ok(!onRoad(x, z) && asphalt.every(ring => !insideRing(x, z, ring)), `pole over asphalt at ${x}, ${z}`);
+    assert.ok(streetMap.open(x, z, .35));
+    const pole = visiblePoles[i];
+    assert.deepEqual(pole.position.toArray(), [x, streetMap.elevation(x, z), z]);
+    assert.equal(pole.rotation.y, yaw);
+  }
+  for (const { path, phase } of crossings) {
+    const line = walkLine(path.points);
+    const ends = sites.pedestrians.filter(site => site.id === path.id);
+    assert.deepEqual(ends.map(site => site.end), [0, line.length]);
+    assert.ok(ends.every(site => site.phase === phase));
+  }
   assert.deepEqual(paint.map(({ id }) => id).sort(), ['way/448509197', 'way/77790910']);
   for (const { stripes } of paint) {
     assert.ok(stripes.length >= 7);

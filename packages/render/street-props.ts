@@ -6,9 +6,12 @@ import type { CityRigidFrame, CityRigidPhysics } from '../simulation/city-rigid-
 import { trafficAxles, trafficBodyBase, trafficBodyCabin, trafficBodyRoof, trafficBodyScale, trafficBodyShell,
   trafficCabinBevel, trafficHalfTrack, trafficRoofBevel, trafficShellHalfWidth, trafficWheelRadius } from '../simulation/traffic-car-body';
 import { sedan } from '../simulation/car-ground';
-import type { Square, Way } from '../world/area';
+import { insideRing, roadLookup, type StreetMap, type Square, type Way } from '../world/area';
+import { metroStreetStair, touchesMetroParapet } from '../world/metro-entrances';
+import { curbExtraWidth } from '../world/street-levels';
 import { confirmedCrossings, walkLine } from '../world/pedestrian-crossings';
 import { leninaStreet } from './lenina-street';
+import { centralAvenuePavement } from './roadscape';
 import { sedanShell } from './sedan-shell';
 
 type Point = [number, number];
@@ -148,12 +151,13 @@ export function createStreetTraffic(world: World, terrainBlocked?: (x: number, z
   return { seeds, signals, parked, simulation: createJunctionTraffic(seeds, parked, terrainBlocked, physics) };
 }
 
-function traffic(root: THREE.Group, world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean, physics?: CityRigidPhysics) {
+function traffic(root: THREE.Group, world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean, physics?: CityRigidPhysics,
+  map?: StreetMap) {
   const { seeds, parked, signals: signalSites, simulation } = createStreetTraffic(world, terrainBlocked, physics);
   const count = seeds.length + parked.length;
   if (!count) return { step: simulation.step, getObstacles: simulation.obstacles, cars: simulation.states,
     reseat: simulation.reseat, isGreen: simulation.isGreen, syncPhysical: simulation.syncPhysical };
-  const signals = addSignals(root, signalSites, confirmedCrossings(world));
+  const signals = addSignals(root, locateSignalPoles(world, signalSites, map), map);
 
   const lowerShell = sedanShell(trafficBodyShell, trafficShellHalfWidth, 0.37,
     trafficAxles, trafficWheelRadius, sedan.maxCompression, 0.48);
@@ -238,8 +242,57 @@ function traffic(root: THREE.Group, world: World, terrainBlocked?: (x: number, z
   return { step, getObstacles: simulation.obstacles, cars: simulation.states, reseat, isGreen: simulation.isGreen, syncPhysical };
 }
 
-function addSignals(root: THREE.Group, signals: ReturnType<typeof makeCityTraffic>['signals'],
-  pedestrianCrossings: ReturnType<typeof confirmedCrossings>) {
+export function locateSignalPoles(world: Pick<World, 'roads' | 'paths'>,
+  signals: ReturnType<typeof makeCityTraffic>['signals'], map?: StreetMap) {
+  const roads = world.roads.filter(way => (way.layer ?? 0) >= 0);
+  const clearance = .45 + curbExtraWidth / 2;
+  const onRoad = roadLookup(roads, clearance);
+  const nearRoad = roadLookup(roads, 4.5);
+  const asphalt = [centralAvenuePavement(world), ...leninaStreet(world.roads).aprons].filter(r => r.length >= 3);
+  const crossings = confirmedCrossings(world);
+  const onCrossing = roadLookup(crossings.map(({ path }) => ({ ...path, width: Math.max(3.3, path.width) })), .25);
+  const clear = (x: number, z: number) => nearRoad(x, z) && !onRoad(x, z) && !onCrossing(x, z) &&
+    !touchesMetroParapet(x, z, .35) && metroStreetStair(x, z) === undefined && (map?.open(x, z, .35) ?? true) &&
+    !asphalt.some(ring => insideRing(x, z, ring) ||
+      ring.some((a, i) => segmentDistance([x, z], a, ring[(i + 1) % ring.length]) <= clearance));
+  const vehicles: typeof signals = [];
+  for (const { pose, phase } of signals) {
+    const { x, z, yaw } = pose;
+    const rightX = -Math.cos(yaw), rightZ = Math.sin(yaw);
+    const forward = Math.sin(yaw), forwardZ = Math.cos(yaw);
+    // Stay upstream of the stop by default. At a skewed junction the
+    // cross street may still cover the nominal lane-side mast position.
+    const candidates = [0, -2, -4, -6, -9, -12, -16, -20, 2].flatMap(along =>
+      [1, -1].flatMap(side => Array.from({ length: 73 }, (_, i) => {
+        const across = side * i * .25;
+        return { x: x + forward * along + rightX * across, z: z + forwardZ * along + rightZ * across,
+          score: Math.abs(across) + Math.abs(along) * 1.4 + (side < 0 ? 4 : 0) };
+      }))).sort((a, b) => a.score - b.score);
+    const site = candidates.find(p => clear(p.x, p.z));
+    if (!site || vehicles.some(({ pose: p, phase: other }) =>
+      Math.hypot(site.x - p.x, site.z - p.z) < 1 && Math.cos(p.yaw - yaw) > .9 && other === phase)) continue;
+    vehicles.push({ phase, pose: { x: site.x, z: site.z, yaw } });
+  }
+  const pedestrians = crossings.flatMap(({ path, phase }) => {
+    const route = walkLine(path.points);
+    return [0, route.length].flatMap(end => {
+      const { point: [x, z], yaw } = route.at(end);
+      const facing = yaw + (end ? Math.PI : 0);
+      const sideX = Math.cos(facing), sideZ = -Math.sin(facing);
+      const awayX = -Math.sin(facing), awayZ = -Math.cos(facing);
+      for (let away = -.5; away <= 5; away += .25) {
+        for (const side of [2, -2, 2.5, -2.5, 3, -3]) {
+          const px = x + sideX * side + awayX * away, pz = z + sideZ * side + awayZ * away;
+          if (clear(px, pz)) return [{ id: path.id, end, phase, pose: { x: px, z: pz, yaw: facing } }];
+        }
+      }
+      return [];
+    });
+  });
+  return { vehicles, pedestrians };
+}
+
+function addSignals(root: THREE.Group, sites: ReturnType<typeof locateSignalPoles>, map?: StreetMap) {
   const group = new THREE.Group();
   group.name = 'Traffic signals';
   const metal = surface(0x3c494a);
@@ -249,12 +302,9 @@ function addSignals(root: THREE.Group, signals: ReturnType<typeof makeCityTraffi
     new THREE.MeshStandardMaterial({ color: 0x1d2321, emissive: color, emissiveIntensity: 0 }),
     indicators = ([0, 1] as const).map(() => colors.map(lampMaterial)),
     pedestrians = ([0, 1] as const).map(() => [colors[0], colors[2]].map(lampMaterial));
-  const positions: Pose[] = [];
-  for (const { pose, phase } of signals) {
-    if (positions.some((p) => Math.hypot(p.x - pose.x, p.z - pose.z) < 4)) continue;
-    positions.push(pose);
+  for (const { pose, phase } of sites.vehicles) {
     const pole = new THREE.Group();
-    pole.position.set(pose.x, 0, pose.z);
+    pole.position.set(pose.x, map?.elevation(pose.x, pose.z) ?? 0, pose.z);
     pole.rotation.y = pose.yaw;
     pole.add(new THREE.Mesh(joined([
       cylinder(0, 1.57, 0, 0.037, 0.07, 3.14),
@@ -267,27 +317,22 @@ function addSignals(root: THREE.Group, signals: ReturnType<typeof makeCityTraffi
     });
     group.add(pole);
   }
-  for (const { path, phase } of pedestrianCrossings) {
-    const route = walkLine(path.points);
-    for (const end of [0, route.length]) {
-      const { point: [x, z], yaw } = route.at(end);
-      const facing = yaw + (end ? Math.PI : 0);
-      const pole = new THREE.Group();
-      pole.position.set(x + Math.cos(facing) * 1.7, 0, z - Math.sin(facing) * 1.7);
-      pole.rotation.y = facing;
+  for (const { pose: { x, z, yaw }, phase } of sites.pedestrians) {
+    const pole = new THREE.Group();
+    pole.position.set(x, map?.elevation(x, z) ?? 0, z);
+    pole.rotation.y = yaw;
+    pole.add(new THREE.Mesh(joined([
+      cylinder(0, 1.22, 0, 0.032, 0.052, 2.44),
+      box(0, 2.37, -0.04, 0.25, 0.47, 0.18),
+    ]), metal));
+    pedestrians[phase].forEach((material, i) => {
+      const y = 2.47 - i * 0.19;
       pole.add(new THREE.Mesh(joined([
-        cylinder(0, 1.22, 0, 0.032, 0.052, 2.44),
-        box(0, 2.37, -0.04, 0.25, 0.47, 0.18),
-      ]), metal));
-      pedestrians[phase].forEach((material, i) => {
-        const y = 2.47 - i * 0.19;
-        pole.add(new THREE.Mesh(joined([
-          new THREE.SphereGeometry(0.025, 6, 4).translate(0, y + 0.043, -0.137),
-          box(0, y - 0.020, -0.137, 0.049, 0.090, 0.014),
-        ]), material));
-      });
-      group.add(pole);
-    }
+        new THREE.SphereGeometry(0.025, 6, 4).translate(0, y + 0.043, -0.137),
+        box(0, y - 0.020, -0.137, 0.049, 0.090, 0.014),
+      ]), material));
+    });
+    group.add(pole);
   }
   root.add(group);
   return (aspectFor: (phase: 0 | 1) => SignalAspect) => {
@@ -302,9 +347,10 @@ function addSignals(root: THREE.Group, signals: ReturnType<typeof makeCityTraffi
   };
 }
 
-export function makeStreetProps(world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean, physics?: CityRigidPhysics) {
+export function makeStreetProps(world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean, physics?: CityRigidPhysics,
+  map?: StreetMap) {
   const root = new THREE.Group();
   root.name = 'Lenin Square street props';
   furniture(root, world);
-  return { root, ...traffic(root, world, terrainBlocked, physics) };
+  return { root, ...traffic(root, world, terrainBlocked, physics, map) };
 }

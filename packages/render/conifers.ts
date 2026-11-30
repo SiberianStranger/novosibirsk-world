@@ -25,11 +25,11 @@ export function preloadFir(): Promise<FirPack> {
 }
 
 /** Y-up, with the ground foot at the origin. Instances share materials and geometry. */
-export function makeFir(pack: FirPack, heightMetres = 8) {
+export function makeFir(pack: FirPack, heightMetres = 8, crownWidthScale = 1) {
   const root = new THREE.LOD();
   root.name = 'Summer fir';
-  root.scale.setScalar(heightMetres / 8);
   const distanceScale = heightMetres / 8;
+  root.scale.set(distanceScale * crownWidthScale, distanceScale, distanceScale * crownWidthScale);
   const ranges = [0, 26, 60];
   pack.forEach((template, index) => {
     const level = template.clone(true);
