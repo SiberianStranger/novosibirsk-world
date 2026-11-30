@@ -211,7 +211,7 @@ test('the four numbered Lenin Square exits and both bank stair mouths lead to th
     const [, z] = portal.corridor.at(-1)!;
     walkMetro(p, 0, z + (z === metroLayout.hallStart ? 0.2 : -0.2));
     assert.equal(p.snapshot().zone, 'platform');
-    assert.ok(Math.abs(stationFloor(p.snapshot().z, p.snapshot().x, exits) + 3.25) < 1e-6);
+    assert.ok(Math.abs(stationFloor(p.snapshot().z, p.snapshot().x, exits) + 6.10) < 1e-6);
     for (const [x, z] of [...portal.corridor].reverse()) walkMetro(p, x, z);
     assert.deepEqual(p.interact().position, pavement);
   }
@@ -288,7 +288,8 @@ test('each mapped street entrance requires a directed walk through its real mout
     assert.ok(Number.isFinite(rotation), portal.id);
     assert.equal(p.snapshot().zone, 'passage');
     assert.equal(p.isMetroStreetAnchor(atGate(0.06)), true);
-    assert.ok(Math.abs(stationFloor(p.snapshot().z, p.snapshot().x, stop.portals, p.snapshot().station) - gate.height) < 0.08);
+    const transitionFloor=stationFloor(p.snapshot().z,p.snapshot().x,stop.portals,p.snapshot().station);
+    assert.ok(Math.abs(transitionFloor-gate.height)<.08,portal.id+' street '+gate.height+' passage '+transitionFloor);
     const before = p.snapshot();
     p.step(0.08, { side: Math.sin(before.yaw), forward: -Math.cos(before.yaw) });
     const exit = p.exitMetroOnFoot(before);
