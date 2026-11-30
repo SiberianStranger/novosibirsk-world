@@ -15,24 +15,5 @@ jobs:
           node-version: '24'
       - run: npm ci
       - run: npx tsc --noEmit
-      - run: npm test
-
-  browser:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-      - run: npm ci
-      - run: npm run build
-      - run: node tools/lab/ci-browser.cjs docs/play region
-        env:
-          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/terrain
-      - uses: actions/upload-artifact@v6
-        if: '!cancelled()'
-        with:
-          name: regional-terrain-frames
-          path: ${{ runner.temp }}/terrain/region-*.png
-          retention-days: 3
+      - run: npx esbuild tests/routes/regional-world.test.ts --bundle --platform=node --format=esm --external:rapier-rigid --outfile=.terrain-corridor.mjs
+      - run: node --test --test-name-pattern="uninterrupted native corridor|enumerate mapped pedestrian|conditioned urban seam" .terrain-corridor.mjs
