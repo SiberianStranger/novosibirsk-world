@@ -15,6 +15,31 @@ $game = Join-Path $work 'Siberian Kino/SiberianKino.exe'
 $runtime = Join-Path $work 'Siberian Kino/WebView2Runtime/msedgewebview2.exe'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class NativeFixtureInput {
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageW")] static extern IntPtr ReadText(IntPtr hwnd, uint message, IntPtr w, StringBuilder l);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+    public static void TypeFilename(IntPtr dialog, IntPtr edit, IntPtr button, string value) {
+        if (dialog == IntPtr.Zero || edit == IntPtr.Zero || button == IntPtr.Zero)
+            throw new Exception("File picker handle missing");
+        SetForegroundWindow(dialog);
+        SendMessage(edit,0x00b1,IntPtr.Zero,new IntPtr(-1)); // EM_SETSEL
+        foreach(char c in value) SendMessage(edit,0x0102,new IntPtr(c),new IntPtr(1)); // WM_CHAR
+        var verify = new StringBuilder(value.Length + 128);
+        ReadText(edit,0x000d,new IntPtr(verify.Capacity),verify); // WM_GETTEXT
+        if (!String.Equals(verify.ToString(),value,StringComparison.Ordinal))
+            throw new Exception("Native edit after typing: " + verify.ToString());
+        if(!PostMessage(button,0x00f5,IntPtr.Zero,IntPtr.Zero)) // BM_CLICK
+            throw new Exception("Could not click native confirmation");
+    }
+}
+"@
+
 function Wait-For([string]$Label, [scriptblock]$Probe) {
     $deadline = [datetime]::UtcNow.AddSeconds(35)
     do {
@@ -65,26 +90,12 @@ function Set-DialogFile([string]$FilePath) {
             Where-Object { $ownedIds -contains $_.Current.ProcessId -and $_.Current.Name -in @('Open','Save As') -and $_.Current.IsEnabled } |
             Select-Object -First 1
     }
-    $editsCondition = [Windows.Automation.PropertyCondition]::new(
-        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)
-    $edits = @($dialog.FindAll([Windows.Automation.TreeScope]::Descendants, $editsCondition) |
-        Where-Object { $_.Current.IsEnabled -and -not $_.Current.IsOffscreen })
-    $edit = $edits | Where-Object { $_.Current.Name -match '^File name:?' } | Select-Object -First 1
-    if (-not $edit) {
-        $edit = $edits | Where-Object {
-            $parent = [Windows.Automation.TreeWalker]::RawViewWalker.GetParent($_)
-            $parent -and $parent.Current.AutomationId -in @('FileNameControlHost','1148')
-        } | Select-Object -First 1
-    }
-    if (-not $edit) { throw "No file name control: $($edits | ForEach-Object { $_.Current.AutomationId + '/' + $_.Current.Name })" }
-    $edit.SetFocus()
-    $value = $edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
-    $value.SetValue($FilePath)
-    if ($value.Current.Value -cne $FilePath) { throw 'The chosen native filename did not take effect.' }
-    $confirm = Find-Child $dialog ([Windows.Automation.AutomationElement]::AutomationIdProperty) '1'
-    if (-not $confirm) { throw 'Missing native confirmation button' }
-    Write-Host "Confirmed native file edit $($edit.Current.AutomationId)/$($edit.Current.Name) and button $($confirm.Current.Name): $($value.Current.Value)"
-    $confirm.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $fileHost = Wait-For 'FileNameControlHost' { Find-Child $dialog ([Windows.Automation.AutomationElement]::AutomationIdProperty) 'FileNameControlHost' }
+    $edit = Wait-For 'native filename edit' { Find-Child $fileHost ([Windows.Automation.AutomationElement]::ClassNameProperty) 'Edit' }
+    $confirm = Wait-For 'native file confirmation' { Find-Child $dialog ([Windows.Automation.AutomationElement]::AutomationIdProperty) '1' }
+    Write-Host "Native picker: $($dialog.Current.Name), edit $($edit.Current.ClassName)/$($edit.Current.AutomationId), confirm $($confirm.Current.Name), path $FilePath"
+    [NativeFixtureInput]::TypeFilename([IntPtr]$dialog.Current.NativeWindowHandle,[IntPtr]$edit.Current.NativeWindowHandle,
+        [IntPtr]$confirm.Current.NativeWindowHandle,$FilePath)
 
 }
 
