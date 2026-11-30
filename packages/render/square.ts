@@ -23,6 +23,7 @@ import type { PassengerPresentation, PassengerNetwork } from '../simulation/pass
 import type { ScheduledBusFrame } from '../simulation/scheduled-buses';
 import { createPedestrianContact, type PedestrianFall } from '../simulation/pedestrian-contact';
 import type { CityRigidPhysics } from '../simulation/city-rigid-physics';
+import { nearbyFeatures } from './nearby-features';
 
 type District = Awaited<ReturnType<typeof loadStreamedSquare>>;
 interface CityOptions {
@@ -367,24 +368,6 @@ function shadeTexture() {
   ctx.fillRect(0, 0, 128, 128);
   return new T.CanvasTexture(c);
 }
-// Bounds only select candidates. The original ring and segment tests decide placement.
-function plantingGrid<T>(items: Iterable<T>, bounds: (item: T) => ReturnType<typeof polyBounds>) {
-  const size = 64;
-  const cells = new Map<string, T[]>();
-  for (const item of items) {
-    const b = bounds(item);
-    for (let x = Math.floor(b.minX / size); x <= Math.floor(b.maxX / size); x++) {
-      for (let z = Math.floor(b.minZ / size); z <= Math.floor(b.maxZ / size); z++) {
-        const key = `${x},${z}`;
-        const cell = cells.get(key);
-        if (cell) cell.push(item);
-        else cells.set(key, [item]);
-      }
-    }
-  }
-  return (x: number, z: number): readonly T[] => cells.get(`${Math.floor(x / size)},${Math.floor(z / size)}`) ?? [];
-}
-
 async function trees(group: T.Group, world: Square, map: StreetMap, loader: T.TextureLoader,
   planting: ReturnType<typeof parkPlanting>, yieldIfBusy: YieldIfBusy) {
   const random = rng(44132),
@@ -397,9 +380,9 @@ async function trees(group: T.Group, world: Square, map: StreetMap, loader: T.Te
   const wood = world.surfaces.filter(
     (s) => s.kind === 'wood' || s.kind === 'grass' || s.kind === 'park',
   );
-  const hardscape = plantingGrid(world.surfaces.filter(s => ['paving', 'parking', 'memorial'].includes(s.kind)),
+  const hardscape = nearbyFeatures(world.surfaces.filter(s => ['paving', 'parking', 'memorial'].includes(s.kind)),
     s => polyBounds(s.rings[0]));
-  const woods = plantingGrid(wood.filter(s => s.kind === 'wood'), s => polyBounds(s.rings[0]));
+  const woods = nearbyFeatures(wood.filter(s => s.kind === 'wood'), s => polyBounds(s.rings[0]));
   const segments: { a: Point; b: Point; gap: number }[] = [];
   for (const [ways, clearance] of [[world.paths, 1.3], [world.roads, 2]] as const) {
     for (const way of ways) {
@@ -410,7 +393,7 @@ async function trees(group: T.Group, world: Square, map: StreetMap, loader: T.Te
       }
     }
   }
-  const nearbyWays = plantingGrid(segments, ({ a, b, gap }) => ({
+  const nearbyWays = nearbyFeatures(segments, ({ a, b, gap }) => ({
     minX: Math.min(a[0], b[0]) - gap, maxX: Math.max(a[0], b[0]) + gap,
     minZ: Math.min(a[1], b[1]) - gap, maxZ: Math.max(a[1], b[1]) + gap,
   }));
@@ -497,7 +480,7 @@ export async function createSquare(
   survey: SurveyView | null,
   options: CityOptions,
 ) {
-  const assemblySteps = 11;
+  const assemblySteps = 12;
   let assembled = 0;
   let sliceStarted = performance.now();
   let stepStarted = sliceStarted;
@@ -612,9 +595,10 @@ export async function createSquare(
   await assembledStep('park-planting');
   const foliage = await trees(root, world, map, loader, planting, yieldIfBusy);
   await assembledStep('trees');
-  const props = makeStreetProps(world, (x, z, radius) => !map.ambientDrivingOpen(x, z, radius), options.physics);
+  const props = await makeStreetProps(world, () => assembledStep('street-furniture'),
+    (x, z, radius) => !map.ambientDrivingOpen(x, z, radius), options.physics);
   root.add(props.root);
-  await assembledStep('street-props');
+  await assembledStep('street-traffic');
   registered = true;
   manager.itemEnd(registration);
   let modelsLoaded = 0;
