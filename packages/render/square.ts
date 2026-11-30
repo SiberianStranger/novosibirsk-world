@@ -639,6 +639,7 @@ export async function createSquare(
   scene.add(transport.root);
   root.add(carDriver.root);
   carDriver.root.visible = false;
+  const grip = new T.Vector3();
   for (const [x,z,height] of planting.firs) {
     // The aerial fixes the footprint more tightly than the height of a mature leader.
     const tree = makeFir(firPack, height, x > 0 ? .68 : 1);
@@ -778,7 +779,7 @@ export async function createSquare(
       carDriver.root.visible = Boolean(driver && !interior && !pocket);
       if (driver) {
         carDriver.root.position.set(driver.x, map.elevation(driver.x, driver.z) + driver.height, driver.z);
-        carDriver.root.rotation.y = driver.yaw;
+        carDriver.root.rotation.set(driver.yank * 0.38, driver.yaw, 0, 'YXZ');
         carDriver.update(dt, driver.speed);
       }
       const busPose=ride?.scene==='bus'?ride.vehiclePose:null;
@@ -808,6 +809,12 @@ export async function createSquare(
     const fall = activity?.pedestrianFall;
     actor.setFall(!physical || (fall && 'bodyDriven' in fall && fall.bodyDriven === true) ? fall : undefined);
     actor.update(dt, speed, animationTime, p.yaw, 'squatting' in p && p.squatting === true);
+    const exitingDriver = activity?.departingDriver;
+    if (exitingDriver?.reach && !interior && !physical?.airborne && !p.squatting && !fall) {
+      actor.root.rotation.set(0, exitingDriver.reachYaw, 0);
+      grip.set(exitingDriver.x, map.elevation(exitingDriver.x, exitingDriver.z) + exitingDriver.height + 1.12, exitingDriver.z);
+      actor.reachForDoor(grip, exitingDriver.reach, exitingDriver.reachArm);
+    }
     if (!title && !interior && !isDriving && (!physical || physical.mode === 'standing')) {
       const deck = p.vehicleRide;
       if (deck?.vehicleId === activity?.car.vehicleId && activity)

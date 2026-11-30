@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { ambientNativeId, ambientSaveId, driverDoorReach, driverExitDuration, planTrafficDriverExit } from '../../packages/simulation/car-takeover';
+import { ambientNativeId, ambientSaveId, canTakeTrafficCar, driverDoorReach, driverExitDuration, planTrafficDriverExit } from '../../packages/simulation/car-takeover';
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import { createCitySession } from '../../packages/simulation/city-session';
 import { createJunctionTraffic, type TrafficPath } from '../../packages/simulation/driving';
@@ -18,7 +18,7 @@ const brake = { throttle: 0, brake: 1, steer: 0 };
 const gas = { throttle: 1, brake: 0, steer: 0 };
 const start = { id: 'starter-car', position: [205, -345] as Point, headingDeg: 180 };
 
-function harness(native: boolean, fast = false) {
+function harness(native: boolean, fast = false, red: boolean = false) {
   const point: Point = [210, -350];
   const world: Square = { id: 'handover-test', schemaVersion: 1, bounds: { minX: 100, minZ: -490, maxX: 415, maxZ: -105 },
     spawn: { position: point, headingDeg: 180 }, roads: [], paths: [], buildings: [], points: [], surfaces: [],
@@ -28,10 +28,11 @@ function harness(native: boolean, fast = false) {
   const city = createCitySession(district as Parameters<typeof createCitySession>[0], streetMap, network, start, [],
     native ? ground => new CityRigidPhysics(streetMap, (x, z) => streetMap.legacyCovered(x, z), undefined, ground.surfaceAt) : undefined);
   const route = (x: number): TrafficPath => ({ length: 120, at: distance => ({ x, z: -370 + distance, yaw: 0 }),
-    speedLimitAt: () => fast ? 10 : 0, crossings: [] });
+    speedLimitAt: () => fast ? 10 : 0,
+    crossings: red ? [{ distance: 38, stop: 34, phase: 0 }] : [] });
   const sim = createJunctionTraffic([
-    { path: route(214), distance: 20, cruise: 10, speed: fast ? 4 : 0, steeringSide: 'left' },
-    { path: route(224), distance: 20, cruise: 10, speed: fast ? 4 : 0, steeringSide: 'right' },
+    { path: route(214), distance: red ? 12 : 20, cruise: 10, speed: red ? 9 : fast ? 4 : 0, steeringSide: 'left' },
+    { path: route(224), distance: red ? 12 : 20, cruise: 10, speed: red ? 9 : fast ? 4 : 0, steeringSide: 'right' },
   ], [], undefined, city.physics);
   const traffic = {
     trafficStep: sim.step, trafficObstacles: sim.obstacles, reseatTraffic: sim.reseat, trafficCars: sim.states,
@@ -96,7 +97,10 @@ for (const native of [false, true]) {
     assert.ok(!traffic.trafficObstacles().some(obstacle => obstacle.trafficIndex === index));
     const seated = city.activity(actor).departingDriver;
     assert.ok(seated);
-    step(0.48);
+    step(0.18);
+    assert.ok(city.activity(actor).departingDriver!.reach > 0.5);
+    assert.equal(city.activity(actor).departingDriver!.x, seated.x, 'the driver remains seated while the player reaches');
+    step(0.55);
     const egress = city.activity(actor).departingDriver;
     assert.ok(egress && Math.hypot(seated.x - egress.x, seated.z - egress.z) > 0.65);
     assert.equal(city.driving().occupied, false);
@@ -128,3 +132,16 @@ for (const native of [false, true]) {
     assert.equal(city.driving().vehicleId, saveId);
   });
 }
+
+test('native traffic brakes early enough to reach a takeable stationary state at the red line', async () => {
+  await initRigidPhysics();
+  const { actor, city, traffic, step } = harness(true, true, true);
+  step(6);
+  const stopped = traffic.trafficCars()[0];
+  assert.ok(stopped.physical && canTakeTrafficCar(stopped), JSON.stringify(stopped));
+  assert.ok(stopped.z < -336, 'the sedan stays behind its line');
+  step(1.4);
+  assert.ok(Math.abs(traffic.trafficCars()[0].z - stopped.z) < 0.15);
+  Object.assign(actor, fromTrafficLocal(stopped, 1.55, 0.28));
+  assert.equal(city.carAction(actor, traffic), 'takeover');
+});

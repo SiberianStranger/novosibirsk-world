@@ -2,7 +2,7 @@ import type { DrivePoint, DrivePose, DrivingObstacle } from './driving';
 import { fromTrafficLocal, toTrafficLocal, type TrafficCarFrame } from './traffic-car-body';
 
 export type SteeringSide = 'left' | 'right';
-export type DriverExit = { points: [DrivePoint, DrivePoint, DrivePoint]; elapsed: number; yaw: number };
+export type DriverExit = { points: [DrivePoint, DrivePoint, DrivePoint]; elapsed: number; yaw: number; reachYaw: number; reachArm: SteeringSide };
 
 export const ambientSaveId = (index: number) => `ambient:${index}`;
 export const ambientNativeId = (index: number) => `ambient/${index}`;
@@ -53,20 +53,30 @@ export function planTrafficDriverExit(car: DrivePose, side: SteeringSide, actor:
       return true;
     });
     if (clear) return { points: [seat, threshold, landing], elapsed: 0,
-      yaw: Math.atan2(landing.x - threshold.x, landing.z - threshold.z) };
+      yaw: Math.atan2(landing.x - threshold.x, landing.z - threshold.z),
+      reachYaw: Math.atan2(seat.x - actor.x, seat.z - actor.z), reachArm: side === 'right' ? 'left' : 'right' };
   }
 }
 
-export const driverExitDuration = 1.12;
+export const driverExitDuration = 1.28;
+const reachEnd = 0.28, pullEnd = 0.78;
+
+function progress(time: number, start: number, end: number) {
+  return Math.max(0, Math.min(1, (time - start) / (end - start)));
+}
+const smooth = (t: number) => t * t * (3 - 2 * t);
+
 export function presentDriverExit(exit: DriverExit) {
-  const thresholdTime = 0.54;
-  const steppingDown = exit.elapsed < thresholdTime;
-  const t = steppingDown ? exit.elapsed / thresholdTime
-    : Math.min(1, (exit.elapsed - thresholdTime) / (driverExitDuration - thresholdTime));
-  const [from, to] = steppingDown ? exit.points : exit.points.slice(1);
+  const pulling = exit.elapsed < pullEnd;
+  const phase = pulling ? progress(exit.elapsed, reachEnd, pullEnd) : progress(exit.elapsed, pullEnd, driverExitDuration);
+  const t = smooth(phase);
+  const [from, to] = pulling ? exit.points : exit.points.slice(1);
   const dx = to.x - from.x, dz = to.z - from.z;
-  return { x: from.x + dx * t, z: from.z + dz * t, yaw: t < 1 ? Math.atan2(dx, dz) : exit.yaw,
-    height: steppingDown ? (1 - t) * 0.32 : 0,
-    speed: exit.elapsed >= driverExitDuration ? 0 : Math.min(1.65, Math.hypot(dx, dz) / (steppingDown ? thresholdTime : driverExitDuration - thresholdTime)),
+  const reach = smooth(progress(exit.elapsed, 0, reachEnd)) * (1 - smooth(progress(exit.elapsed, pullEnd, 1.06)));
+  const yank = pulling ? Math.sin(phase * Math.PI) : 0;
+  return { x: from.x + dx * t, z: from.z + dz * t, yaw: Math.atan2(dx, dz),
+    height: pulling ? (1 - t) * 0.31 : 0,
+    speed: pulling || phase === 1 ? 0 : 1.38,
+    reach, reachYaw: exit.reachYaw, reachArm: exit.reachArm, yank,
   };
 }
