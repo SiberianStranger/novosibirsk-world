@@ -33,6 +33,7 @@ async function inspect() {
     const cards = page.locator("#cards .card");
     await cards.nth(23).waitFor();
     assert.equal(await cards.count(), 24);
+    assert.ok(await page.locator("#filters").evaluate(node => node.open));
     await cards.first().locator("img").evaluate(image => image.decode());
     await shot(page, "desktop-catalog");
     await page.getByRole("button", { name: "Следующая" }).click();
@@ -111,6 +112,10 @@ async function inspect() {
     await mobile.goto(url);
     await mobile.getByText("Найдено 33", { exact: true }).waitFor();
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.equal(await mobile.locator("#filters").evaluate(node => node.open), false);
+    await mobile.locator("summary").click();
+    await mobile.getByText("Годы съёмки", { exact: true }).waitFor();
+    assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await mobile.locator("summary").click();
     const preview = mobile.locator("#cards .card").first();
     await preview.locator("img").evaluate(image => image.decode());
@@ -120,6 +125,13 @@ async function inspect() {
     await mobile.locator("#detail-image").evaluate(image => image.decode());
     assert.ok(await mobile.locator("#detail").evaluate(node => node.scrollWidth <= node.clientWidth));
     await shot(mobile, "mobile-detail");
+    await mobile.getByRole("button", { name: "Закрыть" }).click();
+    await mobile.locator('[data-cid="700001"] button').click();
+    const provenance = mobile.getByText("Синтетическая разметка", { exact: true });
+    await provenance.scrollIntoViewIfNeeded();
+    assert.ok(await mobile.locator(".detail-head").evaluate(header =>
+      header.getBoundingClientRect().top <= document.querySelector("#detail").getBoundingClientRect().top + 2));
+    await shot(mobile, "mobile-annotations");
     assert.deepEqual(errors, []);
 
     fs.writeFileSync(path.join(evidence, "proof.json"), JSON.stringify({

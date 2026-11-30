@@ -7,6 +7,7 @@ const grid = byId("cards");
 const template = byId("card-template");
 const dialog = byId("detail");
 const cardNodes = new Map();
+byId("filters").open = !window.matchMedia("(max-width: 720px)").matches;
 const classes = {
   street_exterior: "Улица и фасады", interior: "Интерьер", aerial: "Вид сверху",
   portrait: "Портрет", map_or_drawing: "Карта или рисунок", other: "Другая сцена",
@@ -232,7 +233,7 @@ function renderDetail(card) {
     ["Адрес", card.address],
     ["Местность", card.regions.length ? card.regions.join(", ") : null],
     ["Отметка на карте", hasCoordinates ? card.lat + ", " + card.lon : "Координат нет"],
-    ["До площади Ленина", Number.isFinite(card.distance_m) ? number.format(Math.round(card.distance_m)) + " м" : null],
+    ["До памятника Ленину", Number.isFinite(card.distance_m) ? number.format(Math.round(card.distance_m)) + " м" : null],
     ["Направление PastVu", compass[card.direction] || card.direction || "Не указано"],
     ["Автор", card.author],
     ["Источник", card.source],
