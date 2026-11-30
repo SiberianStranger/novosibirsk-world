@@ -394,7 +394,9 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     manual?.advanceDriver(dt, obstacles);
     if (manual && physics) {
       appliedControls = stopControls;
-      physics.drive(physicalId, manual.snapshot(), appliedControls, 'bus');
+      const stateBus = manual.snapshot();
+      if (stateBus.occupied || physics.near(stateBus) || (physics.frame(physicalId) && !physics.hibernateParked(physicalId)))
+        physics.drive(physicalId, stateBus, appliedControls, 'bus');
     }
     let busDelta = 0;
     if (!manual) {

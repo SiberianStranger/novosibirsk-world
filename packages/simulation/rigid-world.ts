@@ -132,11 +132,20 @@ export class RigidWorld {
     const car: RigidVehicle = { id, body, controller, profile, steering: 0, rotation, wheelMounts, impactImpulse: 0,
       contactImpulse: 0, input: { ...zeroDrive } };
     this.vehicles.push(car);
-    // Lower shell and cabin are separate compound members, with the tire openings below the shell.
+    // The sill and bumpers leave open wheel arches below the continuous upper band.
     const lower = profile.driveFront ? 0.36 : 0.32;
     const belt = profile.driveFront ? 0.92 : 1.35;
-    this.dynamicCollider(Rapier.ColliderDesc.cuboid(width / 2, (belt - lower) / 2, (length - 0.10) / 2)
-      .setTranslation(0, (lower + belt) / 2 - centerHeight, 0), car);
+    const arch = profile.wheelRadius + 0.11;
+    const archTop = Math.min(belt - 0.05, 2 * profile.wheelRadius + 0.15), end = (length - 0.10) / 2;
+    const shellBox = (wide: number, bottom: number, top: number, start: number, finish: number) => {
+      if (finish - start <= 0.02 || top - bottom <= 0.02) return;
+      this.dynamicCollider(Rapier.ColliderDesc.cuboid(wide / 2, (top - bottom) / 2, (finish - start) / 2)
+        .setTranslation(0, (bottom + top) / 2 - centerHeight, (start + finish) / 2), car);
+    };
+    shellBox(width, archTop, belt, -end, end);
+    shellBox(width * 0.76, lower, archTop, -end, end);
+    for (const [start, finish] of [[-end, -profile.wheelbase / 2 - arch], [-profile.wheelbase / 2 + arch,
+      profile.wheelbase / 2 - arch], [profile.wheelbase / 2 + arch, end]]) shellBox(width, lower, archTop, start, finish);
     this.dynamicCollider(Rapier.ColliderDesc.cuboid(width * (profile.driveFront ? 0.40 : 0.49),
       (height - belt) / 2, length * (profile.driveFront ? 0.28 : 0.49))
       .setTranslation(0, (belt + height) / 2 - centerHeight, profile.driveFront ? -0.10 : 0), car);

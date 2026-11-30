@@ -1111,6 +1111,7 @@ async function boot() {
             cameraPosition: view?.camera.position.toArray(),
             driving: city.driving(), vehicleTelemetry: city.drivingTelemetry(),
             cityPhysics: city.physics?.report(),
+            physicalDrive: city.activity(actor).driving.physical,
             restoredDriving: labRestoredDriving,
             passenger: city.passenger(), grid: city.activity(actor).grid,
           };

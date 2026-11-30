@@ -487,9 +487,13 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   await key('KeyE', 'e', 69);
   await waitFor('seat in the city starter sedan', async () => (await probe()).driving.occupied, 30000);
   const moved = await holdKey('KeyW', 'w', 87, () => waitFor('normal city W moves a native chassis', async () => {
-    const state = await probe(), body = state.driving.physical;
+    const state = await probe(), body = state.physicalDrive;
     return body && body.speed > 4 && Math.hypot(body.position.x - car.x, body.position.z - car.z) > 3 && state;
-  }, 45000));
+  }, 45000)).catch(async error => {
+    const state = await probe();
+    throw new Error(`${error.message}: ${JSON.stringify({ drive: state.driving, body: state.physicalDrive,
+      terrain: state.cityPhysics?.terrain, engine: state.vehicleTelemetry })}`, { cause: error });
+  });
   assert.ok(moved.cityPhysics.ticks > 0);
   assert.ok(moved.cityPhysics.terrain.triangles > 1000);
   assert.ok(moved.cityPhysics.vehicles.some(body => body.id.startsWith('ambient/')));
@@ -521,8 +525,8 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   }, 45000));
   await capture('city-rigid-bus-contact');
   console.log('CITY_RIGID_RUNTIME ' + JSON.stringify({ ticks: moved.cityPhysics.ticks, vehicles: moved.cityPhysics.actors,
-    peakVehicles: moved.cityPhysics.peakVehicles, terrain: moved.cityPhysics.terrain, speed: moved.driving.physical.speed,
-    suspension: moved.driving.physical.wheels, bus: { mass: struck.mass, impulse: struck.impulse,
+    peakVehicles: moved.cityPhysics.peakVehicles, terrain: moved.cityPhysics.terrain, speed: moved.physicalDrive.speed,
+    suspension: moved.physicalDrive.wheels, bus: { mass: struck.mass, impulse: struck.impulse,
       displaced: Math.hypot(struck.position.x - x, struck.position.z - z), rotation: struck.rotation },
     jsHeapBytes: await evaluate('performance.memory?.usedJSHeapSize ?? null') }));
 }
