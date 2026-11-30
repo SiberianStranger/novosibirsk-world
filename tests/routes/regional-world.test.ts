@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib';
 import { roadFaces } from '../../packages/world/regional-road';
 import { buildingDatum, terrainTriangles } from '../../packages/world/physical-terrain';
 import assert from 'node:assert/strict';
@@ -711,7 +712,8 @@ test('enumerate mapped pedestrian overpasses and large seam footprints in city c
           const ex=d[0]-c[0],ez=d[1]-c[1],det=dx*ez-dz*ex;
           if(Math.abs(det)<.001) continue;
           const u=((c[0]-a[0])*ez-(c[1]-a[1])*ex)/det,v=((c[0]-a[0])*dz-(c[1]-a[1])*dx)/det;
-          if(u<=.00001 || u>=.99999 || v<0 || v>1) continue;
+          if(u<0 || u>1 || v<0 || v>1) continue;
+          if((u<1e-7 && i===1 || u>1-1e-7 && i===bridge.points.length-1) && (v<1e-7 || v>1-1e-7)) continue;
           const x=a[0]+u*dx,z=a[1]+u*dz;
           const key=bridge.id+' / '+road.way.id+'@'+x.toFixed(1)+','+z.toFixed(1);
           if(crossings.has(key)) continue;
@@ -753,4 +755,61 @@ test('enumerate mapped pedestrian overpasses and large seam footprints in city c
     footprintOwners:owners.size,largeFootprints:checkedFootprints.size,edgeSamples,maxFloorIntrusion,maxFloatingFoundation,worstHouse}));
   assert.ok(crossings.size>=6 && checkedFootprints.size>=4 && edgeSamples>50);
   assert.deepEqual(failures,[]);
+});
+
+test('conditioned urban seam grades against original DEM profiles',async t=>{
+  const {region}=create(),raw=new Map<string,Buffer>();
+  const reports:unknown[]=[];
+  let worstAddedKink=0,worstAddedGrade=0;
+  const sampleRaw=(x:number,z:number)=>{
+    const tile=region.tileAt(x,z)!,n=tile.nodes,spacing=tile.spacing;
+    let values=raw.get(tile.id);
+    if(!values){
+      const row=manifest.tiles.find(r=>r.id===tile.id)!;
+      values=gunzipSync(readFileSync('apps/web/public/world/region/'+row.terrainUrl));raw.set(tile.id,values);
+    }
+    const h=(i:number)=>values!.readUInt16LE(2*i)*.01;
+    const gx=(x-tile.data.bounds.minX)/spacing,gz=(z-tile.data.bounds.minZ)/spacing;
+    const ix=Math.min(n-2,Math.floor(gx)),iz=Math.min(n-2,Math.floor(gz)),u=gx-ix,v=gz-iz,k=iz*n+ix;
+    return u+v<=1 ? h(k)+u*(h(k+1)-h(k))+v*(h(k+n)-h(k)) :
+      h(k+n+1)+(1-u)*(h(k+n)-h(k+n+1))+(1-v)*(h(k+1)-h(k+n+1));
+  };
+  for(const [name,points] of Object.entries(cityCorridors)){
+    let total=0;
+    const lines=points.slice(1).map((b,i)=>{
+      const a=points[i],length=Math.hypot(b[0]-a[0],b[1]-a[1]),start=total;total+=length;
+      return {a,b,length,start};
+    });
+    const point=(s:number)=>{
+      const l=lines.find(l=>l.start+l.length>=s)??lines[lines.length-1],f=(s-l.start)/l.length;
+      return {x:l.a[0]+f*(l.b[0]-l.a[0]),z:l.a[1]+f*(l.b[1]-l.a[1])};
+    };
+    const stations=new Set<number>();
+    for(const l of lines) for(const axis of [0,1]){
+      const lo=Math.min(l.a[axis],l.b[axis]),hi=Math.max(l.a[axis],l.b[axis]);
+      if(hi===lo) continue;
+      for(let k=Math.ceil(lo/2048)*2048;k<=hi;k+=2048){
+        const s=l.start+l.length*(k-l.a[axis])/(l.b[axis]-l.a[axis]);
+        if(s>65 && s<total-65)stations.add(Math.round(s*100)/100);
+      }
+    }
+    for(const s of stations){
+      const near=point(s-.1),far=point(s+.1);
+      if(Math.floor(near.x/2048)===Math.floor(far.x/2048) && Math.floor(near.z/2048)===Math.floor(far.z/2048))continue;
+      const samples=[-64,-48,-32,-16,0,16,32,48,64].map(d=>point(s+d));await region.prepare(samples);
+      const rawH=samples.map(p=>sampleRaw(p.x,p.z)),actual=samples.map(p=>region.tileAt(p.x,p.z)!.terrain(p.x,p.z));
+      const stats=(h:number[])=>{
+        const grades=h.slice(1).map((v,i)=>(v-h[i])/16);
+        const grade=Math.max(...grades.map(Math.abs)),kink=Math.max(...grades.slice(1).map((v,i)=>Math.abs(v-grades[i])));
+        return {grade,kink};
+      };
+      const source=stats(rawH),game=stats(actual);
+      worstAddedKink=Math.max(worstAddedKink,game.kink-source.kink);
+      worstAddedGrade=Math.max(worstAddedGrade,game.grade-source.grade);
+      reports.push({name,s,source,game});
+    }
+  }
+  t.diagnostic(JSON.stringify({seams:reports.length,worstAddedKink,worstAddedGrade,reports}));
+  assert.ok(reports.length>=4);
+  assert.ok(worstAddedKink<.05 && worstAddedGrade<.05,JSON.stringify({worstAddedKink,worstAddedGrade}));
 });
