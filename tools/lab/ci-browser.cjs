@@ -927,6 +927,8 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
     await waitFor('lands on the actual parked bonnet', async () => {
       const state = await probe();
       return state.vehicleRide?.deck === 'bonnet' && state.vehicleRide.vehicleId === starterCar.id && !state.driving.occupied;
+    }, 45000).catch(async error => {
+      throw new Error(`${error.message}: ${JSON.stringify(await evaluate('window.ciBonnetTrace.slice(0, 35)'))}`, { cause: error });
     });
   } finally {
     await evaluate("document.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w', bubbles: true }))");
@@ -941,6 +943,10 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   await waitFor('reload preserves the parked bonnet height', async () => {
     const state = await probe();
     return state.vehicleRide?.vehicleId === starterCar.id && state.vehicleRide.deck === 'bonnet' && state.walkingFeet === bonnet.walkingFeet;
+  }).catch(async error => {
+    const state = await probe();
+    throw new Error(`${error.message}: ${JSON.stringify({ saved: bonnet.walkingFeet, restored: state.walkingFeet,
+      deck: state.vehicleRide, expected: bonnet.vehicleRide })}`, { cause: error });
   });
   await pause();
 

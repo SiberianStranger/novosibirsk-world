@@ -398,7 +398,7 @@ export function createCitySession(
         const starterFrame = driving.frame();
         const deck = actor.jumpElapsed > 0 && p.mode === 'standing' && p.velocity.y < 0.4 &&
           !starterFrame.occupied && driven && driven.upright > 0.9 && starterDeck(starterFrame, actor.x, actor.z);
-        if (deck && Math.abs(p.foot.y - deck.height) < 0.14) {
+        if (deck && world.pedestrianSupportedBy(starterId)) {
           riding.restoreStarter(actor, starterFrame);
           if (actor.vehicleRide) removeStreetBody(actor);
         }

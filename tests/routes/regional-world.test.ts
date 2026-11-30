@@ -276,7 +276,7 @@ test('the city capsule jumps from a legacy running save onto the parked starter 
   const samples = [];
   try {
     for (let i = 0; i < 96; i++) {
-      city.tick(actor, { side: 0, forward: 1, turn: 0, run: false, jump: i === 0 }, controls, 1 / 60, traffic);
+      city.tick(actor, { side: 0, forward: 1, turn: 0, run: true, jump: i === 0 }, controls, 1 / 60, traffic);
       const frame = city.physics?.pedestrianFrame();
       if (frame) peak = Math.max(peak, frame.foot.y);
       if (i % 8 === 0) samples.push({ i, x: actor.x, z: actor.z, y: frame?.foot.y, mode: frame?.mode,

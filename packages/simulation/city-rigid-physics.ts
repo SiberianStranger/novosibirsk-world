@@ -174,6 +174,21 @@ export class CityRigidPhysics {
       velocity: body.linvel(), angularVelocity: body.angvel(), mode, age, contactImpulse, grounded };
   }
 
+  pedestrianSupportedBy(id: string) {
+    const capsule = this.person?.body.collider(0), vehicle = this.vehicles.get(id);
+    if (!capsule || !vehicle) return false;
+    const { world } = this.engine;
+    let supported = false;
+    world.contactPairsWith(capsule, collider => {
+      if (supported || collider.parent()?.handle !== vehicle.body.handle) return;
+      world.contactPair(capsule, collider, (contact, flipped) => {
+        const normal = contact.normal();
+        if ((flipped ? normal.y : -normal.y) > 0.55 && contact.numSolverContacts() > 0) supported = true;
+      });
+    });
+    return supported;
+  }
+
   step(dt: number) {
     for (const [id, car] of this.vehicles) {
       if (this.present.has(id)) continue;
