@@ -30,6 +30,18 @@ export const metroLayout = {
 
 export const metroBenchPositions = [[43, 69, 94], [43, 94]] as const;
 
-/** Looking toward either end from the island, approaching trains are on the
- * left and departing trains on the right. Positive x runs toward decreasing z. */
+export type MetroTrackSide = -1 | 1;
+
+// Station origins face inward from their opposite geographic vestibules.
+// A train departs its origin along local -Z and arrives along local +Z.
+export const metroTrackSide = (station: 0 | 1, origin: 0 | 1): MetroTrackSide => station === origin ? 1 : -1;
+export const metroTrackZ = (z: number, side: MetroTrackSide) =>
+  side === 1 ? z : metroLayout.hallStart + metroLayout.hallEnd - z;
+export const metroCabinRotation = (side: MetroTrackSide) => side === 1 ? Math.PI : 0;
+export const metroCabinCoordinate = (stationZ: number, side: MetroTrackSide) =>
+  metroLayout.firstDoorZ - metroTrackZ(stationZ, side);
+export const metroCabinPoint = (x: number, z: number, side: MetroTrackSide) =>
+  ({ x: side * (metroLayout.trackX - x), z: metroTrackZ(metroLayout.firstDoorZ - z, side) });
+
+/** Positive x runs toward decreasing z, negative x toward increasing z. */
 export const metroDepartureEnd = (trackSide:number) => trackSide>0 ? -1 : 1;
