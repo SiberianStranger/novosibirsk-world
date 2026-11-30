@@ -5,6 +5,7 @@ import { readSurvey } from '../../../packages/world/survey';
 import { StreetMap, WORLD_RELEASE, goal, type Square, type Point } from '../../../packages/world/area';
 import { loadStreamedSquare, type DistrictDestination } from '../../../packages/world/streamed-square';
 import { CAMERA_DISTANCE, spawnWalker, angle, jumpHeight, walkerFeetHeight, type Walker } from '../../../packages/simulation/walk';
+import { canTakeTrafficCar, driverSide } from '../../../packages/simulation/car-takeover';
 import { fromTrafficLocal } from '../../../packages/simulation/traffic-car-body';
 import { createCitySession, type DrivingRoad } from '../../../packages/simulation/city-session';
 import type { PassengerNetwork } from '../../../packages/simulation/passenger';
@@ -1124,8 +1125,18 @@ async function boot() {
             action: city.carAction(actor, view),
             transitAction: city.activity(actor).passenger.action,
           } : undefined;
+          const naturalTraffic = labMode === 'takeover-natural' && view ? view.trafficCars().flatMap((car, index) => {
+            if (!car.active || !car.steeringSide || Math.hypot(actor.x - car.x, actor.z - car.z) > 120) return [];
+            const door = fromTrafficLocal(car, driverSide(car.steeringSide) * 1.54, 0.28);
+            const atDoor = { ...actor, ...door, jumpElapsed: 0, vehicleRide: undefined, dropping: undefined, squatting: false };
+            const eligible = canTakeTrafficCar(car) && city.carAction(atDoor, view) === 'takeover' &&
+              city.activity(atDoor).passenger.action === 'none';
+            return [{ index, ...door, yaw: car.yaw, speed: car.speed, eligible }];
+          }) : undefined;
           return {
             takeover,
+            naturalTraffic,
+            naturalDriver: labMode === 'takeover-natural' ? city.activity(actor).departingDriver : undefined,
             regional: { ...region.metrics, oblast: region.oblast?.metrics, resident: [...region.resident.keys()] },
             phase, overlay, locale, ...actor, ...view?.stats(), selected,
             jumpHeight: jumpHeight(actor), walkingGround, walkingFeet: walkerFeetHeight(actor, walkingGround),

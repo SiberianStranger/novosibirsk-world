@@ -550,6 +550,7 @@ export async function createSquare(
   scene.add(transport.root);
   root.add(carDriver.root);
   carDriver.root.visible = false;
+  const grip = new T.Vector3();
   for (const [x,z,height] of planting.firs) {
     const tree = makeFir(firPack, height);
     tree.position.set(x,.08,z); tree.rotation.y=(x+z)*.71;root.add(tree);
@@ -688,7 +689,7 @@ export async function createSquare(
       carDriver.root.visible = Boolean(driver && !interior && !pocket);
       if (driver) {
         carDriver.root.position.set(driver.x, map.elevation(driver.x, driver.z) + driver.height, driver.z);
-        carDriver.root.rotation.y = driver.yaw;
+        carDriver.root.rotation.set(driver.yank * 0.38, driver.yaw, 0, 'YXZ');
         carDriver.update(dt, driver.speed);
       }
       const busPose=ride?.scene==='bus'?ride.vehiclePose:null;
@@ -717,6 +718,12 @@ export async function createSquare(
     }
     actor.setFall(physical ? undefined : activity?.pedestrianFall);
     actor.update(dt, speed, animationTime, p.yaw);
+    const exitingDriver = activity?.departingDriver;
+    if (exitingDriver?.reach && !interior && !physical?.airborne) {
+      actor.root.rotation.set(0, exitingDriver.reachYaw, 0);
+      grip.set(exitingDriver.x, map.elevation(exitingDriver.x, exitingDriver.z) + exitingDriver.height + 1.12, exitingDriver.z);
+      actor.reachForDoor(grip, exitingDriver.reach);
+    }
     if (!title && !interior && !isDriving && (!physical || physical.mode === 'standing')) {
       const deck = p.vehicleRide;
       if (deck?.vehicleId === activity?.car.vehicleId && activity)

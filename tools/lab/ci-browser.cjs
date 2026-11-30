@@ -10,7 +10,7 @@ const { browserAudio, installAudioProbe } = require('./browser-audio.cjs');
 const basename = '/novosibirsk-world/play/';
 const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
-assert.ok(['walking', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['walking', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -340,7 +340,8 @@ async function main() {
       assert.deepEqual(issues, []);
       return;
     }
-    const target = scenario === 'walking' ? url : url + (scenario === 'car-takeover' ? '?lab=takeover' : '?lab=1');
+    const labMode = scenario === 'car-takeover' ? 'takeover' : scenario === 'car-takeover-natural' ? 'takeover-natural' : '1';
+    const target = scenario === 'walking' ? url : url + '?lab=' + labMode;
     if (scenario === 'p2' || scenario === 'city-physics') await send('Page.addScriptToEvaluateOnNewDocument', {
       source: `(${installAudioProbe.toString()})();`,
     });
@@ -379,6 +380,7 @@ async function main() {
       if (scenario === 'p2') await checkDriving(session);
       else if (scenario === 'city-physics') await checkCityPhysics(session, memory);
       else if (scenario === 'car-takeover') await checkCarTakeover(session);
+      else if (scenario === 'car-takeover-natural') await checkNaturalTakeover(session);
       else if (scenario === 'p3') await checkPassenger(session);
       else if (scenario === 'region') await checkRegion(session);
       else if (scenario === 'oblast') await checkOblast(session,memory);
@@ -508,10 +510,11 @@ async function checkCarTakeover({ probe, begin, pause, save, writeSave, importFi
     const state = await probe();
     return state.takeover.driver && !state.driving.occupied && state;
   });
-  await waitFor('visible driver egress animation', async () => {
+  await waitFor('visible pull-out gesture', async () => {
     const { takeover } = await probe();
     const driver = takeover.driver;
-    return driver && Math.hypot(driver.x - exit.takeover.driver.x, driver.z - exit.takeover.driver.z) > 0.72;
+    return driver && driver.reach > 0.85 && driver.yank > 0.28 &&
+      Math.hypot(driver.x - exit.takeover.driver.x, driver.z - exit.takeover.driver.z) > 0.24;
   });
   await capture('car-takeover-driver-exit');
   const occupied = await waitFor('control reaches same ambient body', async () => {
@@ -541,6 +544,61 @@ async function checkCarTakeover({ probe, begin, pause, save, writeSave, importFi
   });
   assert.equal(occupied.driving.steeringSide, 'right');
   console.log(`Right-hand-drive stopped traffic fixture passed, ${occupied.driving.vehicleId}`);
+}
+
+async function checkNaturalTakeover({ probe, begin, pause, save, writeSave, importFile, key, holdKey, capture, evaluate }) {
+  await begin();
+  await pause();
+  const { rigidWalker, ...outside } = (await save()).snapshot;
+  // Start alongside the regular Krasny Prospekt approach, where both directions use the normal signal cycle.
+  await importFile(await writeSave('near-central-traffic', {
+    ...outside, x: 18.6, z: -223.2, yaw: 0, cameraYaw: 0, velocityX: 0, velocityZ: 0,
+  }));
+  const seen = new Map();
+  const prompt = () => evaluate("document.querySelector('#interact-hint').textContent.includes('Забрать машину')");
+  let candidate;
+  try {
+    candidate = await waitFor('a normal traffic queue at the signal', async () => {
+      const state = await probe();
+      for (const car of state.naturalTraffic) seen.set(car.index, car);
+      return state.naturalTraffic.filter(car => car.eligible && Math.hypot(car.x - state.x, car.z - state.z) < 28)
+        .sort((a, b) => Math.hypot(a.x - state.x, a.z - state.z) - Math.hypot(b.x - state.x, b.z - state.z))[0];
+    }, 90_000);
+    console.log('Natural car available at a traffic stop', candidate);
+    for (let attempt = 0; attempt < 12 && !await prompt(); attempt++) {
+      const state = await probe();
+      const target = state.naturalTraffic.find(car => car.index === candidate.index);
+      if (!target) break;
+      const dx = target.x - state.x, dz = target.z - state.z;
+      if (Math.max(Math.abs(dx), Math.abs(dz)) < 0.2) break;
+      const horizontal = Math.abs(dx) > Math.abs(dz);
+      const press = horizontal ? (dx > 0 ? ['KeyA', 'a', 65] : ['KeyD', 'd', 68]) : (dz > 0 ? ['KeyW', 'w', 87] : ['KeyS', 's', 83]);
+      const duration = Math.min(1_100, Math.max(175, Math.abs(horizontal ? dx : dz) * 650));
+      await key(...press, duration);
+    }
+    await waitFor('ordinary driver-side takeover prompt', prompt, 12_000);
+  } catch (error) {
+    const state = await probe();
+    console.log('Natural traffic approach evidence', { x: state.x, z: state.z, offered: [...seen.values()], last: state.naturalTraffic });
+    await capture('car-takeover-natural-approach');
+    throw error;
+  }
+  await key('KeyE', 'e', 69);
+  await waitFor('reach and pull from the ambient traffic seat', async () => {
+    const state = await probe();
+    return state.naturalDriver?.reach > 0.8 && state.naturalDriver?.yank > 0.3;
+  });
+  await capture('car-takeover-natural-pull');
+  const occupied = await waitFor('same ambient car in player control', async () => {
+    const state = await probe();
+    return state.driving.occupied && state.driving.vehicleId.startsWith('ambient:') && state;
+  });
+  assert.equal(occupied.physicalDrive?.id, occupied.driving.vehicleId.replace(':', '/'));
+  await holdKey('KeyW', 'w', 87, () => waitFor('normal throttle after natural takeover', async () => {
+    const state = await probe();
+    return state.driving.vehicleId === occupied.driving.vehicleId && Math.abs(state.driving.speed) > 1;
+  }));
+  await capture('car-takeover-natural-driving');
 }
 
 async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFile, key, holdKey, capture, evaluate }, memory) {

@@ -96,7 +96,10 @@ for (const native of [false, true]) {
     assert.ok(!traffic.trafficObstacles().some(obstacle => obstacle.trafficIndex === index));
     const seated = city.activity(actor).departingDriver;
     assert.ok(seated);
-    step(0.48);
+    step(0.18);
+    assert.ok(city.activity(actor).departingDriver!.reach > 0.5);
+    assert.equal(city.activity(actor).departingDriver!.x, seated.x, 'the driver remains seated while the player reaches');
+    step(0.55);
     const egress = city.activity(actor).departingDriver;
     assert.ok(egress && Math.hypot(seated.x - egress.x, seated.z - egress.z) > 0.65);
     assert.equal(city.driving().occupied, false);

@@ -359,6 +359,7 @@ export function createCitySession(
           occupied: false, ...(rigid ? { rigid } : {}) }) && traffic.claimTraffic?.(index)) {
           selectDriving(next);
           handover = exit;
+          actor.yaw = exit.reachYaw;
           return 'car-handover';
         }
       }
