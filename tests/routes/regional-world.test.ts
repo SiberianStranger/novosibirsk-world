@@ -231,6 +231,38 @@ test('the native pedestrian descends the real Lenin Square entrance steps below 
   } finally { world.engine.dispose(); }
 });
 
+test('a stationary legacy chassis recovered from below the actual parking surface supports four wheels and drives', async t => {
+  await initRigidPhysics();
+  const { region, map } = create();
+  const ground = createDrivingGround(map, old.runtimeRoads ?? []);
+  const world = new CityRigidPhysics(map, (u, v) => map.legacyCovered(u, v), region, ground.surfaceAt);
+  const x = 12, z = -233, yaw = 0.1972222054753599;
+  const parked = { x, z, yaw, speed: 0, rigid: { y: map.elevation(x, z) - 0.23, steering: 0,
+    orientation: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) },
+    velocity: { x: 0, y: 0, z: 0 }, angularVelocity: { x: 0, y: 0, z: 0 } } };
+  try {
+    const control = { throttle: 0, steer: 0, brake: 0 };
+    world.begin(parked);
+    world.drive('owned/starter', parked, control);
+    assert.ok(world.frame('owned/starter')!.position.y > map.elevation(x, z) + 0.40);
+    for (let i = 0; i < 100; i++) {
+      world.begin(parked);
+      world.drive('owned/starter', parked, control);
+      world.step(1 / 60);
+    }
+    assert.equal(world.frame('owned/starter')!.wheels.filter(wheel => wheel.planted).length, 4);
+    for (let i = 0; i < 135; i++) {
+      world.begin(parked);
+      world.drive('owned/starter', parked, { ...control, throttle: 1 });
+      world.step(1 / 60);
+    }
+    const driven = world.frame('owned/starter')!;
+    assert.ok(driven.speed > 3 && Math.hypot(driven.position.x - x, driven.position.z - z) > 3, JSON.stringify(driven));
+    assert.ok(driven.wheels.every(wheel => [wheel.x,wheel.y,wheel.z,wheel.roll,wheel.steering].every(Number.isFinite)));
+    t.diagnostic(JSON.stringify({ speed: driven.speed, displacement: Math.hypot(driven.position.x - x, driven.position.z - z) }));
+  } finally { world.engine.dispose(); }
+});
+
 test('the native pedestrian climbs the Opera House stairs and stops against the recessed wall', async t => {
   await initRigidPhysics();
   const { region, map } = create();

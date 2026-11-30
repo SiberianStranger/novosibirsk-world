@@ -1,4 +1,5 @@
 import type { DrivePose, DrivingFrame } from './driving';
+import type { CityRigidFrame } from './city-rigid-physics';
 import { sedan } from './car-ground';
 import { starterCar } from './car-physics';
 import { streetLevels } from '../world/street-levels';
@@ -6,6 +7,7 @@ import { streetLevels } from '../world/street-levels';
 export interface TrafficCarFrame extends DrivePose {
   speed: number;
   active: boolean;
+  physical?: CityRigidFrame;
 }
 
 export const trafficBodyBase = streetLevels.road;
@@ -68,7 +70,15 @@ function topAt(profile: [number, number][], low: number, high: number) {
   return top;
 }
 
+function physicalHeight(frame: NonNullable<CityRigidFrame>, x: number, y: number, z: number) {
+  const q = frame.rotation;
+  const offsetY = y - starterCar.centreHeight;
+  return frame.position.y + 2 * (q.x * q.y + q.w * q.z) * x +
+    (1 - 2 * (q.x * q.x + q.z * q.z)) * offsetY + 2 * (q.y * q.z - q.w * q.x) * z;
+}
+
 function starterHeight(pose: DrivingFrame, x: number, y: number, z: number) {
+  if (pose.physical) return physicalHeight(pose.physical, x, y, z);
   const { groundHeight, bodyHeave, bodyPitch, bodyRoll } = pose.telemetry;
   const pivot = starterCar.centreHeight;
   return groundHeight + bodyHeave + pivot + ((y - pivot) * Math.cos(bodyRoll) + x * Math.sin(bodyRoll)) *
@@ -111,7 +121,7 @@ export function rideDeck(pose: RideCarFrame, index: number, x: number, z: number
 }
 
 /** World height of the solid body under the character's horizontal capsule. */
-export function trafficBodyTop(pose: DrivePose, index: number, x: number, z: number, radius: number) {
+export function trafficBodyTop(pose: DrivePose & { physical?: CityRigidFrame }, index: number, x: number, z: number, radius: number) {
   if (Math.abs(x - pose.x) > 3.1 || Math.abs(z - pose.z) > 3.1) return 0;
   const p = toTrafficLocal(pose, x, z);
   const [sx, sy, sz] = trafficBodyScale(index);
@@ -123,16 +133,17 @@ export function trafficBodyTop(pose: DrivePose, index: number, x: number, z: num
   };
   const top = Math.max(bevelTop(trafficBodyShell, trafficShellHalfWidth - trafficShellBevel, trafficShellBevel),
     bevelTop(trafficBodyCabin, 0.695, trafficCabinBevel), bevelTop(trafficBodyRoof, 0.685, trafficRoofBevel));
-  return top ? trafficBodyBase + top * sy : 0;
+  return top ? (pose.physical ? physicalHeight(pose.physical, p.x, top * sy, p.z) : trafficBodyBase + top * sy) : 0;
 }
 
-export function trafficDeck(pose: DrivePose, index: number, x: number, z: number) {
+export function trafficDeck(pose: DrivePose & { physical?: CityRigidFrame }, index: number, x: number, z: number) {
   const p = toTrafficLocal(pose, x, z);
   const [sx, sy, sz] = trafficBodyScale(index);
   const along = p.z / sz;
   if (Math.abs(p.x) > 0.66 * sx) return null;
-  if (along >= -0.60 && along <= 0.50) return { deck: 'roof' as const, height: trafficBodyBase + (1.468 + trafficRoofBevel) * sy };
+  const height = (y: number) => pose.physical ? physicalHeight(pose.physical, p.x, y * sy, p.z) : trafficBodyBase + y * sy;
+  if (along >= -0.60 && along <= 0.50) return { deck: 'roof' as const, height: height(1.468 + trafficRoofBevel) };
   if (along >= 1.25 && along <= 2.02)
-    return { deck: 'bonnet' as const, height: trafficBodyBase + (topAt(trafficBodyShell, along, along) + trafficShellBevel) * sy };
+    return { deck: 'bonnet' as const, height: height(topAt(trafficBodyShell, along, along) + trafficShellBevel) };
   return null;
 }

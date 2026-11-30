@@ -5,6 +5,9 @@ export interface PedestrianFall {
   direction: number;
   age: number;
   speed: number;
+  /** The solver supplies the root rotation. Use this pose only for the limbs. */
+  bodyDriven?: true;
+  recovering?: true;
 }
 
 export const pedestrianMass = 78;

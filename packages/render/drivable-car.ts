@@ -88,7 +88,7 @@ export function createDrivableCar({ color = 0x576d7a }: { color?: number } = {})
 
   function update(state: DrivingFrame, dt = 0) {
     root.position.set(state.x, state.telemetry.groundHeight, state.z);
-    root.rotation.y = state.yaw;
+    root.rotation.set(0, state.yaw, 0);
     const { telemetry, dynamics } = state;
     const elapsed = Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0;
     chassis.position.y = starterCar.centreHeight + telemetry.bodyHeave;
@@ -98,9 +98,12 @@ export function createDrivableCar({ color = 0x576d7a }: { color?: number } = {})
       ? [dynamics.frontRightOmega, dynamics.frontLeftOmega, dynamics.rearRightOmega, dynamics.rearLeftOmega]
       : [telemetry.frontWheelSpeed, telemetry.frontWheelSpeed, telemetry.rearWheelSpeed, telemetry.rearWheelSpeed];
     wheels.forEach((wheel, i) => {
-      wheel.pivot.position.y = wheelRadius + telemetry.wheelTravel[i];
-      if (wheel.front) wheel.pivot.rotation.y = telemetry.steeringAngle;
-      wheel.axle.rotation.x = (wheel.axle.rotation.x + omega[i] * elapsed) % (Math.PI * 2);
+      const travel = Number.isFinite(telemetry.wheelTravel[i]) ? telemetry.wheelTravel[i] : 0;
+      wheel.pivot.position.set((i % 2 === 0 ? 1 : -1) * track / 2, wheelRadius + travel,
+        (wheel.front ? 1 : -1) * wheelbase / 2);
+      wheel.pivot.rotation.y = wheel.front && Number.isFinite(telemetry.steeringAngle) ? telemetry.steeringAngle : 0;
+      const rotation = Number.isFinite(wheel.axle.rotation.x) ? wheel.axle.rotation.x : 0;
+      wheel.axle.rotation.x = (rotation + (Number.isFinite(omega[i]) ? omega[i] * elapsed : 0)) % (Math.PI * 2);
     });
   }
 

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { performance } from 'node:perf_hooks';
 import { createRigidYard } from '../../packages/simulation/rigid-yard.ts';
+import { createChaseCamera } from '../../packages/render/chase-camera.ts';
+import { createDrivableCar } from '../../packages/render/drivable-car.ts';
+import type { DrivingFrame } from '../../packages/simulation/driving.ts';
 import { RigidWorld, initRigidPhysics, rigidBus, rigidPose, rigidSedan, rigidSpeed, rigidStep, rigidVehicleFrame, rotate,
   zeroDrive, type Quaternion, type RigidVehicle, type Vector3 } from '../../packages/simulation/rigid-world.ts';
 
@@ -19,6 +22,78 @@ function testRoad() {
   world.addGround({ center: { x: 0, y: -0.5, z: 0 }, size: { x: 260, y: 1, z: 260 } });
   return world;
 }
+
+test('every starter wheel has visible finite mesh geometry before and after the first suspension solve', () => {
+  const world = testRoad();
+  try {
+    const car = world.addVehicle('driver', { x: 0, y: 0, z: 0, yaw: 0 });
+    const model = createDrivableCar();
+    const axles = model.root.children.filter(object => object.name.endsWith('wheel'));
+    assert.equal(axles.length, 4);
+    for (const seconds of [0, 0.2, 0.8]) {
+      steps(world, seconds);
+      const frame = rigidVehicleFrame(car);
+      model.updateRigid(frame);
+      model.root.updateMatrixWorld(true);
+      for (const [index, pivot] of axles.entries()) {
+        const wheel = frame.wheels[index];
+        assert.ok(pivot.visible && pivot.children[0].children.some(object => 'geometry' in object));
+        assert.ok(pivot.matrixWorld.elements.every(Number.isFinite));
+        assert.ok(Math.abs(wheel.x) > 0.75 && Math.abs(wheel.z) > 1.10 && wheel.y < -0.08 && wheel.y > -0.55);
+      }
+      if (seconds > 0) assert.equal(frame.wheels.filter(wheel => wheel.planted).length, 4);
+    }
+  } finally { world.dispose(); }
+});
+
+test('regular jumps against a wall stay upright and settle, while walking stairs does not produce a jump', t => {
+  const world = testRoad();
+  try {
+    world.addGround({ center: { x: 0, y: 1.5, z: 4.6 }, size: { x: 4, y: 3, z: 0.4 } });
+    world.addGround({ center: { x: 3, y: 0.076, z: 2.5 }, size: { x: 2, y: 0.152, z: 3 } });
+    world.addGround({ center: { x: 3, y: 0.153, z: 3.5 }, size: { x: 2, y: 0.306, z: 2 } });
+    const runner = world.addPedestrian('runner', { x: 0, y: 0, z: 2, yaw: 0 });
+    const stair = world.addPedestrian('stair', { x: 3, y: 0, z: 0, yaw: 0 });
+    steps(world, 0.3);
+    runner.target = { x: 0, y: 0, z: 7.4 };
+    stair.target = { x: 0, y: 0, z: 1.6 };
+    assert.ok(world.jumpPedestrian(runner, 1.06));
+    let highestY = 0, highestStep = 0;
+    for (let i = 0; i < 360; i++) {
+      world.step();
+      const pose = rigidPose(runner.body), stairPose = rigidPose(stair.body);
+      highestY = Math.max(highestY, pose.position.y);
+      highestStep = Math.max(highestStep, stairPose.position.y);
+      assert.ok(pose.upright > 0.9999 && vectorLength(pose.spin) < 0.001);
+      assert.equal(runner.mode, 'standing');
+      assert.equal(stair.airborne, false);
+      if (stairPose.position.z > 3.4) stair.target = { x: 0, y: 0, z: 0 };
+    }
+    assert.ok(highestY > 1.72 && runner.grounded && !runner.airborne);
+    assert.ok(highestStep > 1.07 && stair.grounded, JSON.stringify(rigidPose(stair.body)));
+    assert.ok(runner.body.translation().z < 4.42, 'the capsule cannot tunnel through the wall');
+    t.diagnostic(JSON.stringify({ highestY, highestStep, wallStop: runner.body.translation().z }));
+  } finally { world.dispose(); }
+});
+
+test('reverse camera ignores a parking correction and changes heading smoothly after steady backing', () => {
+  const chase = createChaseCamera(), pose = { x: 0, z: 0, cameraYaw: 0, cameraPitch: 0, cameraDistance: 4.25 };
+  const shot = (speed: number, frames: number) => {
+    const driving = { occupied: true, speed, yaw: 0, telemetry: { gear: speed > 0 ? 1 : -1, bodyHeave: 0 } } as DrivingFrame;
+    let result: ReturnType<typeof chase.step> | undefined;
+    for (let i = 0; i < frames; i++) result = chase.step({ pose, elevation: 0, airborne: 0, driving }, 1 / 60, () => true);
+    return result!;
+  };
+  assert.ok(shot(-0.6, 160).eye[2] < -6.5);
+  assert.ok(shot(-2.0, 10).eye[2] < -6.5);
+  assert.ok(shot(0, 10).eye[2] < -6.5);
+  const before = shot(-2.0, 21).eye;
+  const first = shot(-2.0, 1).eye;
+  assert.ok(Math.hypot(first[0] - before[0], first[2] - before[2]) < 0.3);
+  assert.ok(shot(-2.0, 100).eye[2] > 6);
+  assert.ok(shot(0, 16).eye[2] > 6);
+  assert.ok(shot(2, 140).eye[2] < -6);
+});
 
 test('normal drive reaches city speed, brake acts through grounded tires, and steering has finite slew and radius', t => {
   const world = testRoad();
@@ -179,21 +254,22 @@ test('a physical pedestrian changes position and rotates on contact then rises w
     const car = world.addVehicle('driver', { x: -4.2, y: 0, z: 0, yaw: Math.PI / 2 });
     steps(world, 0.6);
     car.body.setLinvel({ x: 7.5, y: 0, z: 0 }, true);
-    let fell = false, rose = false, mostTilt = 1, fastestSpin = 0;
+    let fell = false, rose = false, mostTilt = 1, fastestSpin = 0, began = 0, recovered = Infinity;
     for (let i = 0; i < 2160; i++) {
       world.step();
       const pose = rigidPose(walker.body);
-      if (walker.mode === 'falling') { fell = true; car.input = stop; }
+      if (walker.mode === 'falling') { if (!fell) began = i; fell = true; car.input = stop; }
       if (walker.mode === 'rising') rose = true;
       mostTilt = Math.min(mostTilt, pose.upright);
       fastestSpin = Math.max(fastestSpin, vectorLength(pose.spin));
-      if (rose && walker.mode === 'standing' && pose.upright > 0.98) break;
+      if (rose && walker.mode === 'standing' && pose.upright > 0.98) { recovered = (i - began) * rigidStep; break; }
     }
     const final = rigidPose(walker.body);
     const shift = Math.hypot(final.position.x, final.position.z - 0.75);
     assert.ok(fell && rose && mostTilt < 0.78 && fastestSpin > 0.5 && shift > 0.5,
       JSON.stringify({ fell, rose, mostTilt, fastestSpin, shift, final, mode: walker.mode, impulse: walker.impactImpulse }));
     assert.equal(walker.mode, 'standing');
-    t.diagnostic(JSON.stringify({ impulse: walker.impactImpulse, shiftM: shift, lowestUp: mostTilt, peakSpin: fastestSpin }));
+    assert.ok(recovered < 4.8 && fastestSpin < 9.5, JSON.stringify({ recovered, fastestSpin }));
+    t.diagnostic(JSON.stringify({ impulse: walker.impactImpulse, shiftM: shift, lowestUp: mostTilt, peakSpin: fastestSpin, recovered }));
   } finally { world.dispose(); }
 });
