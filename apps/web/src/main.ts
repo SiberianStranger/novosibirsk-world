@@ -1119,11 +1119,14 @@ async function boot() {
           const takeover = labMode === 'takeover' && view ? {
             driver: city.activity(actor).departingDriver,
             starter: city.starterDriving(),
+            action: city.carAction(actor, view),
+            transitAction: city.activity(actor).passenger.action,
             offered: view.trafficCars().flatMap((frame, index) => {
-              if (!frame.steeringSide || !canTakeTrafficCar(frame)) return [];
+              if (!frame.physical || !frame.steeringSide || !canTakeTrafficCar(frame)) return [];
               const door = fromTrafficLocal(frame, driverSide(frame.steeringSide) * 1.72, 0.28);
               const approach = { ...actor, ...door, jumpElapsed: 0, dropping: undefined, vehicleRide: undefined, squatting: false };
-              return city.carAction(approach, view) === 'takeover' ? [{ ...door, yaw: frame.yaw, index,
+              return city.activity(approach).passenger.action === 'none' && city.carAction(approach, view) === 'takeover'
+                ? [{ ...door, yaw: frame.yaw, index,
                 steeringSide: frame.steeringSide }] : [];
             }),
           } : undefined;
