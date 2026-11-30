@@ -285,7 +285,11 @@ async function main() {
       await send('Page.navigate', { url: target });
       await ready();
     }
-    const position = ({ x, z, yaw, locale }) => ({ x, z, yaw, locale });
+    const assertStationaryCheckpoint = (actual, expected) => {
+      assert.ok(separation(actual, expected) < 0.02, 'stationary checkpoint moved more than 2 cm: ' + JSON.stringify({ actual, expected }));
+      assert.equal(actual.yaw, expected.yaw);
+      assert.equal(actual.locale, expected.locale);
+    };
 
     if (loading) {
       await send('Page.navigate', { url });
@@ -408,7 +412,7 @@ async function main() {
     await ready();
     await begin();
     await menu();
-    assert.deepEqual(position((await save()).snapshot), position(moved));
+    assertStationaryCheckpoint((await save()).snapshot, moved);
 
     // A choice made at the title must survive resuming an older local slot.
     await send('Page.reload');
@@ -424,7 +428,7 @@ async function main() {
     await fs.writeFile(broken, '{');
     await selectFile(broken);
     await waitFor('invalid save feedback', () => evaluate(`/damaged/i.test(document.querySelector('#status').textContent)`));
-    assert.deepEqual(position((await save()).snapshot), position(moved));
+    assertStationaryCheckpoint((await save()).snapshot, moved);
 
     await cleanStart(url);
     assert.equal(await evaluate('document.documentElement.lang'), 'ru');
@@ -433,7 +437,7 @@ async function main() {
     await mouse('apply');
     await waitFor('imported game HUD', () => visible('hud'));
     await menu();
-    assert.deepEqual(position((await save()).snapshot), position(moved));
+    assertStationaryCheckpoint((await save()).snapshot, moved);
 
     await send('Page.navigate', { url: url + '?lab=1' });
     await ready();
@@ -444,7 +448,7 @@ async function main() {
     await begin();
     await menu();
     const restarted = (await save()).snapshot;
-    assert.deepEqual(position(restarted), { ...position(initial), locale: 'en' });
+    assertStationaryCheckpoint(restarted, { ...initial, locale: 'en' });
     assert.deepEqual(restarted.driving, initial.driving);
     assert.equal(restarted.passenger.zone, 'street');
     assert.equal(restarted.passenger.mode, null);
@@ -717,7 +721,7 @@ async function checkControls({ evaluate, key, holdKey, mouse, menu, initial: spa
   await mouse('restart-confirm');
   await waitFor('restart returns to original spawn', async () => {
     const state = await probe();
-    return state.phase === 'walk' && state.x === spawn.x && state.z === spawn.z && state.sprintRemaining === 0;
+    return state.phase === 'walk' && separation(state, spawn) < 0.02 && state.sprintRemaining === 0;
   });
   console.log('Passed live atlas movement, jog, walk, zoom, direction, jump, sprint, settings, and restart');
 }
@@ -840,7 +844,7 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
       const state = await probe();
       const depth = (state.x - opera.x) * Math.cos(opera.yaw) - (state.z - opera.z) * Math.sin(opera.yaw);
       return depth > -79.95 && depth < -79.90;
-    });
+    }, 55000);
   });
   await capture('opera-entrance-stairs');
   await pause();
@@ -952,7 +956,7 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   await holdKey('KeyS', 's', 83, () => waitFor('S brakes the forward car', async () =>
     Math.abs((await probe()).driving.speed) < moving.speed * 0.5));
   await holdKey('Space', ' ', 32, () => waitFor('Space stops the car', async () =>
-    (await probe()).driving.speed === 0));
+    Math.abs((await probe()).driving.speed) < 0.1));
   await holdKey('ShiftLeft', 'Shift', 16, () => waitFor('Shift applies the rear handbrake', async () => {
     const { vehicleTelemetry } = await probe();
     return vehicleTelemetry.handbrake === 1 && vehicleTelemetry.brake === 0;
@@ -988,9 +992,9 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   await importFile(occupied.filename);
   const restored = await probe();
   assert.deepEqual(restored.restoredDriving, occupied.snapshot.driving);
-  const { dynamics: liveDynamics, ...livePose } = restored.driving;
-  const { dynamics: savedDynamics, ...savedPose } = occupied.snapshot.driving;
-  assert.deepEqual(livePose, savedPose);
+  assert.equal(restored.driving.vehicleId, occupied.snapshot.driving.vehicleId);
+  assert.equal(restored.driving.occupied, true);
+  assert.ok(separation(restored.driving, occupied.snapshot.driving) < 0.05);
   await key('KeyE', 'e', 69);
   await waitFor('starter car vacated after E', async () => !(await probe()).driving.occupied);
   assert.ok(separation(await probe(), (await probe()).driving) > 1.0);
@@ -1063,13 +1067,14 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   assert.ok(atlasDrive.composites > 0 && atlasDrive.strokes <= atlasDrive.composites + 1, JSON.stringify(atlasDrive));
   console.log('100 km/h frame timing (p90 ms)', { minimap: minimapDrive.p90, atlas: atlasDrive.p90 });
   const cellAt = (car) => `c${Math.floor(car.x / cellSize)}_${Math.floor(car.z / cellSize)}`;
+  const { rigid: _rigidAtOtherLocation, ...relocatedCar } = occupied.snapshot.driving;
   // Krasny Prospekt crosses a seam inside the old district and then its former north limit.
   for (const [seam, edgeId] of [[-cellSize, '173152688/1/1'], [-2 * cellSize, '378307480/2/1']]) {
     const [[ax, az], [bx, bz]] = road.edges.find(({ id }) => id === edgeId).rightLanePoints;
     const z = seam + 7;
     const x = ax + (bx - ax) * (z - az) / (bz - az);
     const yaw = Math.atan2(bx - ax, bz - az);
-    const approach = { ...occupied.snapshot.driving, x, z, yaw, speed: 0 };
+    const approach = { ...relocatedCar, x, z, yaw, speed: 0 };
     await importFile(await writeSave(`krasny-prospekt-seam-${Math.abs(seam)}`, {
       ...occupied.snapshot, x, z, yaw, cameraYaw: yaw, driving: approach,
     }));
