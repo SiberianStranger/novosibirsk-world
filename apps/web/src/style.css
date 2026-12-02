@@ -476,7 +476,7 @@ footer a {
   width: 21px;
   margin-right: 6px;
   vertical-align: middle;
-  border-top: 2px solid currentColor;
+  border-top: 2px solid #ffbe68;
 }
 #atlas-bus-partial::before {
   border-top-style: dashed;
