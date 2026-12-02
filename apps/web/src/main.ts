@@ -473,9 +473,10 @@ function refreshMovement() {
   label('seat-hint', seatLabel ? 'F  ' + seatLabel : '');
   show('seat-action', !!seatLabel && coarse);
   label('seat-action', seatLabel);
-  show('interact-hint', !!action && !seating.occupied);
+  const regularActionAvailable = !seating.occupied || passenger.action === 'request-stop';
+  show('interact-hint', !!action && regularActionAvailable);
   label('interact-hint', readyToInteract && !coarse ? 'E  ' + action : waiting);
-  show('interact', readyToInteract && !seating.occupied);
+  show('interact', readyToInteract && regularActionAvailable);
   label('interact', action);
   const journey = !driving.occupied && journeyHud(passenger, city.network, locale, [actor.x, actor.z]);
   show('journey', Boolean(journey));
@@ -1066,15 +1067,17 @@ function frame(time: number) {
     region.update(actor.x, actor.z);
     accumulator += dt;
     while (accumulator >= tickLength) {
+      let seatedStopRequest = false;
       if (seatQueued || seating.occupied) {
         const activity = city.activity(actor);
         const context = seatContext(activity);
-        seating.step(tickLength, context, !eligibleForSeat(activity));
-        if (seatQueued) seating.toggle(seatCandidate(activity),
-          activity.passenger.scene === 'street' ? actor : activity.passenger.state, context);
+        const position = activity.passenger.scene === 'street' ? actor : activity.passenger.state;
+        seating.step(tickLength, context, !eligibleForSeat(activity), position);
+        seatedStopRequest = activity.passenger.action === 'request-stop';
+        if (seatQueued) seating.toggle(seatCandidate(activity), position, context);
         seatQueued = false;
       }
-      if (interactQueued && !seating.occupied) {
+      if (interactQueued && (!seating.occupied || seatedStopRequest)) {
         interactQueued = false;
         const outcome = city.interact(actor, view);
         if (outcome === 'cannot-exit-bus') feedback(t().passengerActions['cannot-exit-bus']);
