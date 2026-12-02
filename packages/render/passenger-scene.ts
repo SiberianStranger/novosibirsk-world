@@ -1,11 +1,12 @@
 import { createMetroInterior } from './metro-interior';
 import { passengerCamera, type PassengerOrbit } from './passenger-camera';
 import * as THREE from 'three';
-import { busFloor, busPassengerDoorWidth as passengerDoorWidth, busSeatHeight, busSeatRows, busSeatX, seatedCameraDepth, type SeatedPose } from '../simulation/seating';
+import { busFloor, busPassengerDoorWidth as passengerDoorWidth, busSeatHeight, busSeatRows, busSeatX, hasBusPassengerSeat, seatedCameraDepth, type SeatedPose } from '../simulation/seating';
 import type { CityRigidFrame } from '../simulation/city-rigid-physics';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type PassengerNetwork, type PassengerPresentation } from '../simulation/passenger';
 import { busDoorHalfClearance, busDoorThreshold, urbanBus } from '../simulation/bus-driving';
+import type { MaturePedestrian } from './mature-pedestrian';
 import type { ScheduledBusFrame } from '../simulation/scheduled-buses';
 
 const interiorOffset = -128;
@@ -76,7 +77,28 @@ function busCabin() {
   return { group };
 }
 
-export function streetBus(route: string, destination?: string) {
+const driverFeet = new THREE.Vector3(.58, .64, urbanBus.driverDoor + .33);
+const steeringCentre = new THREE.Vector3(.58, 1.72, urbanBus.driverDoor + .37);
+const steeringTilt = .55;
+const steeringRadius = .19;
+
+export function busDriverGrips(): [THREE.Vector3, THREE.Vector3] {
+  const handHeight = steeringRadius * .48;
+  const halfSpan = Math.sqrt(steeringRadius ** 2 - handHeight ** 2);
+  const grip = (side: number) => new THREE.Vector3(side * halfSpan,
+    handHeight * Math.cos(steeringTilt), handHeight * Math.sin(steeringTilt))
+    .add(steeringCentre).sub(driverFeet);
+  return [grip(-1), grip(1)];
+}
+
+export function bakeBusDriver(actor: Pick<MaturePedestrian, 'bakeDrivingPose'>) {
+  const driver = actor.bakeDrivingPose(busDriverGrips());
+  driver.name = 'Bus driver at the wheel';
+  driver.position.copy(driverFeet);
+  return driver;
+}
+
+export function streetBus(route: string, destination?: string, driverTemplate?: THREE.Mesh) {
   const group = new THREE.Group();
   group.name = 'Low-floor city bus';
   const body = matte(0xd1d3c6), skirt = matte(0x416168), window = busGlass();
@@ -185,7 +207,7 @@ export function streetBus(route: string, destination?: string) {
       box(group, panel, side * .79, .855, z, .07, .64, 1.41);
     }
     for (const z of busSeatRows) {
-      if (z + .48 > openStart && z - .48 < openEnd) continue;
+      if (!hasBusPassengerSeat(side, z) || z + .48 > openStart && z - .48 < openEnd) continue;
       const x = side * busSeatX;
       const y = busSeatHeight(z);
       box(group, upholstery, x, y, z, .49, .105, .49);
@@ -220,6 +242,20 @@ export function streetBus(route: string, destination?: string) {
   box(group, upholstery, .58, 1.11, driverZ - .13, .56, .11, .52);
   box(group, upholstery, .58, 1.40, driverZ - .39, .54, .54, .1);
   box(group, panel, .58, .89, driverZ - .13, .19, .48, .19);
+  const steering = new THREE.Group();
+  steering.name = 'Bus steering wheel';
+  steering.position.copy(steeringCentre);
+  steering.rotation.x = steeringTilt;
+  steering.add(new THREE.Mesh(new THREE.TorusGeometry(steeringRadius, .018, 6, 24), rubber));
+  box(steering, panel, 0, 0, 0, .34, .033, .025);
+  box(steering, panel, 0, -.09, 0, .038, .18, .025);
+  box(steering, panel, 0, 0, .025, .09, .075, .08);
+  group.add(steering);
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(.032, .055, .84, 8), panel);
+  const columnAxis = new THREE.Vector3(0, -.30, .78);
+  column.position.copy(steeringCentre).addScaledVector(columnAxis, .5);
+  column.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), columnAxis.normalize());
+  group.add(column);
   box(group, panel, 0, 1.37, -half - .003, 1.66, .36, .038);
   for (const y of [1.28, 1.37, 1.46]) box(group, metal, 0, y, -half - .025, 1.48, .018, .018);
   sign(group, destination ? `${route}  ${destination}` : route,
@@ -259,10 +295,12 @@ export function streetBus(route: string, destination?: string) {
   group.traverse((object) => {
     if (object instanceof THREE.Mesh && !Array.isArray(object.material)) materials.add(object.material);
   });
-  return { group, door, setDoorOpen, driverDoor, indicator, wheels, materials, opacity: 1 };
+  const driver = driverTemplate?.clone();
+  if (driver) group.add(driver);
+  return { group, door, setDoorOpen, driverDoor, driver, indicator, wheels, materials, opacity: 1 };
 }
 
-export function createPassengerScene(network: PassengerNetwork, driver?: THREE.Object3D, animateDriver?: (dt: number, speed: number) => void) {
+export function createPassengerScene(network: PassengerNetwork, driver?: THREE.Object3D, animateDriver?: (dt: number, speed: number) => void, seatedDriver?: THREE.Mesh) {
   const root = new THREE.Group();
   root.name = 'P3 passenger service';
   const interiors = new THREE.Group();
@@ -270,7 +308,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
   root.add(interiors);
   const metro = createMetroInterior(network);
   const bus = busCabin();
-  const roadBus = streetBus(network.bus.route);
+  const roadBus = streetBus(network.bus.route, undefined, seatedDriver);
   const extraBuses: ReturnType<typeof streetBus>[] = [];
   const streetStops = new THREE.Group();
   const post = matte(0x384346);
@@ -343,6 +381,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
     }
     placeRoadBus(roadBus, busPose, scene === 'street' || scene === 'bus',
       presentation.busSpeed, 1, presentation.busPhysical);
+    if (roadBus.driver) roadBus.driver.visible = presentation.driverExit === null || presentation.busPlayerDriving === true;
     streetStops.visible = scene === 'street'||scene==='bus';
     roadBus.setDoorOpen(presentation.busDoorsOpen);
     roadBus.driverDoor.rotation.y = presentation.driverHandover < 0.32
@@ -364,7 +403,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
     for (const [index, bus] of scheduled.entries()) {
       if (!extraBuses[index]) {
         if (!bus.active || scene !== 'street' && scene !== 'bus') continue;
-        const model = streetBus(bus.routeNumber, bus.destination);
+        const model = streetBus(bus.routeNumber, bus.destination, seatedDriver);
         model.group.visible = false;
         root.add(model.group);
         extraBuses[index] = model;
@@ -372,6 +411,10 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
       const model = extraBuses[index];
       placeRoadBus(model, bus.pose, bus.active && (scene === 'street' || scene === 'bus'),
         bus.speed, index === presentation.ambientBusSlot ? 1 : bus.opacity, bus.physical);
+      if (model.driver) model.driver.visible = index === presentation.ambientBusSlot || bus.opacity > .6;
+      const signal = 'signal' in bus ? bus.signal : 0;
+      for (const [i, material] of model.indicator.entries())
+        material.emissiveIntensity = blink && signal === (i === 0 ? 1 : -1) ? 2.1 : 0.11;
       model.setDoorOpen(bus.open);
     }
     const occupiedModel = presentation.ambientBusSlot === undefined ? roadBus : extraBuses[presentation.ambientBusSlot];
@@ -392,7 +435,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
     const shot = passengerCamera(state.x, y, pivotZ, state.yaw, orbit, 0, (x, h, z) =>
       Math.abs(z) < 4.41 && h > 0.17 && h < 2.03 &&
       (Math.abs(x) < 1.08 || presentation.doorsOpen && x < 0 && Math.abs(z) < busDoorHalfClearance),
-      1.51 - depth * .35);
+      (state.squatting ? 1.00 : 1.51) - depth * .35);
     if (seat && (shot.distance < .68 || depth > .01 && Math.sign(state.x) * shot.position.x > .53)) {
       const side = Math.sign(state.x);
       shot.position.set(-side * .36, 1.44, Math.min(4.1, pivotZ + .88));

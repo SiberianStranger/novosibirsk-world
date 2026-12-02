@@ -1140,3 +1140,25 @@ test('the open Route 8 terminal door admits a walk-in with a valid arrived check
   assert.ok(exit && Math.abs(busLocalPoint(carrier, exit.pose).z - .16) < .01);
   assert.equal(copy.snapshot().zone, 'street');
 });
+
+test('bus crouch holds local position while moving, survives a save and releases with C', () => {
+  const passenger = createPassenger(network);
+  assert.equal(passenger.interact(busStop).result, 'board');
+  const motion = { side: 0, forward: 1 };
+  passenger.step(.05, { ...motion, squat: true });
+  assert.equal(passenger.snapshot().squatting, true);
+  const { x, z } = passenger.snapshot();
+  advance(passenger, network.bus.dwell + 3, motion);
+  assert.ok(passenger.snapshot().elapsed > 0);
+  assert.equal(passenger.presentation().doorsOpen, false);
+  assert.deepEqual([passenger.snapshot().x, passenger.snapshot().z], [x, z]);
+
+  const initial = parseSave(readFileSync('tests/fixtures/p1.nsk-save.json', 'utf8'));
+  const save = parseSave(exportSave(createSnapshot({ ...initial, passenger: passenger.snapshot() })));
+  const restored = createPassenger(network);
+  assert.ok(restored.restore(save.passenger!));
+  assert.equal(restored.snapshot().squatting, true);
+  restored.step(.05, { ...motion, squat: true });
+  assert.equal(restored.snapshot().squatting, false);
+  assert.ok(restored.snapshot().z > z);
+});

@@ -294,7 +294,7 @@ export function createCitySession(
     }));
     scheduledBuses.reset();
     passenger.resumeAmbient();
-    if (passenger.snapshot().mode === 'metro') actor.squatting = passenger.snapshot().squatting === true;
+    actor.squatting = passenger.snapshot().squatting === true;
     pedestrianImpact = pedestrianRecovery = 0;
     pedestrianFall = undefined;
     riding.reset();
