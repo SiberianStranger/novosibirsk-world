@@ -547,17 +547,20 @@ test('published bus geometry adopts the existing road phases and reserves the fu
     crossings: [{ distance: 50, phase: 1 as const, junction: 4, walkLinks: ['square'] }] };
   const west = { length: 100, at: (d: number) => ({ x: 50 - d, z: 50, yaw: -Math.PI / 2 }),
     crossings: [{ distance: 50, phase: 0 as const, junction: 4 }] };
-  const sites = mappedSignalSites([north, west]);
+  const walkway = { id: 'way/448509197', kind: 'footway', width: 2.2, footway: 'crossing',
+    points: [[-15, 45], [-15, 55]] as [number, number][] };
+  const sites = mappedSignalSites([north, west], [walkway]);
   const straight: TrafficPath = { ...north, crossings: [] };
   mapBusCrossings(straight, sites);
   assert.equal(straight.crossings.length, 1);
   assert.equal(straight.crossings[0].phase, 1);
   assert.equal(straight.crossings[0].exclusive, false);
+  assert.deepEqual(straight.crossings[0].walkLinks, []);
   const turn: TrafficPath = { length: 100, crossings: [], at: station => station < 50
     ? north.at(station) : { x: 50 - station, z: 50, yaw: -Math.PI / 2 } };
   mapBusCrossings(turn, sites);
   assert.deepEqual(turn.crossings[0].junctions, [4]);
-  assert.deepEqual(turn.crossings[0].walkLinks, ['square']);
+  assert.deepEqual(turn.crossings[0].walkLinks, ['way/448509197']);
   assert.equal(turn.crossings[0].phase, 0);
   assert.equal(turn.crossings[0].exclusive, true);
   assert.ok(turn.crossings[0].stop! < 40 && turn.crossings[0].clear! > 60);

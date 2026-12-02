@@ -89,7 +89,7 @@ export function createCitySession(
   const zeroDrive = { throttle: 0, steer: 0, brake: 0 };
   const coreBusRoutes = makeScheduledBusRoutes(district.world.roads, district.world.playableCells);
   const { roads: mappedRoads, paths, playableCells } = district.world;
-  const sites = publicTransit ? mappedSignalSites(makeCityTraffic(mappedRoads, paths, playableCells).seeds.map(seed => seed.path)) : undefined;
+  const sites = publicTransit ? mappedSignalSites(makeCityTraffic(mappedRoads, paths, playableCells).seeds.map(seed => seed.path), paths) : undefined;
   const localBusNetwork = makeNetworkBusRoutes(publicTransit, mappedRoads, coreBusRoutes.map(route => route.relation ?? 0), sites);
   const scheduledBuses = createScheduledBusTraffic([...coreBusRoutes, ...localBusNetwork],
     (x, z, radius) => !surface.ambientDrivingOpen(x, z, radius), physics);

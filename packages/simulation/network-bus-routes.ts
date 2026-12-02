@@ -132,12 +132,13 @@ function projectStops(geometry: ReturnType<typeof polyline>['vertices'], stops: 
   });
 }
 
-function dispatchNear(path: TrafficPath, seed: number) {
+function dispatchNear(path: TrafficPath, seed: number, lastStop: number) {
+  const terminal = path.at(path.length);
   const spacing = 44;
   const cells = new Map<string, { x: number; z: number; along: number }[]>();
   const cellSize = 128;
   const key = (x: number, z: number) => Math.floor(x / cellSize) + '/' + Math.floor(z / cellSize);
-  for (let along = 0; along < path.length; along += spacing) {
+  for (let along = 0; along < lastStop; along += spacing) {
     const { x, z } = path.at(along), cell = key(x, z);
     const previous = cells.get(cell);
     const sample = { x, z, along };
@@ -145,6 +146,7 @@ function dispatchNear(path: TrafficPath, seed: number) {
     else cells.set(cell, [sample]);
   }
   return ({ x, z }: DrivePoint) => {
+    if (Math.hypot(terminal.x - x, terminal.z - z) <= 350) return;
     let nearest: { x: number; z: number; along: number } | undefined;
     let closest = 110;
     for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) {
@@ -159,13 +161,13 @@ function dispatchNear(path: TrafficPath, seed: number) {
     for (const behind of [155 + seed % 45, 220, 280]) {
       const along = Math.max(0, nearest.along - behind);
       const start = path.at(along), gap = Math.hypot(start.x - x, start.z - z);
-      if (gap >= 135 && gap <= 290 && path.length - along > 140 && !occupiedTrafficZones(path, along).length) return along;
+      if (gap >= 135 && gap <= 290 && lastStop - along > 35 && path.length - along > 140 && !occupiedTrafficZones(path, along).length) return along;
     }
   };
 }
 
 export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, roads: readonly Way[],
-  existingRelations: readonly number[], signals: MappedSignalSites = new Map()): ScheduledBusRoute[] {
+  existingRelations: readonly number[], signals?: MappedSignalSites): ScheduledBusRoute[] {
   if (network?.schemaVersion !== 1 || network.crs !== 'EPSG:32644' ||
       network.origin?.easting !== 622720 || network.origin?.northing !== 6099712 ||
       !Array.isArray(network.routes) || !Array.isArray(network.stops)) return [];
@@ -216,19 +218,21 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
       let last = first + 1;
       while (last + 1 < stations.length && stations[last + 1].at - stations[first].at < 2300) last++;
       const start = Math.max(0, stations[first].at - 145);
-      const end = Math.min(mapped.path.length, stations[last].at + 35);
+      // Keep following the mapped road after the last section stop. End
+      // outside the district that could dispatch the bus, with no lane layover.
+      const end = Math.min(mapped.path.length, stations[last].at + 420);
       const path: TrafficPath = {
         length: end - start, crossings: [],
         at: at => mapped.path.at(clamp(at, 0, end - start) + start),
         speedLimitAt: at => mapped.path.speedLimitAt(clamp(at, 0, end - start) + start),
       };
-      mapBusCrossings(path, signals);
+      if (signals) mapBusCrossings(path, signals);
       const section = stations.slice(first, last + 1);
       if (path.length >= 170 && !path.crossings.some(crossing => crossing.clear === path.length)) output.push({
         relation, routeNumber: route.ref, destination: section.at(-1)!.name.slice(0, 80),
         partial: route.partial || first > 0 || last < stations.length - 1,
         stations: section.map(stop => stop.at - start), stopNames: section.map(stop => stop.name),
-        initial: [0], path, dispatch: dispatchNear(path, relation + first),
+        initial: [0], path, dispatch: dispatchNear(path, relation + first, section.at(-1)!.at - start),
       });
       first = last;
     }

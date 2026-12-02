@@ -24,8 +24,8 @@ const allowed = ['--seconds', '--seed', '--native', '--scenario', '--output', '-
 if (!Number.isSafeInteger(seconds) || seconds <= 0 || !Number.isSafeInteger(seed) || seed < 0 ||
   !['normal', 'dense', 'obstruction'].includes(scenario) ||
   [...args.keys()].some(key => !allowed.includes(key)) ||
-  !['plaza', 'chapel'].includes(args.get('--site') ?? 'plaza')) {
-  throw new Error('Use --seconds=N --seed=N --scenario=normal|dense|obstruction --site=plaza|chapel [--native] [--network] [--assert-flow] [--output=FILE] [--trace=FILE]');
+  !['plaza', 'chapel', 'spawn'].includes(args.get('--site') ?? 'plaza')) {
+  throw new Error('Use --seconds=N --seed=N --scenario=normal|dense|obstruction --site=plaza|chapel|spawn [--native] [--network] [--assert-flow] [--output=FILE] [--trace=FILE]');
 }
 const dt = native ? 1 / 30 : 1 / 8;
 const base = new URL('file:///siberian-kino/world/');
@@ -34,7 +34,9 @@ const { world, streetMap } = await loadStreamedSquare(new URL('p2/manifest.json'
 });
 console.error(JSON.stringify({ loaded: true, roads: world.roads.length }));
 const site = args.get('--site') ?? 'plaza';
-const center = site === 'chapel' ? { x: 94, z: 212, yaw: 0 } : { x: 4, z: -210, yaw: 0 };
+const [spawnX, spawnZ] = world.spawn.position;
+const center = site === 'spawn' ? { x: spawnX, z: spawnZ, yaw: 0 }
+  : site === 'chapel' ? { x: 94, z: 212, yaw: 0 } : { x: 4, z: -210, yaw: 0 };
 const ground = createDrivingGround(streetMap, []);
 if (native) await initRigidPhysics();
 const physics = native ? new CityRigidPhysics(streetMap, (x, z) => streetMap.legacyCovered(x, z), undefined, ground.surfaceAt) : undefined;
@@ -63,9 +65,10 @@ const cars = createJunctionTraffic(seeds, parked, blocked, physics);
 const paths = [...new Set(seeds.map(car => car.path))];
 const catalog: PublicTransitNetwork | undefined = args.has('--network')
   ? JSON.parse(readFileSync('apps/web/public/world/transit/network.json', 'utf8')) : undefined;
-const extra = makeNetworkBusRoutes(catalog, world.roads, routes.map(route => route.relation ?? 0), mappedSignalSites(paths));
+const extra = makeNetworkBusRoutes(catalog, world.roads, routes.map(route => route.relation ?? 0), mappedSignalSites(paths, world.paths));
 const eligible = extra.filter(route => route.dispatch?.(center) !== undefined);
 const dispatched = new Set<string>();
+const movingLabels = new Set<string>();
 const openDoors = new Set<number>();
 const stopsServed = new Map<number, number>();
 let peakExtra = 0;
@@ -196,6 +199,8 @@ for (let tick = 0; tick < seconds / dt; tick++) {
   const busFrames = buses.frames();
   peakExtra = Math.max(peakExtra, busFrames.filter((state, index) => state.active && busSlots[index].dispatch).length);
   busFrames.forEach((state, index) => {
+    if (busSlots[index].dispatch && state.active && state.speed > .8 &&
+        Math.hypot(state.pose.x - center.x, state.pose.z - center.z) < 300) movingLabels.add(state.routeNumber);
     if (state.open && !openDoors.has(index)) {
       stopsServed.set(index, (stopsServed.get(index) ?? 0) + 1);
       openDoors.add(index);
@@ -215,12 +220,12 @@ for (const [key, { since, last }] of pendingCycles)
 const gridlock = [...observations].flatMap(([id, state]) => state.active && state.wait?.reason !== 'terminal' && seconds - state.since >= 64
   ? [{ id, secondsStopped: seconds - state.since, pose: state.pose, wait: state.wait }]
   : []);
-const result = { scenario, site, seed, native, seconds, fleet: { cars: seeds.length, baseBuses: routes.reduce((sum, route) => sum + route.initial.length, 0),
+const result = { scenario, site, center, seed, native, seconds, fleet: { cars: seeds.length, baseBuses: routes.reduce((sum, route) => sum + route.initial.length, 0),
   stopsServed: Object.fromEntries(stopsServed),
   network: catalog ? { sections: extra.length, signalSections: extra.filter(route => route.path.crossings.length).length,
     eligible: eligible.map(route => ({ route: route.routeNumber, relation: route.relation, signalGates: route.path.crossings.length,
       terminal: route.path.at(route.path.length) })),
-    dispatched: dispatched.size, peakExtra } : undefined,
+    dispatched: dispatched.size, peakExtra, movingLabels: [...movingLabels].sort() } : undefined,
 }, paths: paths.map(path => path.crossings.map(crossing => ({
   ...crossing, pose: path.at(crossing.distance),
 }))), buses: routes.map(route => ({ route: route.routeNumber, junctions: route.path.crossings.map(c => ({ ...c, pose: route.path.at(c.distance) })), stations: route.stations.map(distance => route.path.at(distance)) })),
