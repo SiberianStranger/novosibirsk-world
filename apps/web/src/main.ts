@@ -411,7 +411,7 @@ function seatCandidate(activity: CityActivity) {
   const { passenger } = activity;
   if (passenger.scene === 'street') {
     const ground = city.surfaceAt(actor);
-    const obstacles = view.pedestrianObstacles();
+    const obstacles = [...view.pedestrianObstacles(), ...view.trafficObstacles()];
     return nearbySeat(view.streetSeats, actor, (x, z) =>
       !ground.open(x, z, .22) || obstacles.some(npc =>
         Math.hypot(npc.x - x, npc.z - z) < npc.radius + .30));
