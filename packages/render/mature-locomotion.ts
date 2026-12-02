@@ -9,7 +9,7 @@ type Motion = typeof motions[number];
 type QuantizedClip = { times: number[]; distance: number; hip: number[]; joints: Record<string, number[]> };
 type DecodedClip = { clip: THREE.AnimationClip; distance: number };
 type SeatClip = `${SeatKind}_${SeatMotion}`;
-const seatClips: SeatClip[] = ['street', 'station', 'bus'].flatMap(kind =>
+const seatClips: SeatClip[] = ['street', 'station', 'bus', 'metro'].flatMap(kind =>
   ['sitDown', 'seatedIdle', 'standUp'].map(motion => `${kind}_${motion}` as SeatClip));
 type StationaryMotion = 'idle' | 'squat' | SeatClip;
 type Mocap = Record<Motion, DecodedClip> & Partial<Record<StationaryMotion, DecodedClip>>;
