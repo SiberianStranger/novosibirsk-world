@@ -26,7 +26,8 @@ export const centerFrontages = {
   },
   cooperative: {
     id: 'way/29110441', address: 'Krasny Prospekt 29', height: 12.4, stories: 3, atticHeight: 1.4,
-    wall: 0xb9b8b0, trim: 0xc8c5bc, mainEdges: [[-24.86, -257.90], [-39.49, -220.24]],
+    wall: 0xb9b8b0, trim: 0xc8c5bc, mainEdges: [[-24.86, -257.90], [-39.49, -220.24], [-50.89, -288.52],
+      [-52.54, -238.84], [-43.98, -255.00], [-57.14, -267.42]],
     source: 'https://welcome-novosibirsk.ru/articles/acts/krasnaya-liniya-novosibirska/',
   },
   university: {
@@ -47,7 +48,7 @@ export const centerFrontages = {
   },
   northResidence: {
     id: 'way/29187533', address: 'Ordzhonikidze 27', height: 28.8, stories: 9, atticHeight: 0.75,
-    wall: 0xa69d90, trim: 0xb8b1a5, mainEdges: [[144.74, -253.78]],
+    wall: 0xa69d90, trim: 0xb8b1a5, mainEdges: [[144.74, -253.78], [142.205, -267.57], [192.395, -269.61]],
     source: 'https://novo-sibirsk.ru/upload/iblock/8cd/docs_byulleten_39_ot_20_maya_2008_goda_file_039_2008.pdf',
   },
   northLink: {
@@ -57,7 +58,7 @@ export const centerFrontages = {
   },
   southResidence: {
     id: 'way/54046020', address: 'Deputatskaya 38', height: 22.4, stories: 7, atticHeight: 0.85,
-    wall: 0x817871, trim: 0x9e9286, mainEdges: [[179.12, -11.39]],
+    wall: 0x817871, trim: 0x9e9286, mainEdges: [[179.12, -11.39], [181.605, 2.07], [139.82, 2.80]],
     source: 'https://www.spsl.nsc.ru/FullText/konfe/%D0%91%D0%A7_2018_%D0%A2%D0%BE%D0%BC%2013.pdf',
   },
   telecom: {
