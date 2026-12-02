@@ -58,3 +58,8 @@ export const metroDepartureEnd = (trackSide:number) => trackSide>0 ? -1 : 1;
 export function metroPlatformPhase(clock:number,headway:number,track:MetroTrackSide){
   return ((clock-(track<0?headway/2:0))%headway+headway)%headway;
 }
+
+
+/** Stable departure visit. For a rider, elapsed is measured since doors closed. */
+export const metroDepartureRun = (clock: number, headway: number, elapsed = 0) =>
+  Math.floor((clock - elapsed + 1e-5) / headway);
