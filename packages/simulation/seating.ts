@@ -95,7 +95,7 @@ export function createSeating() {
         active = { place, start: { ...start }, context, phase: 'approach', time: 0 };
       }
     },
-    step(dt: number, context: string, interrupted = false) {
+    step(dt: number, context: string, interrupted = false, standingPose?: Pose) {
       if (!active) return;
       if (active.context !== context || interrupted) return clear();
       active.time += dt;
@@ -110,7 +110,11 @@ export function createSeating() {
           if (requestedRise) { active.phase = 'standUp'; active.time = 0; }
           break;
         case 'standUp':
-          if (active.time >= seatMotionDuration.standUp) { active.phase = 'leave'; active.time = 0; }
+          if (active.time >= seatMotionDuration.standUp) {
+            active.phase = 'leave';
+            active.time = 0;
+            if (standingPose) active.start = { ...standingPose };
+          }
           break;
         case 'leave':
           if (active.time >= .48) clear();

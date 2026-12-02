@@ -1421,6 +1421,13 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
     await waitFor(kind + ' settled seat', async () => (await probe()).seating?.motion === 'seatedIdle');
     const at = await probe();
     assert.equal(at.seating.kind, kind);
+    if (kind === 'bus') {
+      await waitFor('passenger remains seated on a moving bus', async () => {
+        const current = await probe();
+        assert.equal(current.seating?.motion, 'seatedIdle');
+        return current.passenger.elapsed > at.passenger.elapsed + .9;
+      }, 100000);
+    }
     await capture(kind + '-seated');
     await key('KeyF', 'f', 70);
     await waitFor(kind + ' rising', async () => {
