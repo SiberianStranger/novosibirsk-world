@@ -61,6 +61,7 @@ const publicFiles = [
   'world/p3/manifest.json',
   'world/p3/metro-krasnyi-6.json',
   'world/p3/transit.json',
+  'world/transit/network.json',
 ];
 for (let x = -3; x < 3; x++) {
   for (let z = -6; z < 3; z++) publicFiles.push(`world/p2/cells/c${x}_${z}.json`);
