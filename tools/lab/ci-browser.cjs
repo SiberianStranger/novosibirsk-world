@@ -1494,41 +1494,49 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
       station: 0, metroOrigin: 0, x: .87, z: -1.15, yaw: Math.PI / 2, clock: metro.dwell + 14, elapsed: 14 },
   }));
   await verify('metro', 'KeyW', 'w', 87);
-  const [startX, startZ] = bus.stops[0].boarding;
+  const curb = busCurbApproach(bus);
   await importFile(await writeSave('at-bus-curb', {
-    ...standing, x: startX, z: startZ, cameraYaw: 0, cameraPitch: .13, velocityX: 0, velocityZ: 0,
+    ...standing, ...curb, cameraYaw: curb.yaw, cameraPitch: .13, velocityX: 0, velocityZ: 0,
     passenger: { ...opening.passenger, clock: 0 },
   }));
-  await waitFor('bus permits ordinary boarding', async () => (await probe()).transitAction === 'board', 60000);
-  await key('KeyE', 'e', 69);
-  await waitFor('inside bus', async () => (await probe()).passenger.mode === 'bus' && (await probe()).passenger.zone === 'onboard');
+  await walkIntoServiceBus(bus, probe, holdKey);
   await verify('bus', 'KeyW', 'w', 87);
 }
 
-async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, capture }) {
-  const { bus } = await readAsset('world/p3/transit.json');
+function busCurbApproach(bus) {
   const [[busX, busZ], [nextX, nextZ]] = bus.path;
-  const [endX, endZ] = bus.stops[1].boarding;
   const carrierYaw = Math.atan2(nextX - busX, nextZ - busZ);
-  const walkingYaw = Math.atan2(Math.cos(carrierYaw), -Math.sin(carrierYaw));
-  const startX = busX - 4.5 * Math.cos(carrierYaw) + .19 * Math.sin(carrierYaw);
-  const startZ = busZ + 4.5 * Math.sin(carrierYaw) + .19 * Math.cos(carrierYaw);
-  await begin();
-  await pause();
-  const opening = (await save()).snapshot;
-  const { rigidWalker: _rigidWalker, ...standing } = opening;
-  // Start close to the marked curb with the route clock at the beginning of its public dwell.
-  await importFile(await writeSave('bus-8-curb', {
-    ...standing, x: startX, z: startZ, yaw: walkingYaw, cameraYaw: walkingYaw, velocityX: 0, velocityZ: 0,
-    passenger: { ...opening.passenger, clock: 0 },
-  }));
-  await capture('passenger-bus-street-approach');
+  return {
+    x: busX - 4.5 * Math.cos(carrierYaw) + .19 * Math.sin(carrierYaw),
+    z: busZ + 4.5 * Math.sin(carrierYaw) + .19 * Math.cos(carrierYaw),
+    yaw: Math.atan2(Math.cos(carrierYaw), -Math.sin(carrierYaw)),
+  };
+}
+
+async function walkIntoServiceBus(bus, probe, holdKey) {
   await holdKey('ShiftLeft', 'Shift', 16, () => holdKey('KeyW', 'w', 87,
     () => waitFor('walking through the open bus from the pavement', async () => {
       const { passenger } = await probe();
       return passenger.zone === 'onboard' && passenger.mode === 'bus' &&
         passenger.routeId === bus.id && passenger.x > -.56;
     }, 90000)));
+}
+
+async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, capture }) {
+  const { bus } = await readAsset('world/p3/transit.json');
+  const [endX, endZ] = bus.stops[1].boarding;
+  const curb = busCurbApproach(bus);
+  await begin();
+  await pause();
+  const opening = (await save()).snapshot;
+  const { rigidWalker: _rigidWalker, ...standing } = opening;
+  // Start close to the marked curb with the route clock at the beginning of its public dwell.
+  await importFile(await writeSave('bus-8-curb', {
+    ...standing, ...curb, cameraYaw: curb.yaw, velocityX: 0, velocityZ: 0,
+    passenger: { ...opening.passenger, clock: 0 },
+  }));
+  await capture('passenger-bus-street-approach');
+  await walkIntoServiceBus(bus, probe, holdKey);
   const boarded = await probe();
   await waitFor('ride underway', async () => {
     const state = await probe();

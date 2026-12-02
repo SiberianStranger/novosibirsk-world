@@ -29,7 +29,10 @@ test('stop furniture faces the road, leaves the curb free, shifts around entranc
     {id:'b', kind:'tram_stop', position:[15,-2], shelter:true},
     {id:'c', kind:'platform', position:[600,0]},
   ]);
-  const roads = [{id:'road', kind:'primary', points:[[-32,0],[32,0]] as [number,number][], width:8}];
+  const roads = [
+    {id:'road', kind:'primary', points:[[-32,0],[32,0]] as [number,number][], width:8},
+    {id:'distant-road', kind:'secondary', points:[[580,0],[630,0]] as [number,number][], width:6},
+  ];
   const ground = () => .24;
   shelters.update(0,0,roads,ground, x => Math.abs(x) < .9);
   assert.equal(shelters.placements.length,2);
