@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.5.3 — Street transit, seating and physical impacts
+
+[Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.3) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46932409386).
+
+- Walk through an open bus passenger door from the pavement. Walk back out at a stop or terminal. E still requests the next stop while riding.
+- Use C to crouch on the metro platform or in a moving coach. The street entrances connect to the platforms through their stairs and passages. The camera stays inside the coach as the player reaches its end walls.
+- Walk up to a bench or passenger seat and press F to sit. Press F again or resume movement to stand. Seating is available on the street, at a stop shelter, on a metro platform, inside a metro coach and on a bus.
+- Open the Atlas with M and switch on Bus routes. Solid lines show complete mapped routes. Dashed lines show mapped sections. Zoom in to see stops and route numbers.
+- The Bulgarian House has a detailed corner tower, street-facing wings and an arcade across the pedestrian terrace. Nearby stops get a roof and bench where the road, buildings and pedestrian approaches leave enough room.
+- A hard vehicle impact transfers the pedestrian from the walking capsule to a thirteen-body ragdoll. Joint and ground contacts govern the fall. Clothing follows the skeleton. The player regains walking control after standing.
+- Cars and buses reserve road space before entering conflicting movements. Bus stop lines account for the chassis swept path and leave room for people using the marked crossings.
+
+### Transit coverage
+
+The open catalog contains 3,267 stop records and 165 route variants, including 136 bus variants. The game derives 924 runnable sections from 129 additional bus variants. Destination signs use the last stop served by each section. The city has 45 ambient car slots and up to 30 scheduled buses, with 16 regular slots and up to 14 additional buses dispatched around the player. Browser verification near the starting point observed four moving additional buses on routes 1, 5 and 21. The normal traffic run observed six additional buses.
+
+Of the catalog's stop records, 1,773 surface platform records qualify for shelter placement. The game places up to 40 nearby shelters in a 170 m radius, subject to pedestrian and curb clearances.
+
+A separate local inventory extracted 365 bus routes from 2GIS for coverage comparison. The public game data comes from the OpenStreetMap catalog. [Map attribution](apps/web/public/world/attribution.md) · [Traffic verification tools](tools/lab/README.md).
+
+### Traffic verification
+
+Three runs with native vehicle physics covered 420 seconds of normal plaza traffic, 240 seconds of dense traffic near the chapel and 180 seconds with a temporary pedestrian obstruction. Each finished with no persistent blockage, circular wait or abrupt transition at a simulation boundary. In the dense run, one bus waited 178 seconds before clearing its queue.
+
+The Bulgarian House follows its mapped footprint and photographed proportions. Façade dimensions and courtyard details remain approximate. [Model sources](assets/source/square-perimeter.md).
+
 ## 0.5.2 — Street movement and transit
 
 Published December 1, 2026 (Moscow time). [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.2) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46526001951) · [Windows packaging](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46529246204).

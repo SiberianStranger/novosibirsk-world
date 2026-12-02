@@ -1,6 +1,6 @@
 # Novosibirsk 1:1 — Siberian Kino
 
-[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Download 0.5.2 for Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/download/v0.5.2/Siberian-Kino-v0.5.2-windows-x64.zip)
+[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Download 0.5.3 for Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/download/v0.5.3/Siberian-Kino-v0.5.3-windows-x64.zip)
 
 Siberian Kino is a third-person 1:1 game set in Novosibirsk Oblast. Start beside the monument on Lenin Square and explore the detailed original city centre. Beyond it, 43,443 independently addressed terrain tiles cover the oblast, the Ob Reservoir shore and the mapped approach to Kamen-na-Obi. The regional roads and buildings use OpenStreetMap geometry with general-purpose facades and Copernicus relief.
 
@@ -18,7 +18,7 @@ Drive to Tolmachevo Airport or Akademgorodok, ride the modeled sections of bus r
 | M | Open the map |
 | Esc | Pause, download a save, or restore a save from a file |
 
-Version 0.5.2 improves street movement and vehicle support, extends the playable transit routes, and revises the city’s street and district maps. It is available in Russian and English. The Windows ZIP includes WebView2 and runs offline after extraction. [Physics checks](docs/research/city-rigid-physics.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md).
+Version 0.5.3 adds walk-up bus boarding, seating on streets and in transit, and a bus route layer in the Atlas. The Bulgarian House now has a modeled corner tower and courtyard arcade. Heavy vehicle impacts trigger an articulated pedestrian fall with recovery to standing. The game is available in Russian and English. The Windows ZIP includes WebView2 and runs offline after extraction. [Physics checks](docs/research/city-rigid-physics.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md).
 
 ## Run locally
 

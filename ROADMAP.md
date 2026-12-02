@@ -1,16 +1,20 @@
 # Siberian Kino roadmap
 
-Version 0.5.2 improves pedestrian and vehicle stability, lets the player take over stopped cars, and adds playable central sections of bus routes 21 and 54 alongside route 8. The metro connects Ploshchad Lenina and Krasny Prospekt on opposite tracks. The game preserves the 16.97 km² detailed centre and streams the rest of Novosibirsk Oblast, both reservoir shores and the 01К-02 approach to Kamen-na-Obi. Four seasons, the full regional passenger network and additional individually modeled landmarks remain planned. [Version milestones and playable quality](knowledge/decisions/0005-release-milestones.md).
+Version 0.5.3 adds walk-up bus boarding, seating, a bus route layer and articulated pedestrian impacts. The bus fleet uses sections of newly mapped variants. The metro connects Ploshchad Lenina and Krasny Prospekt on opposite tracks. The game preserves the 16.97 km² detailed centre and streams the rest of Novosibirsk Oblast, both reservoir shores and the 01К-02 approach to Kamen-na-Obi. Four seasons, the full regional passenger network and additional individually modeled landmarks remain planned. [Version milestones and playable quality](knowledge/decisions/0005-release-milestones.md).
 
 | Stage | Available today | Further work and verification |
 | --- | --- | --- |
 | P0. Foundation and specification | Fourteen chapters, a catalog of 100 landmarks, data sources, and acceptance criteria | Revisit the decisions and verification plan whenever scope changes |
 | P1. Lenin Square | Start at the monument, walk to the Opera House and the metro, switch between two languages, and transfer saves between clients | Continue measuring geometry and checking street-level views on a target laptop |
 | P2. City blocks | A drivable car, ambient traffic with signals, collision response, and an expanded central map | Two complete road loops passed in simulation. A browser test crosses cell boundaries. Extend measurements to more integrated GPUs |
-| P3. Passenger journeys | Modeled sections of routes 8, 21 and 54 and a bidirectional metro segment with distinct stations, entrances, usable coach doors and journey guidance | Extend verified timetables, stops and services across the city and region |
+| P3. Passenger journeys | Walk-up bus and metro boarding, live dispatch from mapped bus sections, stop shelters, passenger seating and an Atlas route layer | Extend verified timetables and services across the city and region |
 | P4. Metropolitan corridors | Roads, terrain, water and building massing connect the city, Tolmachevo, Pashino, Krasnoobsk, Akademgorodok, Koltsovo, Berdsk and the northern bypass | Improve street-level detail, elevation control, lower road decks and integrated-GPU measurements |
 | P5. Region | 43,443 terrain addresses cover the pinned oblast boundary and the Kamen access road. Six directed journeys from Kargat are verified | Add local landmarks, rail passenger services, broader seasonal and land-cover detail; evaluate neighboring regions separately |
 | P6. Full release | Planned | Complete final journeys on both platforms and target laptops. Verify offline installation, updates, migrations, and rollback |
+
+## Acceptance for 0.5.3
+
+The source passed 167 tests, three mapped driving routes and twelve Chromium scenarios. The browser checks cover ordinary bus boarding and exit, seating on the street and in moving vehicles, metro passages and crouching, the Atlas route layer and physical impact recovery. Separate native traffic tests ran the plaza for 420 simulated seconds, dense chapel traffic for 240 seconds and a temporary pedestrian obstruction for 180 seconds. All three cleared their queues. The dense test included a bus that waited 178 seconds before continuing. [Changes](CHANGELOG.md#053--street-transit-seating-and-physical-impacts) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46932409386).
 
 ## Acceptance for 0.5.2
 
