@@ -263,11 +263,13 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         agent.pendingBerth = agent.route.resolveBerth(agent.stop);
       }
       const proposed = agent.route.berths?.[agent.stop] ?? agent.pendingBerth;
-      if (agent.route.requiresBerth && !agent.berth && !proposed && stations[agent.stop] - agent.distance <= 20) {
+      const needsBerth = agent.route.requiresBerth && !agent.berth && !proposed;
+      const waitingForTerminal = needsBerth && agent.route.throughService && agent.stop === stations.length - 1;
+      if (needsBerth && !waitingForTerminal && stations[agent.stop] - agent.distance <= 20) {
         nextStop(agent);
       }
-      let manoeuvreStop = Infinity;
-      let manoeuvreWait: TrafficWait | undefined;
+      let manoeuvreStop = waitingForTerminal ? Math.max(agent.distance, stations[agent.stop] - 39) : Infinity;
+      let manoeuvreWait: TrafficWait | undefined = waitingForTerminal ? { reason: 'berth' } : undefined;
       if (!agent.berth && proposed && agent.distance >= proposed.approach - .3) {
         const start = Math.max(agent.distance, proposed.approach);
         const candidate = { ...proposed, approach: start };
