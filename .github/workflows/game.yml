@@ -130,12 +130,14 @@ jobs:
             ${{ runner.temp }}/browser-captures/starter-bonnet-squat.png
           if-no-files-found: ignore
           retention-days: 1
-      - name: Save metro architecture captures
+      - name: Save metro and square architecture captures
         if: matrix.scenario == 'survey' && !cancelled()
         uses: actions/upload-artifact@v6
         with:
           name: metro-architecture-${{ github.sha }}
-          path: ${{ runner.temp }}/browser-captures/metro-*.png
+          path: |
+            ${{ runner.temp }}/browser-captures/metro-*.png
+            ${{ runner.temp }}/browser-captures/square-*.png
           if-no-files-found: ignore
           retention-days: 1
       - name: Save passenger camera captures

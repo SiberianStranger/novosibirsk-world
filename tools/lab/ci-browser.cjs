@@ -891,6 +891,18 @@ async function checkSurvey(send, evaluate, url) {
     surveyFrames.add(require('node:crypto').createHash('sha256').update(frame.data, 'base64').digest('hex'));
   }
   assert.equal(surveyFrames.size, 3, 'Moving the survey camera must change the rendered frame');
+  if (process.env.NSK_BROWSER_CAPTURES) {
+    await fs.mkdir(process.env.NSK_BROWSER_CAPTURES, { recursive: true });
+    for (const [name, pose] of [
+      ['square-arcade-player-height', { x: -95.6, z: -216.6, height: 1.7, heading: 20, pitch: 1, hfov: 94 }],
+      ['square-bulgarian-frontage', { x: -98, z: -190, height: 1.7, heading: 334, pitch: 14, hfov: 96 }],
+    ]) {
+      await evaluate('window.nskSetSurveyPose(' + JSON.stringify(pose) + ')', 60000);
+      const frame = await send('Page.captureScreenshot', { format: 'png' }, 60000);
+      assert.ok(frame.data.length > 5000, 'Empty square frame ' + name);
+      await fs.writeFile(path.join(process.env.NSK_BROWSER_CAPTURES, name + '.png'), Buffer.from(frame.data, 'base64'));
+    }
+  }
   await require('./ci-generic-facades.cjs')(send, evaluate);
   await require('./ci-metro-survey.cjs')(send, evaluate);
   console.log('Rendered three distinct survey views in one WebGL scene');
