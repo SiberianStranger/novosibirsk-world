@@ -16,6 +16,7 @@ interface NetworkRoute {
   mode: string;
   ref: string;
   to: string;
+  partial: boolean;
   path: Point[];
   stopIds: string[];
   roadStopPositions: Point[];
@@ -193,7 +194,8 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
       mapBusCrossings(path, signals);
       const section = stations.slice(first, last + 1);
       if (path.length >= 170 && !path.crossings.some(crossing => crossing.clear === path.length)) output.push({
-        relation, routeNumber: route.ref, destination: (route.to || section.at(-1)!.name).slice(0, 80),
+        relation, routeNumber: route.ref, destination: section.at(-1)!.name.slice(0, 80),
+        partial: route.partial || first > 0 || last < stations.length - 1,
         stations: section.map(stop => stop.at - start), stopNames: section.map(stop => stop.name),
         initial: [0], path, dispatch: dispatchNear(path, relation + first),
       });

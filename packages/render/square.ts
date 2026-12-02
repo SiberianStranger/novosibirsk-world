@@ -924,6 +924,7 @@ export async function createSquare(
   }
   return {
     get streetSeats() { return streetSeats; },
+    stopShelters: () => shelters.placements,
     syncPhysicalTraffic: props.syncPhysical,
     draw,
     resetCamera: chase.reset,

@@ -1298,13 +1298,14 @@ async function boot() {
       Object.defineProperty(window, 'nskProbe', {
         value: () => {
           const walkingGround = city.surfaceAt(actor).elevation(actor.x, actor.z);
+          const activity = city.activity(actor);
           const fixture = labMode === 'takeover' && view?.trafficCars().at(-1);
           const takeover = fixture && view ? {
             fixture: { ...fromTrafficLocal(fixture, -1.65, 0.28), yaw: fixture.yaw, index: view.trafficCars().length - 1 },
-            driver: city.activity(actor).departingDriver,
+            driver: activity.departingDriver,
             starter: city.starterDriving(),
             action: city.carAction(actor, view),
-            transitAction: city.activity(actor).passenger.action,
+            transitAction: activity.passenger.action,
           } : undefined;
           const naturalTraffic = labMode === 'takeover-natural' && view ? view.trafficCars().flatMap((car, index) => {
             if (!car.active || !car.steeringSide || Math.hypot(actor.x - car.x, actor.z - car.z) > 120) return [];
@@ -1316,14 +1317,19 @@ async function boot() {
           }) : undefined;
           return {
             seating: seating.pose(),
-            seatCandidate: seatCandidate(city.activity(actor)),
-            seatEligible: eligibleForSeat(city.activity(actor)),
+            seatCandidate: seatCandidate(activity),
+            seatEligible: eligibleForSeat(activity),
             seatQueued,
             streetSeats: view?.streetSeats,
-            transitAction: city.activity(actor).passenger.action,
+            stopShelters: view?.stopShelters(),
+            buses: activity.scheduledBuses.flatMap((bus, slot) => bus.active ? [{
+              slot, pose: bus.pose, route: bus.routeNumber, destination: bus.destination,
+              partial: bus.partial, speed: bus.speed, open: bus.open,
+            }] : []),
+            transitAction: activity.passenger.action,
             takeover,
             naturalTraffic,
-            naturalDriver: labMode === 'takeover-natural' ? city.activity(actor).departingDriver : undefined,
+            naturalDriver: labMode === 'takeover-natural' ? activity.departingDriver : undefined,
             regional: { ...region.metrics, oblast: region.oblast?.metrics, resident: [...region.resident.keys()] },
             phase, overlay, locale, ...actor, ...view?.stats(), selected,
             jumpHeight: jumpHeight(actor), walkingGround, walkingFeet: walkerFeetHeight(actor, walkingGround),
@@ -1332,10 +1338,10 @@ async function boot() {
             cameraPosition: view?.camera.position.toArray(),
             driving: city.driving(), vehicleTelemetry: city.drivingTelemetry(),
             cityPhysics: city.physics?.report(),
-            physicalDrive: city.activity(actor).driving.physical,
+            physicalDrive: activity.driving.physical,
             restoredDriving: labRestoredDriving,
             restoredPassenger: labRestoredPassenger, pedestrianPhysics: city.physics?.pedestrianFrame(), saveImportError: labSaveImportError,
-            passenger: city.passenger(), grid: city.activity(actor).grid,
+            passenger: city.passenger(), grid: activity.grid,
           };
         },
         configurable: true,

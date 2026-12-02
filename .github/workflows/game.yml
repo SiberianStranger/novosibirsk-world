@@ -154,6 +154,14 @@ jobs:
           path: ${{ runner.temp }}/browser-captures/region-*.png
           if-no-files-found: ignore
           retention-days: 1
+      - name: Save street, shelter and transit seating captures
+        if: matrix.scenario == 'seating' && !cancelled()
+        uses: actions/upload-artifact@v6
+        with:
+          name: seating-${{ github.sha }}
+          path: ${{ runner.temp }}/browser-captures/*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Save oblast checkpoint captures
         if: matrix.scenario == 'oblast' && !cancelled()
         uses: actions/upload-artifact@v6

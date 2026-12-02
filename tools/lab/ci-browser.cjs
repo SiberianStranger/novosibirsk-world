@@ -688,6 +688,22 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   const near = { x: car.x + Math.cos(car.yaw) * 1.68, z: car.z - Math.sin(car.yaw) * 1.68 };
   const { rigidWalker: _initialWalker, flightBase: _base, jumpOrigin: _jump, dropping: _drop, ...withoutWalker } = opening;
   const street = { ...withoutWalker, velocityX: 0, velocityZ: 0, jumpElapsed: 0 };
+  await importFile(await writeSave('city-native-pedestrian-impact', {
+    ...street, x: 29, z: -48, yaw: Math.PI, cameraYaw: Math.PI / 2, cameraPitch: .29,
+    driving: { ...car, x: 29, z: -53.2, yaw: 0, speed: 0, occupied: false, rigid: {
+      y: .54, steering: 0, orientation: { x: 0, y: 0, z: 0, w: 1 },
+      velocity: { x: 0, y: 0, z: 11 }, angularVelocity: { x: 0, y: 0, z: 0 },
+    } },
+  }));
+  const collision = await waitFor('a street impact creates independently moving body segments', async () => {
+    const state = await probe();
+    const body = state.pedestrianPhysics;
+    return body && body.directions && body.mode !== 'standing' && state;
+  }, 45000);
+  assert.ok(Object.keys(collision.pedestrianPhysics.directions).length >= 10);
+  await capture('city-rigid-articulated-pedestrian');
+  await waitFor('the impacted player stands again', async () => (await probe()).pedestrianPhysics?.mode === 'standing', 45000);
+  await pause();
   const low = { y: -0.23, steering: 0,
     orientation: { x: 0, y: Math.sin(car.yaw / 2), z: 0, w: Math.cos(car.yaw / 2) },
     velocity: { x: 0, y: 0, z: 0 }, angularVelocity: { x: 0, y: 0, z: 0 } };
@@ -1411,7 +1427,7 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
   const opening = (await save()).snapshot;
   const { rigidWalker: _rigidWalker, ...standing } = opening;
   const seatHint = () => evaluate("document.querySelector('#seat-hint')?.checkVisibility()");
-  async function verify(kind, code, char, virtualKey) {
+  async function verify(kind, code, char, virtualKey, label = kind) {
     assert.ok(!await seatHint(), 'Player begins beyond interaction range');
     await holdKey('ShiftLeft', 'Shift', 16, () => holdKey(code, char, virtualKey, () =>
       waitFor(kind + ' hint after walking up', seatHint, 35000))).catch(async error => {
@@ -1441,16 +1457,16 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
         return current.passenger.elapsed > at.passenger.elapsed + .9;
       }, 100000);
     }
-    await capture(kind + '-seated');
+    await capture(label + '-seated');
     await key('KeyF', 'f', 70);
     await waitFor(kind + ' rising', async () => {
       const pose = (await probe()).seating;
       return pose?.motion === 'standUp' && pose.time >= .16 && pose.time < .94;
     });
-    await capture(kind + '-rising');
+    await capture(label + '-rising');
     await waitFor(kind + ' standing', async () => !(await probe()).seating);
-    await capture(kind + '-standing');
-    console.log('Completed public seating controls ' + kind + ' ' + JSON.stringify(at.seating));
+    await capture(label + '-standing');
+    console.log('Completed public seating controls ' + label + ' ' + JSON.stringify(at.seating));
     if (kind === 'metro') {
       await waitFor('coach seat can be reused', seatHint);
       await key('KeyF', 'f', 70);
@@ -1470,15 +1486,20 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
     }
     await pause();
   }
-  const site = (await probe()).streetSeats[0];
-  assert.ok(site, 'At least one interactable street bench is present');
-  const sx = site.approach.x + 1.02 * Math.sin(site.yaw);
-  const sz = site.approach.z + 1.02 * Math.cos(site.yaw);
-  const faceBench = Math.atan2(-Math.sin(site.yaw), -Math.cos(site.yaw));
-  await importFile(await writeSave('near-street-bench', {
-    ...standing, x: sx, z: sz, yaw: faceBench, cameraYaw: faceBench, cameraPitch: .26, velocityX: 0, velocityZ: 0,
-  }));
-  await verify('street', 'KeyW', 'w', 87);
+  const street = await probe();
+  const shelter = street.stopShelters.find(shelter => shelter.id === 'node/633566911');
+  assert.ok(shelter, 'The mapped Lenin Square stop has a streamed shelter');
+  const shelterSeat = street.streetSeats.find(seat => Math.hypot(seat.x - shelter.benchX, seat.z - shelter.benchZ) < .7);
+  for (const [label, site] of [['street', street.streetSeats[0]], ['shelter', shelterSeat]]) {
+    assert.ok(site, 'Interactable seat for ' + label + ' is present');
+    const sx = site.approach.x + 1.02 * Math.sin(site.yaw);
+    const sz = site.approach.z + 1.02 * Math.cos(site.yaw);
+    const faceBench = Math.atan2(-Math.sin(site.yaw), -Math.cos(site.yaw));
+    await importFile(await writeSave('near-' + label + '-bench', {
+      ...standing, x: sx, z: sz, yaw: faceBench, cameraYaw: faceBench, cameraPitch: .26, velocityX: 0, velocityZ: 0,
+    }));
+    await verify('street', 'KeyW', 'w', 87, label);
+  }
   const lowerEnd = { x: 42.98, z: -207.8 }, turn = { x: 44.21, z: -201.95 };
   const angle = Math.atan2(lowerEnd.x - turn.x, lowerEnd.z - turn.z);
   const metroAnchor = { x: lowerEnd.x - 1.2 * Math.sin(angle), z: lowerEnd.z - 1.2 * Math.cos(angle) };
@@ -1527,6 +1548,12 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
   const [endX, endZ] = bus.stops[1].boarding;
   const curb = busCurbApproach(bus);
   await begin();
+  const fleet = await waitFor('moving public lines around the square', async () => {
+    const state = await probe();
+    const buses = state.buses.filter(bus => bus.partial !== undefined && bus.speed > 1);
+    return new Set(buses.map(bus => bus.route)).size >= 3 && buses;
+  }, 60000);
+  console.log('CITY_PUBLIC_FLEET ' + JSON.stringify(fleet));
   await pause();
   const opening = (await save()).snapshot;
   const { rigidWalker: _rigidWalker, ...standing } = opening;

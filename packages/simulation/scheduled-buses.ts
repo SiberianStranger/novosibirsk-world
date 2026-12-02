@@ -38,6 +38,7 @@ export interface ScheduledBusFrame {
   opacity: number;
   destination: string;
   routeNumber: string;
+  partial?: boolean;
   physical?: NonNullable<CityRigidFrame>;
 }
 
@@ -76,6 +77,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       : Math.min(1, agent.distance / 9, (agent.route.path.length - agent.distance) / 9),
     destination: agent.route.destination,
     routeNumber: agent.route.routeNumber ?? '8',
+    partial: agent.route.partial,
     ...(physics ? { physical: physics.frame(busId(index)) } : {}),
   });
   const dormantFrames = agents.map((agent, index) => agent.route.dispatch ? frame(agent, index) : undefined);
