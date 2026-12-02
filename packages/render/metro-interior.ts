@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { stationFloor, stationOpen, type PassengerNetwork, type PassengerPresentation } from '../simulation/passenger';
-import { metroCabinPoint, metroCabinRotation, metroLayout as L, metroTrackSide, metroTrackZ, metroPlatformPhase, type MetroTrackSide } from '../world/metro-layout';
+import { metroCabinPoint, metroCabinRotation, metroDepartureRun, metroLayout as L, metroTrackSide, metroTrackZ, metroPlatformPhase, type MetroTrackSide } from '../world/metro-layout';
 import { createMetroStation } from './metro-station';
 import { createMetroTrain } from './metro-train';
 import { finish, MetroMesh } from './metro-mesh';
@@ -12,7 +12,8 @@ export function createMetroInterior(network:PassengerNetwork) {
   const root=new T.Group();root.name='Public underground passenger scene';
   const halls=new Map<number,T.Group>();
   let consist:ReturnType<typeof createMetroTrain>|null=null,tunnel:T.Group|null=null;
-  let visibleOrigin: 0 | 1 | undefined;
+  let visibleOrigin: 0 | 1 | undefined, visibleRun: number | undefined;
+  let lastRidden: {origin:0|1; run:number} | undefined;
   const railFloor=stationFloor(L.hallStart+.5);
 
   function showHall(index:0|1,offset:number,side:MetroTrackSide=1,seconds=0,departure?:{track:MetroTrackSide;at:number}) {
@@ -38,13 +39,25 @@ export function createMetroInterior(network:PassengerNetwork) {
   }
   function update(p:PassengerPresentation) {
     root.visible=p.scene==='station'||p.scene==='metro';
-    visibleOrigin=undefined;
+    visibleOrigin=visibleRun=undefined;
     if(!root.visible)return;
     for(const hall of halls.values())hall.visible=false;
     if(!consist){consist=createMetroTrain([network.metro.direction,network.metro.reverseDirection??'Площадь Маркса']);root.add(consist.group);}
     const origin=p.state.metroOrigin??p.metroBerthOrigin??p.state.station;
     consist.direction(origin);
     visibleOrigin=origin;
+    const { headway,dwell,travelSeconds }=network.metro;
+    const clock=p.state.clock;
+    visibleRun=metroDepartureRun(clock,headway);
+    if (p.scene==='metro') {
+      const run=p.state.zone==='arrived' && lastRidden?.origin===origin
+        ? lastRidden.run : metroDepartureRun(clock,headway,p.state.elapsed);
+      visibleRun=run;
+      lastRidden={origin,run};
+    } else if (p.state.station!==origin) {
+      visibleRun=lastRidden?.origin===origin ? lastRidden.run : metroDepartureRun(clock,headway,dwell+travelSeconds);
+    } else if (!p.doorsOpen && clock%headway>headway-9) visibleRun++;
+
     if(tunnel)tunnel.visible=false;
     const train=consist.group;
     const track=p.scene==='station'?metroTrackSide(p.state.station,origin):1;
@@ -72,6 +85,7 @@ export function createMetroInterior(network:PassengerNetwork) {
           train.rotation.y=Math.PI;train.position.z=metroTrackZ(offset,-1);
           visibleOrigin = p.state.station === 0 ? 1 : 0;
           consist.direction(visibleOrigin);
+          visibleRun=metroDepartureRun(clock-headway/2,headway)+(entering?1:0);
         }
       }
     }else{
@@ -128,7 +142,7 @@ export function createMetroInterior(network:PassengerNetwork) {
       const floor = stationFloor(person.z,person.x,network.metro.stops[index].portals,index);
       return { position:hall.localToWorld(new T.Vector3(person.x,floor+.006,person.z)), yaw:person.yaw+hall.rotation.y };
     }
-    if (space !== 'metro' || visibleOrigin !== index || !consist?.group.visible) return;
+    if (space !== 'metro' || visibleOrigin !== index || visibleRun!==person.tripRun || !consist?.group.visible) return;
     const {x,z} = metroCabinPoint(person.x,person.z,1);
     return {position:consist.group.localToWorld(new T.Vector3(x,person.y??.006,z)),
       yaw:person.yaw+Math.PI+consist.group.rotation.y};

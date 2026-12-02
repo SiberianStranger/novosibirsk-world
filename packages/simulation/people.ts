@@ -3,7 +3,7 @@ import { seatMotionDuration, type Seat, type SeatedPose } from './seating';
 
 export type PersonSpace = 'street' | `station/${number}` | `bus/${number}` | `metro/${number}`;
 export type PersonPoint = { x: number; z: number; y?: number };
-export type PersonPose = PersonPoint & { yaw: number; space: PersonSpace };
+export type PersonPose = PersonPoint & { yaw: number; space: PersonSpace; tripRun?: number };
 export type PersonAction = 'walk' | 'wait' | 'seat' | 'board' | 'ride' | 'alight' | 'leave';
 export interface PersonFrame extends PersonPose {
   id: string;
