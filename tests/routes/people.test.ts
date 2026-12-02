@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { localPeoplePath } from '../../packages/simulation/people-path';
+import { metroDepartureRun } from '../../packages/world/metro-layout';
 import { StreetMap } from '../../packages/world/area';
 import { createCityPeople } from '../../packages/simulation/people-city';
 import { createPeopleResources } from '../../packages/simulation/people';
@@ -66,30 +67,42 @@ test('two distinct street travellers wait on the bench, board one bus in order, 
   assert.equal(people.doorOccupancy().size,0);
 });
 
-test('a metro traveller walks through surveyed paving and vestibules, reserves a moving coach seat and exits onto the destination street',()=>{
+test('metro trips cross surveyed vestibules and street geometry in both directions',()=>{
   const lenin=new StreetMap(JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8')));
   const krasny=new StreetMap(JSON.parse(readFileSync('apps/web/public/world/p3/metro-krasnyi-6.json','utf8')));
   const surface=(z:number)=>z<-900 ? krasny : lenin;
-  const people=createCityPeople(network,{
-    open:(x,z)=>surface(z).walkingOpen(x,z,surface(z).elevation(x,z),.16),
-    elevation:(x,z)=>surface(z).elevation(x,z),
-  });
-  const clock={value:1};
-  people.seed([],{x:52,z:-146},{ ...street,state:{...street.state,clock:1} });
-  let seated=false;
-  let originGate=false;
-  let last: ReturnType<typeof people.frames>=[];
-  for (let i=0;i<520;i++) {
-    advance(clock,1,people,[]);
-    last=people.frames();
-    originGate ||= last.some(p=>p.space==='station/0');
-    seated ||= last.some(p=>p.space==='metro/0'&&p.seat?.motion==='seatedIdle');
-    if (people.stats().exitedMetro===2) break;
+  for (const direction of [0,1]) {
+    const people=createCityPeople(network,{
+      open:(x,z)=>surface(z).walkingOpen(x,z,surface(z).elevation(x,z),.16),
+      elevation:(x,z)=>surface(z).elevation(x,z),
+    });
+    const clock={value:1};
+    const home=direction===0 ? {x:52,z:-146} : {x:-148,z:-1256};
+    people.seed([],home,{ ...street,state:{...street.state,clock:1} });
+    let seated=false;
+    let originGate=false;
+    let last: ReturnType<typeof people.frames>=[];
+    for (let i=0;i<520;i++) {
+      advance(clock,1,people,[]);
+      last=people.frames();
+      originGate ||= last.some(p=>p.space===`station/${direction}`);
+      seated ||= last.some(p=>p.space===`metro/${direction}`&&p.seat?.motion==='seatedIdle'&&p.tripRun!==undefined);
+      if (people.stats().exitedMetro===2) break;
+    }
+    assert.ok(originGate,JSON.stringify(last));
+    assert.ok(seated,JSON.stringify({last,stats:people.stats()}));
+    assert.equal(people.stats().exitedMetro,2,JSON.stringify({last,stats:people.stats()}));
+    assert.ok(last.every(p=>p.space==='street' && (direction===0 ? p.z<-1200 : p.z>-250)));
+    assert.equal(people.stats().reservations,0);
   }
-  assert.ok(originGate,JSON.stringify(last));
-  assert.ok(seated,JSON.stringify({last,stats:people.stats()}));
-  assert.equal(people.stats().exitedMetro,2,JSON.stringify({last,stats:people.stats()}));
-  assert.ok(last.every(p=>p.space==='street' && p.z<-1200));
+});
+
+test('two successive departures with overlapping service clocks stay distinct',()=>{
+  const {dwell,headway,travelSeconds}=network.metro;
+  const departure=dwell;
+  const now=departure+headway+1;
+  assert.ok(now<departure+travelSeconds);
+  assert.notEqual(metroDepartureRun(now,headway,1),metroDepartureRun(now,headway,now-departure));
 });
 
 test('local courses take a bounded detour around a solid obstacle',()=>{
