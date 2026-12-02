@@ -1456,14 +1456,17 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
     ...standing, x: sx, z: sz, yaw: faceBench, cameraYaw: faceBench, cameraPitch: .26, velocityX: 0, velocityZ: 0,
   }));
   await verify('street', 'KeyW', 'w', 87);
+  const lowerEnd = { x: 42.98, z: -207.8 }, turn = { x: 44.21, z: -201.95 };
+  const angle = Math.atan2(lowerEnd.x - turn.x, lowerEnd.z - turn.z);
+  const metroAnchor = { x: lowerEnd.x - 1.2 * Math.sin(angle), z: lowerEnd.z - 1.2 * Math.cos(angle) };
   await importFile(await writeSave('near-platform-bench', {
-    ...standing, cameraYaw: -Math.PI / 2, cameraPitch: .21, velocityX: 0, velocityZ: 0,
+    ...standing, ...metroAnchor, cameraYaw: -Math.PI / 2, cameraPitch: .21, velocityX: 0, velocityZ: 0,
     passenger: { ...opening.passenger, mode: 'metro', zone: 'platform', routeId: metro.id,
       station: 0, x: 2.12, z: 43.26, yaw: -Math.PI / 2, clock: 2 },
   }));
   await verify('station', 'KeyW', 'w', 87);
   await importFile(await writeSave('standing-in-moving-metro-coach', {
-    ...standing, cameraYaw: -Math.PI / 2, cameraPitch: .14, velocityX: 0, velocityZ: 0,
+    ...standing, ...metroAnchor, cameraYaw: -Math.PI / 2, cameraPitch: .14, velocityX: 0, velocityZ: 0,
     passenger: { ...opening.passenger, mode: 'metro', zone: 'onboard', routeId: metro.id,
       station: 0, metroOrigin: 0, x: .87, z: -1.15, yaw: Math.PI / 2, clock: metro.dwell + 14, elapsed: 14 },
   }));
