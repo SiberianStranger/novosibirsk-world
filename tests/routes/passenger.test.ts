@@ -1078,4 +1078,63 @@ test('at a published public stop, a naturally arriving fleet bus accepts a nativ
   assert.ok(boarded.state.x < -1.30);
   for (let i = 0; i < 30; i++) city.tick(actor, { ...idle, forward: 1 }, controls, 1 / 30, traffic);
   assert.ok(city.passenger().x > -.60);
+  const leaveByTheDoor = () => {
+    const ride = city.activity(actor).passenger;
+    assert.equal(ride.ambientBusSlot, 0);
+    assert.equal(ride.doorsOpen, true);
+    let carrier = ride.vehiclePose!, z = city.passenger().z;
+    actor.cameraYaw = Math.PI / 2;
+    for (let i = 0; i < 50 && city.passenger().zone !== 'street'; i++) {
+      carrier = city.activity(actor).passenger.vehiclePose!;
+      z = city.passenger().z;
+      city.tick(actor, { ...idle, forward: -1 }, controls, 1 / 30, traffic);
+    }
+    assert.equal(city.passenger().zone, 'street');
+    const outside = busLocalPoint(carrier, actor);
+    assert.ok(outside.x < -1.53 && outside.x > -1.75 && Math.abs(outside.z - z) < .08,
+      JSON.stringify({ outside, z, carrier, actor }));
+    assert.ok(map.walkingOpen(actor.x, actor.z, Infinity, .28));
+  };
+  leaveByTheDoor();
+  for (let i = 0; i < 25 && city.passenger().zone === 'street'; i++)
+    city.tick(actor, { ...idle, forward: 1 }, controls, 1 / 30, traffic);
+  assert.equal(city.activity(actor).passenger.ambientBusSlot, 0, 're-enter the same dwelling bus on foot');
+  for (let i = 0; i < 25; i++) city.tick(actor, { ...idle, forward: 1 }, controls, 1 / 30, traffic);
+  let doorsClosedInMotion = false;
+  for (let i = 0; i < 1200 && city.passenger().zone !== 'arrived'; i++) {
+    city.tick(actor, idle, controls, .08, traffic);
+    const ride = city.activity(actor).passenger;
+    if (!ride.doorsOpen && (ride.passengerBusPhysical?.speed ?? 0) > 2) doorsClosedInMotion = true;
+  }
+  const arrived = city.activity(actor).passenger;
+  assert.equal(arrived.state.zone, 'arrived', JSON.stringify({ state: arrived.state, carrier: arrived.vehiclePose }));
+  assert.ok(doorsClosedInMotion);
+  assert.equal(arrived.ambientBusSlot, 0);
+  const nextStop = route.path.at(route.stations[1]);
+  assert.ok(Math.hypot(arrived.vehiclePose!.x - nextStop.x, arrived.vehiclePose!.z - nextStop.z) < 3);
+  leaveByTheDoor();
+});
+
+test('the open Route 8 terminal door admits a walk-in with a valid arrived checkpoint', () => {
+  const passenger = createPassenger(network);
+  const { dwell, travelSeconds } = network.bus;
+  assert.ok(passenger.restore({ ...passenger.snapshot(), clock: dwell + travelSeconds + 1 }));
+  const before = passenger.presentation();
+  assert.equal(before.busDoorsOpen, true);
+  const carrier = before.busPose!;
+  const outside = { ...busPoint(carrier, -1.65, .16), yaw: carrier.yaw + Math.PI / 2 };
+  assert.ok(passenger.enterBusOnFoot(outside, busPoint(carrier, -1.45, .16), [], 0) !== undefined);
+  const state = passenger.snapshot();
+  assert.equal(state.zone, 'arrived');
+  assert.equal(state.station, 1);
+  assert.equal(state.elapsed, travelSeconds);
+  const initial = parseSave(readFileSync('tests/fixtures/p1.nsk-save.json', 'utf8'));
+  const save = parseSave(exportSave(createSnapshot({ ...initial, ...outside, passenger: state })));
+  const copy = createPassenger(network);
+  assert.ok(copy.restore(save.passenger!));
+  assert.equal(copy.presentation().doorsOpen, true);
+  copy.step(.125, { side: 1, forward: 0 });
+  const exit = copy.exitBusOnFoot();
+  assert.ok(exit && Math.abs(busLocalPoint(carrier, exit.pose).z - .16) < .01);
+  assert.equal(copy.snapshot().zone, 'street');
 });
