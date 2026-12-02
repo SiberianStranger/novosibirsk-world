@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { metroLayout as L } from '../world/metro-layout';
+import { metroLayout as L, metroSeatSections, metroSeatTop } from '../world/metro-layout';
 import { finish, lettering, MetroMesh } from './metro-mesh';
 
 const half=L.carLength/2,radius=L.carWidth/2;
@@ -74,18 +74,15 @@ function coach(p:Palette,isCab:boolean) {
     }
     for(let z=-8;z<8.5;z+=1.85)m.box(p.navy,side*.85,2.60,z,.24,.12,.59);
     for(let i=0;i<=4;i++){
-      const lo=i===0?-half+.12:L.doorOffsets[i-1]+L.clearDoorWidth/2;
-      const hi=i===4?half-.12:L.doorOffsets[i]-L.clearDoorWidth/2;
-      const span=hi-lo;
-      windowOpening(m,p,side,(lo+hi)/2,span);
+      const { z, span, length: seatLen } = metroSeatSections[i];
+      windowOpening(m,p,side,z,span);
       if(i>0&&i<4){
         const ad=new T.PlaneGeometry(1.12,.24).rotateY(-side*Math.PI/2);
-        m.add(ads[(i+(side>0?1:0))%ads.length],ad,[side*(radius-.065),2.22,(lo+hi)/2]);
+        m.add(ads[(i+(side>0?1:0))%ads.length],ad,[side*(radius-.065),2.22,z]);
       }
       // Through the panes both the seat squabs and the opposite seats remain visible.
-      const z=(lo+hi)/2,seatLen=span-.42;
       if(seatLen>.5){
-        m.box(p.seat,side*(radius-.34),.50,z,.53,.15,seatLen);
+        m.box(p.seat,side*(radius-.34),metroSeatTop-.075,z,.53,.15,seatLen);
         m.box(p.seat,side*(radius-.12),.79,z,.14,.54,seatLen);
         for(const edge of [-1,1])m.box(p.metal,side*(radius-.32),.27,z+edge*(seatLen*.38),.09,.42,.09);
       }

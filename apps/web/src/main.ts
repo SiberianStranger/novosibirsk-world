@@ -9,7 +9,7 @@ import { canTakeTrafficCar, driverSide } from '../../../packages/simulation/car-
 import { fromTrafficLocal } from '../../../packages/simulation/traffic-car-body';
 import type { PublicTransitNetwork } from '../../../packages/simulation/network-bus-routes';
 import { createCitySession, type DrivingRoad } from '../../../packages/simulation/city-session';
-import { busSeats, createSeating, nearbySeat, stationSeats } from '../../../packages/simulation/seating';
+import { busSeats, createSeating, metroSeats, nearbySeat, stationSeats } from '../../../packages/simulation/seating';
 import { stationOpen, type PassengerNetwork } from '../../../packages/simulation/passenger';
 import {
   createSnapshot,
@@ -398,7 +398,7 @@ function refreshMap(paint = true) {
 const streetLabel = new StreetLabel();
 function seatContext({ passenger, pocket }: CityActivity) {
   const { state } = passenger;
-  return [passenger.scene, state.station, state.routeId, passenger.ambientBusSlot, !!pocket].join('/');
+  return [passenger.scene, passenger.scene === 'station' ? state.station : null, state.routeId, passenger.ambientBusSlot, !!pocket].join('/');
 }
 
 function eligibleForSeat(activity: CityActivity) {
@@ -420,6 +420,7 @@ function seatCandidate(activity: CityActivity) {
   if (passenger.scene === 'station' && passenger.state.zone === 'platform')
     return nearbySeat(stationSeats[passenger.state.station], passenger.state, (x, z) =>
       !stationOpen(x, z, city.network.metro.stops[passenger.state.station].portals, passenger.state.station));
+  if (passenger.scene === 'metro') return nearbySeat(metroSeats, passenger.state, x => Math.abs(x) > .92);
   if (passenger.scene === 'bus') return nearbySeat(busSeats, passenger.state, x => Math.abs(x) > .61);
 }
 

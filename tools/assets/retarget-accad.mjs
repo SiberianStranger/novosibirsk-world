@@ -597,8 +597,8 @@ function makeSeatClips(source) {
   const settled = sample(6.61);
   const range = (value, a, b) => limit((value - a) / (b - a));
   const results = {};
-  const hipAboveSeat = { street: .190, station: .205, bus: .199 };
-  for (const [kind, height] of Object.entries({street: .4775, station: .59, bus: .4925})) {
+  const hipAboveSeat = { street: .190, station: .205, bus: .199, metro: .203 };
+  for (const [kind, height] of Object.entries({street: .4775, station: .59, bus: .4925, metro: .575})) {
     for (const [name, duration, from, to] of [
       ['sitDown', 1.55, 1.21, 3.04], ['seatedIdle', 3.2, 3.04, 6.45], ['standUp', 1.23, 6.61, 7.82],
     ]) {
@@ -686,7 +686,7 @@ const published = assetDirectory + '/locomotion.json';
 if (existsSync(published)) {
   const previous = JSON.parse(readFileSync(published, 'utf8'));
   for (const [name, clip] of Object.entries(previous.clips)) {
-    if (/^(street|station|bus)_(sitDown|seatedIdle|standUp)$/.test(name)) clips[name] = clip;
+    if (/^(street|station|bus|metro)_(sitDown|seatedIdle|standUp)$/.test(name)) clips[name] = clip;
   }
 }
 const data = { format: 'siberian-kino.accad-locomotion.1', clips };
