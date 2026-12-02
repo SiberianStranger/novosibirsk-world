@@ -448,10 +448,15 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
       }
     }
   }
-  junctions.forEach(({ lanes }, junction) => {
+  junctions.forEach(({ point, lanes }, junction) => {
+    // Turning scheduled buses sweep across the waiting lines at the chapel.
+    // Give their full body room between the two staggered carriageways.
+    const chapel = metres(point, [94, 212]) < 40;
+    const entrance = chapel ? 12 : 6.5;
+    const exit = chapel ? 9 : 6.5;
     for (const [lane, { first, last }] of lanes) {
       lane.path.crossings.push({
-        distance: (first + last) / 2, phase: lane.phase, junction, stop: first - 6.5, clear: last + 6.5,
+        distance: (first + last) / 2, phase: lane.phase, junction, stop: first - entrance, clear: last + exit,
       });
     }
   });

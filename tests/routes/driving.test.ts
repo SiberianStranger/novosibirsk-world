@@ -654,6 +654,12 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
   assert.equal(signals.length, 8);
   for (const path of paths) {
     assert.equal(path.crossings.length, 2);
+    const chapel = path.crossings.filter(crossing => {
+      const pose = path.at(crossing.distance);
+      return Math.hypot(pose.x - 94, pose.z - 212) < 40;
+    });
+    assert.ok(chapel.every(crossing => crossing.distance - crossing.stop! >= 12),
+      'the chapel waiting line clears the scheduled bus turn');
     for (const distance of [0, path.length]) {
       const { x, z } = path.at(distance);
       assert.ok(!streetMap.covered(x, z), `traffic portal lies outside the playable mask at ${x}, ${z}`);
