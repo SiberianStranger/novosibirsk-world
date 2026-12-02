@@ -222,7 +222,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     const mouth = streetMetroMouths.find(mouth => mouth.id === portal.id);
     if (!gate || !mouth) return;
     const paths = mouth.line.slice(0,-1).map(([x,z]) => point(x,z));
-    const street = [...paths,point(gate.x,gate.z,gate.height)];
+    const street = [...paths,point(gate.x,gate.z)];
     if (station === 0) street.unshift(...plazaEntranceWalk.slice(0,2).map(([x,z])=>point(x,z)));
     if (station === 1 && portal.streetSpawn) street.unshift(point(...portal.streetSpawn));
     const corridor = portal.corridor.map(([x,z])=>point(x,z));

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { localPeoplePath } from '../../packages/simulation/people-path';
+import { StreetMap } from '../../packages/world/area';
 import { createCityPeople } from '../../packages/simulation/people-city';
 import { createPeopleResources } from '../../packages/simulation/people';
 import type { PassengerNetwork, PassengerPresentation } from '../../packages/simulation/passenger';
@@ -65,8 +66,14 @@ test('two distinct street travellers wait on the bench, board one bus in order, 
   assert.equal(people.doorOccupancy().size,0);
 });
 
-test('a metro traveller walks through surveyed vestibules, reserves a moving coach seat and exits onto the destination street',()=>{
-  const people=createCityPeople(network,level);
+test('a metro traveller walks through surveyed paving and vestibules, reserves a moving coach seat and exits onto the destination street',()=>{
+  const lenin=new StreetMap(JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8')));
+  const krasny=new StreetMap(JSON.parse(readFileSync('apps/web/public/world/p3/metro-krasnyi-6.json','utf8')));
+  const surface=(z:number)=>z<-900 ? krasny : lenin;
+  const people=createCityPeople(network,{
+    open:(x,z)=>surface(z).walkingOpen(x,z,surface(z).elevation(x,z),.16),
+    elevation:(x,z)=>surface(z).elevation(x,z),
+  });
   const clock={value:1};
   people.seed([],{x:52,z:-146},{ ...street,state:{...street.state,clock:1} });
   let seated=false;
