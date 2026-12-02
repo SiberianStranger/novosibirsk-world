@@ -1,0 +1,146 @@
+import { kalininaIsland as island } from '../world/kalinina-island';
+import * as T from 'three';
+import { DetailBatch } from './district-batch';
+import type { Building, Point, Square } from '../world/area';
+
+const cafe='way/51814030';
+const book = 'way/53163510', mall = 'way/52892787', west = 'way/50802370', south = 'way/51816420';
+export const kalininaCoverage = [
+  [cafe,'Vilka Lozhka, Krasny Prospekt 157/1'], [book,'Book building, Dusi Kovalchuk 179/2'], [mall,'Kalina Centre, Dusi Kovalchuk 179/4'],
+  [west,'Krasny Prospekt 159'], [south,'Krasny Prospekt 157'],
+].map(([id,label])=>({id,label,kind:'modeled',source:'https://www.openstreetmap.org/'+id,
+  evidence:'Mapped footprint; street elevations from the 2025 municipal-square panorama study; individual opening dimensions estimated.'}));
+
+const material = (color:number) => new T.MeshStandardMaterial({color,roughness:.82});
+function facade(a:Point,b:Point,outer:Point) {
+  const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2,width=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  let nx=(b[1]-a[1])/width,nz=(a[0]-b[0])/width;
+  if ((outer[0]-x)*nx+(outer[1]-z)*nz<0) {nx=-nx;nz=-nz;}
+  return {width,yaw:Math.atan2(nx,nz),at:(u:number,y:number,d:number):[number,number,number]=>[x+nz*u+nx*d,y,z-nx*u+nz*d]};
+}
+type Face=ReturnType<typeof facade>;
+function box(batch:DetailBatch,f:Face,m:T.Material,u:number,y:number,d:number,w:number,h:number,t:number){
+  batch.box(m,f.at(u,y,d),[w,h,t],f.yaw);
+}
+function skin(batch:DetailBatch,f:Face,m:T.Material,u:number,y:number,d:number,w:number,h:number,uv?:number[]){
+  const geo=new T.PlaneGeometry(w,h);
+  if(uv)geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  batch.add(m,geo,f.at(u,y,d),f.yaw);
+}
+function footprint(b:Building,mat:T.Material,top:T.Material,batch:DetailBatch) {
+  const polygon=(r:Point[])=>r.map(([x,z])=>new T.Vector2(x,-z));
+  const sh=new T.Shape(polygon(b.rings[0]));
+  sh.holes=b.rings.slice(1).map(r=>new T.Path(polygon(r)));
+  batch.add(mat,new T.ExtrudeGeometry(sh,{depth:b.height,bevelEnabled:false}).rotateX(-Math.PI/2),[0,b.baseHeight,0]);
+  batch.add(top,new T.ShapeGeometry(sh).rotateX(-Math.PI/2),[0,b.baseHeight+b.height+.018,0]);
+}
+function photograph(loader:T.TextureLoader,file:string) {
+  const map=loader.load((import.meta.env?.BASE_URL??'./')+'scenery/'+file);
+  map.colorSpace=T.SRGBColorSpace; map.anisotropy=8;
+  return new T.MeshStandardMaterial({name:file,map,roughness:.64});
+}
+const square:Point=[-565,-3367];
+export function makeKalininaLandmarks(world:Square,loader:T.TextureLoader) {
+  const concrete=material(0xcac6b9),crown=material(0xe0dbcf),steel=material(0x4a5353),glass=material(0x526c73);
+  const stone=material(0xb7ae99),ochre=material(0xa86f4f),shop=material(0x657d80),sill=material(0xd7cbb5);
+  return kalininaCoverage.flatMap(({id})=>{
+    const b=world.buildings.find(building=>building.id===id);
+    if(!b)return [];
+    const mass=new DetailBatch(),detail=new DetailBatch();
+    footprint(b,id===book?concrete:id===mall?ochre:stone,steel,mass);
+    const edge=(a:Point,e:Point)=>facade(a,e,square);
+    if(id===book){
+      const westWing=edge([-548.66,-3475.06],[-522.69,-3477.55]);
+      const eastWing=edge([-517.52,-3476.71],[-504.30,-3456.46]);
+      const end=edge([-504.30,-3456.46],[-484.46,-3471.50]);
+      const wings=[
+        {f:westWing,photo:photograph(loader,'kalinina-book-west.jpg'),uv:[.012,.92,.98,.48,.012,.49,.98,.055]},
+        {f:eastWing,photo:photograph(loader,'kalinina-book-east.jpg'),uv:[.012,.50,.98,.84,.012,.09,.98,.43]},
+      ];
+      for(const {f,photo,uv} of wings){
+        for(let floor=0;floor<10;floor++){
+          const y=4.9+floor*3.01;
+          skin(mass,f,photo,0,y,.095,f.width-.35,1.74,uv);
+          box(detail,f,crown,0,y-1.01,.13,f.width,.12,.27);
+        }
+        box(mass,f,crown,0,34.86,.13,f.width,.5,.32);
+        const count=Math.floor(f.width/2);
+        for(let i=0;i<count;i++)skin(detail,f,glass,(i+.5-count/2)*2,1.5,.09,1.82,2.65);
+      }
+      const seam=edge([-522.69,-3477.55],[-517.52,-3476.71]);
+      skin(mass,seam,steel,0,17.1,.09,seam.width-.14,33.7);
+      for(let i=1;i<10;i++)box(detail,seam,concrete,0,2.5+i*3.01,.15,seam.width,.17,.23);
+      skin(mass,end,steel,0,17.9,.09,1.64,32.1);
+      for(let j=0;j<30;j++)box(detail,end,concrete,0,2.2+j*1.04,.13,1.65,.055,.09);
+      for(let i=-2;i<=2;i++)box(detail,end,crown,i*3.45,17.9,.08,.08,32.3,.11);
+    }else if(id===cafe){
+      const f=edge([-683.39,-3350.62],[-681.18,-3323.17]);
+      const slats=photograph(loader,'kalinina-cafe-slats.jpg');
+      const sign=photograph(loader,'kalinina-cafe-sign.jpg');
+      const finish=f.at(0,0,0);
+      const shopU=(-683.78-finish[0])*Math.cos(f.yaw)-(-3328.77-finish[2])*Math.sin(f.yaw);
+      for(let i=0;i<10;i++){
+        skin(mass,f,slats,shopU+(i-4.5)*1.1,1.46,.095,1.1,2.82);
+      }
+      box(mass,f,stone,shopU,3.43,.37,11.62,1.08,.85);
+      skin(mass,f,sign,shopU,3.43,.815,11.46,1.03,[.008,.92,.99,.36,.008,.36,.99,.056]);
+      box(detail,f,steel,shopU-3.25,1.22,.14,1.55,2.43,.23);
+      skin(detail,f,glass,shopU-3.25,1.28,.27,1.26,2.12);
+      for (let i=0;i<2;i++) box(detail,f,concrete,shopU-3.25,.08+i*.13,.80-i*.23,2.01,.14,.51);
+    }else if(id===mall){
+      const f=edge([-481.93,-3469.02],[-431.44,-3507.03]);
+      box(mass,f,shop,0,5.2,.12,f.width,6.85,.25);
+      const bays=Math.round(f.width/2.35);
+      for(let i=0;i<=bays;i++)box(detail,f,steel,(i/bays-.5)*f.width,5.1,.27,.10,6.85,.11);
+      for(const y of [3.35,5.02,6.88,8.56])box(detail,f,steel,0,y,.26,f.width,.09,.11);
+      box(mass,f,crown,0,3.03,.73,f.width+.26,.25,1.58);
+      for(const u of [-.37,-.20,.14,.37]){
+        box(detail,f,steel,u*f.width,1.46,.18,2.82,2.77,.25);
+        for(const side of [-1,1])skin(detail,f,glass,u*f.width+side*.66,1.51,.34,1.14,2.32);
+      }
+      for(const u of [-.36,-.17,.20])box(detail,f,crown,u*f.width,12.2,.16,3.65,1.55,.30);
+    }else{
+      const panels:[Point,Point][]=id===west
+        ? [[[-618.89,-3510.84],[-610.87,-3460.84]],[[-610.87,-3460.84],[-656.35,-3418.24]],[[-656.35,-3418.24],[-707.57,-3433.21]]]
+        : [[[-579.74,-3195.60],[-588.63,-3247.16]],[[-588.63,-3247.16],[-633.56,-3267.81]],[[-633.56,-3267.81],[-674.81,-3238.10]]];
+      for(const [a,e] of panels){
+        const f=edge(a,e),bays=Math.round(f.width/3.42),pitch=f.width/bays;
+        for(let j=0;j<6;j++)for(let i=0;i<bays;i++){
+          const u=(i+.5)*pitch-f.width/2,y=4.85+j*2.73;
+          skin(detail,f,glass,u,y,.095,1.43,1.57);
+          box(detail,f,sill,u,y-.83,.17,1.63,.12,.28);
+          if(j>0 && j<5 && i%6===2){
+            box(detail,f,sill,u,y-.54,.44,pitch*.78,.83,.78);
+          }
+        }
+        for(let i=0;i<bays;i++)skin(detail,f,shop,(i+.5)*pitch-f.width/2,1.72,.12,pitch*.76,2.47);
+        for(const y of [3.32,20.48,22.02])box(mass,f,sill,0,y,.20,f.width,.24,.48);
+      }
+    }
+    return [{id,mass:mass.finish(id+':mass'),detail:detail.finish(id+':detail')}];
+  });
+}
+
+export function makeKalininaIsland(world:Square) {
+  if(!world.surfaces.some(s=>s.id==='way/220039302'))return;
+  const batch=new DetailBatch(), granite=material(0x6e6060), paving=material(0xbab6a9), lawn=material(0x819457);
+  const stainless=material(0x8c9597),opal=material(0xdadbd0);
+  const radial=(m:T.Material,top:number,bottom:number,low:number,high:number,n=64)=>{
+    batch.add(m,new T.CylinderGeometry(top,bottom,high-low,n),[island.x,(low+high)/2,island.z]);
+  };
+  radial(paving,25.5,25.8,.04,.18);
+  radial(lawn,island.platform,island.outer,.18,4);
+  radial(paving,12.1,12.5,3.99,4.12);
+  radial(granite,island.baseRadius,island.baseRadius,4.11,8.50,12);
+  radial(stainless,island.baseRadius+.08,island.baseRadius+.08,8.36,8.55,12);
+  // Four triangular blade faces rise from the civic pedestal to the offset chisel tip.
+  const corners=[[-1.55,-1.55],[1.55,-1.55],[1.55,1.55],[-1.55,1.55]];
+  for(let i=0;i<4;i++){
+    const a=corners[i],b=corners[(i+1)%4];
+    const geom=new T.BufferGeometry();
+    geom.setAttribute('position',new T.Float32BufferAttribute([a[0],8.50,a[1],-.45,34.5,-.55,b[0],8.50,b[1]],3));
+    geom.setAttribute('uv',new T.Float32BufferAttribute([0,0,.5,1,1,0],2));geom.computeVertexNormals();
+    batch.add(i%2?opal:stainless,geom,[island.x,0,island.z]);
+  }
+  return batch.finish('Kalinina Square labour valour stela');
+}

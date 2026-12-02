@@ -87,7 +87,7 @@ const materials = (spec: CenterFrontage, photo: T.Material, glazing: ReturnType<
   base: paint(0x817e77), roof: paint(0x747b77), photo, glazing, universitySign, hallDetails,
 });
 type Palette = ReturnType<typeof materials>;
-type Work = { mass: DetailBatch; detail: DetailBatch; m: Palette; h: number };
+type Work = { mass: DetailBatch; detail: DetailBatch; m: Palette; h: number; cooperativePhotos?: {light:T.Material; door:T.Material} };
 
 function window(w: Work, f: Face, u: number, y: number, width: number, height: number, p = .075, bars = 1) {
   panel(w.mass, f, w.m.glazing.regular[bars], u, y, p, width, height);
@@ -159,7 +159,7 @@ function cooperative(w: Work, [avenue, square, north, ...court]: Face[]) {
   for (const [f, bays] of [[avenue, 16], [square, 9], [north, 9]] as const) {
     if (!f) continue;
     const main = f === avenue, pitch = f.span / bays;
-    const oriels = main ? [2, bays - 3] : [Math.floor(bays / 2)];
+    const oriels = main ? [2, bays - 3] : f === square ? [1,bays-2] : [Math.floor(bays / 2)];
     if (main) {
       const width = pitch * (bays - 4);
       solid(mass, f, m.wall, 0, (h + .92) / 2, .12, width, h + .92, .25);
@@ -177,13 +177,19 @@ function cooperative(w: Work, [avenue, square, north, ...court]: Face[]) {
         mass.add(m.trim, geom, f.at(u, bottom, offset), f.yaw);
         const doorPlane = offset + (main ? .08 : depth + .03);
         solid(detail, f, m.base, u, .12, doorPlane + .19, width * .83, .24, .55);
-        panel(mass, f, m.steel, u, 1.74, doorPlane, width * .62, 3.05);
+        if(f === square && i === 1 && w.cooperativePhotos) {
+          panel(mass,f,w.cooperativePhotos.door,u,1.93,doorPlane,width*.68,3.48);
+        } else {
+          panel(mass, f, m.steel, u, 1.74, doorPlane, width * .62, 3.05);
         for (const side of [-1, 1]) {
           panel(detail, f, m.glass, u + side * width * .146, 1.91, doorPlane + .025, width * .25, 1.95);
+          }
         }
       } else window(w, f, u, h * .165, pitch * .72, h * .276, offset + .075);
       for (const yy of [.473, .748]) {
-        window(w, f, u, h * yy, pitch * (oriel ? .57 : .61), h * .238, offset + (oriel ? .89 : .09));
+        const width=pitch*(oriel?.57:.61), depth=offset+(oriel?.89:.09);
+        if (f===square && w.cooperativePhotos) panel(mass,f,w.cooperativePhotos.light,u,h*yy,depth,width,h*.238);
+        else window(w,f,u,h*yy,width,h*.238,depth);
       }
     }
     if (main) {
@@ -547,7 +553,13 @@ export function makeSquarePerimeter(world: Square, loader: T.TextureLoader) {
     const streetFaces = faces(building, spec);
     const minimumFaces = key === 'cooperative' ? 2 : ['northResidence','southResidence','bulgarianWing'].includes(key) ? 1 : spec.mainEdges.length;
     if (streetFaces.length >= minimumFaces) {
-      renderers[key]({ mass, detail, m, h: spec.height }, streetFaces);
+      const photoMaterial=(file:string)=>{
+        const texture=loader.load((import.meta.env?.BASE_URL??'./')+'scenery/'+file);
+        texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=8;
+        return new T.MeshStandardMaterial({name:file,map:texture,roughness:.78});
+      };
+      const cooperativePhotos=key==='cooperative' ? {light:photoMaterial('coop-tall-light.jpg'),door:photoMaterial('coop-pharmacy-door.jpg')} : undefined;
+      renderers[key]({ mass, detail, m, h: spec.height, cooperativePhotos }, streetFaces);
       const f=streetFaces[0];
       if(key==='bulgarianWing' || key==='bulgarianCourt') {
         addHipRoof(mass,paint(0x506359),building,f,roofBounds(building,f),spec.height+.10,2.1);
