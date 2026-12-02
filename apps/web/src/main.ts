@@ -1287,8 +1287,6 @@ async function boot() {
             driver: city.activity(actor).departingDriver,
             starter: city.starterDriving(),
             action: city.carAction(actor, view),
-            seating: seating.pose(),
-            streetSeats: view?.streetSeats,
             transitAction: city.activity(actor).passenger.action,
           } : undefined;
           const naturalTraffic = labMode === 'takeover-natural' && view ? view.trafficCars().flatMap((car, index) => {
@@ -1300,6 +1298,9 @@ async function boot() {
             return [{ index, ...door, yaw: car.yaw, speed: car.speed, eligible }];
           }) : undefined;
           return {
+            seating: seating.pose(),
+            streetSeats: view?.streetSeats,
+            transitAction: city.activity(actor).passenger.action,
             takeover,
             naturalTraffic,
             naturalDriver: labMode === 'takeover-natural' ? city.activity(actor).departingDriver : undefined,
