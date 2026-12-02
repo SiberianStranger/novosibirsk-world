@@ -151,6 +151,9 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       agent.wait = undefined;
       agent.admitted = undefined;
       const { path, stations, dispatch } = agent.route;
+      const protectedStop = passenger?.slot === index
+        ? agent.route.throughService ? stations.length - 1 : passenger.origin + 1
+        : undefined;
       if (!agent.live && clock < agent.returnAt) continue;
       if (!agent.live && dispatch) {
         if (!observer || extraActive >= extraFleetLimit) continue;
@@ -166,15 +169,17 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         agent.entryDistance = distance;
         if (atOrigin) {
           agent.berth = agent.route.berths?.[0] ?? agent.route.resolveBerth?.(0);
-          agent.berthIndex = agent.berth ? 0 : -1;
-          if (agent.berth) agent.distance = agent.berth.station;
+          if (!agent.berth) continue;
+          agent.berthIndex = 0;
+          agent.distance = agent.berth.station;
         }
       }
       if (!agent.live && agent.cold && clock > 1.5) {
         agent.distance = 0;
         agent.cold = false;
       }
-      if (agent.live && agent.berth && agent.berth.endpoint !== 'terminal' && agent.distance >= agent.berth.departure) {
+      const atTerminalBerth = agent.berth?.endpoint === 'terminal';
+      if (agent.live && agent.berth && agent.distance >= agent.berth.departure && !atTerminalBerth) {
         agent.berth = undefined;
         agent.sweep = undefined;
         agent.leaving = false;
@@ -224,19 +229,20 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         agent.wait = { reason: 'dwell' };
         const busyDoor = doorOccupied?.has(index) && agent.occupiedSeconds < 14;
         if (busyDoor) agent.occupiedSeconds += dt;
-        const holdStop = agent.route.throughService ? stations.length - 1 : (passenger?.origin ?? -2) + 1;
-        if (!busyDoor && (passenger?.slot !== index || servedStop(agent) !== holdStop))
+        if (!busyDoor && servedStop(agent) !== protectedStop)
           agent.dwell = Math.max(0, agent.dwell - dt);
         if (physics?.guide(id, registration, { ...nominal, speed: 0 }, 'bus')) agent.pending = undefined;
         else advance(agent.distance);
         continue;
       }
+      if (dispatch && atTerminalBerth && agent.stop === -1) agent.terminal = true;
       if (dispatch && agent.terminal) {
         agent.wait = { reason: 'terminal' };
         if (observer && Math.hypot(agent.pose.x - observer.x, agent.pose.z - observer.z) > terminalRetirementDistance &&
             passenger?.slot !== index) {
           physics?.remove(id);
-          Object.assign(agent, { live: false, terminal: false, speed: 0, returnAt: clock + 28 });
+          Object.assign(agent, { live: false, terminal: false, speed: 0, returnAt: clock + 28,
+            berth: undefined, berthIndex: -1, pendingBerth: undefined, sweep: undefined, leaving: false });
           extraActive--;
         } else if (!physics?.guide(id, registration, { ...nominal, speed: 0 }, 'bus')) {
           advance(agent.distance);
@@ -267,7 +273,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
           agent.berthWait = 0;
         } else {
           agent.berthWait += dt;
-          const needed = passenger?.slot === index && passenger.origin + 1 === agent.stop;
+          const needed = protectedStop === agent.stop;
           if (!needed && (agent.berthWait >= 6 || !canAlign || blocker === 'terrain')) {
             nextStop(agent);
             agent.berthWait = 0;
@@ -280,7 +286,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       if (agent.berth && agent.stop === agent.berthIndex && agent.distance >= agent.berth.station - 1.75 &&
           Math.abs(agent.speed) < .35 && !curbsideDoor(agent.pose, agent.berth)) {
         agent.berthWait += dt;
-        const needed = passenger?.slot === index && passenger.origin + 1 === agent.stop;
+        const needed = protectedStop === agent.stop;
         if (agent.berthWait >= 8 && !needed) {
           // Continue from the actual pose with a checked departure sweep.
           nextStop(agent);

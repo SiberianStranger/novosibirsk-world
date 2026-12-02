@@ -43,6 +43,7 @@ interface CityOptions {
   pocket: StreetMap;
   network: PassengerNetwork;
   publicTransit?: PublicTransitNetwork;
+  northCorridor?: NorthCorridor;
   signal?: AbortSignal;
   onAssembly?: (loaded: number, total: number) => void;
   onAssets?: (kind: 'textures' | 'models', loaded: number, total: number) => void;
@@ -654,10 +655,11 @@ export async function createSquare(
     if(!inNorthCorridor(x,z) || performance.now()<northRetry) return;
     if(northRequest)return northRequest;
     const url=(import.meta.env?.BASE_URL??'./')+'world/transit/north-corridor.json';
-    northRequest=fetch(url).then(response=>{
+    const dataRequest = options.northCorridor ? Promise.resolve(options.northCorridor) : fetch(url).then(response=>{
       if(!response.ok)throw new Error('North corridor HTTP '+response.status);
       return response.json() as Promise<NorthCorridor>;
-    }).then(data=>{
+    });
+    northRequest=dataRequest.then(data=>{
       northFurniture=northStreetFurniture(data);
       root.add(northFurniture.group);
     }).catch(error=>{

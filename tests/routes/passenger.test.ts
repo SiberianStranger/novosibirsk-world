@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import test from 'node:test';
 import { Mesh, Raycaster, Vector3 } from 'three';
 import { streetBus } from '../../packages/render/passenger-scene';
@@ -1272,8 +1273,23 @@ test('ride route 34 continuously from its published origin through Kalinina, Uch
     fetch: async input => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
   });
   const sites = mappedSignalSites(makeCityTraffic(world.roads, world.paths, world.playableCells).seeds.map(seed => seed.path), world.paths);
+  const regionRoot = 'apps/web/public/world/region/';
+  const regional = JSON.parse(readFileSync(regionRoot + 'manifest.json', 'utf8')) as RegionalManifest;
+  const roadsByTile = new Map<string, Square['roads']>();
+  const tileRoads = (x: number, z: number) => {
+    const id = `r${Math.floor(x / regional.tileSize)}_${Math.floor(z / regional.tileSize)}`;
+    const tile = regional.tiles.find(tile => tile.id === id);
+    if (!tile) return;
+    const cached = roadsByTile.get(id);
+    if (cached) return cached;
+    const packed = readFileSync(regionRoot + tile.url);
+    const decoded = packed[0] === 31 && packed[1] === 139 ? gunzipSync(packed) : packed;
+    const roads = (JSON.parse(decoded.toString('utf8')) as Pick<Square, 'roads'>).roads;
+    roadsByTile.set(id, roads);
+    return roads;
+  };
   const routes = makeNetworkBusRoutes({ ...publicNetwork, routes: publicNetwork.routes.filter(route => route.ref === '34') },
-    world.roads, [], sites, () => north.roads);
+    world.roads, [], sites, tileRoads, north.roads);
   const through = routes.filter(route => route.routeNumber === '34' && route.throughService);
   assert.equal(through.length, 2);
   assert.deepEqual(through.map(route => route.stations.length).sort(), [34, 35]);
@@ -1326,10 +1342,13 @@ test('ride route 34 continuously from its published origin through Kalinina, Uch
     }
   }
   assert.ok(savedAndRestored, JSON.stringify([...visited]));
+  const arrival = rider.presentation();
+  assert.equal(arrival.state.zone, 'arrived', JSON.stringify({
+    distance: last, length: outward.path.length, checkpoint: arrival.state.ambientBus,
+    traffic: fleet.inspect()[0], stops: [...visited],
+  }));
   assert.deepEqual([...visited].filter(name => /площадь калинина|учительская|^АЗС$|юби(лей|лейн)/i.test(name)),
     ['Площадь Калинина', 'Учительская', 'АЗС', outward.stopNames!.find(name => /юбилей/i.test(name))!], JSON.stringify([...visited]));
-  const arrival = rider.presentation();
-  assert.equal(arrival.state.zone, 'arrived');
   assert.equal(arrival.stop, outward.stopNames!.at(-1));
   assert.ok(arrival.doorsOpen);
   assert.ok(last > 18_000);

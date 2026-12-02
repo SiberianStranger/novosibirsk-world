@@ -23,6 +23,7 @@ import {
 } from '../../../packages/simulation/save';
 import { StreetAudio } from '../../../packages/simulation/street-audio';
 import { createSquare } from '../../../packages/render/square';
+import type { NorthCorridor } from '../../../packages/render/north-street-furniture';
 import { paintMinimap, paintInteriorMap, RegionalAtlas, easeMinimapScale, places, names, type MapMarker } from './atlas';
 import { localizedStreetName } from './map-street-labels';
 import { version as gameVersion } from '../../../package.json';
@@ -1252,19 +1253,20 @@ async function boot() {
     ]));
     const pocketEntry = transit.streetPockets.find((item) => item.id === 'metro-krasnyi-6');
     if (transit.schemaVersion !== 1 || !pocketEntry) throw new Error('Transit manifest schema');
-    const transitFiles = district.runtimeRoads ? 3 : 4;
+    const transitFiles = district.runtimeRoads ? 4 : 5;
     let transitLoaded = 0;
     monitor.update('transit', 'records', transitLoaded, transitFiles);
     const transitFile = <T,>(file: Promise<T>) => file.then((value) => {
       monitor.update('transit', 'records', ++transitLoaded, transitFiles);
       return value;
     });
-    const [network, pocketData, publicTransit, roads] = await monitor.wait(Promise.all([
+    const [network, pocketData, publicTransit, roads, northCorridor] = await monitor.wait(Promise.all([
       transitFile(read<PassengerNetwork & { schemaVersion: number }>(new URL(transit.transit, transitUrl))),
       transitFile(read<Square>(new URL(pocketEntry.url, transitUrl))),
       transitFile(read<PublicTransitNetwork>(worldUrl('transit/network.json')).catch(() => undefined)),
       district.runtimeRoads ? Promise.resolve({ schemaVersion: 1, edges: district.runtimeRoads }) :
         transitFile(read<{ schemaVersion: number; edges: DrivingRoad[] }>(new URL(district.manifest.driving, districtUrl))),
+      transitFile(read<NorthCorridor>(worldUrl('transit/north-corridor.json'))),
     ]));
     atlasTransit = publicTransit;
     if (network.schemaVersion !== 1 || pocketData.schemaVersion !== 1 || roads.schemaVersion !== 1)
@@ -1291,14 +1293,15 @@ async function boot() {
       return CityRigidPhysics;
     })()) : undefined;
     city = createCitySession(district, pocket, network, starter, roads.edges, native ? ground =>
-      new native(district.streetMap, (x, z) => district.streetMap.legacyCovered(x, z), region, ground.surfaceAt) : undefined, publicTransit);
+      new native(district.streetMap, (x, z) => district.streetMap.legacyCovered(x, z), region, ground.surfaceAt) : undefined,
+      publicTransit, northCorridor.roads);
     districtDestinations = district.manifest.destinations ?? [];
     actor = spawnWalker(district.streetMap);
     const slotTask = survey ? Promise.resolve(null) :
       loadSlot(WORLD_RELEASE, async (save) => Boolean(await prepareSave(save))).catch(() => null);
     monitor.update('assemble');
     await allowLoadingPaint();
-    const scene = await monitor.wait(createSquare(canvas, district.streetMap, survey, { district, pocket, network, publicTransit, region, physics: city.physics,
+    const scene = await monitor.wait(createSquare(canvas, district.streetMap, survey, { district, pocket, network, publicTransit, northCorridor, region, physics: city.physics,
       takeoverFixture: labMode === 'takeover',
       signal: monitor.signal,
       onAssembly: (loaded, total) => monitor.update('assemble', 'geometry', loaded, total),
