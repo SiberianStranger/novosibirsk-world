@@ -1690,15 +1690,17 @@ async function checkPeople({ probe, begin, pause, save, writeSave, importFile, c
     z:lowerEnd.z-1.20*Math.cos(heading),
   };
   await importFile(await writeSave('observer-at-surveyed-metro-gate',{
-    ...standing,...stairs,yaw:heading,cameraYaw:heading,cameraPitch:.02,velocityX:0,velocityZ:0,
+    ...standing,...stairs,yaw:heading,cameraYaw:Math.atan2(-Math.sin(heading),-Math.cos(heading)),
+    cameraPitch:.08,velocityX:0,velocityZ:0,
   }));
   const commuter = state=>state.peopleTrace.find(person=>person.id==='commuter/metro/0/0');
   await observe('pedestrian approaches the public metro stairs',state=>{
     const p=commuter(state);
-    return p?.space==='street' && p.speed>.7 && Math.hypot(p.x-stairs.x,p.z-stairs.z)<12;
+    return p?.space==='street' && p.speed>.7 && Math.hypot(p.x-stairs.x,p.z-stairs.z)<6 &&
+      state.people.visibleIds.includes(p.id);
   },420000);
   await capture('people-metro-street');
-
+  await turnBusCamera(probe,key,()=>heading,'face down the surveyed entrance to follow the pedestrian');
   const walk=(code,keyCode,keyNum,label,ready)=>holdKey(code,keyCode,keyNum,()=>observe(label,ready,200000));
   await walk('KeyW','w',87,'observer walks through the same public gate',state=>state.passenger.zone!=='street');
   await holdKey('ShiftLeft','Shift',16,()=>walk('KeyW','w',87,'observer reaches the platform',state=>state.passenger.zone==='platform'&&state.passenger.z>=25.1));
@@ -1708,7 +1710,8 @@ async function checkPeople({ probe, begin, pause, save, writeSave, importFile, c
   await observe('the same train admits the observer',state=>state.transitAction==='board',240000);
   await walk('KeyA','a',65,'observer walks through the same open coach doorway',state=>state.passenger.zone==='onboard');
   await observe('NPC remains seated in the moving coach',state=>
-    commuter(state)?.seat?.motion==='seatedIdle' && state.passenger.elapsed>=.4,300000);
+    commuter(state)?.seat?.motion==='seatedIdle' && state.passenger.elapsed>=.4 &&
+    state.people.visibleIds.includes(commuter(state).id),300000);
   await capture('people-metro-seated');
   await observe('same pedestrian alights from the train',state=>commuter(state)?.space==='station/1',500000);
   await capture('people-metro-exit');
