@@ -310,13 +310,17 @@ class SurveyWindow:
         workspace, name = self.workspace(), self.active_zone()
         if name in REGION_CHOICES:
             raise ValueError("Перед съёмкой сохраните участок под новым названием. Это можно сделать в настройках.")
-        limit = int(self.budget.get())
-        if not 256 * 1024 <= limit <= ZONE_CAP:
-            raise ValueError("Задайте лимит зоны от 256 КиБ до 1 ГБ.")
+        limit = self.zone_budget()
         directory = zone_directory(workspace, name)
         if not (directory / "zone.geojson").exists():
             save_zone(workspace, name, zone_polygons(workspace, name))
         return directory, limit
+
+    def zone_budget(self):
+        limit = int(self.budget.get())
+        if not 256 * 1024 <= limit <= ZONE_CAP:
+            raise ValueError(f"Задайте общий лимит зоны от 256 КиБ до {ZONE_CAP // 10**9} ГБ.")
+        return limit
 
     def note(self, text):
         self.status.set(text)
@@ -403,6 +407,7 @@ class SurveyWindow:
     def estimate(self):
         try:
             values = self.plan_values()
+            limit = self.zone_budget()
         except (ValueError, OSError) as error:
             self.note(str(error))
             return
@@ -413,10 +418,12 @@ class SurveyWindow:
             complete = {layer: 0 for layer in YANDEX_LAYERS}
             path = zone_directory(values[0], values[1])
             if (path / "survey.sqlite3").is_file():
-                with closing(SurveyArchive(path)) as archive:
+                with closing(SurveyArchive(path, limit)) as archive:
                     complete = archive.yandex_coverage(plan)
+            budget_gb = f"{limit / 10**9:.3f}".rstrip("0").rstrip(".")
+            budget_label = f"{budget_gb} ГБ" if limit >= 10**8 else f"{limit / 1024**2:g} МиБ"
             text = (f"Спутник: {complete['satellite']:,}/{count:,}. Карта: {complete['map']:,}/{count:,}. "
-                    f"Оба слоя: {2 * count:,} кадров, {count / 1024:,.2f}–{count / 256:,.2f} ГиБ. Общий лимит: 1 ГБ.")
+                    f"Оба слоя: {2 * count:,} кадров, {count / 1024:,.2f}–{count / 256:,.2f} ГиБ. Общий лимит: {budget_label}.")
             report(text, 100)
             return text
 

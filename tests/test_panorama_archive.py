@@ -95,6 +95,27 @@ class PanoramaTests(unittest.TestCase):
         self.assertTrue(any("уже в архиве" in message for message in messages))
         return rows
 
+    def test_encoded_yandex_url_archives_metadata_and_deduplicates(self):
+        source = ("yandex.ru/maps/geo/novosibirsk/53118058/?l=stv%2Csta&ll=82.921%2C55.031"
+                  "&panorama%5Bpoint%5D=82.920766%2C55.030078"
+                  "&panorama%5Bdirection%5D=174.89%2C-12.55&panorama%5Bspan%5D=114.69%2C60"
+                  "&panorama%5Bid%5D=1568306895_680774900_23_1660453433")
+        output = archive.ROOT / "local"
+        output.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=output) as scratch, patch.object(archive, "Viewer") as viewer:
+            destination = Path(scratch)
+            params = (archive.MODES["browser"], source, destination, archive.Area(55.0301, 82.9208, 1500),
+                      8, 5, threading.Event(), lambda _: None)
+            for _ in range(2):
+                self.assertEqual(archive.archive_job(*params), "Только метаданные")
+            viewer.assert_not_called()
+            record = json.loads((destination / "manifest.jsonl").read_text(encoding="utf-8"))
+            self.assertEqual([record["lon"], record["lat"]], [82.920766, 55.030078])
+            self.assertEqual(record["direction_deg"], [174.89, -12.55])
+            self.assertEqual(record["field_of_view_deg"], [114.69, 60])
+            self.assertEqual(parse_qs(urlsplit(record["source_url"]).query)["l"], ["stv,sta"])
+            self.assertEqual(list((destination / "images").iterdir()), [])
+
     def test_durable_route(self):
         (archive.ROOT / "local").mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=archive.ROOT / "local") as scratch, patch.object(archive, "Viewer", MockViewer):

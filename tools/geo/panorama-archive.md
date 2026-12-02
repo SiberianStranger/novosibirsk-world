@@ -2,7 +2,7 @@
 
 Run `start-panorama-archive.bat` to open the Russian-language Windows app. The app requires Python 3.11 or later with Tkinter. Browser capture also requires Node.js, Google Chrome and Playwright. Install the capture dependency locally with `npm install --prefix local/qa/playwright --ignore-scripts playwright`, or set `PLAYWRIGHT_MODULE` to an existing Playwright module.
 
-1. Choose a source. For browser capture, paste the starting page of a panorama viewer that grants archival rights and exposes the fields below. **Войти в Chrome** opens the separate profile for manual sign-in. Close that window before starting the run.
+1. Choose **Съёмка в Chrome** and paste the address with **Вставить**, Ctrl+V, or the field's context menu. **Открыть в Chrome** opens the supplied page in a separate profile. Close that window before starting a browser image run. The address can point to a rights-cleared viewer that exposes the fields below, or to a specific Yandex panorama for reference.
 2. Set the center, radius, point limit and storage budget. The defaults are Lenin Square, a 1,500 m radius, five points and 512 MiB.
 3. Choose **Начать / продолжить**. Each completed image is indexed before the next one starts. **Остановить** preserves completed frames. Resume with the same starting URL and archive folder.
 
@@ -10,7 +10,7 @@ The archive defaults to `local/screenshots/panorama-archive`. Chrome's profile l
 
 | Source | Result |
 | --- | --- |
-| **Съёмка в Chrome** | Directional JPEGs with source-provided pose, date, attribution and field of view. The program follows visible frame and neighbor links in the same viewer origin and checks distance before saving a neighbor. |
+| **Съёмка в Chrome** | Directional JPEGs from a viewer with source-provided pose, date, attribution and field of view. The program follows visible frame and neighbor links in the same viewer origin and checks distance before saving a neighbor. A Yandex panorama link opens in the reference viewer and archives its URL, explicit camera coordinates and angles where provided. |
 | **Wikimedia Commons** | Licensed original files from a geographic search with a maximum radius of 10 km. Spherical category labels and wide-format candidates are recorded separately. |
 | **Яндекс · HTML и ссылки** | Pose and source link from a saved page. The browser button opens the normal Yandex Maps viewer for reference. Saving this metadata produces no image files. |
 | **Импорт по списку** | Existing JPEG, PNG or WebP files with rights and coordinates supplied in a JSON list. The browser and Commons modes do not require a per-file list. |

@@ -34,7 +34,7 @@ REGIONS = HERE / "satellite-survey-regions.geojson"
 BASEMAP = HERE / "satellite-survey-basemap.geojson"
 DEFAULT_REGION = "state-bank-block"
 DEFAULT_ZONE = "State Bank and Business House"
-ZONE_CAP = 1_000_000_000
+ZONE_CAP = 10_000_000_000
 LOG_BYTES = 64 * 1024
 Y_CAP = 84.0
 ZOOM = 20
@@ -344,7 +344,7 @@ def original_image(body):
 class SurveyArchive:
     def __init__(self, root, maximum_bytes=ZONE_CAP):
         if not 256 * 1024 <= maximum_bytes <= ZONE_CAP:
-            raise ValueError("Use a zone limit between 262,144 and 1,000,000,000 bytes.")
+            raise ValueError(f"Use a zone limit between 262,144 and {ZONE_CAP:,} bytes.")
         self.root, self.limit = root.resolve(), maximum_bytes
         self.images = self.root / "frames"
         if self.images.resolve() != self.root / "frames":
@@ -921,7 +921,8 @@ def main():
                 print(save_zone(workspace, args.define_zone, polygons))
                 return
             plan = Plan(polygons, args.width, args.height, args.overlap)
-            print(f"{plan.count:,} zoom-20 frames. At 0.5–2 MiB each: {plan.count / 2048:,.2f}–{plan.count / 512:,.2f} GiB."
+            print(f"{plan.count:,} zoom-{ZOOM} positions per layer, {2 * plan.count:,} frames for both layers."
+                  f" At 0.5–2 MiB each: {plan.count / 1024:,.2f}–{plan.count / 256:,.2f} GiB."
                   f" Aggregate zone cap: {ZONE_CAP:,} bytes.")
             return
         if name := (args.export_zone or args.retire_zone):

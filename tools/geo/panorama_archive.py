@@ -27,7 +27,7 @@ import threading
 import time
 import webbrowser
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
@@ -94,6 +94,54 @@ def readable_url(value):
     if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
         raise ValueError("Source and license links must be HTTP(S) links.")
     return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+
+
+def browser_address(value):
+    value = value.strip()
+    if value.startswith(("yandex.ru/", "www.yandex.ru/")):
+        value = "https://" + value
+    parts = urlsplit(value)
+    if (parts.scheme not in ("https", "http") or not parts.hostname or parts.username or parts.password
+            or any(character.isspace() for character in value)):
+        raise ValueError("Вставьте полный адрес страницы просмотра из Chrome.")
+    return value
+
+
+def yandex_reference(value):
+    url = urlsplit(value)
+    if url.hostname not in ("yandex.ru", "www.yandex.ru") or not url.path.startswith("/maps/"):
+        return None
+    query = parse_qs(url.query)
+    panorama = {}
+    for key in ("id", "point", "direction", "span"):
+        if values := query.get(f"panorama[{key}]"):
+            panorama[key] = values[0]
+    if not panorama:
+        raise ValueError("Откройте конкретную панораму на Яндекс Картах и скопируйте её адрес.")
+    public_query = [(key, query[key][0]) for key in ("l", "ll", "z") if key in query]
+    public_query.extend((f"panorama[{key}]", value) for key, value in panorama.items())
+    source = urlunsplit(("https", "yandex.ru", url.path, urlencode(public_query), ""))
+    return source, panorama
+
+
+def yandex_link_record(reference):
+    source, panorama = reference
+
+    def angle_pair(key):
+        return pair(panorama.get(key, "").split(","))
+
+    point = angle_pair("point")
+    if point is None or not (-180 <= point[0] <= 180 and -90 <= point[1] <= 90):
+        raise ValueError("В ссылке нет координат точки панорамы. В Яндекс Картах выберите «Поделиться» и скопируйте ссылку на точку.")
+    lon, lat = point
+    pano_id = panorama.get("id")
+    direction, span = angle_pair("direction"), angle_pair("span")
+    identity = json.dumps([pano_id, point, direction, span])
+    return {"id": "link-yandex:" + hashlib.sha256(identity.encode()).hexdigest(),
+            "provider": "Yandex Maps", "provider_pano_id": pano_id, "kind": "panorama-link",
+            "title": "Яндекс Карты · панорама", "lat": lat, "lon": lon,
+            "coordinate_basis": "Yandex URL panorama[point] (longitude, latitude)",
+            "direction_deg": direction, "field_of_view_deg": span, "source_url": source}
 
 
 def image_suffix(header):
@@ -550,6 +598,10 @@ def archive_job(mode, source, output, area, maximum_mib, limit, stop, progress):
         raise ValueError("Choose a supported archive source.")
     if not 1 <= maximum_mib <= 102_400 or not 1 <= limit <= 500:
         raise ValueError("Укажите лимит от 1 до 102 400 МиБ и от 1 до 500 точек.")
+    reference = None
+    if mode == MODES["browser"]:
+        source = browser_address(source)
+        reference = yandex_reference(source)
     output.mkdir(parents=True, exist_ok=True)
     logger = logging.getLogger("panorama-archive")
     handler = RotatingFileHandler(output / "archive.log", maxBytes=MIB, backupCount=2, encoding="utf-8")
@@ -565,7 +617,7 @@ def archive_job(mode, source, output, area, maximum_mib, limit, stop, progress):
     try:
         with closing(Archive(output, maximum_mib * MIB)) as archive:
             report(f"{mode} · радиус {area.radius_m} м · {area.lat:.6f}, {area.lon:.6f}")
-            if mode == MODES["browser"]:
+            if mode == MODES["browser"] and reference is None:
                 try:
                     state = browser_archive(source, archive, area, limit, stop, report)
                 except Paused:
@@ -576,7 +628,9 @@ def archive_job(mode, source, output, area, maximum_mib, limit, stop, progress):
                     archive.export()
                 report(f"{state} · {archive.total_bytes() / MIB:.2f} МиБ изображений в архиве")
                 return state
-            if mode == MODES["capture"]:
+            if reference:
+                jobs = ((yandex_link_record(reference), None),)
+            elif mode == MODES["capture"]:
                 results = inspect_capture(source)
                 report(f"Записей в HTML · {len(results)}. Сохраняются координаты и ссылка.")
                 jobs = ((row, None) for row in results)
@@ -670,14 +724,18 @@ def graphical_app():
     def choose_mode(_event=None):
         nonlocal browser_url
         current = selected.get()
-        if path.get().startswith(("https://", "http://")):
+        if path.get().strip().startswith(("https://", "http://", "yandex.ru/", "www.yandex.ru/")):
             browser_url = path.get()
         source_entry.configure(state="normal" if current != MODES["commons"] else "disabled")
-        source_button.configure(state="normal" if current in (MODES["capture"], MODES["local"]) else "disabled")
+        source_button.configure(
+            text="Вставить" if current == MODES["browser"] else "Выбрать…",
+            command=paste_address if current == MODES["browser"] else browse_file,
+            state="disabled" if current == MODES["commons"] else "normal",
+        )
         login_button.configure(state="normal" if current == MODES["browser"] else "disabled")
         path.set(browser_url if current == MODES["browser"] else str(capture) if current == MODES["capture"] and capture else "")
         status.set({
-            MODES["browser"]: "Укажите адрес источника с разрешением на сохранение кадров.",
+            MODES["browser"]: "Вставьте адрес панорамы Яндекса или страницы для съёмки.",
             MODES["commons"]: "Файлы с открытой лицензией в заданном радиусе.",
             MODES["capture"]: "Из HTML сохраняются координаты и ссылка. Снимки доступны в окне Яндекс Карт.",
             MODES["local"]: "Выберите список файлов с данными об авторах и лицензиях.",
@@ -697,7 +755,51 @@ def graphical_app():
         button.grid(row=row, column=2, padx=(8, 0))
         return entry, button
 
+    def paste_address():
+        try:
+            value = window.clipboard_get()
+        except tk.TclError:
+            status.set("В буфере обмена нет текста.")
+            return
+        path.set(value.strip())
+        source_entry.focus_set()
+        source_entry.icursor("end")
+        try:
+            address = browser_address(path.get())
+            reference = yandex_reference(address)
+        except ValueError as error:
+            status.set(str(error))
+        else:
+            status.set(
+                "Яндекс Карты. «Открыть в Chrome» покажет панораму, «Начать / продолжить» сохранит ссылку."
+                if reference else "Адрес вставлен. Откройте его в Chrome или начните съёмку."
+            )
+
+    def paste_shortcut(event):
+        # Windows virtual key 86 is the physical V key across keyboard layouts.
+        if selected.get() == MODES["browser"] and (
+            event.keysym.lower() in {"v", "cyrillic_em"} or (os.name == "nt" and event.keycode == 86)
+        ):
+            paste_address()
+            return "break"
+
+    def source_menu(event):
+        if selected.get() != MODES["browser"]:
+            return
+        source_entry.focus_set()
+        menu.tk_popup(event.x_root, event.y_root)
+
     source_entry, source_button = file_row(2, "Адрес или файл", path, browse_file)
+    source_entry.bind("<Control-KeyPress>", paste_shortcut)
+    def paste_event(_event):
+        if selected.get() == MODES["browser"]:
+            paste_address()
+            return "break"
+
+    source_entry.bind("<<Paste>>", paste_event)
+    menu = tk.Menu(source_entry, tearoff=False)
+    menu.add_command(label="Вставить", command=paste_address)
+    source_entry.bind("<Button-3>", source_menu)
     file_row(3, "Папка архива", output, browse_output)
     geometry = ttk.Frame(frame)
     geometry.grid(row=4, columnspan=3, sticky="ew", pady=8)
@@ -723,13 +825,11 @@ def graphical_app():
             area = Area(number(lat.get()), number(lon.get()), int(radius.get()))
             maximum_mib, candidates = int(budget.get()), int(limit.get())
             mode = selected.get()
-            if login and login.poll() is None:
-                raise ValueError("Перед запуском закройте отдельное окно Chrome.")
             source = None
             if mode == MODES["browser"]:
-                source = path.get().strip()
-                if urlsplit(source).scheme not in ("https", "http"):
-                    raise ValueError("Введите адрес страницы просмотра.")
+                source = browser_address(path.get())
+                if login and login.poll() is None and yandex_reference(source) is None:
+                    raise ValueError("Перед съёмкой закройте отдельное окно Chrome.")
             elif mode != MODES["commons"]:
                 source = Path(path.get()).expanduser()
                 if not source.is_file():
@@ -739,6 +839,8 @@ def graphical_app():
             directory = Path(output.get()).expanduser().resolve()
         except (ValueError, OSError) as error:
             messagebox.showerror("Архив панорам", str(error), parent=window)
+            if selected.get() == MODES["browser"]:
+                source_entry.focus_set()
             return
         stop.clear()
         start_button.configure(state="disabled")
@@ -807,13 +909,16 @@ def graphical_app():
         try:
             if (worker and worker.is_alive()) or (login and login.poll() is None):
                 raise ValueError("Сначала завершите текущую работу Chrome.")
-            if reference:
+            address = path.get().strip() if selected.get() == MODES["browser"] else ""
+            yandex = yandex_reference(browser_address(address)) if address else None
+            if yandex:
+                url = yandex[0]
+                reference = True
+            elif reference:
                 found = inspect_capture(capture) if capture else []
                 url = found[0]["source_url"] if found else "https://yandex.ru/maps/65/novosibirsk/?l=stv"
             else:
-                url = path.get().strip()
-                if urlsplit(url).scheme not in ("https", "http"):
-                    raise ValueError("Введите адрес страницы просмотра.")
+                url = browser_address(address)
             command = browser_command(url, "reference" if reference else "setup")
             login = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8")
             def login_status():
@@ -832,13 +937,14 @@ def graphical_app():
     controls.grid(row=12, columnspan=3, sticky="w", pady=(10, 0))
     start_button = ttk.Button(controls, text="Начать / продолжить", command=launch)
     pause_button = ttk.Button(controls, text="Остановить", command=request_pause, state="disabled")
-    login_button = ttk.Button(controls, text="Войти в Chrome", command=open_viewer)
+    login_button = ttk.Button(controls, text="Открыть в Chrome", command=open_viewer)
     start_button.pack(side="left", padx=(0, 8))
     pause_button.pack(side="left", padx=(0, 8))
     login_button.pack(side="left", padx=(0, 8))
     ttk.Button(controls, text="Яндекс Карты", command=lambda: open_viewer(True)).pack(side="left", padx=(0, 8))
     ttk.Button(controls, text="Папка архива", command=open_archive).pack(side="left")
     choose_mode()
+    source_entry.focus_set()
     window.protocol("WM_DELETE_WINDOW", close_window)
     window.after(120, read_events)
     window.mainloop()
@@ -866,7 +972,13 @@ def main():
     if args.browser_setup:
         if args.mode != "browser":
             parser.error("--browser-setup requires --mode browser.")
-        return subprocess.call(browser_command(args.url, "setup"))
+        try:
+            address = browser_address(args.url)
+            reference = yandex_reference(address)
+        except ValueError as error:
+            parser.error(str(error))
+        return subprocess.call(browser_command(reference[0] if reference else address,
+                                               "reference" if reference else "setup"))
     if args.mode == "capture" and args.input is None:
         args.input = default_capture()
     if args.mode in ("capture", "local") and not args.input:
