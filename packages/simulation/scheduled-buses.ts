@@ -1,6 +1,6 @@
 import { berthPose, curbsideDoor, type BusBerth } from './bus-berth';
 import { laneSweep, laneSweepBlocker } from './lane-manoeuvre';
-import { busFootprint, busSpaceOpen, createBusContact, nearBusDoor } from './bus-driving';
+import { busFootprint, busPoint, busSpaceOpen, createBusContact, nearBusDoor } from './bus-driving';
 import type { ScheduledBusRoute } from './city-traffic';
 import { crossingOccupant, nativeEntryClearance, occupiedTrafficZones, trafficGates, trafficStopLine, type DrivePoint, type DrivePose, type DrivingObstacle, type DrivingOptions, type TrafficCrossing, type TrafficWait } from './driving';
 import type { CityRigidFrame, CityRigidPhysics } from './city-rigid-physics';
@@ -91,7 +91,15 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       (disc.radius + body.radius) ** 2));
   const servedStop = (agent: Agent) => agent.dwell > 0 ?
     (agent.stop === -1 ? agent.route.stations.length - 1 : agent.stop - 1) : -1;
-  const at = (agent: Agent, distance: number) => agent.berth ? berthPose(agent.route.path, agent.berth, distance) : agent.route.path.at(distance);
+  const at = (agent: Agent, distance: number) => {
+    const berth = agent.berth;
+    if (!berth) return agent.route.path.at(distance);
+    // Native steering looks ahead of its present station. Hold the door's
+    // tangent until departure is approved, including those lookahead poses.
+    if (!agent.leaving && distance > berth.station)
+      return { ...busPoint(berth.pose, 0, distance - berth.station), yaw: berth.pose.yaw };
+    return berthPose(agent.route.path, berth, distance);
+  };
   const originStaged = (agent: Agent) => agent.route.throughService && agent.route.dispatch &&
     agent.entryDistance === agent.route.stations[0];
   function nextStop(agent: Agent) {

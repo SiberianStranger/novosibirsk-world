@@ -154,11 +154,20 @@ export function makeBusBerthPlanner(roads: readonly Way[], paths: readonly Way[]
 export function berthPose(path: TrafficPath, berth: BusBerth, station: number) {
   const pullIn = { start: berth.approach, end: berth.station - (berth.alignment ?? dwellAlignment), from: 0, to: berth.offset };
   const merge = { start: berth.station, end: berth.departure, from: berth.offset, to: 0 };
-  return shiftedLanePose(path.at, station, d => {
+  const routed = shiftedLanePose(path.at, station, d => {
     if (berth.endpoint === 'origin' && d <= berth.station || berth.endpoint === 'terminal' && d >= berth.station)
       return berth.offset;
     return laneOffsetAt(d <= berth.station ? pullIn : merge, d);
   });
+  const setback = Math.max(berth.alignment ?? dwellAlignment, Math.abs(berth.offset) > 2 ? 15 : 0);
+  const remaining = berth.station - station;
+  if (remaining <= 0 || remaining >= setback + 10 || berth.endpoint === 'origin') return routed;
+  const tangent = busPoint(berth.pose, 0, -remaining);
+  const t = Math.min(1, (setback + 10 - remaining) / 10);
+  const blend = t * t * (3 - 2 * t);
+  const angle = Math.atan2(Math.sin(berth.pose.yaw - routed.yaw), Math.cos(berth.pose.yaw - routed.yaw));
+  return { x: routed.x + (tangent.x - routed.x) * blend, z: routed.z + (tangent.z - routed.z) * blend,
+    yaw: routed.yaw + angle * blend };
 }
 
 export function curbsideDoor(pose: DrivePose, berth: BusBerth) {
