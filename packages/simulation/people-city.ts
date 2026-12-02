@@ -4,7 +4,7 @@ import { createPeople, createPeopleResources, personRise, personSit, personTrans
   type Person, type PersonAction, type PersonPoint, type PersonSpace } from './people';
 import { corridorGate, metroPortalStreetGate, stationFloor, stationOpen, type PassengerNetwork, type PassengerPresentation } from './passenger';
 import type { ScheduledBusFrame } from './scheduled-buses';
-import { busFloor, busSeats, metroSeats, streetBenchSeats, type Seat, type SeatedPose } from './seating';
+import { busFloor, busSeats, metroSeats, streetBenchSeats, type Seat } from './seating';
 import { metroCabinPoint, metroDepartureRun, metroLayout, metroTrackSide } from '../world/metro-layout';
 import { plazaEntranceWalk, streetMetroMouths } from '../world/metro-entrances';
 
@@ -61,7 +61,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
   const counts = { boardedBus: 0, leftBus: 0, boardedMetro: 0, leftMetro: 0, enteredMetro: 0, exitedMetro: 0 };
   const portals = network.metro.stops.map((stop, index) =>
     stop.portals?.find(portal => portal.id === (index === 0 ? 'lenin-2' : 'krasny-6')));
-  let playerSeat: { space: PersonSpace; pose: SeatedPose; run?:number } | undefined;
+  let playerSeat: { space: PersonSpace; pose: Seat; run?:number } | undefined;
   let seededStops = 0;
   const legacyVisits = new Map<number,{ stop: number; pose: PersonPoint }>();
   const seeded = new Set<string>();
@@ -413,7 +413,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
       people.step(dt,{ ...inputs,buses,alighting });
     },
     frames:people.frames,
-    setPlayerSeat(passenger: PassengerPresentation, pose?: SeatedPose) {
+    setPlayerSeat(passenger: PassengerPresentation, pose?: Seat) {
       const space = spaceForPlayer(passenger);
       playerSeat = pose && space ? {space,pose,run:playerRun(passenger)} : undefined;
     },
@@ -429,7 +429,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     doorOccupancy: () => busyBusDoors,
     stats: () => ({ ...people.stats(),...counts,...resources.sizes(),doorHolds:busyBusDoors.size }),
     reset() {
-      people.reset(); resources.clear(); seeded.clear(); busyBusDoors.clear(); legacyVisits.clear(); seededStops = 0;
+      people.reset(); resources.clear(); playerSeat=undefined; seeded.clear(); busyBusDoors.clear(); legacyVisits.clear(); seededStops = 0;
       Object.keys(counts).forEach(key => counts[key as keyof typeof counts] = 0);
     },
   };

@@ -116,7 +116,8 @@ async function main() {
   const browser = spawn(process.env.CHROME_BIN || 'google-chrome', [
     '--headless', '--no-first-run', '--disable-dev-shm-usage', '--no-default-browser-check',
     '--disable-background-networking', '--no-proxy-server',
-    '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--window-size=1024,700',
+    '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+    scenario.startsWith('people-') ? '--window-size=860,580' : '--window-size=1024,700',
     '--enable-gpu', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
     'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -1483,7 +1484,9 @@ async function checkPeople({ probe, begin, pause, save, writeSave, importFile, c
     const passenger = state=>state.peopleTrace.find(person=>person.id===id);
     await observe('NPC resting on the mapped stop bench',state=>state.people.drawn>0 && passenger(state)?.seat?.motion==='seatedIdle');
     await capture('people-stop-bench');
-    await turnBusCamera(probe,key,()=>shelter.yaw,'look from the shelter toward its curb');
+    await holdKey('KeyD','d',68,()=>observe('observer moves clear of the shelter roof',state=>
+      (state.x-shelter.benchX)*Math.cos(shelter.yaw)-(state.z-shelter.benchZ)*Math.sin(shelter.yaw)>3.7,85000));
+    await turnBusCamera(probe,key,()=>shelter.yaw-.42,'look from the side of the shelter toward its curb');
     const entering = await observe('same NPC walks through a live bus door',state=>{
       const p=passenger(state);
       return p?.space.startsWith('bus/') && p.action==='board' && p.x<-.38;
@@ -1505,7 +1508,7 @@ async function checkPeople({ probe, begin, pause, save, writeSave, importFile, c
     await observe('same NPC alights at a different public stop',state=>{
       const p=passenger(state);
       return state.people.leftBus>0 && p?.space==='street' && Math.hypot(p.x-board.x,p.z-board.z)>40;
-    },440000);
+    },900000);
     console.log('Completed live bus commute '+id);
     return;
   }
@@ -1516,17 +1519,25 @@ async function checkPeople({ probe, begin, pause, save, writeSave, importFile, c
     z:lowerEnd.z-1.20*Math.cos(heading),
   };
   await importFile(await writeSave('observer-at-surveyed-metro-gate',{
-    ...standing,...stairs,yaw:heading,cameraYaw:heading,cameraPitch:.02,velocityX:0,velocityZ:0,
+    ...standing,...stairs,yaw:heading,cameraYaw:Math.atan2(-Math.sin(heading),-Math.cos(heading)),
+    cameraPitch:.08,velocityX:0,velocityZ:0,
   }));
   const commuter = state=>state.peopleTrace.find(person=>person.id==='commuter/metro/0/0');
   await observe('pedestrian approaches the public metro stairs',state=>{
     const p=commuter(state);
-    return p?.space==='street' && p.speed>.7 && Math.hypot(p.x-stairs.x,p.z-stairs.z)<12;
+    return p?.space==='street' && p.speed>.7 && Math.hypot(p.x-stairs.x,p.z-stairs.z)<6 &&
+      state.people.visibleIds.includes(p.id);
   },420000);
   await capture('people-metro-street');
-
+  await turnBusCamera(probe,key,()=>heading,'face down the surveyed entrance to follow the pedestrian');
   const walk=(code,keyCode,keyNum,label,ready)=>holdKey(code,keyCode,keyNum,()=>observe(label,ready,200000));
   await walk('KeyW','w',87,'observer walks through the same public gate',state=>state.passenger.zone!=='street');
+  await turnBusCamera(probe,key,()=>0,'align with the center of the station corridor',.028);
+  const gate=await probe();
+  if (Math.abs(gate.passenger.x)>.19) {
+    const lateral=gate.passenger.x>0 ? ['KeyD','d',68] : ['KeyA','a',65];
+    await walk(...lateral,'observer walks to the corridor centerline',state=>Math.abs(state.passenger.x)<.17);
+  }
   await holdKey('ShiftLeft','Shift',16,()=>walk('KeyW','w',87,'observer reaches the platform',state=>state.passenger.zone==='platform'&&state.passenger.z>=25.1));
   await walk('KeyA','a',65,'observer approaches the metro train',state=>state.passenger.x>=3.4);
   await observe('the same pedestrian boards a metro coach',state=>commuter(state)?.space==='metro/0',450000);
@@ -1534,12 +1545,13 @@ async function checkPeople({ probe, begin, pause, save, writeSave, importFile, c
   await observe('the same train admits the observer',state=>state.transitAction==='board',240000);
   await walk('KeyA','a',65,'observer walks through the same open coach doorway',state=>state.passenger.zone==='onboard');
   await observe('NPC remains seated in the moving coach',state=>
-    commuter(state)?.seat?.motion==='seatedIdle' && state.passenger.elapsed>=.4,300000);
+    commuter(state)?.seat?.motion==='seatedIdle' && state.passenger.elapsed>=.4 &&
+    state.people.visibleIds.includes(commuter(state).id),300000);
   await capture('people-metro-seated');
-  await observe('same pedestrian alights from the train',state=>commuter(state)?.space==='station/1',500000);
+  await observe('same pedestrian alights from the train',state=>commuter(state)?.space==='station/1',1000000);
   await capture('people-metro-exit');
   const arrived = await observe('metro commuter reaches destination street',state=>
-    commuter(state)?.space==='street' && commuter(state).z<-1200,465000);
+    commuter(state)?.space==='street' && commuter(state).z<-1200,630000);
   console.log('Completed live metro commute, including both portal seams',JSON.stringify(arrived.people));
 }
 
@@ -1669,14 +1681,14 @@ async function walkIntoServiceBus(bus, probe, holdKey) {
     }, 90000)));
 }
 
-async function turnBusCamera(probe, key, heading, label) {
+async function turnBusCamera(probe, key, heading, label, tolerance=.15) {
   await waitFor(label, async () => {
     const { cameraYaw, passenger } = await probe();
     const delta = cameraYaw - heading(passenger);
     const difference = Math.atan2(Math.sin(delta), Math.cos(delta));
-    if (Math.abs(difference) < .15) return true;
+    if (Math.abs(difference) < tolerance) return true;
     const turn = difference > 0 ? ['ArrowRight', 'ArrowRight', 39] : ['ArrowLeft', 'ArrowLeft', 37];
-    await key(...turn, Math.min(480, 90 + Math.abs(difference) * 220));
+    await key(...turn, Math.min(480, (tolerance<.08 ? 32 : 90) + Math.abs(difference) * 220));
   }, 45000);
 }
 

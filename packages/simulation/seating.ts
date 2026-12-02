@@ -97,6 +97,7 @@ export function createSeating() {
   return {
     clear,
     get occupied() { return active !== undefined; },
+    get seatAnchor() { return active?.place; },
     get releasePose() { return active?.place.kind === 'street' ? active.start : undefined; },
     requestRise() {
       if (active?.phase === 'seatedIdle') requestedRise = true;
