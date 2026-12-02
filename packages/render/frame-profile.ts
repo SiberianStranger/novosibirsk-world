@@ -1,3 +1,5 @@
+import type { InstancedMesh, Mesh, Object3D } from 'three';
+
 interface Sample {
   interval: number;
   cpu: number;
@@ -6,6 +8,9 @@ interface Sample {
   render?: { calls: number; triangles: number; textures: number; geometries: number; tiles: number };
   gpu?: number;
 }
+
+let census: Map<string, { calls: number; triangles: number }> | undefined;
+let censusRequested = false;
 
 let samples: Sample[] | undefined;
 let frame: Sample | undefined;
@@ -44,7 +49,46 @@ export const frameProfile = {
     if (frame) frame.ticks++;
   },
   current: () => frame,
+  requestCensus() {
+    census = undefined;
+    censusRequested = true;
+  },
+  readCensus: () => census && [...census].sort((a, b) => b[1].triangles - a[1].triangles),
 };
+
+export function observeDrawCalls(scene: Object3D) {
+  if (!censusRequested) return;
+  censusRequested = false;
+  const totals = new Map<string, { calls: number; triangles: number }>();
+  const callbacks = new Map<Mesh, Mesh['onBeforeRender']>();
+  scene.traverseVisible(node => {
+    const mesh = node as Mesh;
+    if (!mesh.isMesh) return;
+    const previous = mesh.onBeforeRender;
+    callbacks.set(mesh, previous);
+    let name = mesh.geometry.type;
+    for (let group: Object3D | null = mesh; group && group !== scene; group = group.parent)
+      if (group.name) { name = group.name; break; }
+    mesh.onBeforeRender = function (...args) {
+      previous.apply(this, args);
+      const [, , , geometry, , rawGroup] = args;
+      const group = rawGroup && "start" in rawGroup ? rawGroup as unknown as { start: number; count: number } : undefined;
+      const end = Math.min(geometry.drawRange.start + geometry.drawRange.count,
+        group ? group.start + group.count : geometry.index?.count ?? geometry.attributes.position.count);
+      const start = Math.max(geometry.drawRange.start, group?.start ?? 0);
+      const instances = (mesh as InstancedMesh).isInstancedMesh ? (mesh as InstancedMesh).count : 1;
+      if (instances === 0 || end <= start) return;
+      const total = totals.get(name) ?? { calls: 0, triangles: 0 };
+      total.calls++;
+      total.triangles += Math.floor((end - start) / 3) * instances;
+      totals.set(name, total);
+    };
+  });
+  return () => {
+    for (const [mesh, callback] of callbacks) mesh.onBeforeRender = callback;
+    census = totals;
+  };
+}
 
 export function createGpuTimer(gl: WebGLRenderingContext | WebGL2RenderingContext) {
   if (!('beginQuery' in gl)) return undefined;

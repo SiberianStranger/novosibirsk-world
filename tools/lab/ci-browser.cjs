@@ -1166,7 +1166,12 @@ async function checkFrameProfile({ probe, begin, key, holdKey, pause, save, writ
       interval: summarize(frames.slice(1).map(frame => frame.interval)),
       cpu: summarize(frames.map(frame => frame.cpu)), ticks: summarize(frames.map(frame => frame.ticks)),
       gpu: gpu.length ? summarize(gpu) : null, phases, totals };
-    results[name] = { summary, frames };
+    let geometry = null;
+    if (rendered.length) {
+      await evaluate('window.nskFrameProfile.requestCensus()');
+      geometry = await waitFor('draw census', () => evaluate('window.nskFrameProfile.readCensus()'));
+    }
+    results[name] = { summary, frames, geometry };
     if (process.env.NSK_PROFILE_OUTPUT) await fs.writeFile(process.env.NSK_PROFILE_OUTPUT,
       JSON.stringify({ renderer, webgl, duration, results }, null, 2));
     console.log('FRAME_PROFILE ' + JSON.stringify({ name, ...summary }));

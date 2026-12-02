@@ -1,4 +1,4 @@
-import { frameProfile, createGpuTimer } from './frame-profile';
+import { frameProfile, createGpuTimer, observeDrawCalls } from './frame-profile';
 import * as T from 'three';
 import { plazaEntranceWalk } from '../world/metro-entrances';
 import polygonClipping from 'polygon-clipping';
@@ -581,6 +581,7 @@ export async function createSquare(
   pocketRoot.visible = false;
   scene.add(pocketRoot);
   const car = createDrivableCar();
+  car.root.name = 'Starter sedan';
   root.add(car.root);
   const parked = (options.district.manifest as typeof options.district.manifest & {
     starterCar: {position: Point; headingDeg: number}
@@ -663,12 +664,14 @@ export async function createSquare(
     model(createMaturePedestrian()), model(preloadFir()), model(createMaturePedestrian()), model(createPedestrian(4)), texturesReady,
   ]);
   options.signal?.throwIfAborted();
+  actor.root.name = 'Player model';
   const transitStarted = performance.now();
   busDriver.root.name = 'Bus driver outside the cab';
   const transport = createPassengerScene(options.network, busDriver.root,
     (dt, speed) => busDriver.update(dt, speed), bakeBusDriver(busDriver));
   performance.measure('nsk:assembly:passenger-geometry', { start: transitStarted, end: performance.now() });
   await yieldToBrowser();
+  transport.root.name = 'Public transport';
   scene.add(transport.root);
   root.add(carDriver.root);
   carDriver.root.visible = false;
@@ -961,6 +964,7 @@ export async function createSquare(
       if (gpuTimer === undefined) gpuTimer = createGpuTimer(renderer.getContext()) ?? null;
       gpuTimer?.begin(profile);
     }
+    const endCensus = observeDrawCalls(scene);
     const submitAt = frameProfile.stamp();
     if (survey?.span && surveyOrtho) {
       surveyOrtho.left=-survey.span/2;surveyOrtho.right=survey.span/2;
@@ -970,6 +974,7 @@ export async function createSquare(
       renderer.render(scene,surveyOrtho);
     } else renderer.render(scene, camera);
     frameProfile.record('renderSubmit', submitAt);
+    endCensus?.();
     if (profile) {
       gpuTimer?.end();
       profile.render = { ...renderer.info.memory, calls: renderer.info.render.calls,
