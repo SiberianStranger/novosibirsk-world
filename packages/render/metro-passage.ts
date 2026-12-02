@@ -62,6 +62,14 @@ export function addMetroPassages(m:MetroMesh,portals:readonly MetroPortal[],base
       }
       if((dj===1&&Math.abs(z1-L.hallStart)<.03)||(dj===-1&&Math.abs(z0-L.hallEnd)<.03))continue;
       const xx=x+di*w/2,zz=z+dj*d/2;
+      const portalOpening = paths.some((path) => {
+        const [[originX, originZ], [innerX, innerZ]] = path;
+        const alongX = Math.abs(innerX - originX) > Math.abs(innerZ - originZ);
+        return alongX
+          ? di !== 0 && di * (innerX - originX) < 0 && Math.abs(xx - originX) < .01 && Math.abs(zz - originZ) < hw
+          : dj !== 0 && dj * (innerZ - originZ) < 0 && Math.abs(zz - originZ) < .01 && Math.abs(xx - originX) < hw;
+      });
+      if (portalOpening) continue;
       m.box(stone,xx,y+1.69,zz,di?.12:w,3.68,dj?.12:d);
       if(d>1 || w>1)m.box(metal,xx-di*.08,y+.88,zz-dj*.08,di?.048:w,.055,dj?.048:d);
     }

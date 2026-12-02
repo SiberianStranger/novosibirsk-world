@@ -4,7 +4,9 @@ import test from 'node:test';
 import { Mesh, Raycaster, Vector3 } from 'three';
 import { streetBus } from '../../packages/render/passenger-scene';
 import { createPassenger, metroPortalStreetGate, stationFloor, type PassengerMotion, type PassengerNetwork } from '../../packages/simulation/passenger.ts';
-import { busFootprint, busPoint, urbanBus } from '../../packages/simulation/bus-driving.ts';
+import { busFootprint, busLocalPoint, busPoint, urbanBus } from '../../packages/simulation/bus-driving.ts';
+import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
+import { initRigidPhysics } from '../../packages/simulation/rigid-world';
 import { createCitySession } from '../../packages/simulation/city-session.ts';
 import { makeScheduledBusRoutes } from '../../packages/simulation/city-traffic.ts';
 import { createScheduledBusTraffic } from '../../packages/simulation/scheduled-buses.ts';
@@ -13,6 +15,7 @@ import { createDriving, createJunctionTraffic, vehicleFootprint, type DrivePose,
 import { createSnapshot, exportSave, parseSave, type SaveSnapshot } from '../../packages/simulation/save.ts';
 import { CAMERA_DISTANCE, spawnWalker } from '../../packages/simulation/walk.ts';
 import { StreetMap, type Point, type Square } from '../../packages/world/area.ts';
+import { streetMetroMouths } from '../../packages/world/metro-entrances';
 import { metroLayout } from '../../packages/world/metro-layout.ts';
 import { loadStreamedSquare } from '../../packages/world/streamed-square.ts';
 import { journeyHud, metroEntrances } from '../../apps/web/src/journey-hud.ts';
@@ -404,7 +407,13 @@ test('an open fleet bus carries the passenger in its own body, resumes from a fi
   assert.equal(p.presentation(busPoint(bus.pose, 2, urbanBus.passengerDoor)).action, 'none');
   assert.equal(p.presentation(door).ambientJourney?.target, 'Next Stop');
   assert.equal(p.presentation(door).route, '21');
-  assert.equal(p.interact(door, fleet.obstacles(p.ambientDoorSlot(door))).result, 'board');
+  const stepAtDoor = (from: number, to: number, z: number) =>
+    p.enterBusOnFoot({ ...busPoint(bus.pose, from, z), yaw: Math.PI / 2 }, busPoint(bus.pose, to, z), [], 0);
+  assert.equal(stepAtDoor(2, 1.4, 0), undefined, 'opposite side remains solid');
+  assert.equal(stepAtDoor(-1.64, -1.45, 1.2), undefined, 'side adjacent to door remains solid');
+  assert.equal(stepAtDoor(-1.64, -1.45, .16), -0);
+  assert.ok(Math.abs(p.snapshot().z - 0.16) < 1e-8);
+  for (let i = 0; i < 10; i++) p.step(.125, { side: -1, forward: 0 });
   assert.deepEqual(p.presentation().vehiclePose, bus.pose);
   assert.equal(p.presentation().ambientBusSlot, 0);
   for (let i = 0; i < 400 && fleet.frames()[0].pose.z < 45; i++) tick(fleet, p);
@@ -426,10 +435,13 @@ test('an open fleet bus carries the passenger in its own body, resumes from a fi
   for (let i = 0; i < 75; i++) tick(restoredFleet, restored);
   assert.equal(restoredFleet.frames()[0].open, true, 'the actual arrived bus waits for the passenger');
   assert.equal(restored.interact(undefined, [{ x: -1.58, z: 113, radius: 0.5 }]).result, 'cannot-exit-bus');
-  const off = restored.interact();
-  assert.equal(off.result, 'alight');
-  assert.deepEqual(off.position, { x: -1.8, z: 113 });
-  assert.equal(off.snapshot.ambientBus, undefined);
+  let off: ReturnType<typeof restored.exitBusOnFoot>;
+  for (let i = 0; i < 20 && !off; i++) {
+    restored.step(.125, { side: 1, forward: 0 });
+    off = restored.exitBusOnFoot();
+  }
+  assert.ok(off && Math.abs(off.pose.z - 113.16) < 1e-8 && off.pose.x < -1.53);
+  assert.equal(restored.snapshot().ambientBus, undefined);
   assert.equal(restoredFleet.frames()[0].active, true);
 });
 
@@ -885,4 +897,130 @@ test('street controls release a side contact and move buses struck at the public
   assert.ok(busImpact > 3 && speedAtImpact > 3, 'the bus retains forward momentum in the collision step');
   assert.ok(carTravel > 0.22, `the struck parked sedan moves ${carTravel} m`);
   t.diagnostic(`player bus retained ${speedAtImpact.toFixed(3)} m/s and moved the parked sedan ${carTravel.toFixed(3)} m`);
+});
+
+test('the native pedestrian approaches and leaves the real Route 8 doorway using movement only', async () => {
+  await initRigidPhysics();
+  const base = new URL('file:///siberian-kino/world/');
+  const district = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+    fetch: async (input) => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
+  });
+  const map = district.streetMap;
+  const city = createCitySession(district, map, network,
+    { id: 'starter-car', position: [12, -233], headingDeg: 168.7 }, district.world.roads,
+    ground => new CityRigidPhysics(map, (x, z) => map.legacyCovered(x, z), undefined, ground.surfaceAt));
+  const actor = spawnWalker(map);
+  const bus = city.activity(actor).passenger.busPose!;
+  const inward = bus.yaw + Math.PI / 2;
+  Object.assign(actor, busPoint(bus, -4.5, urbanBus.passengerDoor + 0.19), { yaw: inward, cameraYaw: inward });
+  const traffic = { trafficStep() {}, trafficObstacles: () => [], reseatTraffic() {} };
+  const motion = { side: 0, forward: 1, turn: 0, run: false };
+  const controls = { throttle: 0, steer: 0, brake: 0 };
+  assert.ok(map.open(actor.x, actor.z, 0.28));
+  for (let i = 0; i < 220 && city.passenger().zone === 'street'; i++)
+    city.tick(actor, motion, controls, 1 / 60, traffic);
+  assert.equal(city.passenger().mode, 'bus', JSON.stringify({ actor, local: busLocalPoint(bus, actor), bus,
+    phase: city.activity(actor).passenger }));
+  assert.ok(city.passenger().x < -1.3 && city.passenger().z > 0.10 && city.passenger().z < 0.27);
+  assert.ok(city.activity(actor).passenger.passengerBusPhysical);
+  for (let i = 0; i < 50; i++) city.tick(actor, motion, controls, 1 / 60, traffic);
+  assert.ok(city.passenger().x > -0.40);
+  for (let i = 0; i < 75 && city.passenger().zone !== 'street'; i++)
+    city.tick(actor, { ...motion, forward: -1 }, controls, 1 / 60, traffic);
+  assert.equal(city.passenger().zone, 'street');
+  const outside = busLocalPoint(city.activity(actor).passenger.busPose!, actor);
+  assert.ok(outside.x < -1.53 && outside.x > -1.70 && Math.abs(outside.z - .19) < .08, JSON.stringify(outside));
+});
+
+test('ordinary walking descends the full street stair, squats and crosses the underground branch to another mouth', async () => {
+  await initRigidPhysics();
+  const base = new URL('file:///siberian-kino/world/');
+  const district = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+    fetch: async (input) => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
+  });
+  const map = district.streetMap;
+  const city = createCitySession(district, map, network,
+    { id: 'starter-car', position: [12, -233], headingDeg: 168.7 }, district.world.roads,
+    ground => new CityRigidPhysics(map, (x, z) => map.legacyCovered(x, z), undefined, ground.surfaceAt));
+  const square = network.metro.stops[0].portals!;
+  const main = streetMetroMouths.find(entry => entry.id === 'lenin-2')!;
+  const bank = square.find(entry => entry.id === 'lenin-1-bank')!;
+  const [head, landing, end] = main.line;
+  const entranceYaw = Math.atan2(landing[0] - head[0], landing[1] - head[1]);
+  const actor = Object.assign(spawnWalker(map), {
+    x: head[0] - 2 * Math.sin(entranceYaw), z: head[1] - 2 * Math.cos(entranceYaw),
+    yaw: entranceYaw, cameraYaw: entranceYaw,
+  });
+  const traffic = { trafficStep() {}, trafficObstacles: () => [], reseatTraffic() {} };
+  const walk = { side: 0, forward: 1, turn: 0, run: false };
+  const controls = { throttle: 0, steer: 0, brake: 0 };
+  const current = () => city.passenger().zone === 'street' ? actor : city.passenger();
+  const toward = (target: Point, zone: 'street' | 'passage', stopOnTransition = false) => {
+    for (let i = 0; i < 1800; i++) {
+      if (city.passenger().zone !== zone && stopOnTransition) return;
+      const { x, z } = current();
+      if (Math.hypot(target[0] - x, target[1] - z) < 0.16) return;
+      actor.cameraYaw = Math.atan2(target[0] - x, target[1] - z);
+      city.tick(actor, walk, controls, 1 / 60, traffic);
+    }
+    assert.fail('waypoint ' + JSON.stringify({ target, actual: current(), actor, ride: city.passenger() }));
+  };
+  toward(landing, 'street');
+  assert.equal(city.activity(actor).passenger.action, 'none');
+  toward(end, 'street', true);
+  assert.equal(city.passenger().zone, 'passage');
+  city.tick(actor, { ...walk, squat: true }, controls, 1 / 60, traffic);
+  assert.equal(actor.squatting, true);
+  const squatting = city.passenger();
+  city.tick(actor, walk, controls, 1 / 60, traffic);
+  assert.deepEqual([city.passenger().x, city.passenger().z], [squatting.x, squatting.z]);
+  const roundTrip = parseSave(exportSave(createSnapshot({
+    ...actor, passenger: squatting, driving: city.starterDriving(), worldRelease: 'metro-stance', locale: 'en',
+  })));
+  assert.equal(roundTrip.passenger?.squatting, true);
+  city.tick(actor, { ...walk, squat: true, forward: 0 }, controls, 1 / 60, traffic);
+  assert.equal(actor.squatting, false);
+  toward([0, 8], 'passage');
+  toward([-9, 8], 'passage');
+  toward([-9, 1.52], 'passage', true);
+  assert.equal(city.passenger().zone, 'street');
+  const gate = metroPortalStreetGate(bank, square)!;
+  assert.ok(Math.hypot(actor.x - gate.x, actor.z - gate.z) < .40);
+});
+
+test('at a published public stop, a naturally arriving fleet bus accepts a native walking passenger', async () => {
+  await initRigidPhysics();
+  const base = new URL('file:///siberian-kino/world/');
+  const district = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+    fetch: async (input) => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
+  });
+  const map = district.streetMap;
+  const city = createCitySession(district, map, network,
+    { id: 'starter-car', position: [12, -233], headingDeg: 168.7 }, district.world.roads,
+    ground => new CityRigidPhysics(map, (x, z) => map.legacyCovered(x, z), undefined, ground.surfaceAt));
+  const route = makeScheduledBusRoutes(district.world.roads, district.world.playableCells)[0];
+  const firstPublicStop = route.path.at(route.stations[0]);
+  const inland = firstPublicStop.yaw + Math.PI / 2;
+  const actor = Object.assign(spawnWalker(map), busPoint(firstPublicStop, -4.5, 0), {
+    yaw: inland, cameraYaw: inland,
+  });
+  const traffic = { trafficStep() {}, trafficObstacles: () => [], reseatTraffic() {} };
+  const idle = { side: 0, forward: 0, turn: 0, run: false };
+  const controls = { throttle: 0, steer: 0, brake: 0 };
+  assert.ok(map.open(actor.x, actor.z, .28));
+  for (let i = 0; i < 540 && !city.activity(actor).scheduledBuses[0].open; i++)
+    city.tick(actor, idle, controls, 1 / 30, traffic);
+  const stopped = city.activity(actor).scheduledBuses[0];
+  assert.ok(stopped.open && stopped.physical, JSON.stringify({ actor, stopped }));
+  const door = busPoint(stopped.pose, 0, urbanBus.passengerDoor + .17);
+  actor.cameraYaw = Math.atan2(door.x - actor.x, door.z - actor.z);
+  for (let i = 0; i < 150 && city.passenger().zone === 'street'; i++)
+    city.tick(actor, { ...idle, forward: 1 }, controls, 1 / 30, traffic);
+  const boarded = city.activity(actor).passenger;
+  assert.equal(boarded.ambientBusSlot, 0, JSON.stringify({ actor, stopped: stopped.pose, actual: boarded.state }));
+  assert.ok(boarded.passengerBusPhysical?.id.startsWith('scheduled/'));
+  assert.equal(boarded.state.ambientBus?.destination, route.destination);
+  assert.ok(boarded.state.x < -1.30);
+  for (let i = 0; i < 30; i++) city.tick(actor, { ...idle, forward: 1 }, controls, 1 / 30, traffic);
+  assert.ok(city.passenger().x > -.60);
 });

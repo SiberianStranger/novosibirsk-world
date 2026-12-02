@@ -1405,22 +1405,28 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
 
 async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, capture }) {
   const { bus } = await readAsset('world/p3/transit.json');
-  const [[startX, startZ], [endX, endZ]] = bus.stops.map(({ boarding }) => boarding);
+  const [[busX, busZ], [nextX, nextZ]] = bus.path;
+  const [endX, endZ] = bus.stops[1].boarding;
+  const carrierYaw = Math.atan2(nextX - busX, nextZ - busZ);
+  const walkingYaw = Math.atan2(Math.cos(carrierYaw), -Math.sin(carrierYaw));
+  const startX = busX - 4.5 * Math.cos(carrierYaw) + .19 * Math.sin(carrierYaw);
+  const startZ = busZ + 4.5 * Math.sin(carrierYaw) + .19 * Math.cos(carrierYaw);
   await begin();
   await pause();
   const opening = (await save()).snapshot;
   const { rigidWalker: _rigidWalker, ...standing } = opening;
   // Start close to the marked curb with the route clock at the beginning of its public dwell.
   await importFile(await writeSave('bus-8-curb', {
-    ...standing, x: startX, z: startZ, velocityX: 0, velocityZ: 0, passenger: { ...opening.passenger, clock: 0 },
+    ...standing, x: startX, z: startZ, yaw: walkingYaw, cameraYaw: walkingYaw, velocityX: 0, velocityZ: 0,
+    passenger: { ...opening.passenger, clock: 0 },
   }));
-  await waitFor('stable bus offers boarding at the curb', () => evaluate(
-    "document.querySelector('#interact-hint').checkVisibility() && /Войти в салон|Board/.test(document.querySelector('#interact-hint').textContent)"), 60000);
-  await key('KeyE', 'e', 69);
-  await waitFor('bus boarding after E', async () => {
-    const { passenger } = await probe();
-    return passenger.zone === 'onboard' && passenger.mode === 'bus' && passenger.routeId === bus.id;
-  });
+  await capture('passenger-bus-street-approach');
+  await holdKey('ShiftLeft', 'Shift', 16, () => holdKey('KeyW', 'w', 87,
+    () => waitFor('walking through the open bus from the pavement', async () => {
+      const { passenger } = await probe();
+      return passenger.zone === 'onboard' && passenger.mode === 'bus' &&
+        passenger.routeId === bus.id && passenger.x > -.56;
+    }, 90000)));
   const boarded = await probe();
   await waitFor('ride underway', async () => {
     const state = await probe();
@@ -1472,11 +1478,14 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
     assert.ok(Date.now()-began < 600000, 'Full bus journey did not complete: '+JSON.stringify(detail));
     await delay(350);
   }
-  await key('KeyE', 'e', 69);
-  await waitFor('bus exit after E', async () => {
+  await holdKey('ArrowRight', 'ArrowRight', 39, () => waitFor('face the open bus doorway', async () => {
+    const difference = (await probe()).cameraYaw + Math.PI / 2;
+    return Math.abs(Math.atan2(Math.sin(difference), Math.cos(difference))) < .07;
+  }, 30000));
+  await holdKey('KeyW', 'w', 87, () => waitFor('walk through the open bus door at the next stop', async () => {
     const state = await probe();
-    return state.passenger.zone === 'street' && separation(state, { x: endX, z: endZ }) < 0.5;
-  }).catch(async error => {
+    return state.passenger.zone === 'street' && separation(state, { x: endX, z: endZ }) < 3;
+  }, 60000)).catch(async error => {
     const state = await probe();
     const carrier = state.cityPhysics?.vehicles.find(vehicle => vehicle.id === `service/${bus.id}`);
     throw new Error(`${error.message}: ${JSON.stringify({ x: state.x, z: state.z, passenger: state.passenger, carrier })}`, { cause: error });
@@ -1537,6 +1546,14 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   const audio = browserAudio(evaluate, waitFor);
   await audio.signal('metro platform ventilation', 0.001);
   await capture('passenger-lenin-platform');
+  await key('KeyC', 'c', 67);
+  await waitFor('C crouches on the metro platform', async () => {
+    const frame = await probe();
+    return frame.squatting && frame.passenger.squatting;
+  });
+  await capture('passenger-lenin-platform-crouch');
+  await key('KeyC', 'c', 67);
+  await waitFor('C stands on the metro platform', async () => !(await probe()).passenger.squatting);
   // In the station, the door is on the positive-x side (A on the default camera).
   await walk('KeyA', 'a', 65, 'metro boarding door', async () => (await ride()).x >= 3.05);
   await waitFor('metro public boarding prompt', () => evaluate(`(() => {

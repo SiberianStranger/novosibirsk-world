@@ -1,0 +1,195 @@
+import type { Point, Way } from '../world/area';
+import type { ScheduledBusRoute } from './city-traffic';
+import type { DrivePoint, TrafficPath } from './driving';
+
+interface NetworkStop { id: string; name: string }
+interface NetworkRoute {
+  id: string;
+  mode: string;
+  ref: string;
+  to: string;
+  path: Point[];
+  stopIds: string[];
+  roadStopPositions: Point[];
+}
+export interface PublicTransitNetwork {
+  schemaVersion: number;
+  crs: string;
+  origin: { easting: number; northing: number };
+  stops: NetworkStop[];
+  routes: NetworkRoute[];
+}
+
+const pointKey = ([x, z]: Point) => x.toFixed(2) + ',' + z.toFixed(2);
+const edgeKey = (a: Point, b: Point) => pointKey(a) + '/' + pointKey(b);
+const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+const isPoint = (point: Point) => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite);
+const rightLane = (road: Way) => {
+  const oneWay = ['yes', '1', 'true', '-1'].includes(road.oneway ?? '');
+  const lanes = (Number(road.lanes) || (oneWay ? 1 : 2));
+  return Math.min(4.6, road.width / 2 * (1 - 1 / lanes));
+};
+
+function polyline(points: Point[]) {
+  const vertices = points.map((point, index) => ({
+    start: 0, point, length: index ? distance(points[index - 1], point) : 0,
+  }));
+  for (let i = 1; i < vertices.length; i++) vertices[i].start = vertices[i - 1].start + vertices[i].length;
+  const length = vertices.at(-1)!.start;
+  function position(at: number): Point {
+    const offset = clamp(at, 0, length);
+    let low = 0, high = vertices.length - 1;
+    while (low + 1 < high) {
+      const mid = (low + high) >>> 1;
+      if (offset > vertices[mid].start) low = mid;
+      else high = mid;
+    }
+    const a = vertices[low], b = vertices[high];
+    const t = b.length > 0 ? (offset - a.start) / b.length : 0;
+    return [a.point[0] + (b.point[0] - a.point[0]) * t, a.point[1] + (b.point[1] - a.point[1]) * t];
+  }
+  function heading(a: number, b: number) {
+    const [ax, az] = position(a), [bx, bz] = position(b);
+    return Math.atan2(bx - ax, bz - az);
+  }
+  return {
+    vertices,
+    path: {
+      length, crossings: [],
+      at(offset) {
+        const [x, z] = position(offset);
+        return { x, z, yaw: heading(offset - 1.5, offset + 1.5) };
+      },
+      speedLimitAt(offset) {
+        const turn = heading(offset - 4, offset) - heading(offset, offset + 4);
+        return clamp(9.5 / Math.sqrt(Math.max(1, 2.8 * Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))))), 2.8, 9.5);
+      },
+    } satisfies TrafficPath,
+  };
+}
+
+function projectStops(geometry: ReturnType<typeof polyline>['vertices'], stops: Point[]) {
+  let start = 1;
+  return stops.map(([x, z]) => {
+    let best = { gap: Infinity, along: 0, segment: start };
+    for (let i = start; i < geometry.length; i++) {
+      const a = geometry[i - 1], b = geometry[i];
+      if (b.length < .01) continue;
+      const dx = b.point[0] - a.point[0], dz = b.point[1] - a.point[1];
+      const t = clamp(((x - a.point[0]) * dx + (z - a.point[1]) * dz) / b.length ** 2, 0, 1);
+      const gap = Math.hypot(x - a.point[0] - t * dx, z - a.point[1] - t * dz);
+      if (gap < best.gap - .01) best = { gap, along: a.start + b.length * t, segment: i };
+      // The published road stops are monotonically placed. The first close
+      // match avoids mistaking a later lap on a loop for the outbound stop.
+      if (best.gap < .04) break;
+    }
+    start = best.segment;
+    return best;
+  });
+}
+
+function dispatchNear(path: TrafficPath, seed: number) {
+  const spacing = 44;
+  const cells = new Map<string, { x: number; z: number; along: number }[]>();
+  const cellSize = 128;
+  const key = (x: number, z: number) => Math.floor(x / cellSize) + '/' + Math.floor(z / cellSize);
+  for (let along = 0; along < path.length; along += spacing) {
+    const { x, z } = path.at(along), cell = key(x, z);
+    const previous = cells.get(cell);
+    const sample = { x, z, along };
+    if (previous) previous.push(sample);
+    else cells.set(cell, [sample]);
+  }
+  return ({ x, z }: DrivePoint) => {
+    let nearest: { x: number; z: number; along: number } | undefined;
+    let closest = 110;
+    for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) {
+      for (const at of cells.get(key(x + dx * cellSize, z + dz * cellSize)) ?? []) {
+        const gap = Math.hypot(at.x - x, at.z - z);
+        if (gap >= closest) continue;
+        nearest = at;
+        closest = gap;
+      }
+    }
+    if (!nearest) return;
+    for (const behind of [155 + seed % 45, 220, 280]) {
+      const along = Math.max(0, nearest.along - behind);
+      const start = path.at(along), gap = Math.hypot(start.x - x, start.z - z);
+      if (gap >= 100 && gap <= 290 && path.length - along > 140) return along;
+    }
+  };
+}
+
+export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, roads: readonly Way[],
+  existingRelations: readonly number[]): ScheduledBusRoute[] {
+  if (network?.schemaVersion !== 1 || network.crs !== 'EPSG:32644' ||
+      network.origin?.easting !== 622720 || network.origin?.northing !== 6099712 ||
+      !Array.isArray(network.routes) || !Array.isArray(network.stops)) return [];
+  const names = new Map(network.stops.map(stop => [stop.id, stop.name]));
+  const existing = new Set(existingRelations);
+  const busRoutes = network.routes.filter(route => route.mode === 'bus' &&
+    Array.isArray(route.path) && route.path.length >= 2 && route.path.every(isPoint) &&
+    Array.isArray(route.roadStopPositions) && route.roadStopPositions.every(isPoint) &&
+    Array.isArray(route.stopIds) && route.roadStopPositions.length === route.stopIds.length &&
+    /^\d{1,5}\p{L}?$/u.test(route.ref) && typeof route.to === 'string');
+  const directedEdges = new Set(busRoutes.flatMap(({ path }) =>
+    path.slice(1).map((point, index) => edgeKey(path[index], point))));
+  const preferredLanes = new Map<string, number>();
+  for (const road of roads) for (let i = 1; i < road.points.length; i++) {
+    const a = road.points[i - 1], b = road.points[i], lane = rightLane(road);
+    if (road.oneway !== '-1') preferredLanes.set(edgeKey(a, b), lane);
+    if (!['yes', '1', 'true'].includes(road.oneway ?? '')) preferredLanes.set(edgeKey(b, a), lane);
+  }
+  return busRoutes.flatMap(route => {
+    const relation = Number(route.id.split('/')[1]);
+    if (!Number.isSafeInteger(relation) || existing.has(relation)) return [];
+    const center = route.path.filter((point, i) => !i || distance(point, route.path[i - 1]) > .02);
+    if (center.length < 2) return [];
+    const geometry = polyline(center);
+    const stops = projectStops(geometry.vertices, route.roadStopPositions)
+      .map((stop, index) => ({ ...stop, name: names.get(route.stopIds[index]) ?? '' }))
+      .filter(({ gap, name }) => gap <= 0.5 && name.length > 0);
+    if (stops.length < 2) return [];
+
+    const lane = center.map((point, index) => {
+      const before = center[Math.max(0, index - 1)], after = center[Math.min(center.length - 1, index + 1)];
+      const offset = preferredLanes.get(edgeKey(point, after)) ?? preferredLanes.get(edgeKey(before, point)) ??
+        (directedEdges.has(edgeKey(after, point)) || directedEdges.has(edgeKey(point, before)) ? 1.56 : 0);
+      const span = distance(before, after);
+      return span < .01 ? point : [point[0] - (after[1] - before[1]) * offset / span,
+        point[1] + (after[0] - before[0]) * offset / span] as Point;
+    });
+    const mapped = polyline(lane);
+    const stations = stops.map(({ along, segment, name }) => {
+      const a = geometry.vertices[segment - 1], b = geometry.vertices[segment];
+      const offset = (along - a.start) / b.length;
+      const laneStart = mapped.vertices[segment - 1], laneEnd = mapped.vertices[segment];
+      return { at: laneStart.start + (laneEnd.start - laneStart.start) * offset, name };
+    }).filter(({ at }, i, all) => !i || at - all[i - 1].at >= 9);
+    if (stations.length < 2) return [];
+
+    // Model consecutive service sections of roughly 1–3 km. All joins and
+    // final stop positions remain on mapped road geometry.
+    const output: ScheduledBusRoute[] = [];
+    for (let first = 0; first < stations.length - 1;) {
+      let last = first + 1;
+      while (last + 1 < stations.length && stations[last + 1].at - stations[first].at < 2300) last++;
+      const start = Math.max(0, stations[first].at - 145);
+      const end = Math.min(mapped.path.length, stations[last].at + 35);
+      const path: TrafficPath = {
+        length: end - start, crossings: [],
+        at: at => mapped.path.at(clamp(at, 0, end - start) + start),
+        speedLimitAt: at => mapped.path.speedLimitAt(clamp(at, 0, end - start) + start),
+      };
+      const section = stations.slice(first, last + 1);
+      if (path.length >= 170) output.push({
+        relation, routeNumber: route.ref, destination: (route.to || section.at(-1)!.name).slice(0, 80),
+        stations: section.map(stop => stop.at - start), stopNames: section.map(stop => stop.name),
+        initial: [0], path, dispatch: dispatchNear(path, relation + first),
+      });
+      first = last;
+    }
+    return output;
+  });
+}

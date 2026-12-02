@@ -7,6 +7,7 @@ import { loadStreamedSquare, type DistrictDestination } from '../../../packages/
 import { CAMERA_DISTANCE, spawnWalker, angle, jumpHeight, walkerFeetHeight, type Walker } from '../../../packages/simulation/walk';
 import { canTakeTrafficCar, driverSide } from '../../../packages/simulation/car-takeover';
 import { fromTrafficLocal } from '../../../packages/simulation/traffic-car-body';
+import type { PublicTransitNetwork } from '../../../packages/simulation/network-bus-routes';
 import { createCitySession, type DrivingRoad } from '../../../packages/simulation/city-session';
 import type { PassengerNetwork } from '../../../packages/simulation/passenger';
 import {
@@ -1140,16 +1141,17 @@ async function boot() {
     ]));
     const pocketEntry = transit.streetPockets.find((item) => item.id === 'metro-krasnyi-6');
     if (transit.schemaVersion !== 1 || !pocketEntry) throw new Error('Transit manifest schema');
-    const transitFiles = district.runtimeRoads ? 2 : 3;
+    const transitFiles = district.runtimeRoads ? 3 : 4;
     let transitLoaded = 0;
     monitor.update('transit', 'records', transitLoaded, transitFiles);
     const transitFile = <T,>(file: Promise<T>) => file.then((value) => {
       monitor.update('transit', 'records', ++transitLoaded, transitFiles);
       return value;
     });
-    const [network, pocketData, roads] = await monitor.wait(Promise.all([
+    const [network, pocketData, publicTransit, roads] = await monitor.wait(Promise.all([
       transitFile(read<PassengerNetwork & { schemaVersion: number }>(new URL(transit.transit, transitUrl))),
       transitFile(read<Square>(new URL(pocketEntry.url, transitUrl))),
+      transitFile(read<PublicTransitNetwork>(worldUrl('transit/network.json')).catch(() => undefined)),
       district.runtimeRoads ? Promise.resolve({ schemaVersion: 1, edges: district.runtimeRoads }) :
         transitFile(read<{ schemaVersion: number; edges: DrivingRoad[] }>(new URL(district.manifest.driving, districtUrl))),
     ]));
@@ -1177,7 +1179,7 @@ async function boot() {
       return CityRigidPhysics;
     })()) : undefined;
     city = createCitySession(district, pocket, network, starter, roads.edges, native ? ground =>
-      new native(district.streetMap, (x, z) => district.streetMap.legacyCovered(x, z), region, ground.surfaceAt) : undefined);
+      new native(district.streetMap, (x, z) => district.streetMap.legacyCovered(x, z), region, ground.surfaceAt) : undefined, publicTransit);
     districtDestinations = district.manifest.destinations ?? [];
     actor = spawnWalker(district.streetMap);
     const slotTask = survey ? Promise.resolve(null) :

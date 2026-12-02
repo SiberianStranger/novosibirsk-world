@@ -20,7 +20,7 @@ export interface BusDriveState extends DrivePose {
 export const urbanBus = {
   length: 10.4, width: 2.48, roofHeight: 3, wheelbase: 5.97, mass: 11200, powerKw: 160,
   maxSpeed: 80 / 3.6, reverseSpeed: 3.3, steerLimit: 0.57,
-  driverDoor: 3.45, passengerDoor: 0,
+  driverDoor: 3.45, passengerDoor: 0, doorWidth: 1.42, floorHeight: 0.59,
 } as const;
 const quantum = 1 / 120;
 const radius = 1.22;
@@ -31,6 +31,15 @@ const angle = (value: number) => Math.atan2(Math.sin(value), Math.cos(value));
 export function busPoint(pose: DrivePose, lateral: number, forward: number) {
   const s = Math.sin(pose.yaw), c = Math.cos(pose.yaw);
   return { x: pose.x + c * lateral + s * forward, z: pose.z - s * lateral + c * forward };
+}
+
+export const busDoorThreshold = urbanBus.width / 2 + 0.28 + 0.025;
+export const busDoorHalfClearance = urbanBus.doorWidth / 2 - 0.28;
+
+export function busLocalPoint(pose: DrivePose, person: DrivePoint) {
+  const dx = person.x - pose.x, dz = person.z - pose.z;
+  const s = Math.sin(pose.yaw), c = Math.cos(pose.yaw);
+  return { x: c * dx - s * dz, z: s * dx + c * dz };
 }
 
 export const busFootprint = (pose: DrivePose): DrivingObstacle[] =>

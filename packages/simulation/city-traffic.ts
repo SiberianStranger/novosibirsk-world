@@ -256,6 +256,7 @@ export interface ScheduledBusRoute {
   stations: number[];
   stopNames?: string[];
   initial: number[];
+  dispatch?: (observer: Pick<DrivePose, 'x' | 'z'>) => number | undefined;
   destination: string;
 }
 

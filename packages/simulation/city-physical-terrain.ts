@@ -240,10 +240,11 @@ export class CityPhysicalTerrain {
     for (const site of streetMetroMouths) {
       for (const step of metroStreetTreads(site)) box(step.x, step.y - 0.104, step.z, step.width, 0.21, step.depth, step.yaw);
     }
-    for (const { a, b } of metroParapets) {
+    for (const { a, b, lintel } of metroParapets) {
       const dx = b[0] - a[0], dz = b[1] - a[1];
       const length = Math.hypot(dx, dz);
-      if (length > 0.01) box((a[0] + b[0]) / 2, -1.05, (a[1] + b[1]) / 2, 0.24, 3.86, length, Math.atan2(dx, dz));
+      if (length > 0.01) box((a[0] + b[0]) / 2, lintel ? -0.03 : -1.05, (a[1] + b[1]) / 2,
+        0.24, lintel ? 1.67 : 3.86, length, Math.atan2(dx, dz));
     }
     return result;
   }

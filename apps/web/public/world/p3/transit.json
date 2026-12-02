@@ -44,11 +44,11 @@
         "label":"Площадь Ленина","position":[51.5,-202.91],"entranceOsmId":"node/280797705",
         "trackStop":[36.99,-117.35],"trackStopOsmId":"node/8409914525",
         "portals": [
-          {"id":"lenin-2","number":"2","label":"Театральная площадь","position":[51.5,-202.91],"streetSpawn":[57.99,-204.89],"entranceOsmId":"node/280797705","streetSpawnOsmId":"node/914760555","corridor":[[0,0.42,0],[0,1.2,0],[0,13,-3.25],[0,14,-3.25]]},
-          {"id":"lenin-1-bank","number":"1","label":"Главное управление Банка России","position":[-58.48,-156.49],"streetSpawn":[-60.43,-153.53],"entranceOsmId":"node/914760487","streetSpawnOsmId":"node/1154484683","corridor":[[-9,1.5,0],[-9,8,-1.8728813559322033],[0,8,-1.8728813559322033],[0,13,-3.25],[0,14,-3.25]]},
-          {"id":"lenin-1-west","number":"1","label":"Главное управление Банка России","position":[-81.68,-176.53],"streetSpawn":[-83.58,-177.04],"entranceOsmId":"node/914760515","streetSpawnOsmId":"node/11926399127","corridor":[[-16,1.5,0],[-16,8,-1.8728813559322033],[0,8,-1.8728813559322033],[0,13,-3.25],[0,14,-3.25]]},
-          {"id":"lenin-3","number":"3","label":"Краеведческий музей","position":[22.73,-21.91],"streetSpawn":[24.91,-22.32],"entranceOsmId":"node/280797373","streetSpawnOsmId":"node/654020093","corridor":[[8,126,0],[8,122,-2],[0,122,-2],[0,120,-3.25],[0,114,-3.25]]},
-          {"id":"lenin-4","number":"4","label":"Мэрия","position":[85.2,-34.66],"streetSpawn":[89.46,-35.55],"entranceOsmId":"node/280797546","streetSpawnOsmId":"node/920043176","corridor":[[0,132,0],[0,124,-0.75],[0,122,-2],[0,120,-3.25],[0,114,-3.25]]}
+          {"id":"lenin-2","number":"2","label":"Театральная площадь","position":[51.5,-202.91],"streetSpawn":[57.99,-204.89],"entranceOsmId":"node/280797705","streetSpawnOsmId":"node/914760555","corridor":[[0,0.42,0],[0,1.2,0],[0,8,-2.8],[0,13,-3.25],[0,14,-3.25]]},
+          {"id":"lenin-1-bank","number":"1","label":"Главное управление Банка России","position":[-58.48,-156.49],"streetSpawn":[-60.43,-153.53],"entranceOsmId":"node/914760487","streetSpawnOsmId":"node/1154484683","corridor":[[-9,1.5,0],[-9,8,-2.8],[0,8,-2.8],[0,13,-3.25],[0,14,-3.25]]},
+          {"id":"lenin-1-west","number":"1","label":"Главное управление Банка России","position":[-81.68,-176.53],"streetSpawn":[-83.58,-177.04],"entranceOsmId":"node/914760515","streetSpawnOsmId":"node/11926399127","corridor":[[-16,1.5,0],[-16,8,-2.8],[0,8,-2.8],[0,13,-3.25],[0,14,-3.25]]},
+          {"id":"lenin-3","number":"3","label":"Краеведческий музей","position":[22.73,-21.91],"streetSpawn":[24.91,-22.32],"entranceOsmId":"node/280797373","streetSpawnOsmId":"node/654020093","corridor":[[8,126,0],[8,122,-2.8],[0,122,-2.8],[0,120,-3.25],[0,114,-3.25]]},
+          {"id":"lenin-4","number":"4","label":"Мэрия","position":[85.2,-34.66],"streetSpawn":[89.46,-35.55],"entranceOsmId":"node/280797546","streetSpawnOsmId":"node/920043176","corridor":[[0,132,0],[0,124,-1.65],[0,122,-2.8],[0,120,-3.25],[0,114,-3.25]]}
         ]
       },
       {

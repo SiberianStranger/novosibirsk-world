@@ -59,7 +59,7 @@ function duration(seconds: number, locale: SaveLocale) {
 export function journeyHud(passenger: PassengerPresentation, network: PassengerNetwork, locale: SaveLocale, streetPose: Point) {
   const { state, scene, metroJourney, ambientJourney, action, doorsOpen } = passenger;
   const busAtCurb = scene === 'street' && (action === 'board' || action === 'wait');
-  if (scene === 'street' && action !== 'enter-metro' && !busAtCurb) return null;
+  if (scene === 'street' && !metroJourney?.portal && action !== 'enter-metro' && !busAtCurb) return null;
   const l = strings[locale], c = copy[locale];
   const station = (value: string) => stopName(value, locale);
   const route = scene === 'bus' || busAtCurb ? `${locale === 'ru' ? 'Автобус' : 'Bus'} ${passenger.route}`

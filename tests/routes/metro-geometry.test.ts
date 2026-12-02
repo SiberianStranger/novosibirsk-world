@@ -93,7 +93,8 @@ test('the real station and bus camera orbit, shorten against walls and follow th
   assert.ok(Math.hypot(eye.actor.x-pose.x,eye.actor.z-pose.z)<.001);assert.ok(eye.actor.y>.5);
   const side=saloon.localToWorld(new T.Vector3(0,1.54,2.2));
   const direction=new T.Vector3(1,0,0).applyQuaternion(saloon.getWorldQuaternion(new T.Quaternion()));
-  const hits=ray(saloon,side,direction).filter(h=>h.distance>1.05);
+  const carrier = world.root.getObjectByName('Low-floor city bus')!;
+  const hits=ray(carrier,side,direction).filter(h=>h.distance>1.05);
   assert.ok(hits.length>0);assert.ok(hits.every(h=>material(h).name==='Bus passenger glazing'&&material(h).transparent));
 });
 
@@ -104,7 +105,7 @@ test('both crossing galleries clear the train portals and their approaches meet 
     const end=side<0?L.hallStart:L.hallEnd;
     for(const track of [-1,1])for(const height of [.5,1.9,2.8]){
       const hits=ray(hall,new T.Vector3(track*L.trackX,base+height,end+side*.3),new T.Vector3(0,0,side));
-      assert.ok(hits[0]&&hits[0].distance>40,'unobstructed running tunnel '+side+' / '+track);
+      assert.equal(hits.length,0,'open running bore without an end cap '+side+' / '+track);
     }
     const crossing=side<0?8:122;
     let last=stationFloor(crossing,0,portals);
