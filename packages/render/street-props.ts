@@ -171,7 +171,7 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
   const { seeds, parked, signals: signalSites, simulation } = initial;
   const count = seeds.length + parked.length;
   const controls = { getObstacles: simulation.obstacles, cars: simulation.states,
-    claimTraffic: simulation.claim, restoreTrafficClaims: simulation.restoreClaims, isGreen: simulation.isGreen };
+    claimTraffic: simulation.claim, restoreTrafficClaims: simulation.restoreClaims, isGreen: simulation.isGreen, isWalkGreen: simulation.isWalkGreen };
   if (!count) return { ...controls, step: simulation.step, reseat: simulation.reseat,
     syncPhysical: simulation.syncPhysical, presentAcquired: (_cars: readonly { index: number; frame: DrivingFrame }[]) => {} };
   const signals = addSignals(root, locateSignalPoles(world, signalSites, map), map);

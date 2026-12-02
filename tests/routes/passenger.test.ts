@@ -714,6 +714,61 @@ test('scheduled buses keep circulating past the edge with a local observer or in
   }
 });
 
+test('a scheduled bus waits outside an occupied junction, then clears it without a circulation reset', () => {
+  const path: TrafficPath = {
+    length: 160, endsAtBoundary: true, at: z => ({ x: 0, z, yaw: 0 }),
+    crossings: [{ distance: 52, stop: 34, clear: 66, phase: 0, junctions: [1, 3], exclusive: true }],
+  };
+  const fleet = createScheduledBusTraffic([{ path, stations: [], initial: [13], destination: '8' }], () => false);
+  const crossingCar = { x: 6, z: 52, radius: 1, trafficId: 'ambient/example',
+    trafficZones: [{ junction: 3, phase: 0 as const }] };
+  const parkedCar = { x: 0, z: 67, radius: 1, trafficId: 'player' };
+  for (let i = 0; i < 30 * 8; i++) fleet.step(.125, [crossingCar], undefined, () => true);
+  assert.equal(fleet.inspect()[0].wait?.reason, 'junction');
+  assert.equal(fleet.inspect()[0].wait?.blocker, crossingCar.trafficId);
+  assert.equal(fleet.frames()[0].pose.z, 34);
+  for (let i = 0; i < 40 * 8; i++) fleet.step(.125, [parkedCar], undefined, () => true);
+  assert.equal(fleet.inspect()[0].wait?.reason, 'receiving-space');
+  assert.equal(fleet.inspect()[0].wait?.blocker, parkedCar.trafficId);
+  assert.equal(fleet.frames()[0].pose.z, 34);
+  let last = fleet.frames()[0].pose.z;
+  for (let i = 0; i < 16 * 8 && last <= 75; i++) {
+    fleet.step(.125, [], undefined, () => true);
+    const state = fleet.frames()[0];
+    assert.ok(state.active);
+    assert.ok(state.pose.z >= last && state.pose.z - last <= .125 * 10.8 + 1e-6);
+    last = state.pose.z;
+  }
+  assert.ok(last > 75, 'the same bus moves through the crossing after the exit is released');
+});
+
+test('extra scheduled routes dispatch within the fleet cap and retain their slot to the terminal', () => {
+  const route = (index: number) => ({
+    path: { length: 35, at: (z: number) => ({ x: 175, z: z + 32 * index, yaw: 0 }), crossings: [] },
+    stations: [35], initial: [0], destination: 'Terminal', dispatch: () => 0,
+  });
+  const fleet = createScheduledBusTraffic(Array.from({ length: 20 }, (_, index) => route(index)), () => false);
+  fleet.step(.125, []);
+  assert.equal(fleet.frames().some(frame => frame.active), false);
+  const observer = { x: 0, z: 260 };
+  for (let i = 0; i < 3 * 8; i++) fleet.step(.125, [], observer);
+  assert.equal(fleet.frames().filter(frame => frame.active).length, 14);
+  const movingSlot = 5;
+  assert.ok(fleet.frames()[movingSlot].speed > 0);
+  let terminalOpen = false;
+  for (let i = 0; i < 25 * 8; i++) {
+    fleet.step(.125, [], observer);
+    const bus = fleet.frames()[movingSlot];
+    assert.ok(bus.active);
+    terminalOpen ||= bus.open;
+  }
+  assert.ok(terminalOpen);
+  assert.equal(fleet.frames()[movingSlot].pose.z, 35 + 32 * movingSlot);
+  assert.equal(fleet.frames()[movingSlot].opacity, 1);
+  fleet.step(.125, [], { x: -400, z: 260 });
+  assert.equal(fleet.frames()[movingSlot].active, false);
+});
+
 test('a scheduled bus and the player car exchange contact forces in both directions', () => {
   const path: TrafficPath = {
     length: 200, at: (z) => ({ x: 0, z, yaw: 0 }), crossings: [{ distance: 40, stop: 30, phase: 1 }],

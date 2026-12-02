@@ -1,0 +1,203 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createStreetTraffic } from '../../packages/render/street-props';
+import { createDrivingGround } from '../../packages/simulation/city-session';
+import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
+import { makeScheduledBusRoutes } from '../../packages/simulation/city-traffic';
+import { createJunctionTraffic, vehicleFootprint, type DrivePose, type TrafficWait } from '../../packages/simulation/driving';
+import { createPedestrianContact } from '../../packages/simulation/pedestrian-contact';
+import { initRigidPhysics } from '../../packages/simulation/rigid-world';
+import { createScheduledBusTraffic } from '../../packages/simulation/scheduled-buses';
+import { advanceWalkLink, confirmedCrossings, crossingClear, walkLine } from '../../packages/world/pedestrian-crossings';
+import { loadStreamedSquare } from '../../packages/world/streamed-square';
+
+const args = new Map(process.argv.slice(2).map(arg => {
+  const split = arg.indexOf('=');
+  return split === -1 ? [arg, 'true'] : [arg.slice(0, split), arg.slice(split + 1)];
+}));
+const seconds = Number(args.get('--seconds') ?? 480);
+const seed = Number(args.get('--seed') ?? 0);
+const native = args.has('--native');
+const scenario = args.get('--scenario') ?? 'normal';
+const allowed = ['--seconds', '--seed', '--native', '--scenario', '--output', '--site', '--assert-flow'];
+if (!Number.isSafeInteger(seconds) || seconds <= 0 || !Number.isSafeInteger(seed) || seed < 0 ||
+  !['normal', 'dense', 'obstruction'].includes(scenario) ||
+  [...args.keys()].some(key => !allowed.includes(key)) ||
+  !['plaza', 'chapel'].includes(args.get('--site') ?? 'plaza')) {
+  throw new Error('Use --seconds=N --seed=N --scenario=normal|dense|obstruction --site=plaza|chapel [--native] [--assert-flow] [--output=FILE]');
+}
+const dt = native ? 1 / 30 : 1 / 8;
+const base = new URL('file:///siberian-kino/world/');
+const { world, streetMap } = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+  fetch: async input => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
+});
+console.error(JSON.stringify({ loaded: true, roads: world.roads.length }));
+const site = args.get('--site') ?? 'plaza';
+const center = site === 'chapel' ? { x: 94, z: 212, yaw: 0 } : { x: 4, z: -210, yaw: 0 };
+const ground = createDrivingGround(streetMap, []);
+if (native) await initRigidPhysics();
+const physics = native ? new CityRigidPhysics(streetMap, (x, z) => streetMap.legacyCovered(x, z), undefined, ground.surfaceAt) : undefined;
+const { seeds, parked } = createStreetTraffic(world);
+let random = seed >>> 0;
+const uniform = () => {
+  random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
+  return random / 2 ** 32;
+};
+if (seed) for (const car of seeds) car.distance = Math.max(0, Math.min(car.path.length, car.distance + 12 * (uniform() - .5)));
+const blocked = (x: number, z: number, radius: number) => !streetMap.ambientDrivingOpen(x, z, radius);
+const routes = makeScheduledBusRoutes(world.roads, world.playableCells);
+if (seed) for (const route of routes) route.initial = route.initial.map(distance =>
+  Math.max(0, Math.min(route.path.length, distance + 24 * (uniform() - .5))));
+if (scenario === 'dense') {
+  for (const path of new Set(seeds.map(car => car.path))) {
+    const stations = [0, ...seeds.filter(car => car.path === path).map(car => car.distance), path.length]
+      .sort((a, b) => a - b);
+    const gaps = stations.slice(1).map((d, i) => ({ size: d - stations[i], center: (d + stations[i]) / 2 }))
+      .sort((a, b) => b.size - a.size);
+    for (const { center } of gaps.slice(0, 2)) seeds.push({ path, distance: center, cruise: 11 });
+  }
+  for (const route of routes) route.initial.push(route.path.length * (.42 + .11 * uniform()));
+}
+const cars = createJunctionTraffic(seeds, parked, blocked, physics);
+const buses = createScheduledBusTraffic(routes, blocked, physics);
+const paths = [...new Set(seeds.map(car => car.path))];
+const observations = new Map<string, { pose: DrivePose; anchor: number; since: number; distance: number; inactive: number;
+  active: boolean; wait?: TrafficWait; routeDistance: number; speed: number }>();
+const pendingCycles = new Map<string, { since: number; last: number }>();
+const cycles: { members: string[]; since: number; until: number }[] = [];
+const violations: { time: number; id: string; type: string }[] = [];
+const release = { time: 90, blocking: new Set<string>(), cleared: new Set<string>() };
+const obstructionId = 'player';
+const events: unknown[] = [];
+const plaza = paths.flatMap(path => path.crossings.map(crossing => ({ path, crossing })))
+  .filter(({ crossing }) => crossing.phase === 1)
+  .sort((a, b) => Math.hypot(a.path.at(a.crossing.distance).x - center.x, a.path.at(a.crossing.distance).z - center.z) -
+    Math.hypot(b.path.at(b.crossing.distance).x - center.x, b.path.at(b.crossing.distance).z - center.z))[0];
+const obstructionStart = plaza.crossing.distance + 7;
+const obstructionEnd = obstructionStart + 95;
+const obstructionPose = plaza.path.at(obstructionStart);
+const isObstruction = scenario === 'obstruction';
+const walkers = confirmedCrossings(world).map(({ path, phase }) => {
+  const line = walkLine(path.points), contact = createPedestrianContact();
+  const [x, z] = line.at(0).point;
+  const walker = { line, id: path.id, phase, distance: 0, direction: 1, legs: 0, contact };
+  contact.reset({ x, z });
+  Object.defineProperty(contact.obstacle, 'crossing', { get() {
+    if (walker.distance === 0 || walker.distance === line.length) return undefined;
+    const [x, z] = line.at(walker.distance).point;
+    return Math.hypot(contact.position.x - x, contact.position.z - z) < .85 ? path.id : undefined;
+  } });
+  return walker;
+});
+function observe({ id, wait, distance: routeDistance, speed }: ReturnType<typeof cars.inspect>[number], pose: DrivePose, active: boolean, elapsed: number) {
+  const last = observations.get(id);
+  const step = last ? Math.hypot(last.pose.x - pose.x, last.pose.z - pose.z) : 0;
+  const advanced = !last || !active || !last.active || routeDistance - last.anchor > 1;
+  if (last && last.active !== active && streetMap.covered(pose.x, pose.z))
+    violations.push({ time: elapsed, id, type: 'in-map circulation change' });
+  if (last?.active && active && step > 17)
+    violations.push({ time: elapsed, id, type: 'discontinuous motion' });
+  if (isObstruction && elapsed <= release.time && wait?.blocker === obstructionId)
+    release.blocking.add(id);
+  if (isObstruction && elapsed > release.time && release.blocking.has(id) &&
+      Math.hypot(pose.x - center.x, pose.z - center.z) > 49 && active && advanced) release.cleared.add(id);
+  const since = advanced ? elapsed : last.since;
+  const distance = (last?.distance ?? 0) + (last?.active && active ? step : 0);
+  const inactive = (last?.inactive ?? 0) + (last?.active && !active ? 1 : 0);
+  if (active && wait?.reason !== 'terminal' && !advanced && elapsed - since >= 32 && (elapsed - since) % 16 === 0)
+    events.push({ time: elapsed, id, secondsStopped: elapsed - since, x: pose.x, z: pose.z, routeDistance, speed, wait });
+  observations.set(id, { pose, active, since, distance, inactive, wait, routeDistance, speed,
+    anchor: advanced ? routeDistance : last!.anchor });
+}
+function waitGraph(elapsed: number) {
+  const stopped = new Map([...observations].filter(([, state]) => state.active && elapsed - state.since >= 4));
+  const found = new Set<string>();
+  for (const origin of stopped.keys()) {
+    const chain: string[] = [];
+    let id: string | undefined = origin;
+    while (id && stopped.has(id) && !chain.includes(id)) {
+      chain.push(id);
+      id = stopped.get(id)?.wait?.blocker;
+    }
+    if (!id || !chain.includes(id)) continue;
+    const members = chain.slice(chain.indexOf(id)).sort();
+    const key = members.join(',');
+    found.add(key);
+    const known = pendingCycles.get(key);
+    pendingCycles.set(key, { since: known?.since ?? elapsed, last: elapsed });
+  }
+  for (const [key, { since, last }] of pendingCycles) {
+    if (found.has(key)) continue;
+    if (last - since >= 12) cycles.push({ members: key.split(','), since, until: last });
+    pendingCycles.delete(key);
+  }
+}
+
+for (let tick = 0; tick < seconds / dt; tick++) {
+  const time = tick * dt;
+  physics?.begin(center);
+  const external = walkers.map(walker => walker.contact.obstacle);
+  if (isObstruction) {
+    const move = time >= release.time;
+    const station = Math.min(obstructionEnd, obstructionStart + Math.max(0, time - release.time) * 6);
+    const actual = physics?.frame(obstructionId);
+    if (physics) {
+      const active = !actual || Math.hypot(actual.position.x - obstructionPose.x, actual.position.z - obstructionPose.z) < 95;
+      const goal = plaza.path.at(Math.min(obstructionEnd, station + 9));
+      if (move && active) physics.guide(obstructionId, { ...obstructionPose, speed: 0 }, { ...goal, speed: 7 });
+      else physics.drive(obstructionId, { ...obstructionPose, speed: 0 }, { throttle: 0, steer: 0, brake: 1 });
+    }
+    const pose = actual ? { ...actual.position, yaw: actual.yaw } : plaza.path.at(station);
+    external.push(...vehicleFootprint(pose).map(disc => ({ ...disc, trafficId: obstructionId })));
+  }
+  const obstruction = external.filter(disc => !disc.pedestrian);
+  cars.step(dt, [...external, ...buses.obstacles()]);
+  const carObstacles = cars.obstacles();
+  buses.step(dt, [...external, ...carObstacles], center, cars.isGreen);
+  const obstacles = [...obstruction, ...carObstacles, ...buses.obstacles()];
+  for (const walker of walkers) {
+    const { line, contact } = walker;
+    const [x, z] = line.at(walker.distance).point;
+    const onRoute = Math.hypot(contact.position.x - x, contact.position.z - z) < .045;
+    const next = onRoute && !contact.fall() ? advanceWalkLink(line, walker.distance, walker.direction * 1.55 * dt,
+      cars.isWalkGreen(walker.phase, line.length / 1.55) && crossingClear(line, walker.distance, obstacles)) : walker.distance;
+    const [tx, tz] = line.at(next).point;
+    contact.advance(dt, { x: tx, z: tz }, onRoute ? 1.55 : 1.8, obstacles,
+      (x, z) => streetMap.open(x, z, contact.obstacle.radius));
+    if (next === walker.distance || Math.hypot(contact.position.x - tx, contact.position.z - tz) > 1e-5) continue;
+    walker.distance = next;
+    if (next === 0 || next === line.length) {
+      walker.direction *= -1;
+      walker.legs++;
+    }
+  }
+  physics?.step(dt);
+  cars.syncPhysical();
+  buses.syncPhysical();
+  if ((tick + 1) % Math.round(1 / dt) !== 0) continue;
+  const elapsed = Math.round(time + dt);
+  const carStatuses = cars.inspect(), busStatuses = buses.inspect();
+  cars.states().forEach((state, index) => observe(carStatuses[index], state, state.active, elapsed));
+  buses.frames().forEach((state, index) => observe(busStatuses[index], state.pose, state.active, elapsed));
+  waitGraph(elapsed);
+  if (elapsed % 30 === 0) console.error(JSON.stringify({ elapsed, events: events.length }));
+}
+for (const [key, { since, last }] of pendingCycles)
+  if (last - since >= 12) cycles.push({ members: key.split(','), since, until: last });
+const gridlock = [...observations].flatMap(([id, state]) => state.active && state.wait?.reason !== 'terminal' && seconds - state.since >= 64
+  ? [{ id, secondsStopped: seconds - state.since, pose: state.pose, wait: state.wait }]
+  : []);
+const result = { scenario, site, seed, native, seconds, paths: paths.map(path => path.crossings.map(crossing => ({
+  ...crossing, pose: path.at(crossing.distance),
+}))), buses: routes.map(route => ({ route: route.routeNumber, junctions: route.path.crossings.map(c => ({ ...c, pose: route.path.at(c.distance) })), stations: route.stations.map(distance => route.path.at(distance)) })),
+  crosswalks: walkers.map(walker => ({ id: walker.id, legs: walker.legs, pose: walker.contact.position })), physics: physics?.report(), vehicles: Object.fromEntries(observations), events, cycles, gridlock, violations,
+  release: isObstruction ? { time: release.time, blocking: [...release.blocking], cleared: [...release.cleared] } : undefined };
+const output = args.get('--output');
+if (output) writeFileSync(output, JSON.stringify(result, null, 2) + '\n');
+else console.log(JSON.stringify(result));
+if (args.has('--assert-flow') && (cycles.length || gridlock.length || violations.length ||
+  (isObstruction && (!release.blocking.size || release.cleared.size !== release.blocking.size)))) {
+  console.error(JSON.stringify({ gridlock: gridlock.length, cycles: cycles.length, violations: violations.length,
+    blocked: release.blocking.size, cleared: release.cleared.size }));
+  process.exitCode = 1;
+}
+

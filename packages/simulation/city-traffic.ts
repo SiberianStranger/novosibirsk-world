@@ -1,6 +1,6 @@
 import type { Point, Square, Way } from '../world/area';
 import { confirmedCrossings } from '../world/pedestrian-crossings';
-import type { DrivePose, TrafficPath, TrafficSeed } from './driving';
+import type { DrivePoint, DrivePose, TrafficPath, TrafficSeed } from './driving';
 
 interface LaneRun {
   start: number;
@@ -258,6 +258,8 @@ export interface ScheduledBusRoute {
   initial: number[];
   dispatch?: (observer: Pick<DrivePose, 'x' | 'z'>) => number | undefined;
   destination: string;
+  /** Additional mapped services may start in the player's wider district. */
+  dispatch?(observer: DrivePoint): number | undefined;
 }
 
 /** Consecutive way members from OSM relations 1694925 and 1694926. */
@@ -272,7 +274,7 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
       stopNames: ['Площадь Ленина', 'Дом Ленина', 'Кинотеатр Маяковского'],
       supplementary: [[211.64, 947.74], [277.51, 1398.77]] as Point[],
       relation: 1694925, near: [-138, -218] as Point, destination: 'Цветной проезд',
-      signals: [{ point: [77, 205] as Point, phase: 1 as const }] },
+      signals: [{ point: [77, 205] as Point, phase: 1 as const, offset: 13, junctions: [2], exclusive: false }] },
     { ids: [215285376, 250099448, 250099443, 1026597860, 1028682512, 93333370,
       138097969, 173152690, 173152691, 173152696, -25657620, ...[...western].reverse().map((id) => -id), -389191733, 26004804],
       core: ['way/138097969', 'way/25657592'],
@@ -280,7 +282,10 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
       stopNames: ['Кинотеатр Маяковского', 'Дом Ленина', 'Площадь Ленина'],
       supplementary: [[237.59, 937.48], [304.78, 1397.26]] as Point[],
       relation: 1694926, near: [51, -47] as Point, destination: 'Новосибирск-Главный',
-      signals: [{ point: [106, 215] as Point, phase: 1 as const }, { point: [0, -210] as Point, phase: 0 as const }] },
+      signals: [{ point: [106, 215] as Point, phase: 1 as const, offset: 13, junctions: [0], exclusive: false },
+        // The bus turns into westbound Lenina. Wait while still parallel to
+        // Krasny, with a complete bus length clear of the turn and crosswalk.
+        { point: [0, -210] as Point, phase: 0 as const, offset: 32, junctions: [1, 3], exclusive: true }] },
   ];
   const available = new Map(roads.map((road) => [road.id, road as Road]));
   const { covered, extendToEdge } = routeBoundary([...available.values()], coverage, 4.4);
@@ -314,10 +319,10 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
     const stops = stations.map((point, index) => projectStop(point, stopNames[index]))
       .filter(inRoute).sort((a, b) => a.station - b.station);
     if (stops.length !== stations.length) return [];
-    for (const { point, phase } of signals) {
+    for (const { point, phase, offset, junctions, exclusive } of signals) {
       const { station: distance, gap } = stationAlong(path, point);
-      if (gap < 13 && distance > 14 && distance < path.length - 14)
-        path.crossings.push({ distance, phase, stop: distance - 10 });
+      if (gap < 13 && distance > offset && distance < path.length - 14)
+        path.crossings.push({ distance, phase, stop: distance - offset, clear: distance + 14, junctions, exclusive });
     }
     const first = stationAlong(path, near).station;
     // Keep two initial approaches to the center even when the exterior

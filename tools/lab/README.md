@@ -40,3 +40,17 @@ node tools/lab/survey-capture.cjs --site docs/play --plan tools/lab/metro-survey
 Use the current development server or a build of the current source to inspect unreleased changes. The [preset plan](park-survey-poses.json) covers the northern canopy, opera roof, a fitted 2011 oblique view, 360° turns at the theatre entrance and behind the museum, and the entire garden. A 90° step gives four views; a 45° step gives eight. For geographical coordinates and a true-north bearing, [panorama-camera.py](panorama-camera.py) converts to the project grid using pyproj.
 
 For a side-by-side comparison, copy the plan into `local` and add `"reference":"local/screenshots/my-view.png"` to the matching pose. Each pose can specify its own `width` and `pixels-high`. If the reference contains UI, provide `"crop":[left,top,width,height]` in original pixels; the crop must match the viewport aspect. A marker has `{"label":"control","world":[x,y,z],"pixel":[u,v]}`. Reference pixels are in the cropped, viewport-sized image. Green boxes show game projections, amber boxes show the picked comparison pixels. The JSON reports the residual in pixels. Avoid using the same markers to fit and independently validate a pose. Private input paths belong only in the local copy of the plan.
+
+## Traffic simulation lab
+
+Run these commands from the repository root after installing dependencies. Each run loads the published P2 roads and playable area, including the real pedestrian links and scheduled stops.
+
+```text
+node tools/lab/traffic-lab.mjs --native --site=plaza --seconds=480 --seed=0 --scenario=normal --assert-flow --output=local/qa/traffic/plaza.json
+node tools/lab/traffic-lab.mjs --native --site=chapel --seconds=480 --seed=17 --scenario=dense --assert-flow --output=local/qa/traffic/chapel.json
+node tools/lab/traffic-lab.mjs --native --site=plaza --seconds=240 --seed=31 --scenario=obstruction --assert-flow --output=local/qa/traffic/release.json
+```
+
+With `--native`, the Rapier simulation runs around the selected site and the normal route solver runs outside it. Omitting the flag runs the simpler route solver everywhere. Seed 0 uses the published initial roster. Other seeds perturb initial stations deterministically. The dense scenario puts two additional cars on each of the six ambient paths and one additional bus on each of the six base services. The obstruction scenario puts a player car in a junction and drives it away after 90 simulated seconds.
+
+Progress prints every 30 simulated seconds. The JSON contains each vehicle's route progress and latest stopped reason, sampled stops lasting at least 32 seconds, wait-for cycles lasting at least 12 seconds, and vehicles still stopped at the end for at least 64 seconds. The obstruction report identifies the vehicles directly queued behind the player and records which subsequently cleared the junction. The flow assertion also rejects active pose jumps and circulation changes inside the map. Explicit `--output` writes the report even when the assertion fails.
