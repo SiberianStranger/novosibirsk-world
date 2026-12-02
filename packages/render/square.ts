@@ -722,7 +722,7 @@ export async function createSquare(
       const anchor = walkerPosition(npc);
       const onRoute = Math.hypot(contact.position.x - anchor.x, contact.position.z - anchor.z) < 0.045;
       const next = onRoute && !contact.fall() ? advanceWalkLink(npc.route, npc.distance, npc.dir * npc.speed * dt,
-        npc.phase === undefined || (props.isGreen(npc.phase) && crossingClear(npc.route, npc.distance, vehicles))) : npc.distance;
+        npc.phase === undefined || (props.isWalkGreen(npc.phase, npc.route.length / npc.speed) && crossingClear(npc.route, npc.distance, vehicles))) : npc.distance;
       const target = walkerPosition(npc, next);
       contact.advance(dt, target, onRoute ? npc.speed : 1.8, vehicles,
         (x, z) => map.open(x, z, contact.obstacle.radius));

@@ -5,7 +5,7 @@ import { Mesh, Raycaster, Vector3 } from 'three';
 import { makeCityTraffic } from '../../packages/simulation/city-traffic.ts';
 import { createDrivingGround } from '../../packages/simulation/city-session.ts';
 import { sampleCarGround, sedan } from '../../packages/simulation/car-ground.ts';
-import { createDriving, createJunctionTraffic, junctionGreen, junctionSignal, vehicleFootprint, type DrivingObstacle, type DrivingOptions, type DriveInput } from '../../packages/simulation/driving.ts';
+import { createDriving, createJunctionTraffic, junctionGreen, junctionSignal, junctionWalkGreen, vehicleFootprint, type DrivingObstacle, type DrivingOptions, type DriveInput } from '../../packages/simulation/driving.ts';
 import { advanceWalkLink, confirmedCrossings, crossingClear, makeCrossingPaint, walkLine } from '../../packages/world/pedestrian-crossings.ts';
 import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save.ts';
 import { createChaseCamera } from '../../packages/render/chase-camera.ts';
@@ -523,6 +523,32 @@ test('an ambient driver reacts and brakes over distance, and can still make cont
   for (let i = 0; i < 22; i++) late.step(tick, [close]);
   assert.ok(incoming > 10, 'a late incursion produces real relative contact before braking can avoid it');
   assert.ok(!late.obstacles().some((disc) => discsOverlap(disc, close)));
+});
+
+test('the long square crosswalk leaves a full approach green between pedestrian groups', () => {
+  const phase = 0, walkSeconds = 42 / 1.55;
+  assert.equal(junctionWalkGreen(16, phase, walkSeconds), true);
+  assert.equal(junctionWalkGreen(48, phase, walkSeconds), false);
+  assert.equal(junctionWalkGreen(80, phase, walkSeconds), true);
+  assert.equal(junctionWalkGreen(16, phase, 13), true);
+  assert.equal(junctionWalkGreen(20, phase, 13), false);
+
+  const path = { length: 160, endsAtBoundary: true, at: (z: number) => ({ x: 0, z, yaw: 0 }),
+    crossings: [{ distance: 45, stop: 37, clear: 54, phase: 1 as const, walkLinks: ['square'] }] };
+  const car = createJunctionTraffic([{ path, distance: 0, cruise: 3 }]);
+  let crossingUntil = 0;
+  let traversals = 0;
+  for (let i = 0; i <= 77 * 8; i++) {
+    const time = i / 8;
+    if (time >= crossingUntil && junctionWalkGreen(time, phase, walkSeconds)) {
+      crossingUntil = time + walkSeconds;
+      traversals++;
+    }
+    car.step(.125, time < crossingUntil ? [{ x: 8, z: 45, radius: .28, pedestrian: true, crossing: 'square' }] : []);
+    if (time === 42) assert.ok(car.states()[0].z <= 37.01);
+  }
+  assert.equal(traversals, 1);
+  assert.ok(car.states()[0].z > 57);
 });
 
 test('P2 traffic makes sustained progress past the chapel and uses only boundary entries and exits', async () => {
