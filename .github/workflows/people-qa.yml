@@ -1,0 +1,31 @@
+name: Pedestrian commute QA
+on:
+  push:
+    branches: ['work/054-people']
+permissions:
+  contents: read
+jobs:
+  people:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [people-bus, people-metro]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run build
+      - run: node tools/lab/ci-browser.cjs docs/play ${{ matrix.scenario }}
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/pedestrian-captures
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.scenario }}-screenshots
+          path: ${{ runner.temp }}/pedestrian-captures
