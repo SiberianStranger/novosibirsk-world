@@ -32,3 +32,21 @@ test('mapped tram track emits twin rail heads and single contact and excludes su
   furniture.update(4000,-8000,()=>0);
   assert.deepEqual(furniture.stats(),{instances:0,draws:0});
 });
+
+test('the Book east glazing stays in front of masonry at both sides of the mapped bend',()=>{
+  const world=JSON.parse(readFileSync('apps/web/public/world/p2/packs/north-kalinina.json','utf8')).features;
+  const loader={load:()=>new T.Texture()} as T.TextureLoader;
+  const mass=makeKalininaLandmarks(world,loader).find(b=>b.id==='way/53163510')!.mass;
+  mass.updateMatrixWorld();
+  const edges=[[[-517.52,-3476.71],[-507.18,-3460.65]],[[-507.18,-3460.65],[-504.30,-3456.46]]];
+  for(const [a,b] of edges){
+    const dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
+    const normal=new T.Vector3(-dz/length,0,dx/length);
+    for(const y of [4.9,16.94,31.99])for(let i=1;i<=24;i++){
+      const t=i/25,origin=new T.Vector3(a[0]+dx*t,y,a[1]+dz*t).addScaledVector(normal,2);
+      const hit=new T.Raycaster(origin,normal.clone().negate(),0,3).intersectObject(mass)[0];
+      const material=(hit?.object as T.Mesh<T.BufferGeometry,T.Material>)?.material;
+      assert.equal(material?.name,'kalinina-book-east.jpg');
+    }
+  }
+});
