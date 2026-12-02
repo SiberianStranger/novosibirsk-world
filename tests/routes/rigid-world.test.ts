@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { performance } from 'node:perf_hooks';
+import { ragdollDirections } from '../../packages/simulation/human-ragdoll.ts';
 import { createRigidYard } from '../../packages/simulation/rigid-yard.ts';
 import { createChaseCamera } from '../../packages/render/chase-camera.ts';
 import { createDrivableCar } from '../../packages/render/drivable-car.ts';
@@ -254,10 +255,24 @@ test('a physical pedestrian changes position and rotates on contact then rises w
     const car = world.addVehicle('driver', { x: -4.2, y: 0, z: 0, yaw: Math.PI / 2 });
     steps(world, 0.6);
     car.body.setLinvel({ x: 7.5, y: 0, z: 0 }, true);
+    let kneeFlex = 0, elbowFlex = 0, ragdollFrames = 0;
     let fell = false, rose = false, mostTilt = 1, fastestSpin = 0, began = 0, recovered = Infinity;
     for (let i = 0; i < 2160; i++) {
       world.step();
       const pose = rigidPose(walker.body);
+      if (walker.ragdoll) {
+        const rig = walker.ragdoll, arms = ragdollDirections(rig);
+        const angle = (a: Vector3, b: Vector3) => Math.acos(Math.min(1,Math.max(-1,
+          (a.x*b.x+a.y*b.y+a.z*b.z) / (vectorLength(a)*vectorLength(b)))));
+        kneeFlex = Math.max(kneeFlex,angle(arms.thighL,arms.shinL),angle(arms.thighR,arms.shinR));
+        elbowFlex = Math.max(elbowFlex,angle(arms.armL,arms.forearmL),angle(arms.armR,arms.forearmR));
+        if (!ragdollFrames++) {
+          assert.equal(rig.capsule.isEnabled(),false);
+          assert.equal(rig.bodies.size,13);
+          assert.equal(world.world.impulseJoints.len(),14);
+          assert.ok(Math.abs([...rig.bodies.values()].reduce((mass,b) => mass+b.mass(),0) - 78) < .01);
+        }
+      }
       if (walker.mode === 'falling') { if (!fell) began = i; fell = true; car.input = stop; }
       if (walker.mode === 'rising') rose = true;
       mostTilt = Math.min(mostTilt, pose.upright);
@@ -268,8 +283,57 @@ test('a physical pedestrian changes position and rotates on contact then rises w
     const shift = Math.hypot(final.position.x, final.position.z - 0.75);
     assert.ok(fell && rose && mostTilt < 0.78 && fastestSpin > 0.5 && shift > 0.5,
       JSON.stringify({ fell, rose, mostTilt, fastestSpin, shift, final, mode: walker.mode, impulse: walker.impactImpulse }));
+    assert.ok(kneeFlex > .35 && elbowFlex > .35 && ragdollFrames > 60);
+    assert.equal(world.world.impulseJoints.len(),0);
+    assert.ok(walker.body.isEnabled() && walker.body.numColliders() === 1);
     assert.equal(walker.mode, 'standing');
     assert.ok(recovered < 4.8 && fastestSpin < 9.5, JSON.stringify({ recovered, fastestSpin }));
-    t.diagnostic(JSON.stringify({ impulse: walker.impactImpulse, shiftM: shift, lowestUp: mostTilt, peakSpin: fastestSpin, recovered }));
+    t.diagnostic(JSON.stringify({ impulse: walker.impactImpulse, shiftM: shift, lowestUp: mostTilt, peakSpin: fastestSpin, kneeFlex, elbowFlex, ragdollFrames, recovered }));
   } finally { world.dispose(); }
+});
+test('native vehicle contacts respond to speed, direction and a moving recipient', t => {
+  for (const kmh of [20,50,75]) for (const angle of [45,90]) for (const moving of [false,true]) {
+    const world = testRoad();
+    try {
+      const heading = angle*Math.PI/180, dx = Math.sin(heading), dz = Math.cos(heading);
+      const other = world.addVehicle('recipient',{x:0,y:0,z:0,yaw:0});
+      const driver = world.addVehicle('driver',{x:-4.5*dx,y:0,z:.7-4.5*dz,yaw:heading});
+      steps(world,.35);
+      if (moving) {
+        other.body.setLinvel({x:0,y:0,z:2},true);
+        world.setRoute(other,[{x:0,z:50}],2);
+      }
+      driver.body.setLinvel({x:dx*kmh/3.6,y:0,z:dz*kmh/3.6},true);
+      let lowestUp = 1, peakSpeed = 0;
+      for (let i=0;i<150;i++) {
+        world.step();
+        lowestUp = Math.min(lowestUp,rigidPose(other.body).upright);
+        peakSpeed = Math.max(peakSpeed,other.body.linvel().x);
+      }
+      assert.ok(other.impactImpulse > 150 && peakSpeed > .4);
+      if (kmh === 20) assert.ok(lowestUp > .8);
+      t.diagnostic(JSON.stringify({kmh,angle,moving,peakSpeed,lowestUp,impulse:other.impactImpulse}));
+    } finally { world.dispose(); }
+  }
+});
+test('a kerb catches the receiving sedan after a lateral bus strike', t => {
+  const response = (kerb: boolean) => {
+    const world = testRoad();
+    try {
+      if (kerb) world.addGround({ center: { x: 2.5, y: .09, z: 0 }, size: { x: .22, y: .18, z: 15 } });
+      const car = world.addVehicle('parked', { x: 0, y: 0, z: 0, yaw: 0 });
+      const bus = world.addVehicle('bus', { x: -8, y: 0, z: .05, yaw: Math.PI / 2 },rigidBus);
+      steps(world,.375);
+      bus.body.setLinvel({ x: 70/3.6, y: 0, z: 0 },true);
+      let lowestUp = 1;
+      for (let i = 0; i < 260; i++) {
+        world.step();
+        lowestUp = Math.min(lowestUp,rigidPose(car.body).upright);
+      }
+      return Math.acos(Math.max(-1,lowestUp))*180/Math.PI;
+    } finally { world.dispose(); }
+  };
+  const flat = response(false), tripped = response(true);
+  assert.ok(tripped > flat + 12 && flat < 15, JSON.stringify({flat,tripped}));
+  t.diagnostic(JSON.stringify({flatDegrees:flat,kerbDegrees:tripped}));
 });

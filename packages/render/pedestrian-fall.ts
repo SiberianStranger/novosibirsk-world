@@ -41,6 +41,35 @@ export function createPedestrianFallPose(root: T.Group, model: T.Object3D, matur
     const joint = resolve(civilian, adult);
     return joint ? [{ joint, radius }] : [];
   });
+  // Each target is the direction of a simulated link in world coordinates.
+  // Convert the correction back through the animated bone's parent before applying it.
+  const targets = [
+    ['torso','Torso_8','Spine01','Neck_9','Spine02'],
+    ['head','Head_10','Head','',''],
+    ['armL','UpperArm.L_13','L_Upperarm','LowerArm.L_14','L_Forearm'],
+    ['armR','UpperArm.R_23','R_Upperarm','LowerArm.R_24','R_Forearm'],
+    ['forearmL','LowerArm.L_14','L_Forearm','Palm.L_15','L_Hand'],
+    ['forearmR','LowerArm.R_24','R_Forearm','Palm.R_25','R_Hand'],
+    ['thighL','UpperLeg.L_32','L_Thigh','LowerLeg.L_33','L_Calf'],
+    ['thighR','UpperLeg.R_35','R_Thigh','LowerLeg.R_36','R_Calf'],
+    ['shinL','LowerLeg.L_33','L_Calf','Foot.L_3','L_Foot'],
+    ['shinR','LowerLeg.R_36','R_Calf','Foot.R_40','R_Foot'],
+    ['footL','Foot.L_3','L_Foot','','L_ToeBase'],
+    ['footR','Foot.R_40','R_Foot','','R_ToeBase'],
+  ].flatMap(([key, civilian, adult, endA, endB]) => {
+    const bone = resolve(civilian,adult);
+    if (!bone?.parent) return [];
+    const tip = (mature ? endB : endA) ? resolve(endA,endB) : undefined;
+    const origin = bone.getWorldPosition(new T.Vector3());
+    const direction = tip ? tip.getWorldPosition(new T.Vector3()).sub(origin)
+      : key.startsWith('foot') ? new T.Vector3(0,0,1)
+      : origin.sub(bone.parent.getWorldPosition(new T.Vector3()));
+    const bindAxis = direction.normalize().applyQuaternion(bone.getWorldQuaternion(new T.Quaternion()).invert());
+    return [{ key, bone, bindAxis, baseline: new T.Quaternion() }];
+  });
+  const worldQ = new T.Quaternion(), parentQ = new T.Quaternion(), correction = new T.Quaternion();
+  const current = new T.Vector3(), desired = new T.Vector3();
+  let physicalPose = false;
   const axis = new T.Vector3();
   const pivotCenter = new T.Vector3(0, 0.87, 0);
   const offset = new T.Quaternion();
@@ -49,13 +78,40 @@ export function createPedestrianFallPose(root: T.Group, model: T.Object3D, matur
   return {
     reset() {
       if (!posed) return;
-      for (const { joint, baseline } of articulated) joint.quaternion.copy(baseline);
+      if (physicalPose) {
+        for (const target of targets) target.bone.quaternion.copy(target.baseline);
+        physicalPose = false;
+      } else for (const { joint, baseline } of articulated) joint.quaternion.copy(baseline);
       pivot.position.set(0, 0, 0);
       pivot.quaternion.identity();
       posed = false;
     },
     apply(fall: PedestrianFall | undefined) {
       if (!fall) return;
+      if (fall.directions) {
+        const weight = fall.recovering ? 1 - T.MathUtils.smoothstep(fall.age,0,.6) : 1;
+        for (const { key, bone, bindAxis, baseline } of targets) {
+          baseline.copy(bone.quaternion);
+          const aim = fall.directions[key];
+          if (!aim) continue;
+          bone.getWorldQuaternion(worldQ);
+          current.copy(bindAxis).applyQuaternion(worldQ);
+          desired.set(aim.x,aim.y,aim.z).normalize();
+          correction.setFromUnitVectors(current,desired).multiply(worldQ);
+          bone.parent!.getWorldQuaternion(parentQ).invert();
+          bone.quaternion.slerp(parentQ.multiply(correction),weight);
+        }
+        if (fall.recovering && fall.recoveryFloor !== undefined && probes.length) {
+          // The capsule rises before the knees straighten. Keep the lowest hand,
+          // knee or foot on the ground until gait takes the pose back.
+          let lowest = Infinity;
+          for (const { joint, radius } of probes) lowest = Math.min(lowest,joint.getWorldPosition(current).y-radius);
+          root.getWorldQuaternion(parentQ).invert();
+          pivot.position.set(0,T.MathUtils.clamp(fall.recoveryFloor-lowest,-.55,.15),0).applyQuaternion(parentQ);
+        }
+        physicalPose = posed = true;
+        return;
+      }
       const { direction, age, speed } = fall;
       const { landing, rise, end } = fallTiming(speed);
       const down = T.MathUtils.smoothstep(age, 0, landing);

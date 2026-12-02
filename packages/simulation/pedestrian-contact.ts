@@ -8,6 +8,8 @@ export interface PedestrianFall {
   /** The solver supplies the root rotation. Use this pose only for the limbs. */
   bodyDriven?: true;
   recovering?: true;
+  recoveryFloor?: number;
+  directions?: Record<string,{ x: number; y: number; z: number }>;
 }
 
 export const pedestrianMass = 78;

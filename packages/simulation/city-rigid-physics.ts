@@ -4,6 +4,7 @@ import { clamp, type DrivingSurface } from './car-physics';
 import type { DriveInput, DrivePose } from './driving';
 import type { RigidCheckpoint } from './rigid-checkpoint';
 import { JUMP_APEX, walkerFeetHeight, walkerVerticalSpeed, type Walker } from './walk';
+import { ragdollDirections } from './human-ragdoll';
 import { RigidWorld, rigidBus, rigidSedan, pedestrianHalfHeight, rigidVehicleFrame, rotate, zeroDrive,
   type RigidPedestrian, type RigidVehicle, type Vector3 } from './rigid-world';
 
@@ -49,7 +50,13 @@ export class CityRigidPhysics {
     if (!this.focus || Math.hypot(x - this.origin.x, z - this.origin.z) > rebaseDistance || Math.abs(y - this.origin.y) > 96) {
       const next = vector(Math.round(x / 32) * 32, Math.round(y / 32) * 32, Math.round(z / 32) * 32);
       // Translate all native frames together. Velocities and local orientations remain invariant.
-      for (const { body } of [...this.engine.vehicles, ...this.engine.pedestrians]) {
+      const bodies = this.engine.vehicles.map(car => car.body);
+      for (const person of this.engine.pedestrians) {
+        if (person.recoveryFloor !== undefined) person.recoveryFloor += this.origin.y - next.y;
+        if (person.ragdoll) bodies.push(person.ragdoll.capsule, ...person.ragdoll.bodies.values());
+        else bodies.push(person.body);
+      }
+      for (const body of bodies) {
         const previous = this.absolute(body.translation());
         body.setTranslation(vector(previous.x - next.x, previous.y - next.y, previous.z - next.z), false);
       }
@@ -204,6 +211,18 @@ export class CityRigidPhysics {
     return actor;
   }
 
+  placeSeatedPedestrian(x: number, z: number, yaw: number, feetY = this.map.elevation(x,z)) {
+    const person = this.person;
+    if (!person || person.mode !== 'standing') return false;
+    const center = this.local(vector(x,feetY + pedestrianHalfHeight,z));
+    person.body.setTranslation(center,true);
+    person.body.setLinvel(vector(0,0,0),true);
+    person.body.setRotation({ x: 0, y: Math.sin(yaw/2), z: 0, w: Math.cos(yaw/2) },true);
+    person.yaw = person.heading = yaw;
+    person.target = vector(0,0,0);
+    return true;
+  }
+
   removePedestrian() {
     if (this.person) this.engine.remove(this.person);
     this.person = undefined;
@@ -213,8 +232,10 @@ export class CityRigidPhysics {
     if (!this.person) return;
     const { body, mode, age, contactImpulse, grounded, airborne } = this.person;
     const position = this.absolute(body.translation()), rotation = body.rotation();
-    const foot = rotate(rotation, vector(0, -pedestrianHalfHeight, 0));
+    const foot = rotate(rotation, vector(0, this.person.ragdoll ? -.92 : -pedestrianHalfHeight, 0));
     return { position, rotation, foot: vector(position.x + foot.x, position.y + foot.y, position.z + foot.z),
+      recoveryFloor: this.person.recoveryFloor === undefined ? undefined : this.origin.y + this.person.recoveryFloor,
+      directions: this.person.ragdoll ? ragdollDirections(this.person.ragdoll) : this.person.lastDirections,
       velocity: body.linvel(), angularVelocity: body.angvel(), mode, age, contactImpulse, grounded, airborne };
   }
 
