@@ -10,6 +10,8 @@ const { browserAudio, installAudioProbe } = require('./browser-audio.cjs');
 const basename = '/novosibirsk-world/play/';
 const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
+if (scenario === 'profile') require('./local-admission.cjs')('browser-smoke');
+const profileHardware = scenario === 'profile' && process.env.NSK_PROFILE_GL === 'hardware';
 assert.ok(['walking', 'seating', 'people-bus', 'people-metro', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'profile'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
@@ -117,7 +119,10 @@ async function main() {
     '--headless', '--no-first-run', '--disable-dev-shm-usage', '--no-default-browser-check',
     '--disable-background-networking', '--no-proxy-server',
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--window-size=1024,700',
-    '--enable-gpu', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+    '--enable-gpu',
+    ...(profileHardware
+      ? process.platform === 'win32' ? ['--use-angle=d3d11'] : []
+      : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']),
     'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   const memory=scenario==='oblast'||scenario==='city-physics' ? require('./browser-process-memory.cjs').trackProcessTree(browser.pid) : null;
@@ -430,7 +435,10 @@ async function main() {
       const debug = gl?.getExtension('WEBGL_debug_renderer_info');
       return debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL);
     })()`, 60000);
-    assert.match(renderer ?? '', /SwiftShader/i);
+    if (profileHardware) {
+      assert.ok(renderer, 'Hardware profile could not identify its WebGL adapter');
+      assert.doesNotMatch(renderer, /SwiftShader|llvmpipe|software|WARP/i);
+    } else assert.match(renderer ?? '', /SwiftShader/i);
     console.log(`WebGL2 renderer ${renderer}`);
     if (scenario !== 'walking') {
       const probe = () => evaluate('window.nskProbe()');
@@ -886,6 +894,8 @@ async function checkSurvey(send, evaluate, url) {
   await send('Page.navigate', { url: url + '?survey=1&x=112&z=-192.33&height=220&heading=358&pitch=-90&hfov=60&span=158.7' });
   await waitFor('survey surface', () => evaluate("document.documentElement?.dataset.survey === 'ready'", 60000), 60000);
   const surveyFrames = new Set();
+  const profileVisual = process.env.NSK_PROFILE_VISUAL_OUTPUT;
+  if (profileVisual) await fs.mkdir(profileVisual, { recursive: true });
   for (const pose of [
     { x:112, z:-192.33, height:220, heading:358, pitch:-90, hfov:60, span:158.7 },
     { x:292.2, z:-153.6, height:195, heading:357, pitch:-90, hfov:58, span:201 },
@@ -895,8 +905,10 @@ async function checkSurvey(send, evaluate, url) {
     const frame = await send('Page.captureScreenshot', { format: 'png' }, 60000);
     assert.ok(frame.data.length > 5000, 'Empty survey frame');
     surveyFrames.add(require('node:crypto').createHash('sha256').update(frame.data, 'base64').digest('hex'));
+    if (profileVisual) await fs.writeFile(path.join(profileVisual, `view-${surveyFrames.size}.png`), Buffer.from(frame.data, 'base64'));
   }
   assert.equal(surveyFrames.size, 3, 'Moving the survey camera must change the rendered frame');
+  if (profileVisual) return;
   if (process.env.NSK_BROWSER_CAPTURES) {
     await fs.mkdir(process.env.NSK_BROWSER_CAPTURES, { recursive: true });
     for (const [name, pose] of [
