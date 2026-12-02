@@ -1497,15 +1497,37 @@ async function checkPeople({ probe, begin, pause, save, writeSave, importFile, c
     console.log('Completed live bus commute '+id);
     return;
   }
-  // Enter the public vestibule only after the street-to-underground handoff.
-  await observe('pedestrian approaches the public metro stairs',state=>
-    state.peopleTrace.some(person=>person.id.startsWith('commuter/metro/0/') && person.space==='street' && person.speed>.7));
+  const lowerEnd={x:42.98,z:-207.8},corner={x:44.21,z:-201.95};
+  const heading=Math.atan2(lowerEnd.x-corner.x,lowerEnd.z-corner.z);
+  const stairs={
+    x:lowerEnd.x-1.20*Math.sin(heading)+.42*Math.cos(heading),
+    z:lowerEnd.z-1.20*Math.cos(heading)-.42*Math.sin(heading),
+  };
+  await importFile(await writeSave('observer-at-surveyed-metro-gate',{
+    ...standing,...stairs,yaw:heading,cameraYaw:heading,cameraPitch:.02,velocityX:0,velocityZ:0,
+  }));
+  const commuter = state=>state.peopleTrace.find(person=>person.id==='commuter/metro/0/0');
+  await observe('pedestrian approaches the public metro stairs',state=>{
+    const p=commuter(state);
+    return p?.space==='street' && p.speed>.7 && Math.hypot(p.x-stairs.x,p.z-stairs.z)<12;
+  },420000);
   await capture('people-metro-street');
-  await observe('pedestrian walks inside the live vestibule',state=>state.people.enteredMetro>0,350000);
-  await observe('pedestrian boards a metro coach',state=>state.people.boardedMetro>0,420000);
-  await observe('same pedestrian alights from the train',state=>state.people.leftMetro>0,500000);
-  const arrived = await observe('metro commuter reaches destination street',state=>state.people.exitedMetro>0,465000);
-  assert.ok(arrived.peopleTrace.some(person=>person.id.startsWith('commuter/metro/0/') && person.space==='street' && person.z<-1200));
+  await observe('pedestrian walks inside the live vestibule',state=>commuter(state)?.space==='station/0',170000);
+  const walk=(code,keyCode,keyNum,label,ready)=>holdKey(code,keyCode,keyNum,()=>observe(label,ready,200000));
+  await walk('KeyW','w',87,'observer walks through the same public gate',state=>state.passenger.zone!=='street');
+  await walk('KeyW','w',87,'observer reaches the platform',state=>state.passenger.zone==='platform'&&state.passenger.z>=25.1);
+  await walk('KeyA','a',65,'observer approaches the metro train',state=>state.passenger.x>=3.4);
+  await observe('the same pedestrian boards a metro coach',state=>commuter(state)?.space==='metro/0',450000);
+  await capture('people-metro-platform');
+  await observe('the same train admits the observer',state=>state.transitAction==='board',240000);
+  await walk('KeyA','a',65,'observer walks through the same open coach doorway',state=>state.passenger.zone==='onboard');
+  await observe('NPC remains seated in the moving coach',state=>
+    commuter(state)?.seat?.motion==='seatedIdle' && state.passenger.elapsed>=.4,300000);
+  await capture('people-metro-seated');
+  await observe('same pedestrian alights from the train',state=>commuter(state)?.space==='station/1',500000);
+  await capture('people-metro-exit');
+  const arrived = await observe('metro commuter reaches destination street',state=>
+    commuter(state)?.space==='street' && commuter(state).z<-1200,465000);
   console.log('Completed live metro commute, including both portal seams',JSON.stringify(arrived.people));
 }
 
