@@ -818,7 +818,6 @@ export async function createSquare(
       const starter = activity.starterCar ?? activity.car;
       if (starter.physical) car.updateRigid(starter.physical);
       else car.update(starter, dt);
-      props.presentAcquired(activity.acquiredCars ?? []);
       const driver = activity.departingDriver;
       carDriver.root.visible = Boolean(driver && !interior && !pocket);
       if (driver) {
@@ -929,6 +928,7 @@ export async function createSquare(
     );
     foliage.forEach((fn) => fn(survey ? -T.MathUtils.degToRad(survey.heading) : yaw));
     actor.setDistance(camera.position.distanceTo(actor.root.position));
+    if (root.visible) props.present(activity?.acquiredCars ?? []);
     regional?.drawn.clear();
     const profile = frameProfile.current();
     if (profile) {

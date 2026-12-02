@@ -531,7 +531,7 @@ export function createCitySession(
     for (const entry of cars()) {
       const state = entry.snapshot(), id = nativeId(state.vehicleId);
       const removed = !state.occupied && world.hibernateParked(id);
-      if (removed || !state.occupied && !world.near(state) && !world.frame(id)) continue;
+      if (removed || !state.occupied && !world.near(state) && !world.hasVehicle(id)) continue;
       const demand = state.occupied ? input : handover && handover.elapsed < driverExitDuration && entry === driving
         ? { throttle: 0, brake: 1, steer: 0 } : zeroDrive;
       world.drive(id, { ...state, sideways: state.dynamics?.lateralSpeed, yawRate: state.dynamics?.yawRate },

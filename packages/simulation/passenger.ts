@@ -643,7 +643,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     if (manual && physics) {
       appliedControls = stopControls;
       const stateBus = manual.snapshot();
-      if (stateBus.occupied || physics.near(stateBus) || (physics.frame(physicalId) && !physics.hibernateParked(physicalId)))
+      if (stateBus.occupied || physics.near(stateBus) || (physics.hasVehicle(physicalId) && !physics.hibernateParked(physicalId)))
         physics.drive(physicalId, stateBus, appliedControls, 'bus');
     }
     let busDelta = 0;
@@ -652,7 +652,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       const next = phaseAt(busClock + dt);
       const base = busPoseAt(currentPhase), target = busPoseAt(next);
       const difference = target.yaw - base.yaw;
-      if (physics && (physics.frame(physicalId) || physics.near(serviceBody ?? base))) {
+      if (physics && (physics.hasVehicle(physicalId) || physics.near(serviceBody ?? base))) {
         const end = network.bus.travelSeconds;
         if (currentPhase > end + 5 && !aboardService()) {
           physics.remove(physicalId);
@@ -908,7 +908,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
 
   function busObstacles(): DrivingObstacle[] {
     const bus = liveBus(), driver = manual?.driverPosition();
-    return [...(bus ? (physics?.frame(physicalId) ? busFootprint(bus) : manual?.obstacles() ?? scheduledBus.obstacles()) : []),
+    return [...(bus ? (physics?.hasVehicle(physicalId) ? busFootprint(bus) : manual?.obstacles() ?? scheduledBus.obstacles()) : []),
       ...(driver ? [{ ...driver, radius: 0.3 }] : [])];
   }
   const driveBus = (dt: number, controls: DriveInput, obstacles: readonly DrivingObstacle[]) => {

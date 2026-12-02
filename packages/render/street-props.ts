@@ -173,7 +173,7 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
   const controls = { getObstacles: simulation.obstacles, cars: simulation.states,
     claimTraffic: simulation.claim, restoreTrafficClaims: simulation.restoreClaims, isGreen: simulation.isGreen, isWalkGreen: simulation.isWalkGreen };
   if (!count) return { ...controls, step: simulation.step, reseat: simulation.reseat,
-    syncPhysical: simulation.syncPhysical, presentAcquired: (_cars: readonly { index: number; frame: DrivingFrame }[]) => {} };
+    syncPhysical: simulation.syncPhysical, present: (_cars: readonly { index: number; frame: DrivingFrame }[]) => {} };
   const signals = addSignals(root, locateSignalPoles(world, signalSites, map), map);
 
   const lowerShell = sedanShell(trafficBodyShell, trafficShellHalfWidth, 0.37,
@@ -237,37 +237,26 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
     body.forEach((piece) => piece.setMatrixAt(i, frame.matrix));
   }
 
-  function sync() {
-    simulation.states().forEach((pose, i) => place(pose, i, pose.active));
+  function present(cars: readonly { index: number; frame: DrivingFrame }[]) {
+    const acquired = new Map(cars.map(car => [car.index, car.frame]));
+    simulation.states().forEach((pose, i) => {
+      const live = acquired.get(i);
+      if (!live) {
+        place(pose, i, pose.active);
+        return;
+      }
+      const { telemetry } = live;
+      place({ ...live, pitch: telemetry.bodyPitch, roll: telemetry.bodyRoll,
+        groundHeight: telemetry.groundHeight + telemetry.bodyHeave }, i);
+    });
     simulation.parkedStates().forEach((pose, i) => place(pose, seeds.length + i));
-    pieces.forEach((piece) => { piece.instanceMatrix.needsUpdate = true; });
+    pieces.forEach(piece => { piece.instanceMatrix.needsUpdate = true; });
     signals(simulation.aspect);
   }
-  function step(dt: number, externalObstacles?: readonly DrivingObstacle[]) {
-    simulation.step(dt, externalObstacles);
-    if (!physics) sync();
-  }
-  function reseat(obstacles: readonly DrivingObstacle[]) {
-    simulation.reseat(obstacles);
-    sync();
-  }
-  function syncPhysical() {
-    simulation.syncPhysical();
-    if (physics) sync();
-  }
 
-  function presentAcquired(cars: readonly { index: number; frame: DrivingFrame }[]) {
-    if (!cars.length) return;
-    for (const { index, frame } of cars) {
-      const { telemetry } = frame;
-      place({ ...frame, pitch: telemetry.bodyPitch, roll: telemetry.bodyRoll,
-        groundHeight: telemetry.groundHeight + telemetry.bodyHeave }, index);
-    }
-    pieces.forEach(piece => { piece.instanceMatrix.needsUpdate = true; });
-  }
-
-  sync();
-  return { ...controls, step, reseat, syncPhysical, presentAcquired };
+  // Physics sync remains on the game tick. Only the final poses feed the renderer.
+  return { ...controls, step: simulation.step, reseat: simulation.reseat,
+    syncPhysical: simulation.syncPhysical, present };
 }
 
 export function locateSignalPoles(world: Pick<World, 'roads' | 'paths'>,
