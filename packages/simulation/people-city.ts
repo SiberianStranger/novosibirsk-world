@@ -23,7 +23,7 @@ type FleetVisit = ScheduledBusFrame & {
 type Stage = 'seek' | 'bench' | 'queue' | 'door' | 'enter' | 'cabin' | 'ride' | 'exit' | 'away' | 'done';
 type BusPlan = {
   mode: 'bus'; stage: Stage; stop: PeopleStop; queue: string; ready: PersonPoint; seat?: string; place?: Seat;
-  slot?: number; origin?: number; visit?: number; leaveAt?: number;
+  slot?: number; origin?: number; visit?: number; deadline?: number;
 };
 type MetroPlan = {
   mode: 'metro'; stage: Stage; station: 0 | 1; wake: number; boarded?: number; seat?: string; place?: Seat;
@@ -60,7 +60,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     stop.portals?.find(portal => portal.id === (index === 0 ? 'lenin-2' : 'krasny-6')));
   let playerSeat: { space: PersonSpace; pose: SeatedPose } | undefined;
   let seededStops = 0;
-  const legacyVisits = new Map<number,{ open: boolean; stop: number }>();
+  const legacyVisits = new Map<number,{ stop: number; pose: PersonPoint }>();
   const seeded = new Set<string>();
 
   function reserveSeat(person: Agent, seats: readonly Seat[]) {
@@ -91,24 +91,27 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     personWalk(person,'walk',[{ ...place.approach,y },{ ...place,y }],.92);
   }
 
-  function startBus(person: Agent, plan: BusPlan, bus: FleetVisit, slot: number) {
+  function startBus(person: Agent, plan: BusPlan, bus: FleetVisit, slot: number, seconds: number) {
     if (!resources.claim(busDoor(slot),person.id)) return;
     busyBusDoors.add(slot);
     plan.slot = slot;
     plan.origin = bus.currentStop;
     plan.visit = bus.visit;
     plan.stage = 'door';
+    plan.deadline = seconds + 8;
     const threshold = busPoint(bus.pose,busStreetThreshold,busDoorZ);
     const curb = busPoint(bus.pose,busStreetThreshold - .65,busDoorZ);
     personWalk(person,'board',[curb,threshold],1.42);
   }
 
   function endBusDoor(person: Agent, slot: number) {
-    resources.release(busDoor(slot),person.id);
+    const door = busDoor(slot);
+    if (resources.holder(door) !== person.id) return;
+    resources.release(door,person.id);
     busyBusDoors.delete(slot);
   }
 
-  function busDecision(person: Agent, plan: BusPlan, inputs: Inputs) {
+  function busDecision(person: Agent, plan: BusPlan, inputs: Inputs, seconds: number) {
     const { buses } = inputs;
     const rank = resources.rank(plan.queue,person.id);
     const visit = buses.findIndex(bus => bus.active && bus.open && bus.currentStop !== undefined &&
@@ -117,9 +120,9 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     const active = plan.slot === undefined ? undefined : buses[plan.slot];
     switch (plan.stage) {
       case 'seek': {
-        resources.join(plan.queue,person.id);
+        const queuePosition = resources.join(plan.queue,person.id);
         plan.stage = 'bench';
-        const seat = rank === 0 ? reserveSeat(person,streetBenchSeats(plan.stop.benchX,plan.stop.benchZ,plan.stop.yaw,plan.stop.groundY)) : undefined;
+        const seat = queuePosition === 0 ? reserveSeat(person,streetBenchSeats(plan.stop.benchX,plan.stop.benchZ,plan.stop.yaw,plan.stop.groundY)) : undefined;
         personWalk(person,'walk',seat ? [seat.approach,seat] : [plan.ready],1.05);
         return;
       }
@@ -137,11 +140,11 @@ export function createCityPeople(network: PassengerNetwork, ground: {
         return;
       case 'queue':
         if (person.course || rank !== 0) return;
-        if (visit >= 0) startBus(person,plan,buses[visit],visit);
+        if (visit >= 0) startBus(person,plan,buses[visit],visit,seconds);
         else { plan.stage = 'bench'; personWait(person,'wait'); }
         return;
       case 'door': {
-        if (!active?.open) {
+        if (!active?.open || seconds >= (plan.deadline ?? Infinity)) {
           endBusDoor(person,plan.slot!);
           plan.stage = 'queue';
           personWalk(person,'walk',[plan.ready]);
@@ -183,14 +186,15 @@ export function createCityPeople(network: PassengerNetwork, ground: {
         const outside = busPoint(active.pose,busStreetThreshold,busDoorZ);
         const clear = busPoint(active.pose,busStreetThreshold - 1,busDoorZ);
         personTransfer(person,{ ...outside,space:'street',yaw: active.pose.yaw - Math.PI/2 });
-        endBusDoor(person,plan.slot!);
         counts.leftBus++;
         plan.stage = 'away';
+        plan.deadline = seconds + 2.5;
         const back = busPoint(active.pose,busStreetThreshold - 1.2,busDoorZ - 4);
         personWalk(person,'leave',[clear,active.platform ?? back],1.25);
         return;
       }
       case 'away':
+        if (!person.course || person.course.cursor > 0 || seconds >= (plan.deadline ?? 0)) endBusDoor(person,plan.slot!);
         if (!person.course) { plan.stage = 'done'; personWait(person,'wait'); }
     }
   }
@@ -211,7 +215,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     const start = matching >= 0 ? matching : 0;
     const connector = corridorGate(portal,gate.height);
     const path = [connector,...corridor.slice(Math.max(1,start))];
-    return { portal, gate, street, path };
+    return { gate, street, path, corridorYaw:connector.yaw };
   }
 
   const mouths = [metroMouth(0),metroMouth(1)] as const;
@@ -244,15 +248,21 @@ export function createCityPeople(network: PassengerNetwork, ground: {
         return;
       case 'door':
         if (person.course) return;
-        personTransfer(person,{ ...mouth.path[0],space:hallSpace(station),yaw:0 });
+        personTransfer(person,{ ...mouth.path[0],space:hallSpace(station),yaw:mouth.corridorYaw });
         counts.enteredMetro++;
         plan.stage = 'queue';
-        personWalk(person,'walk',[...mouth.path.slice(1),point(0,17),point(wait.x,17),wait],1.46);
-        resources.join(`queue/metro/${station}`,person.id);
+        const queuePosition = resources.join(`queue/metro/${station}`,person.id);
+        personWalk(person,'walk',[...mouth.path.slice(1),point(0,17),point(wait.x,17),
+          point(wait.x,wait.z + queuePosition * .64)],1.46);
         return;
       case 'queue':
-        if (person.course || !doors || resources.rank(`queue/metro/${station}`,person.id) !== 0 ||
-          !resources.claim(trainDoorKey(station),person.id)) return;
+        if (person.course || resources.rank(`queue/metro/${station}`,person.id) !== 0) return;
+        if (gap(person.pose,wait) > .05) {
+          personWalk(person,'walk',[wait],.95);
+          return;
+        }
+        personWait(person,'wait');
+        if (!doors || !resources.claim(trainDoorKey(station),person.id)) return;
         plan.stage = 'enter';
         personWalk(person,'board',[platform],1.58);
         return;
@@ -322,7 +332,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
       return true;
     },
     decide(person, inputs, seconds) {
-      if (person.plan.mode === 'bus') busDecision(person,person.plan,inputs);
+      if (person.plan.mode === 'bus') busDecision(person,person.plan,inputs,seconds);
       else metroDecision(person,person.plan,inputs,seconds);
     },
   });
@@ -363,11 +373,11 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     seed,
     step(dt: number, inputs: Inputs) {
       const buses = inputs.buses.map((bus,slot) => {
-        if (bus.currentStop !== undefined) return bus;
+        if (bus.currentStop !== undefined || !bus.open) return bus;
         const prior = legacyVisits.get(slot);
-        const stop = (prior?.stop ?? -1) + Number(bus.open && !prior?.open);
-        if (prior?.open !== bus.open) legacyVisits.set(slot,{open:bus.open,stop});
-        return bus.open ? { ...bus,currentStop:stop,visit:stop } : bus;
+        const stop = prior && gap(prior.pose,bus.pose)<14 ? prior.stop : (prior?.stop ?? -1)+1;
+        if (stop !== prior?.stop) legacyVisits.set(slot,{stop,pose:bus.pose});
+        return { ...bus,currentStop:stop,visit:stop };
       });
       people.step(dt,{ ...inputs,buses });
     },
