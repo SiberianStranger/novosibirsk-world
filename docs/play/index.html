@@ -146,8 +146,8 @@
         window.setTimeout(failed, 60000);
       })();
     </script>
-    <script type="module" crossorigin src="./assets/index-Db6z3eCX.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BCSAsBCL.css">
+    <script type="module" crossorigin src="./assets/index-Dmq2LZkM.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CAwFmWX1.css">
   </head>
   <body>
     <section id="loading-screen" aria-labelledby="loading-title">
@@ -284,6 +284,8 @@
       <div id="interaction">
         <span id="interact-hint" hidden></span>
         <button id="interact" hidden></button>
+        <span id="seat-hint" hidden></span>
+        <button id="seat-action" hidden></button>
       </div>
       <div id="touch">
         <div id="stick"><i></i></div>
@@ -309,10 +311,15 @@
         <div class="map-actions">
           <button id="map-overview"></button>
           <button id="map-player"></button>
+          <button id="atlas-bus-routes" type="button" aria-pressed="false" disabled></button>
           <button id="map-zoom-out" aria-label="Отдалить карту">−</button>
           <button id="map-zoom-in" aria-label="Приблизить карту">+</button>
           <button id="map-close">×</button>
         </div>
+      </div>
+      <div id="atlas-bus-legend" hidden>
+        <span id="atlas-bus-complete"></span>
+        <span id="atlas-bus-partial"></span>
       </div>
       <canvas id="bigmap" tabindex="0" width="700" height="480"></canvas>
       <div id="stops"></div>
