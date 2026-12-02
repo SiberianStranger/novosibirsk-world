@@ -1,0 +1,11 @@
+{
+  "width": 1200, "height": 760,
+  "poses": [
+    {"id":"coop-normal","x":-49.3,"z":-195.2,"height":1.68,"heading":350.2,"pitch":12,"hfov":62,"grounded":true},
+    {"id":"coop-oblique","x":-72,"z":-193,"height":1.68,"heading":40.0,"pitch":11,"hfov":53,"grounded":true},
+    {"id":"book-west-normal","x":-530.42,"z":-3421.55,"height":1.68,"heading":354.5,"pitch":14,"hfov":65,"grounded":true},
+    {"id":"book-east-normal","x":-556.1,"z":-3437.05,"height":1.68,"heading":56.9,"pitch":13,"hfov":65,"grounded":true},
+    {"id":"cafe-normal","x":-659,"z":-3330.7,"height":1.68,"heading":274.6,"pitch":2,"hfov":65,"grounded":true},
+    {"id":"cafe-oblique","x":-656,"z":-3306,"height":1.68,"heading":310,"pitch":2,"hfov":55,"grounded":true}
+  ]
+}
