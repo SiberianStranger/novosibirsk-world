@@ -54,3 +54,13 @@ node tools/lab/traffic-lab.mjs --native --site=plaza --seconds=240 --seed=31 --s
 With `--native`, the Rapier simulation runs around the selected site and the normal route solver runs outside it. Omitting the flag runs the simpler route solver everywhere. Use `--network` to add the mapped public OSM bus network and report which sections dispatched around the observation site. Seed 0 uses the published initial roster. Other seeds perturb initial stations deterministically. The dense scenario puts two additional cars on each of the six ambient paths and one additional bus on each of the six base services. The obstruction scenario puts a player car in a junction and drives it away after 90 simulated seconds.
 
 Progress prints every 30 simulated seconds. The JSON contains each vehicle's route progress and latest stopped reason, sampled stops lasting at least 32 seconds, wait-for cycles lasting at least 12 seconds, and vehicles still stopped at the end for at least 64 seconds. The obstruction report identifies the vehicles directly queued behind the player and records which subsequently cleared the junction. The flow assertion also rejects active pose jumps and circulation changes inside the map. Explicit `--output` writes the report even when the assertion fails. Use `--trace=FILE` to record a JSON Lines sample every simulated second with vehicle positions and the full set of current wait-for edges.
+
+### Curb and lane maneuver regressions
+
+The mapped stop case loads the published Ordzhonikidze platform and runs the normal native bus controller with the full chassis. It checks the entry signal, stop identity, door alignment, and the distance from the outer door to the curb. The same source route and platform measured 6.97 m on revision 1530516. The curb-aware controller holds the door within 0.5 m of the edge. Separate cases hold a blocked bay, keep the doors open during a passenger crossing, reject a blocked departure gap, and allow a sedan to pass only on a mapped same-direction lane.
+
+```text
+node tools/lab/traffic-lab.mjs --native --network --site=plaza --seconds=220 --seed=0 --assert-flow --output=local/qa/traffic/curb-flow.json
+```
+
+A berth needs a mapped platform, an aligned road segment and room for the complete pull-in and departure outside the junction. Regional berths use resident road geometry. An empty bus skips a blocked or misaligned bay after a bounded wait and continues under the same motion controller. Lane passing is available on the explicit adjacent lane of a long one-way section outside protected road movements.

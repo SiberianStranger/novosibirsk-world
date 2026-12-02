@@ -17,6 +17,7 @@ export interface BusBerth {
   approach: number;
   departure: number;
   offset: number;
+  alignment?: number;
   pose: DrivePose;
 }
 
@@ -26,7 +27,7 @@ const cellKey = (x: number, z: number) => Math.floor(x / cellSize) + '/' + Math.
 const approachLength = 24;
 const departureLength = 24;
 const dwellAlignment = 5;
-const curbClearance = .12;
+const curbClearance = .24;
 
 export function makeBusBerthPlanner(roads: readonly Way[]) {
   const cells = new Map<string, Segment[]>();
@@ -73,27 +74,41 @@ export function makeBusBerthPlanner(roads: readonly Way[]) {
     const platform = feasible[0]?.platform;
     if (!platform) return;
     const [px, pz] = platform.position;
-    const along = busLocalPoint(nominal, { x: px, z: pz }).z;
-    const station = anchor + Math.max(-12, Math.min(12, along));
-    const approach = station - approachLength, departure = station + departureLength;
+    const along = (px - nominal.x) * tangentX + (pz - nominal.z) * tangentZ;
+    const requested = anchor + Math.max(-12, Math.min(12, along));
+    const heading = Math.atan2(tangentX, tangentZ);
+    let target: { station: number; center: DrivePose; offset: number; clearance: number; score: number } | undefined;
+    for (let step = -8; step <= 8; step++) {
+      const station = requested + step / 2;
+      const center = path.at(station);
+      const angle = Math.abs(Math.sin(center.yaw - heading));
+      const lateralGap = curbSpace - urbanBus.width / 2 - sideDistance(center.x, center.z);
+      const clearance = lateralGap > 2.5 ? .53 : curbClearance;
+      const offset = clearance - lateralGap;
+      if (offset > .45 || offset < -5 || angle > .16) continue;
+      const score = Math.abs(step / 2) + 5 * angle;
+      if (!target || score < target.score) target = { station, center, offset, clearance, score };
+    }
+    if (!target) return;
+    const { station, center, offset, clearance } = target;
+    const alignment = Math.abs(offset) > 2 ? 10 : dwellAlignment;
+    const approach = station - (Math.abs(offset) > 2 ? 34 : approachLength);
+    const departure = station + (Math.abs(offset) > 2 ? 30 : departureLength);
     if (approach < 2 || departure > path.length - 2) return;
     // Leave the existing intersection safety model in charge where a bay
     // would otherwise cross a stop line or a committed movement.
     if (trafficGates(path).some(c => approach < (c.clear ?? c.distance + 7) + 3 && departure > trafficStopLine(c) - 3)) return;
-    const center = path.at(station), side = sideDistance(center.x, center.z);
-    const offset = side - (curbSpace - urbanBus.width / 2 - curbClearance);
-    if (offset > .45 || offset < -5 || Math.abs(Math.sin(center.yaw - Math.atan2(tangentX, tangentZ))) > .19) return;
     const pose = busPoint(center, offset, 0);
     const parked = { ...pose, yaw: center.yaw };
-    const curb = busPoint(parked, -(urbanBus.width / 2 + curbClearance), 0);
+    const curb = busPoint(parked, -(urbanBus.width / 2 + clearance), 0);
     const waiting = Math.max(.65, Math.min(2.1, sideDistance(px, pz) - curbSpace));
-    return { platformId: platform.id, platform: busPoint(parked, -(urbanBus.width / 2 + curbClearance + waiting), 0),
-      curb, station, approach, departure, offset, pose: parked };
+    return { platformId: platform.id, platform: busPoint(parked, -(urbanBus.width / 2 + clearance + waiting), 0),
+      curb, station, approach, departure, offset, alignment, pose: parked };
   };
 }
 
 export function berthPose(path: TrafficPath, berth: BusBerth, station: number) {
-  const pullIn = { start: berth.approach, end: berth.station - dwellAlignment, from: 0, to: berth.offset };
+  const pullIn = { start: berth.approach, end: berth.station - (berth.alignment ?? dwellAlignment), from: 0, to: berth.offset };
   const merge = { start: berth.station, end: berth.departure, from: berth.offset, to: 0 };
   return shiftedLanePose(path.at, station, d => laneOffsetAt(d <= berth.station ? pullIn : merge, d));
 }
@@ -101,6 +116,6 @@ export function berthPose(path: TrafficPath, berth: BusBerth, station: number) {
 export function curbsideDoor(pose: DrivePose, berth: BusBerth) {
   const local = busLocalPoint(pose, berth.curb);
   const sideGap = -local.x - urbanBus.width / 2;
-  return sideGap >= -.24 && sideGap <= .78 && Math.abs(local.z) <= 1.45 &&
+  return sideGap >= -.08 && sideGap <= .78 && Math.abs(local.z) <= 1.45 &&
     Math.cos(pose.yaw - berth.pose.yaw) > .99;
 }

@@ -256,7 +256,17 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
           }
         }
       }
-      if (agent.berth && !agent.leaving && agent.distance >= agent.berth.station - .8 && servedStop(agent) < 0 &&
+      if (agent.berth && agent.stop === agent.berthIndex && agent.distance >= agent.berth.station - 1.75 &&
+          Math.abs(agent.speed) < .35 && !curbsideDoor(agent.pose, agent.berth)) {
+        agent.berthWait += dt;
+        const needed = passenger?.slot === index && passenger.origin + 1 === agent.stop;
+        if (agent.berthWait >= 8 && !needed) {
+          // Continue from the actual pose with a checked departure sweep.
+          nextStop(agent);
+          agent.berthWait = 0;
+        }
+      }
+      if (agent.berth && !agent.leaving && agent.distance >= agent.berth.station - 1.75 && servedStop(agent) < 0 &&
           agent.berthIndex !== agent.stop) {
         const berth = agent.berth, sweepAt = (d: number) => berthPose(path, berth, d);
         const blocker = laneSweepBlocker(sweepAt, agent.distance, berth.departure, busFootprint, manoeuvreTraffic(), blocked, 5);
@@ -301,11 +311,17 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         if (wait) { signal = line; gate = wait; }
         else if (physics && gap <= nativeEntryClearance) admit = crossing;
       }
-      const pace = Math.min(agent.berth ? 5.8 : 10.8, path.speedLimitAt?.(agent.distance + 4) ?? Infinity);
+      const selected = agent.berth ?? proposed;
+      const dockingSpeed = selected && Math.abs(selected.offset) > 2 ? 4.6 : 5.8;
+      const approachPace = selected && agent.distance < selected.approach
+        ? Math.sqrt(dockingSpeed ** 2 + 2 * 2.2 * (selected.approach - agent.distance)) : Infinity;
+      const pace = Math.min(agent.berth ? dockingSpeed : 10.8, approachPace,
+        path.speedLimitAt?.(agent.distance + 4) ?? Infinity);
       const terminal = dispatch ? path.length : Infinity;
       const stopAt = Math.min(station, signal - (physics ? 1.6 : 0), terminal, manoeuvreStop);
       let target = Math.min(pace, Math.sqrt(2 * 2.2 * Math.max(0, stopAt - agent.distance)));
-      if (target <= .45) agent.wait = manoeuvreWait ?? (station <= signal ? { reason: 'dwell' } : gate);
+      if (target <= .45) agent.wait = manoeuvreWait ?? (station <= signal
+        ? { reason: agent.berth && !curbsideDoor(agent.pose, agent.berth) ? 'berth' : 'dwell' } : gate);
       const horizon = 2.8 + agent.speed ** 2 / (2 * 3.4);
       for (let ahead = 1; obstacles.length && ahead < horizon && agent.distance + ahead < path.length; ahead++) {
         if (clearAt(agent.distance + ahead)) continue;
@@ -389,7 +405,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
     if (!agent.live || !agent.dwell || (agent.berth && !curbsideDoor(agent.pose, agent.berth))) return false;
     const body = physics?.frame(busId(slot));
     const speed = body ? Math.hypot(body.velocity.x, body.velocity.z) : Math.abs(agent.speed + agent.contact.longitudinalRecoil());
-    return speed < 0.35 && (!body || body.upright >= 0.65 && Math.abs(body.velocity.y) < 0.45 &&
+    return speed < (agent.berth ? .13 : .35) && (!body || body.upright >= 0.65 && Math.abs(body.velocity.y) < 0.45 &&
       Math.abs(body.spin.y) < 0.2);
   }
   function atDoor(person?: DrivePoint): AmbientBusSeat | undefined {
