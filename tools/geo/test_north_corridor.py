@@ -46,6 +46,8 @@ class NorthCorridorTest(unittest.TestCase):
             self.assertEqual(features[f"node/{identifier}"]["kind"], "transport-stop")
         self.assertEqual(features["node/11983647262"]["position"], [-567.84, -3364.23])
         self.assertTrue(any(row["osmId"] == "way/51916603" for row in data["buildings"]))
+        self.assertTrue({"street-lamp", "crossing", "traffic-signal", "bench"} <=
+                        {row["kind"] for row in features.values()})
         for layer in ("roads", "paths", "rail", "buildings", "surfaces", "points"):
             self.assertTrue(data[layer])
 
