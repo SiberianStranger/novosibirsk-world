@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DetailBatch } from './district-batch';
+import { kalininaCoverage, makeKalininaIsland, makeKalininaLandmarks } from './kalinina-landmarks';
 import { makeTradeHouse } from './trade-house';
 import { makeSquarePerimeter, perimeterCoverage } from './square-perimeter';
 import { insideSurface, polyBounds, segmentDistance, type Building, type Point, type Square } from '../world/area';
@@ -12,6 +13,7 @@ const IDs = {
 
 export const districtCoverage = [
   ...perimeterCoverage,
+  ...kalininaCoverage,
   { id: IDs.museum, label: 'City Trading House', kind: 'modeled', source: 'https://novo-sibirsk.ru/about/for-visitors/attractions/763/', evidence: 'Mapped footprint, photographic avenue elevation, metro doors, three projecting bays, metal roofs and restored fire lookout. Park-side arch, oriels, stepped terrace and gallery entrance observed. Heights and projections estimated.' },
   { id: IDs.chapel, label: 'St Nicholas Chapel', kind: 'modeled', source: 'https://novo-sibirsk.ru/about/for-visitors/attractions/', evidence: 'Mapped cruciform outline and viewed public silhouette; tiers and gilded dome scaled approximately.' },
   { id: IDs.garden, label: 'Pervomaysky garden', kind: 'dressed', source: 'https://www.novo-sibirsk.ru/about/for-visitors/attractions/790/', evidence: 'Mapped park and paths preserved; tree and bench positions are estimates.' },
@@ -117,7 +119,7 @@ export function makeDistrictDetail(world: Square, loader: THREE.TextureLoader) {
     detailGroups.set(museum.id, { layer: 'buildings', group: detail });
     replacedIds.add(museum.id);
   }
-  for (const { id, mass, detail } of makeSquarePerimeter(world, loader)) {
+  for (const { id, mass, detail } of [...makeSquarePerimeter(world, loader), ...makeKalininaLandmarks(world, loader)]) {
     root.add(mass, detail);
     detailGroups.set(id, { layer: 'buildings', group: detail });
     replacedIds.add(id);
@@ -127,6 +129,8 @@ export function makeDistrictDetail(world: Square, loader: THREE.TextureLoader) {
     root.add(chapelModel(chapel));
     replacedIds.add(IDs.chapel);
   }
+  const island = makeKalininaIsland(world);
+  if (island) root.add(island);
   const props = gardenProps(world);
   if (props) {
     root.add(props);

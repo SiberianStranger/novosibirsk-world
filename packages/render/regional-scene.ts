@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {jubileeShopFront} from './jubilee-shop';
 import type { Point, StreetMap } from '../world/area';
 import type { RegionalTile, RegionWay } from '../world/regional-tile';
 import type { RegionalWorld } from '../world/regional-world';
@@ -97,6 +98,7 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
   for (const house of houses) {
     const ring=house.rings[0];
     const base=buildingDatum(ring,(x,z)=>tile.footprintHeight(x,z),Math.min(32,tile.spacing)), top=base+Math.max(house.height,house.baseHeight+.1);
+    if(house.id==='way/51916603')group.add(jubileeShopFront(base,top-base,origin));
     const loops=house.rings.map(loop=>{
       const pts=loop.map(([x,z])=>new T.Vector2(x,z));
       if (pts.length>2 && pts[0].equals(pts[pts.length-1])) pts.pop();

@@ -1,5 +1,6 @@
 import { frameProfile, createGpuTimer, observeDrawCalls } from './frame-profile';
 import * as T from 'three';
+import { northStreetFurniture, type NorthCorridor } from './north-street-furniture';
 import { plazaEntranceWalk } from '../world/metro-entrances';
 import polygonClipping from 'polygon-clipping';
 import { metroStreetLevel, mouthRings, streetMetroMouths } from '../world/metro-entrances';
@@ -643,6 +644,24 @@ export async function createSquare(
     crossingPaths.some(path => path.points.slice(1).some((b, i) =>
       segmentDistance(x, z, path.points[i], b) < path.width / 2 + .3));
   const shelterGround = (x: number, z: number) => map.elevation(x, z);
+  let northFurniture: ReturnType<typeof northStreetFurniture> | undefined;
+  let northLoading = false, northRetry = 0;
+  const syncNorthFurniture = (x:number,z:number) => {
+    if(northFurniture) { northFurniture.update(x,z,shelterGround,options.region?.revision); return; }
+    if(z > -340 || z < -8300 || x < -1500 || x > 4400 || northLoading || performance.now()<northRetry) return;
+    northLoading = true;
+    const url=(import.meta.env?.BASE_URL??'./')+'world/transit/north-corridor.json';
+    void fetch(url).then(response=>{
+      if(!response.ok)throw new Error('North corridor HTTP '+response.status);
+      return response.json() as Promise<NorthCorridor>;
+    }).then(data=>{
+      northFurniture=northStreetFurniture(data);
+      root.add(northFurniture.group);
+    }).catch(error=>{
+      console.warn('Northern street furniture unavailable',error);
+      northRetry=performance.now()+30000;
+    }).finally(()=>{northLoading=false;});
+  };
   let shelterMap: Square | undefined;
   let streetSeats: readonly Seat[] = props.seats;
   const syncShelters = (x: number, z: number) => {
@@ -833,6 +852,7 @@ export async function createSquare(
       frameProfile.record('regionRenderSync', syncAt);
       const shelterFocus = survey ?? (ride?.scene === 'bus' ? ride.vehiclePose : undefined) ?? p;
       syncShelters(shelterFocus.x, shelterFocus.z);
+      syncNorthFurniture(shelterFocus.x,shelterFocus.z);
     }
     if (activity && !survey && !title && !pocket) {
       const focus = ride?.scene === 'bus' ? ride.vehiclePose ?? p : p;
@@ -1022,7 +1042,13 @@ export async function createSquare(
       }
       props.reseat([...obstacles, ...walkerObstacles]);
     },
-    stats: () => ({ people:{...managedPeople.stats(),...peopleRenderer.stats(),crossingAndAmbient:pedestrians.length}, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, drawnRegionalTiles: [...(regional?.drawn ?? [])] }),
+    stats: () => ({
+      people: { ...managedPeople.stats(), ...peopleRenderer.stats(), crossingAndAmbient: pedestrians.length },
+      northFurniture: northFurniture?.stats(),
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      drawnRegionalTiles: [...(regional?.drawn ?? [])],
+    }),
     camera,
   };
 }
