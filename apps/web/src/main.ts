@@ -544,8 +544,10 @@ function wheelFactor(e: WheelEvent) {
   return Math.exp(-Math.max(-240, Math.min(240, e.deltaY * scale)) * 0.002);
 }
 function snap() {
+  const exit = seating.releasePose;
+  const standing = exit ? { x: exit.x, z: exit.z, yaw: angle(exit.yaw), rigidWalker: undefined, velocityX: 0, velocityZ: 0 } : {};
   return createSnapshot({
-    ...actor, locale, worldRelease: WORLD_RELEASE, ...city.saveCars(), passenger: city.passenger(),
+    ...actor, ...standing, locale, worldRelease: WORLD_RELEASE, ...city.saveCars(), passenger: city.passenger(),
   });
 }
 function saveLocal() {
@@ -1073,7 +1075,7 @@ function frame(time: number) {
         const activity = city.activity(actor);
         const context = seatContext(activity);
         const position = activity.passenger.scene === 'street' ? actor : activity.passenger.state;
-        seating.step(tickLength, context, !eligibleForSeat(activity), position);
+        seating.step(tickLength, context, !eligibleForSeat(activity), activity.passenger.scene === 'street' ? undefined : position);
         seatedStopRequest = activity.passenger.action === 'request-stop';
         if (seatQueued) seating.toggle(seatCandidate(activity), position, context);
         seatQueued = false;
@@ -1104,6 +1106,15 @@ function frame(time: number) {
         squat: squatQueued,
       };
       jumpQueued = sprintQueued = squatQueued = interactQueued = false;
+      if (input.forward || input.side || input.jump) seating.requestRise();
+      const seatPose = seating.pose();
+      if (seatPose?.kind === 'street' && city.physics && 'placeSeatedPedestrian' in city.physics) {
+        const physics = city.physics as typeof city.physics & {
+          placeSeatedPedestrian(x: number, z: number, yaw: number, feetY?: number): boolean;
+        };
+        if (!physics.placeSeatedPedestrian(seatPose.x, seatPose.z, seatPose.yaw, seatPose.motion ? seatPose.floor : undefined))
+          seating.clear();
+      }
       const movement = seating.occupied
         ? { side: 0, forward: 0, turn: input.turn, run: false, squat: false, jump: false, sprint: false } : input;
       speed = city.tick(actor, movement, {
