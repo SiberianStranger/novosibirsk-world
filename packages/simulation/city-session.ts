@@ -424,6 +424,7 @@ export function createCitySession(
       }
     }
     if (ride.position) {
+      actor.squatting = ride.snapshot.squatting === true;
       Object.assign(actor, ride.position);
       actor.velocityX = actor.velocityZ = 0;
       actor.cameraYaw = actor.yaw;

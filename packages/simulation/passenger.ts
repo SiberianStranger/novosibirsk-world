@@ -466,7 +466,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
           b.z = intend.z;
         }
       }
-      if (a.x > threshold + 0.045 || b.x <= threshold || b.x <= a.x) return;
+      if (a.x > threshold + 0.10 || b.x <= threshold || b.x <= a.x) return;
       const t = Math.max(0, (threshold - a.x) / (b.x - a.x));
       const z = a.z + (b.z - a.z) * t;
       if (Math.abs(z - urbanBus.passengerDoor) > busDoorHalfClearance) return;
@@ -505,9 +505,10 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     return exit;
   }
 
-  function streetAction(person?: PassengerPoint): PassengerAction {
+  function streetAction(person: PassengerPoint | undefined, explicit: boolean): PassengerAction {
     if (manual?.frame().occupied) return 'exit-bus';
-    if (streetEntrance(person)) return 'enter-metro';
+    const entrance = streetEntrance(person);
+    if (entrance && (explicit || !gates.some(gate => gate.portal === entrance.portal))) return 'enter-metro';
     const bus = liveBus();
     if (bus && streetBusStopped()) {
       if (nearBusDoor(person, bus, 1)) return 'drive-bus';
@@ -518,14 +519,9 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     return 'none';
   }
   function prompt(person?: PassengerPoint, explicit = false): PassengerAction {
-    if (state.zone === 'street') {
-      const action = streetAction(person);
-      if (action === 'enter-metro' && !explicit && streetEntrance(person)?.portal.id &&
-          gates.some(gate => gate.portal === streetEntrance(person)?.portal)) return 'none';
-      return action;
-    }
-    if (state.zone === 'passage' && metroExit() &&
-        (explicit || !gates.some(gate => gate.portal === metroExit()))) return 'exit-street';
+    if (state.zone === 'street') return streetAction(person, explicit);
+    const exit = state.zone === 'passage' ? metroExit() : undefined;
+    if (exit && (explicit || !gates.some(gate => gate.portal === exit))) return 'exit-street';
     if (state.zone === 'platform' && boardable()) return readyToBoard() ? 'board' : 'wait';
     if (state.mode === 'metro') {
       return cabinDoorsOpen() && atCabinDoor() ? 'alight' : 'none';

@@ -1546,6 +1546,14 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   const audio = browserAudio(evaluate, waitFor);
   await audio.signal('metro platform ventilation', 0.001);
   await capture('passenger-lenin-platform');
+  await key('KeyC', 'c', 67);
+  await waitFor('C crouches on the metro platform', async () => {
+    const frame = await probe();
+    return frame.squatting && frame.passenger.squatting;
+  });
+  await capture('passenger-lenin-platform-crouch');
+  await key('KeyC', 'c', 67);
+  await waitFor('C stands on the metro platform', async () => !(await probe()).passenger.squatting);
   // In the station, the door is on the positive-x side (A on the default camera).
   await walk('KeyA', 'a', 65, 'metro boarding door', async () => (await ride()).x >= 3.05);
   await waitFor('metro public boarding prompt', () => evaluate(`(() => {
