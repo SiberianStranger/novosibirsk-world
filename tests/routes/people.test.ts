@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { localPeoplePath } from '../../packages/simulation/people-path';
 import { createCityPeople } from '../../packages/simulation/people-city';
 import { createPeopleResources } from '../../packages/simulation/people';
 import type { PassengerNetwork, PassengerPresentation } from '../../packages/simulation/passenger';
@@ -82,4 +83,13 @@ test('a metro traveller walks through surveyed vestibules, reserves a moving coa
   assert.ok(seated,JSON.stringify({last,stats:people.stats()}));
   assert.equal(people.stats().exitedMetro,2,JSON.stringify({last,stats:people.stats()}));
   assert.ok(last.every(p=>p.space==='street' && p.z<-1200));
+});
+
+test('local courses take a bounded detour around a solid obstacle',()=>{
+  const open=(x:number,z:number)=>x<1.4 || x>2.7 || Math.abs(z)>1.05;
+  const path=localPeoplePath({x:0,z:0},{x:4,z:0},open);
+  assert.ok(path && path.length>1);
+  assert.deepEqual(path.at(-1),{x:4,z:0});
+  assert.ok(path.some(point=>Math.abs(point.z)>1.05));
+  assert.equal(localPeoplePath({x:0,z:0},{x:4,z:0},()=>false),undefined);
 });
