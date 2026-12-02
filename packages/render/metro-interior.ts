@@ -92,7 +92,8 @@ export function createMetroInterior(network:PassengerNetwork) {
     const y=offset+(inside?railFloor:stationFloor(st.z,st.x,portals,st.station));
     const car=L.firstCarZ+Math.round((z-L.firstCarZ)/L.carPitch)*L.carPitch;
     const depth = seatedCameraDepth(seat);
-    return passengerCamera(x,y,z,yaw,orbit,inside?Math.PI:0,(cx,cy,cz)=>{
+    const pivotX = inside ? x - Math.sin(yaw) * .27 * depth : x;
+    const shot = passengerCamera(pivotX,y,z,yaw,orbit,inside?Math.PI:0,(cx,cy,cz)=>{
       if(inside)return Math.abs(cx-L.trackX)<1.17&&Math.abs(cz-car)<L.carLength/2-.20&&cy>y+.18&&cy<y+2.22;
       if(!stationOpen(cx,cz,portals,st.station))return false;
       const floor=offset+stationFloor(cz,cx,portals,st.station);
@@ -101,6 +102,14 @@ export function createMetroInterior(network:PassengerNetwork) {
         2.14+(L.leninCrown-2.14)*Math.sqrt(1-(cx/8.35)**2)-.65):L.krasnyCeiling-.70;
       return cy>floor+.18&&cy<floor+headroom;
     },1.51-depth*.26);
+    if (inside && seat && shot.distance < .75) {
+      shot.position.set(L.trackX + Math.sin(yaw) * .31,y + 1.45,
+        z + (z > car ? -.89 : .89));
+      shot.target.set(pivotX,y + 1.22,z);
+      shot.distance = shot.position.distanceTo(shot.target);
+    }
+    shot.actor.x = x;
+    return shot;
   }
   function survey(index:0|1,open:boolean){
     root.visible=true;

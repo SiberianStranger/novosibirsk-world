@@ -97,6 +97,10 @@ export function createSeating() {
   return {
     clear,
     get occupied() { return active !== undefined; },
+    get releasePose() { return active?.place.kind === 'street' ? active.start : undefined; },
+    requestRise() {
+      if (active?.phase === 'seatedIdle') requestedRise = true;
+    },
     get hint() { return active && active.phase !== 'standUp' && active.phase !== 'leave'; },
     toggle(place: Seat | undefined, start: Pose, context: string) {
       if (active) {
