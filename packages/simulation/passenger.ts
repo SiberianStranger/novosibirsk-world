@@ -446,9 +446,19 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
   const streetBusStopped = () => busStable() && (manual ? !manual.frame().occupied : busPhase() < 0 ||
     (busPhase() >= network.bus.travelSeconds && busPhase() <= network.bus.travelSeconds + 5));
   const onRoad = ground.isRoad ?? (ground.surfaceAt && ((x: number, z: number) => ground.surfaceAt!(x, z) === 'asphalt'));
+  function boardBus(pose: PassengerPose, seat?: AmbientBusSeat) {
+    const phase = busPhase();
+    const end = network.bus.travelSeconds;
+    const arrived = !seat && !manual && phase >= end;
+    ambientSeat = seat;
+    state = { ...initial, clock: state.clock, mode: 'bus', routeId: network.bus.id,
+      zone: arrived ? 'arrived' : 'onboard', station: arrived ? 1 : 0,
+      elapsed: seat || manual ? 0 : Math.min(end, phase), ...pose };
+  }
+
   function boardingAmbient(person?: PassengerPoint) {
     const service = liveBus();
-    if (service && streetBusStopped() && (manual || busPhase() < 0) && nearBusDoor(person, service, -1)) return;
+    if (service && streetBusStopped() && nearBusDoor(person, service, -1)) return;
     return fleet?.atDoor(person);
   }
 
@@ -479,10 +489,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       const floor = ground.elevationAt?.(outside.x, outside.z);
       if (floor !== undefined && Math.abs(floor - feet) > 0.7) return;
       const turn = normalizeYaw(-pose.yaw);
-      ambientSeat = seat;
-      state = { ...initial, clock: state.clock, zone: 'onboard', mode: 'bus', routeId: network.bus.id,
-        elapsed: seat || manual ? 0 : busPhase(), x: Math.max(-busDoorThreshold, b.x), z,
-        yaw: normalizeYaw(from.yaw + turn) };
+      boardBus({ x: Math.max(-busDoorThreshold, b.x), z, yaw: normalizeYaw(from.yaw + turn) }, seat);
       return turn;
     };
     for (const door of fleet?.openDoors() ?? []) {
@@ -490,7 +497,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       if (turn !== undefined) return turn;
     }
     const pose = liveBus();
-    if (pose && streetBusStopped() && (manual || busPhase() < 0)) return tryDoor(pose);
+    if (pose && streetBusStopped()) return tryDoor(pose);
   }
 
   function exitBusOnFoot(obstacles: readonly DrivingObstacle[] = []): PassengerWalkExit | undefined {
@@ -512,7 +519,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     const bus = liveBus();
     if (bus && streetBusStopped()) {
       if (nearBusDoor(person, bus, 1)) return 'drive-bus';
-      if ((manual || busPhase() < 0) && nearBusDoor(person, bus, -1)) return 'board';
+      if (nearBusDoor(person, bus, -1)) return 'board';
     }
     if (fleet?.atDoor(person)) return 'board';
     if (!manual && near(person, curb(network.bus.stops[0]), 2.7) && waiting('bus')) return 'wait';
@@ -584,9 +591,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
         const pose = board ? fleet?.rideDetails(board)?.frame.pose : liveBus();
         if (!person || !pose || !busDoorAccess(person, pose, -1, ground.isBlocked, obstacles))
           return { result: 'none', snapshot: snapshot() };
-        ambientSeat = board;
-        state = { ...initial, clock: state.clock, zone: 'onboard', mode: 'bus', routeId: network.bus.id,
-          elapsed: board || manual ? 0 : busPhase(), z: -0.65 };
+        boardBus({ x: 0, z: -0.65, yaw: 0 }, board);
       } else boardMetro({ x: 0.64, z: stationDoor(), yaw: -Math.PI / 2 });
     } else if (result === 'request-stop') {
       state.stopRequested = true;

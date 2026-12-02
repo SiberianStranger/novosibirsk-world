@@ -231,7 +231,9 @@ export function createCitySession(
           (!clearOfVehicles(save.x, save.z, 0.28, [...otherCars, ...nextPassenger.busObstacles()]) ||
             !deck && walkerMeetsCarBody(parked, -1, save.x, save.z, feet)))) return null;
       if (ride.mode) {
-        const stops = ride.mode === 'bus' ? [network.bus.stops[0]] : network.metro.stops;
+        const stops = ride.mode === 'bus'
+          ? network.bus.stops.slice(0, ride.zone === 'arrived' ? 2 : 1)
+          : network.metro.stops;
         if (ride.ambientBus) {
           const origin = nextPassenger.ambientOrigin();
           if (!origin || Math.hypot(origin.x - save.x, origin.z - save.z) > 6) return null;
