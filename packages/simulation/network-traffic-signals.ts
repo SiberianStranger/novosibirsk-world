@@ -1,5 +1,6 @@
 import { segmentDistance, type Way } from '../world/area';
 import { confirmedCrossings } from '../world/pedestrian-crossings';
+import { urbanBus } from './bus-driving';
 import { crossingJunctions, trafficGates, trafficStopLine, type DrivePose, type TrafficPath } from './driving';
 
 interface Approach extends DrivePose {
@@ -59,20 +60,30 @@ export function mapBusCrossings(path: TrafficPath, sites: MappedSignalSites) {
     }
   }
   for (const { first, last, junctions, approaches } of joined) {
-    const stop = Math.max(0, first - 11);
-    const clear = Math.min(path.length, last + 14);
+    let stop = Math.max(0, first - 11);
+    let clear = Math.min(path.length, last + 14);
+    const walkLinks: string[] = [];
+    const overhang = urbanBus.length / 2 + .8;
+    for (const walk of sites.walkways) {
+      const segments = walk.points.slice(1);
+      let entry = Infinity, exit = -Infinity;
+      for (let station = Math.max(0, first - 29); station <= Math.min(path.length, last + 31); station += 1) {
+        const { x, z } = path.at(station);
+        if (!segments.some((point, index) => segmentDistance(x, z, walk.points[index], point) <= 1.8)) continue;
+        entry = Math.min(entry, station);
+        exit = station;
+      }
+      if (entry === Infinity) continue;
+      // A stopped vehicle's front and its clearing rear both have to fit
+      // outside the pedestrian corridor, even before native braking settles.
+      stop = Math.max(0, Math.min(stop, entry - overhang));
+      clear = Math.min(path.length, Math.max(clear, exit + overhang));
+      walkLinks.push(walk.id);
+    }
     const before = path.at(stop), after = path.at(clear);
     const turn = Math.abs(Math.atan2(Math.sin(after.yaw - before.yaw), Math.cos(after.yaw - before.yaw)));
     const aligned = approaches.reduce((nearest, approach) =>
       Math.abs(Math.cos(after.yaw - approach.yaw)) > Math.abs(Math.cos(after.yaw - nearest.yaw)) ? approach : nearest);
-    const walkLinks = sites.walkways.flatMap(walk => {
-      for (let station = stop; station <= clear; station += 1) {
-        const { x, z } = path.at(station);
-        if (walk.points.slice(1).some((point, index) => segmentDistance(x, z, walk.points[index], point) <= 1.8))
-          return [walk.id];
-      }
-      return [];
-    });
     const movement = { distance: (first + last) / 2, stop, clear, phase: aligned.phase,
       junctions: [...new Set(junctions)], exclusive: aligned.unsignalized || turn > .48, walkLinks };
     if (aligned.unsignalized) (path.yields ??= []).push({ ...movement, unsignalized: true });

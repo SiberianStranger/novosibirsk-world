@@ -7,6 +7,7 @@ import { createJunctionTraffic, trafficGates, vehicleFootprint, type DrivePose, 
 import { makeNetworkBusRoutes, type PublicTransitNetwork } from '../../packages/simulation/network-bus-routes';
 import { mappedSignalSites } from '../../packages/simulation/network-traffic-signals';
 import { createPedestrianContact } from '../../packages/simulation/pedestrian-contact';
+import { projectingDistance } from '../../packages/simulation/route-projection';
 import { initRigidPhysics } from '../../packages/simulation/rigid-world';
 import { createScheduledBusTraffic } from '../../packages/simulation/scheduled-buses';
 import { advanceWalkLink, confirmedCrossings, crossingClear, walkLine } from '../../packages/world/pedestrian-crossings';
@@ -90,8 +91,8 @@ const plaza = paths.flatMap(path => path.crossings.map(crossing => ({ path, cros
   .sort((a, b) => Math.hypot(a.path.at(a.crossing.distance).x - center.x, a.path.at(a.crossing.distance).z - center.z) -
     Math.hypot(b.path.at(b.crossing.distance).x - center.x, b.path.at(b.crossing.distance).z - center.z))[0];
 const obstructionStart = plaza.crossing.distance + 7;
-const obstructionEnd = obstructionStart + 95;
 const obstructionPose = plaza.path.at(obstructionStart);
+let obstructionStation = obstructionStart;
 const isObstruction = scenario === 'obstruction';
 const walkers = confirmedCrossings(world).map(({ path, phase }) => {
   const line = walkLine(path.points), contact = createPedestrianContact();
@@ -157,15 +158,16 @@ for (let tick = 0; tick < seconds / dt; tick++) {
   const external = walkers.map(walker => walker.contact.obstacle);
   if (isObstruction) {
     const move = time >= release.time;
-    const station = Math.min(obstructionEnd, obstructionStart + Math.max(0, time - release.time) * 6);
     const actual = physics?.frame(obstructionId);
-    if (physics) {
-      const active = !actual || Math.hypot(actual.position.x - obstructionPose.x, actual.position.z - obstructionPose.z) < 95;
-      const goal = plaza.path.at(Math.min(obstructionEnd, station + 9));
-      if (move && active) physics.guide(obstructionId, { ...obstructionPose, speed: 0 }, { ...goal, speed: 7 });
-      else physics.drive(obstructionId, { ...obstructionPose, speed: 0 }, { throttle: 0, steer: 0, brake: 1 });
+    if (actual) obstructionStation = projectingDistance(plaza.path, obstructionStation, actual.position);
+    else if (move && !physics) obstructionStation = Math.min(plaza.path.length, obstructionStation + dt * 7);
+    if (move) {
+      const goal = plaza.path.at(Math.min(plaza.path.length, obstructionStation + 9));
+      physics?.guide(obstructionId, { ...obstructionPose, speed: 0 }, { ...goal, speed: 7 });
+    } else {
+      physics?.drive(obstructionId, { ...obstructionPose, speed: 0 }, { throttle: 0, steer: 0, brake: 1 });
     }
-    const pose = actual ? { ...actual.position, yaw: actual.yaw } : plaza.path.at(station);
+    const pose = actual ? { ...actual.position, yaw: actual.yaw } : plaza.path.at(obstructionStation);
     external.push(...vehicleFootprint(pose).map(disc => ({ ...disc, trafficId: obstructionId })));
   }
   const obstruction = external.filter(disc => !disc.pedestrian);

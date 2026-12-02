@@ -566,6 +566,19 @@ test('published bus geometry adopts the existing road phases and reserves the fu
   assert.ok(turn.crossings[0].stop! < 40 && turn.crossings[0].clear! > 60);
 });
 
+test('a public bus waits with its entire body clear of an upstream crosswalk', () => {
+  const reference: TrafficPath = { length: 120, at: z => ({ x: 0, z, yaw: 0 }), crossings: [
+    { distance: 65, phase: 1, junction: 3 },
+  ] };
+  const walkway = { id: 'way/448509197', kind: 'footway', width: 2.2, footway: 'crossing',
+    points: [[-12, 43], [12, 43]] as [number, number][] };
+  const path: TrafficPath = { ...reference, crossings: [] };
+  mapBusCrossings(path, mappedSignalSites([reference], [walkway]));
+  assert.deepEqual(path.crossings[0].walkLinks, ['way/448509197']);
+  assert.ok(path.crossings[0].stop! + 6.3 <= 43, 'the front overhang clears the crossing line');
+  assert.ok(path.crossings[0].clear! - 6.3 > 43, 'the rear clears the crossing line');
+});
+
 test('a vehicle can reserve the junction while it is still rolling out of its braking buffer', () => {
   const movement = { distance: 28, stop: 20, clear: 39, phase: 1 as const, junction: 6, exclusive: true };
   const path: TrafficPath = { length: 100, at: z => ({ x: 0, z, yaw: 0 }), crossings: [movement] };
