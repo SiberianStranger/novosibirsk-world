@@ -144,8 +144,10 @@ class SatelliteSurveyTests(unittest.TestCase):
         chrome = survey.SurveyChrome()
         chrome.page = "fixture"
         png = fixture_png(640, 480)
-        state = {"center": ",".join(map(str, frame.center)), "layer": "sat", "zoom": "20", "ready": True,
-                 "rect": [0, 0, 640, 480], "viewport": [640, 480]}
+        center = ",".join(map(str, frame.center))
+        state = {"center": center, "layer": None, "zoom": "20", "ready": True,
+                 "url": f"https://yandex.ru/maps/65/novosibirsk/sputnik/?ll={center}&z=20",
+                 "rect": [40, 8, 600, 472], "viewport": [640, 480]}
 
         class FixtureDevTools:
             def __init__(self, _url):
@@ -164,11 +166,52 @@ class SatelliteSurveyTests(unittest.TestCase):
         with patch.object(chrome, "local_url", return_value="fixture"), patch.object(survey, "DevTools", FixtureDevTools):
             body, metadata = chrome.capture(frame)
             self.assertEqual(body, png)
-            self.assertEqual(metadata["map_window_px"], [0, 0, 640, 480])
+            self.assertEqual(metadata["map_window_px"], [40, 8, 600, 472])
             self.assertEqual(metadata["provider"], "Yandex Maps")
+            self.assertEqual(metadata["capture_layer"], "satellite")
+            self.assertEqual(metadata["source_url"], state["url"])
+            left, step_x, _, top, _, step_y = metadata["gdal_geotransform"]
+            west, south, east, north = metadata["bbox"]
+            self.assertAlmostEqual(left + 40 * step_x, west)
+            self.assertAlmostEqual(left + 640 * step_x, east)
+            self.assertAlmostEqual(top + 8 * step_y, north)
+            self.assertAlmostEqual(top + 480 * step_y, south)
+            with self.assertRaisesRegex(ValueError, "Карта"):
+                chrome.capture(frame, "map")
+            state["url"] = f"https://yandex.ru/maps/65/novosibirsk/?ll={center}&z=20"
+            _, map_metadata = chrome.capture(frame, "map")
+            self.assertEqual(map_metadata["capture_layer"], "map")
+            self.assertEqual(map_metadata["position_id"], metadata["position_id"])
+            self.assertEqual(map_metadata["bbox"], metadata["bbox"])
             state["layer"] = "sat,skl"
             with self.assertRaisesRegex(ValueError, "Спутник"):
                 chrome.capture(frame)
+
+    def test_both_layers_resume_after_expanding_the_same_zone(self):
+        original = survey.box_polygon("82.9199,55.0290,82.9208,55.0300")
+        addition = survey.box_polygon("82.9206,55.0292,82.9212,55.0302")
+        frame = next(iter(sample_plan()))
+        metadata = {**survey.frame_metadata(frame.pixel_bounds), "position_id": frame.token}
+        target = ROOT / "local/screenshots"
+        target.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix="survey-expand-test-", dir=target) as temporary:
+            workspace = Path(temporary)
+            zone = survey.save_zone(workspace, "Example", original)
+            body = fixture_png(frame.width, frame.height)
+            with closing(survey.SurveyArchive(zone)) as archive:
+                archive.store(frame.yandex_identity("satellite"), body, {**metadata, "capture_layer": "satellite"})
+                self.assertEqual(archive.yandex_coverage(sample_plan()), {"satellite": 1, "map": 0})
+            self.assertEqual(survey.expand_zone(workspace, "Example", addition), zone)
+            plan = survey.Plan(survey.zone_polygons(workspace, "Example"), 320, 240, 15)
+            self.assertGreater(plan.count, sample_plan().count)
+            self.assertTrue(set(sample_plan()).issubset(plan))
+            with closing(survey.SurveyArchive(zone)) as archive:
+                self.assertEqual(archive.yandex_coverage(plan), {"satellite": 1, "map": 0})
+                archive.store(frame.yandex_identity("map"), body, {**metadata, "capture_layer": "map"})
+            with closing(survey.SurveyArchive(zone)) as archive:
+                self.assertEqual(archive.yandex_coverage(plan), {"satellite": 1, "map": 1})
+                features = json.loads(archive.export().read_bytes())["features"]
+                self.assertEqual({f["properties"]["capture_layer"] for f in features}, {"satellite", "map"})
 
     def test_bank_preset_and_direct_polygon_drawing(self):
         bank = survey.read_polygons(survey.REGIONS, survey.DEFAULT_REGION)

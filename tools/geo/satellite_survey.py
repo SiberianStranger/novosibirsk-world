@@ -21,7 +21,7 @@ import sqlite3
 import subprocess
 import sys
 import time
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -38,6 +38,7 @@ ZONE_CAP = 1_000_000_000
 LOG_BYTES = 64 * 1024
 Y_CAP = 84.0
 ZOOM = 20
+YANDEX_LAYERS = {"satellite": "Спутник", "map": "Карта"}
 WORLD_PIXELS = 2 ** (8 + ZOOM)
 R = 6_378_137.0
 ECCENTRICITY = math.sqrt(0.0066943799901413165)
@@ -168,6 +169,37 @@ def save_zone(workspace, name, polygons):
     return directory
 
 
+def expand_zone(workspace, name, addition):
+    directory = zone_directory(workspace, name)
+    target = directory / "zone.geojson"
+    if name == DEFAULT_ZONE or not target.is_file() or target.resolve() != target:
+        raise ValueError("Укажите ранее сохранённую пользовательскую зону.")
+    with closing(SurveyArchive(directory)) as archive, archive.db:
+        archive.db.execute("BEGIN IMMEDIATE")
+        archive.ensure_writable()
+        polygons = read_polygons(target)
+        for polygon in json.loads(json.dumps(addition)):
+            if polygon not in polygons:
+                polygons.append(polygon)
+        Plan(polygons)
+        features = [{"type": "Feature", "properties": {},
+                     "geometry": {"type": "Polygon", "coordinates": polygon}} for polygon in polygons]
+        data = (json.dumps({"type": "FeatureCollection", "name": name, "features": features},
+                           ensure_ascii=False) + "\n").encode()
+        if len(data) > 2 * MIB or archive.usage() + len(data) > archive.limit:
+            raise ValueError("Новые границы не помещаются в лимит зоны.")
+        pending = None
+        try:
+            with NamedTemporaryFile(dir=directory, prefix=".zone-", suffix=".part", delete=False) as output:
+                pending = Path(output.name)
+                output.write(data)
+            pending.replace(target)
+        finally:
+            if pending:
+                pending.unlink(missing_ok=True)
+    return directory
+
+
 def zone_polygons(workspace, name):
     source = zone_directory(workspace, name) / "zone.geojson"
     if source.is_file():
@@ -203,8 +235,18 @@ class Frame:
 
     @property
     def yandex_url(self):
+        return self.yandex_url_for("satellite")
+
+    def yandex_url_for(self, layer):
         lon, lat = self.center
-        return "https://yandex.ru/maps/?" + urlencode({"l": "sat", "ll": f"{lon:.9f},{lat:.9f}", "z": "20"})
+        return "https://yandex.ru/maps/?" + urlencode({
+            "l": {"satellite": "sat", "map": "map"}[layer], "ll": f"{lon:.9f},{lat:.9f}", "z": str(ZOOM),
+        })
+
+    def yandex_identity(self, layer):
+        # Keep existing satellite checkpoints readable.
+        prefix = {"satellite": "yandex", "map": "yandex-map"}[layer]
+        return f"{prefix}:{self.token}"
 
 
 def frame_metadata(box):
@@ -327,6 +369,16 @@ class SurveyArchive:
         row = self.db.execute("SELECT metadata FROM frames WHERE identity = ?", (identity,)).fetchone()
         return json.loads(row[0]) if row else None
 
+    def yandex_coverage(self, plan):
+        identities = {identity for identity, in self.db.execute(
+            "SELECT identity FROM frames WHERE identity LIKE 'yandex:%' OR identity LIKE 'yandex-map:%'"
+        )}
+        done = dict.fromkeys(YANDEX_LAYERS, 0)
+        for frame in plan:
+            for layer in done:
+                done[layer] += frame.yandex_identity(layer) in identities
+        return done
+
     def usage(self):
         return directory_bytes(self.root)
 
@@ -387,6 +439,9 @@ class SurveyArchive:
             for index, (metadata,) in enumerate(self.db.execute("SELECT metadata FROM frames ORDER BY identity")):
                 row = json.loads(metadata)
                 shape = row.pop("footprint")
+                if row["id"].startswith("yandex:"):
+                    row.setdefault("capture_layer", "satellite")
+                    row.setdefault("position_id", row["id"].split(":", 1)[1])
                 if index:
                     file.write(",\n")
                 json.dump({"type": "Feature", "geometry": shape, "properties": row}, file, ensure_ascii=False)
@@ -520,10 +575,27 @@ MAP_STATE = """(() => {
   const map = document.querySelector('.map-container__map') || document.querySelector('ymaps[class$="-map"]') ||
     document.querySelector('.map-container');
   const r = map?.getBoundingClientRect();
-  return { center:u.searchParams.get('ll'), zoom:u.searchParams.get('z'), layer:u.searchParams.get('l'),
+  return { url:u.href, center:u.searchParams.get('ll'), zoom:u.searchParams.get('z'), layer:u.searchParams.get('l'),
     rect:r && [r.x,r.y,r.width,r.height], viewport:[innerWidth,innerHeight],
-    ready: document.readyState === 'complete' && map?.getAttribute('aria-busy') !== 'true' };
+    ready: document.readyState !== 'loading' && map?.getAttribute('aria-busy') !== 'true' };
 })()"""
+
+
+def yandex_view_layer(view):
+    path = urlsplit(view.get("url", "")).path.strip("/").split("/")
+    explicit = view.get("layer")
+    if explicit in {"sat", "map"}:
+        layer = {"sat": "satellite", "map": "map"}[explicit]
+        if "sputnik" in path and layer != "satellite":
+            return None
+        return layer
+    if explicit:
+        return None
+    if "sputnik" in path:
+        return "satellite"
+    if not set(path).intersection({"hybrid", "gibrid", "panorama"}):
+        return "map"
+    return None
 
 
 class SurveyChrome:
@@ -545,7 +617,7 @@ class SurveyChrome:
             raise ValueError("Chrome вернул неверный адрес подключения.")
         return f"ws://127.0.0.1:{port}" + (browser if target_id is None else "/devtools/page/" + target_id)
 
-    def launch(self, frame, stop):
+    def launch(self, frame, stop, layer="satellite"):
         if os.name != "nt":
             raise ValueError("Отдельное окно Chrome для Яндекс Карт доступно в Windows.")
         if self.process and self.process.poll() is not None:
@@ -586,11 +658,11 @@ class SurveyChrome:
                             and (item["targetId"] == self.page or item["url"] == "about:blank")), None)
             if current:
                 with closing(DevTools(self.local_url(current))) as page:
-                    page.request("Page.navigate", url=frame.yandex_url)
+                    page.request("Page.navigate", url=frame.yandex_url_for(layer))
                 browser.request("Target.activateTarget", targetId=current)
                 self.page = current
             else:
-                self.page = browser.request("Target.createTarget", url=frame.yandex_url, background=False)["targetId"]
+                self.page = browser.request("Target.createTarget", url=frame.yandex_url_for(layer), background=False)["targetId"]
 
     def cancel_startup(self):
         if self.process and self.process.poll() is None:
@@ -599,7 +671,7 @@ class SurveyChrome:
             self.process.wait(timeout=5)
         self.close()
 
-    def capture(self, frame):
+    def capture(self, frame, layer="satellite"):
         if not self.page:
             raise ValueError("Сначала откройте этот кадр в Chrome.")
         with closing(DevTools(self.local_url(self.page))) as page:
@@ -608,8 +680,8 @@ class SurveyChrome:
             view = read_map()
             if not view or not view.get("ready") or not view.get("rect") or not view.get("center"):
                 raise ValueError("Вернитесь на вкладку карты в Chrome и дождитесь её загрузки.")
-            if float(view["zoom"] or 0) != ZOOM or view["layer"] != "sat":
-                raise ValueError("В Яндекс Картах выберите слой «Спутник» и сохраните масштаб 20.")
+            if float(view["zoom"] or 0) != ZOOM or yandex_view_layer(view) != layer:
+                raise ValueError(f"В Яндекс Картах выберите слой «{YANDEX_LAYERS[layer]}» и сохраните масштаб {ZOOM}.")
             center = list(map(float, view["center"].split(",")))
             x, y = forward(*center)
             target_x, target_y = forward(*frame.center)
@@ -619,7 +691,10 @@ class SurveyChrome:
             viewport_w, viewport_h = view["viewport"]
             if not (0 <= ox <= viewport_w - width + 1 and 0 <= oy <= viewport_h - height + 1
                     and width >= frame.width and height >= frame.height):
-                raise ValueError("Видимая карта меньше кадра. Увеличьте окно Chrome или уменьшите размер кадра в настройках.")
+                raise ValueError(
+                    f"Карта занимает {width:.0f} × {height:.0f} пикс., план требует {frame.width} × {frame.height}. "
+                    "Разверните окно Chrome или уменьшите размер кадра в настройках."
+                )
             screenshot = page.request("Page.captureScreenshot", format="png", fromSurface=True, captureBeyondViewport=False)["data"]
             if read_map() != view:
                 raise ValueError("Карта изменилась во время съёмки. Дождитесь загрузки и повторите.")
@@ -629,9 +704,22 @@ class SurveyChrome:
         (actual_w, actual_h), _ = original_image(body)
         scale_x, scale_y = actual_w / viewport_w, actual_h / viewport_h
         box = (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
+        west, south, east, north = projected_bounds(box)
+        map_window = [round(ox * scale_x), round(oy * scale_y), round(width * scale_x), round(height * scale_y)]
+        px, py, pw, ph = map_window
+        step_x, step_y = (east - west) / pw, (north - south) / ph
         metadata = {**frame_metadata(box), "provider": "Yandex Maps",
-                    "source_url": frame.yandex_url, "center_lonlat": center,
-                    "map_window_px": [round(ox * scale_x), round(oy * scale_y), round(width * scale_x), round(height * scale_y)],
+                    "source_url": view.get("url") or frame.yandex_url_for(layer),
+                    "capture_layer": layer, "position_id": frame.token,
+                    "center_lonlat": center, "planned_center_lonlat": frame.center,
+                    "planned_bbox": projected_bounds(frame.pixel_bounds),
+                    "captured_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "map_window_px": map_window,
+                    "map_window_css_px": [ox, oy, width, height],
+                    "viewport_css_px": [viewport_w, viewport_h],
+                    "gdal_geotransform": [west - px * step_x, step_x, 0, north + py * step_y, 0, -step_y],
+                    "approx_ground_m_per_css_px": PIXEL * math.cos(math.radians(center[1])) /
+                    math.sqrt(1 - ECCENTRICITY ** 2 * math.sin(math.radians(center[1])) ** 2),
                     "camera_basis": "approximate: published center and rendered north-up map element extent",
                     "attribution": "As shown in the unmodified screenshot; Yandex Maps and its imagery providers",
                     "usage": "Local personal reference"}
@@ -654,31 +742,31 @@ class SurveyChrome:
 
 
 class LicensedChrome:
-    def __init__(self, browser, basis):
+    def __init__(self, browser, basis, layer="satellite"):
         if not basis.strip():
             raise ValueError("Enter the attribution and authorization reference for the browser collection.")
-        self.browser, self.basis = browser, basis.strip()
+        self.browser, self.basis, self.layer = browser, basis.strip(), layer
 
     def identity(self, frame):
-        return "yandex:" + frame.token
+        return frame.yandex_identity(self.layer)
 
     def capture(self, frame, stop):
         from PIL import Image, ImageStat
 
-        self.browser.launch(frame, stop)
+        self.browser.launch(frame, stop, self.layer)
         if stop.wait(3):
             return None
-        last_error = "The satellite frame did not finish loading."
+        last_error = "Кадр карты не успел загрузиться."
         deadline = time.monotonic() + 18
         while not stop.is_set() and time.monotonic() < deadline:
             try:
-                body, metadata = self.browser.capture(frame)
+                body, metadata = self.browser.capture(frame, self.layer)
                 x, y, width, height = metadata["map_window_px"]
                 with Image.open(io.BytesIO(body)) as image:
                     map_image = image.crop((x, y, x + width, y + height)).convert("L")
                     map_image.thumbnail((64, 64))
                     if ImageStat.Stat(map_image).stddev[0] < 3:
-                        raise ValueError("The map viewport appears blank.")
+                        raise ValueError("В кадре пока нет изображения карты.")
                 metadata["usage"] = "Authorized browser collection"
                 metadata["authorization_reference"] = self.basis
                 return body, metadata
@@ -797,6 +885,7 @@ def main():
     operations = parser.add_mutually_exclusive_group()
     operations.add_argument("--estimate", action="store_true", help="Print a plan estimate without opening Chrome.")
     operations.add_argument("--list-zones", action="store_true")
+    operations.add_argument("--expand-zone", metavar="NAME", help="Add --bbox or --geojson to an existing zone.")
     operations.add_argument("--define-zone", metavar="NAME", help="Save a named area from --bbox or --geojson.")
     operations.add_argument("--export-zone", metavar="NAME")
     operations.add_argument("--retire-zone", metavar="NAME", help="Export footprints and explicitly remove this zone's original images.")
@@ -814,17 +903,20 @@ def main():
         if args.list_zones:
             print("\n".join(zone_names(workspace)))
             return
-        if args.define_zone or args.estimate:
+        if args.define_zone or args.expand_zone or args.estimate:
             if args.bbox:
                 polygons = box_polygon(args.bbox)
             elif args.geojson:
                 polygons = read_polygons(args.geojson)
             elif args.zone:
                 polygons = zone_polygons(workspace, args.zone)
-            elif args.define_zone:
-                raise ValueError("Define a zone with --bbox or --geojson.")
+            elif args.define_zone or args.expand_zone:
+                raise ValueError("Define or expand a zone with --bbox or --geojson.")
             else:
                 polygons = read_polygons(REGIONS, None if args.region == "all" else args.region)
+            if args.expand_zone:
+                print(expand_zone(workspace, args.expand_zone, polygons))
+                return
             if args.define_zone:
                 print(save_zone(workspace, args.define_zone, polygons))
                 return

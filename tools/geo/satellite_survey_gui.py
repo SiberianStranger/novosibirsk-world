@@ -11,8 +11,8 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from satellite_survey import (
-    DEFAULT_OUTPUT, DEFAULT_ZONE, MAX_FRAME, REGIONS, ZONE_CAP, LicensedChrome, LicensedWms, Plan, SurveyArchive, SurveyChrome,
-    box_polygon, frame_metadata, log_for, original_image, read_polygons, save_zone, survey_batch, zone_directory, zone_names, zone_polygons,
+    DEFAULT_OUTPUT, DEFAULT_ZONE, MAX_FRAME, REGIONS, YANDEX_LAYERS, ZONE_CAP, LicensedChrome, LicensedWms, Plan, SurveyArchive, SurveyChrome,
+    box_polygon, expand_zone, frame_metadata, log_for, original_image, read_polygons, save_zone, survey_batch, zone_directory, zone_names, zone_polygons,
 )
 from satellite_zone_map import ZoneMap, size_window
 
@@ -75,6 +75,7 @@ class SurveyWindow:
         self.endpoint, self.layer, self.credit = (tk.StringVar() for _ in range(3))
         self.wms_crs = tk.StringVar(value="EPSG:3395")
         self.browser_license = tk.BooleanVar()
+        self.browser_layer = tk.StringVar(value="satellite")
         self.status = tk.StringVar(value="Выберите зону и откройте первый кадр.")
         self.position = tk.StringVar(value="Кадр не выбран")
         self.estimate_text = tk.StringVar()
@@ -126,8 +127,14 @@ class SurveyWindow:
             (5, "Загрузить PNG или JPEG…", self.import_image),
         ):
             self.action(capture, text, command, row, 0)
-        ttk.Label(capture, text="В Chrome дождитесь снимка и выберите слой «Спутник».",
-                  wraplength=245, justify="left").grid(row=1, sticky="w", pady=(2, 8))
+        layers = ttk.Frame(capture)
+        layers.grid(row=1, sticky="w", pady=(2, 8))
+        ttk.Label(layers, text="Слой").pack(side="left", padx=(0, 8))
+        for layer, label in YANDEX_LAYERS.items():
+            option = ttk.Radiobutton(layers, text=label, value=layer, variable=self.browser_layer,
+                                     command=self.changed_zone)
+            option.pack(side="left", padx=(0, 8))
+            self.actions.append(option)
         ttk.Separator(capture).grid(row=4, sticky="ew", pady=6)
 
         show = ttk.LabelFrame(panel, text="Предпросмотр", padding=10)
@@ -261,11 +268,17 @@ class SurveyWindow:
     def new_zone(self, name, polygons):
         if name in REGION_CHOICES or name == DEFAULT_ZONE_LABEL:
             raise ValueError("Укажите другое название зоны.")
-        save_zone(self.workspace(), name, polygons)
+        workspace = self.workspace()
+        if name in zone_names(workspace) and name != DEFAULT_ZONE:
+            expand_zone(workspace, name, polygons)
+            message = f"Границы зоны «{name}» обновлены."
+        else:
+            save_zone(workspace, name, polygons)
+            message = f"Зона «{name}» сохранена."
         self.region.set(DEFAULT_ZONE_LABEL if name == DEFAULT_ZONE else name)
         self.refresh_names()
         self.changed_zone()
-        self.note(f"Зона сохранена: {name}")
+        self.note(message)
         self.estimate()
 
     def draw_on_map(self):
@@ -367,7 +380,7 @@ class SurveyWindow:
             elif kind == "result" and self.final_action:
                 try:
                     self.final_action(data)
-                except (OSError, ValueError, KeyError) as error:
+                except (OSError, ValueError, KeyError, tk.TclError) as error:
                     self.note(f"Ошибка. {error}")
             elif kind == "done":
                 self.worker = None
@@ -396,7 +409,14 @@ class SurveyWindow:
 
         def work(report):
             plan = plan_from(values)
-            text = f"Кадров: {plan.count:,}. Оценка: {plan.count / 2048:,.2f}–{plan.count / 512:,.2f} ГиБ. Лимит зоны: 1 ГБ."
+            count = plan.count
+            complete = {layer: 0 for layer in YANDEX_LAYERS}
+            path = zone_directory(values[0], values[1])
+            if (path / "survey.sqlite3").is_file():
+                with closing(SurveyArchive(path)) as archive:
+                    complete = archive.yandex_coverage(plan)
+            text = (f"Спутник: {complete['satellite']:,}/{count:,}. Карта: {complete['map']:,}/{count:,}. "
+                    f"Оба слоя: {2 * count:,} кадров, {count / 1024:,.2f}–{count / 256:,.2f} ГиБ. Общий лимит: 1 ГБ.")
             report(text, 100)
             return text
 
@@ -409,7 +429,8 @@ class SurveyWindow:
             for frame in plan:
                 if self.stop.is_set():
                     return None
-                if not archive.recorded(f"{provider}:{frame.token}"):
+                identity = frame.yandex_identity(provider) if provider in YANDEX_LAYERS else f"{provider}:{frame.token}"
+                if not archive.recorded(identity):
                     return frame
         return None
 
@@ -419,23 +440,25 @@ class SurveyWindow:
         except (ValueError, OSError) as error:
             self.note(str(error))
             return
-        self.current, self.preview = None, None
+        self.changed_zone()
+        layer = self.browser_layer.get()
+        label = YANDEX_LAYERS[layer]
 
         def work(report):
-            frame = self.first_frame(values, storage, "yandex")
+            frame = self.first_frame(values, storage, layer)
             if not frame:
-                report("Съёмка остановлена." if self.stop.is_set() else "Все кадры Яндекс Карт для этой зоны уже сохранены.")
+                report("Съёмка остановлена." if self.stop.is_set() else f"Все кадры слоя «{label}» для этой зоны уже сохранены.")
                 return
-            self.chrome.launch(frame, self.stop)
-            report("Chrome открыт. Дождитесь снимка, проверьте слой «Спутник» и нажмите «Проверить кадр».")
-            return storage, frame
+            self.chrome.launch(frame, self.stop, layer)
+            report(f"Chrome открыт. Дождитесь слоя «{label}» и нажмите «Проверить кадр».")
+            return storage, frame, layer
 
         def done(result):
             if result:
                 self.current = result
-                _, frame = result
+                _, frame, _ = result
                 lon, lat = frame.center
-                self.position.set(f"Яндекс Карты, {lat:.7f}, {lon:.7f}, масштаб 20")
+                self.position.set(f"Яндекс Карты · {label}, {lat:.7f}, {lon:.7f}, масштаб 20")
 
         self.start(work, done, storage[0])
 
@@ -443,15 +466,17 @@ class SurveyWindow:
         if self.current is None:
             self.note("Сначала откройте кадр в Chrome.")
             return
-        storage, frame = self.current
+        storage, frame, layer = self.current
+        self.preview = self.tk_image = None
+        self.thumbnail.configure(image="", text="Здесь появится снимок")
 
         def work(report):
-            body, note = self.chrome.capture(frame)
+            body, note = self.chrome.capture(frame, layer)
             if self.stop.is_set():
                 report("Проверка кадра остановлена.")
                 return
             report("Проверьте снимок и подпись источника, затем сохраните кадр.", 100)
-            return storage, "yandex:" + frame.token, body, note
+            return storage, frame.yandex_identity(layer), body, note
 
         self.start(work, self.show_preview, storage[0])
 
@@ -481,9 +506,9 @@ class SurveyWindow:
     def show_preview(self, result):
         if result is None:
             return
-        self.preview = result
         _, _, data, metadata = result
         self.show_frame(data, metadata)
+        self.preview = result
 
     def show_frame(self, data, metadata):
         from PIL import Image, ImageTk
@@ -494,7 +519,11 @@ class SurveyWindow:
         self.thumbnail.configure(image=self.tk_image, text="")
         lon, lat = metadata["center_lonlat"]
         source = {"Yandex Maps": "Яндекс Карты", "Local file": "Файл", "Licensed WMS": "WMS"}
-        self.position.set(f"{source.get(metadata['provider'], metadata['provider'])}, {lat:.7f}, {lon:.7f}")
+        label = source.get(metadata["provider"], metadata["provider"])
+        layer = YANDEX_LAYERS.get(metadata.get("capture_layer"))
+        if layer:
+            label += f" · {layer}"
+        self.position.set(f"{label}, {lat:.7f}, {lon:.7f}, масштаб {metadata['zoom']}")
 
     def save(self):
         if self.preview is None:
@@ -557,7 +586,9 @@ class SurveyWindow:
         if not self.chrome.page:
             self.note("Сначала откройте первый кадр в Chrome и войдите в сервис, если он попросит.")
             return
-        self.batch(lambda: LicensedChrome(self.chrome, self.credit.get()), "Съёмка через Chrome")
+        layer = self.browser_layer.get()
+        self.batch(lambda: LicensedChrome(self.chrome, self.credit.get(), layer),
+                   f"Съёмка через Chrome · {YANDEX_LAYERS[layer]}")
 
     def export(self):
         try:
