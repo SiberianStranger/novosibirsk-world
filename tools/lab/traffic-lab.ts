@@ -49,7 +49,10 @@ const uniform = () => {
 };
 if (seed) for (const car of seeds) car.distance = Math.max(0, Math.min(car.path.length, car.distance + 12 * (uniform() - .5)));
 const blocked = (x: number, z: number, radius: number) => !streetMap.ambientDrivingOpen(x, z, radius);
-const routes = makeScheduledBusRoutes(world.roads, world.playableCells);
+const catalog: PublicTransitNetwork | undefined = args.has('--network')
+  ? JSON.parse(readFileSync('apps/web/public/world/transit/network.json', 'utf8')) : undefined;
+const routes = makeScheduledBusRoutes(world.roads, world.playableCells,
+  catalog?.stops.filter(stop => stop.kind === 'platform' && stop.modes.includes('bus')));
 if (seed) for (const route of routes) route.initial = route.initial.map(distance =>
   Math.max(0, Math.min(route.path.length, distance + 24 * (uniform() - .5))));
 if (scenario === 'dense') {
@@ -64,8 +67,6 @@ if (scenario === 'dense') {
 }
 const cars = createJunctionTraffic(seeds, parked, blocked, physics);
 const paths = [...new Set(seeds.map(car => car.path))];
-const catalog: PublicTransitNetwork | undefined = args.has('--network')
-  ? JSON.parse(readFileSync('apps/web/public/world/transit/network.json', 'utf8')) : undefined;
 const extra = makeNetworkBusRoutes(catalog, world.roads, routes.map(route => route.relation ?? 0), mappedSignalSites(paths, world.paths));
 const eligible = extra.filter(route => route.dispatch?.(center) !== undefined);
 const dispatched = new Set<string>();

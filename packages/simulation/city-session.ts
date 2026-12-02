@@ -25,6 +25,7 @@ type Traffic = {
   trafficStep(dt: number, obstacles: readonly DrivingObstacle[]): void;
   trafficGreen?(phase: 0 | 1): boolean;
   trafficObstacles(): readonly DrivingObstacle[];
+  peopleDoorOccupancy?(): ReadonlySet<number>;
   pedestrianObstacles?(): readonly DrivingObstacle[];
   trafficCars?(): readonly TrafficCarFrame[];
   claimTraffic?(index: number): boolean;
@@ -87,10 +88,12 @@ export function createCitySession(
   const drivingGround = createDrivingGround(surface, roads);
   const physics = createPhysics?.(drivingGround), starterId = `owned/${starter.id}`;
   const zeroDrive = { throttle: 0, steer: 0, brake: 0 };
-  const coreBusRoutes = makeScheduledBusRoutes(district.world.roads, district.world.playableCells);
+  const coreBusRoutes = makeScheduledBusRoutes(district.world.roads, district.world.playableCells,
+    publicTransit?.stops.filter(stop => stop.kind === 'platform' && stop.modes.includes('bus')));
   const { roads: mappedRoads, paths, playableCells } = district.world;
   const sites = publicTransit ? mappedSignalSites(makeCityTraffic(mappedRoads, paths, playableCells).seeds.map(seed => seed.path), paths) : undefined;
-  const localBusNetwork = makeNetworkBusRoutes(publicTransit, mappedRoads, coreBusRoutes.map(route => route.relation ?? 0), sites);
+  const localBusNetwork = makeNetworkBusRoutes(publicTransit, mappedRoads, coreBusRoutes.map(route => route.relation ?? 0), sites,
+    (x, z) => surface.regional?.covered(x, z, 0) ? surface.regional.localMap?.(x, z).roads : undefined);
   const scheduledBuses = createScheduledBusTraffic([...coreBusRoutes, ...localBusNetwork],
     (x, z, radius) => !surface.ambientDrivingOpen(x, z, radius), physics);
   const startPose = {
@@ -459,7 +462,7 @@ export function createCitySession(
     const walking = !controlled.occupied && ride.zone === 'street';
     const person = walking && vehicleMeetsPlayer(actor) ? [playerObstacle(actor)] : [];
     scheduledBuses.step(dt, [...roadVehicles, ...ownedObstacles(), ...passenger.busObstacles(), ...person, ...people],
-      travelPose(actor), traffic.trafficGreen, passenger.ambientReservation());
+      travelPose(actor), traffic.trafficGreen, passenger.ambientReservation(), traffic.peopleDoorOccupancy?.());
     const obstacles = [...roadVehicles, ...scheduledBuses.obstacles()];
     for (const entry of cars()) {
       if (!entry.snapshot().occupied)
@@ -511,10 +514,12 @@ export function createCitySession(
     pedestrianImpact = 0;
     world.begin(travelPose(actor));
     traffic.trafficStep(dt, trafficExclusions(actor));
-    const owned = ownedObstacles().map(({ body: _body, ...disc }) => disc);
+    const owned = ownedObstacles().map(({ body, ...disc }) => ({
+      ...disc, trafficMotion: body ? { x: body.velocityX, z: body.velocityZ } : undefined,
+    }));
     const roadVehicles = traffic.trafficObstacles(), people = traffic.pedestrianObstacles?.() ?? [];
     scheduledBuses.step(dt, [...roadVehicles, ...owned, ...passenger.busObstacles(), ...people],
-      travelPose(actor), traffic.trafficGreen, passenger.ambientReservation());
+      travelPose(actor), traffic.trafficGreen, passenger.ambientReservation(), traffic.peopleDoorOccupancy?.());
     const obstacles = [...roadVehicles, ...scheduledBuses.obstacles()];
     const sin = Math.sin(actor.cameraYaw), cos = Math.cos(actor.cameraYaw);
     const passengerMotion = ride.zone === 'street' ? motion : { ...motion,
