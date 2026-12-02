@@ -31,6 +31,27 @@ class NorthCorridorTest(unittest.TestCase):
             self.assertGreater(sum(dist(a, b) for a, b in zip(path, path[1:])), 18000)
             self.assertTrue(all("Площадь Ленина" not in stops[stop]["name"] for stop in route["stopIds"]))
 
+    def test_outbound_route_34_uses_right_side_kalinina_and_tyulenina_platforms(self):
+        data = json.loads((WORLD / "network.json").read_bytes())
+        stops = {stop["id"]: stop for stop in data["stops"]}
+        route = next(row for row in data["routes"] if row["id"] == "nsk-registry/54AV34-0116/outbound")
+        legs = route["provenance"]["legs"]
+        for stop_id, approach in (("node/696370843", "way/451505925"),
+                                  ("node/914677722", "way/80222055"),
+                                  ("node/914732474", "way/362241522")):
+            i = route["stopIds"].index(stop_id)
+            leg = legs[i - 1]
+            self.assertIn(approach, leg["ways"])
+            start, end = route["path"][leg["lastPathIndex"] - 1:leg["lastPathIndex"] + 1]
+            self.assertEqual(end, route["roadStopPositions"][i])
+            platform = stops[stop_id]["position"]
+            side = ((end[0] - start[0]) * (platform[1] - end[1]) -
+                    (end[1] - start[1]) * (platform[0] - end[0])) / dist(start, end)
+            self.assertGreater(side, 0)
+        self.assertIn([-484.48, -3409.96], route["path"])
+        self.assertIn("way/26374033", legs[-1]["ways"])
+        self.assertIn("node/1756188475", route["provenance"]["unmappedBoardingStopIds"])
+
     def test_corridor_contains_calinin_roundabout_and_northern_platforms(self):
         data = json.loads((WORLD / "north-corridor.json").read_bytes())
         roads = {road["osmId"]: road for road in data["roads"]}

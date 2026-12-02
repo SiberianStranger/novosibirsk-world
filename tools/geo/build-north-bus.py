@@ -17,7 +17,7 @@ ORDERS = {
                  4362926795, 696370843, 1133685140, 1133685143, 611611995, 802035308, 611612112,
                  802035295, 675639051, 802035293, 802035329, 660745862, 660745860, 3260414250,
                  3270535982, 802035348, 802035288, 802035299, 802035333, 802035366, 802035354,
-                 914677717, 3254139335, 14085877178, 1264765789, 914677725, 1756188475, 914677722],
+                 914677717, 3254139335, 14085877178, 1264765789, 914732474, 1756188475, 914677722],
     "inbound": [914677722, 1756188475, 914732474, 1264725710, 14085877177, 3254139330,
                 914732471, 802035310, 802035319, 802035311, 802035321, 802035317, 802035314,
                 3260414249, 660745859, 660745863, 802035297, 802035365, 600293568, 802035367,
@@ -29,6 +29,9 @@ ROADS = ("гарина", "ленина", "челюскинцев", "нарымс
          "гребенщикова", "тюленина", "мясниковой", "лунинцев", "трубникова")
 DRIVABLE = {"primary", "secondary", "tertiary", "unclassified", "residential", "service",
             "primary_link", "secondary_link", "tertiary_link", "trunk", "trunk_link"}
+PLATFORM_WAYS = {("outbound", 696370843): 451505925}
+OUTBOUND_UNMAPPED_BOARDING = ["node/1756188475"]
+TYULENINA = 914677722
 
 
 @dataclass(frozen=True)
@@ -113,7 +116,7 @@ def permitted(previous, next_edge, restrictions):
     return not rule or (next_edge.way not in rule["no"] and (not rule["only"] or next_edge.way in rule["only"]))
 
 
-def snaps(position, graph):
+def snaps(position, graph, way=None, right_side_only=False):
     points, exits, _, _ = graph
     options = []
     for start, edges in exits.items():
@@ -121,6 +124,10 @@ def snaps(position, graph):
         if dist(a, position) > 180:
             continue
         for edge in edges:
+            if way is not None and edge.way != way:
+                continue
+            if right_side_only and "тюленина" not in edge.name.casefold():
+                continue
             b = points[edge.finish]
             dx, dz = b[0] - a[0], b[1] - a[1]
             sx, sz = position[0] - a[0], position[1] - a[1]
@@ -130,7 +137,10 @@ def snaps(position, graph):
             if gap > 65:
                 continue
             # East/south axes: positive cross product is on the right.
-            wrong_side = 45 if (dx * sz - dz * sx) / edge.length < -2 else 0
+            side = (dx * sz - dz * sx) / edge.length
+            if right_side_only and side < 0:
+                continue
+            wrong_side = 45 if side < -2 else 0
             name_cost = 0 if edge.penalty == 1 else min(edge.penalty * 4, 24)
             options.append(StopSnap(edge, tuple(round(v, 2) for v in p), fraction,
                                     gap * 3 + wrong_side + name_cost))
@@ -184,7 +194,9 @@ def connections(start, finishes, graph):
 
 
 def build_route(direction, order, stops, graph):
-    options = [snaps(stops[f"node/{node}"]["position"], graph) for node in order]
+    options = [snaps(stops[f"node/{node}"]["position"], graph, PLATFORM_WAYS.get((direction, node)),
+                     right_side_only=node == TYULENINA or (direction == "outbound" and node == 914732474))
+               for node in order]
     if any(not row for row in options):
         raise ValueError(f"No road stop candidates for {direction}")
     scores = {i: snap.cost for i, snap in enumerate(options[0])}
@@ -227,7 +239,8 @@ def build_route(direction, order, stops, graph):
         "partial": False, "availability": "modelled",
         "stopIds": keys, "roadStopPositions": [stop.position for stop in chosen], "path": path,
         "provenance": {"registry": REGISTER, "registryId": "54АВ34/0116",
-                       "geometry": "Directed public OpenStreetMap reconstruction", "legs": leg_records},
+                       "geometry": "Directed public OpenStreetMap reconstruction", "legs": leg_records,
+                       "unmappedBoardingStopIds": OUTBOUND_UNMAPPED_BOARDING if direction == "outbound" else []},
     }
 
 
