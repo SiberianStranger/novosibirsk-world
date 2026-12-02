@@ -40,6 +40,40 @@ const rightLane = (road: Way) => {
   return Math.min(4.6, road.width / 2 * (1 - 1 / lanes));
 };
 
+function roadLaneLookup(roads: readonly Way[]) {
+  const tolerance = .065;
+  const cellSize = .1;
+  const key = (x: number, z: number) => Math.floor(x / cellSize) + ',' + Math.floor(z / cellSize);
+  const cells = new Map<string, { a: Point; b: Point; offset: number }[]>();
+  const exact = new Map<string, number>();
+  function add(a: Point, b: Point, offset: number) {
+    exact.set(edgeKey(a, b), offset);
+    const cell = key(...a), entries = cells.get(cell);
+    if (entries) entries.push({ a, b, offset });
+    else cells.set(cell, [{ a, b, offset }]);
+  }
+  for (const road of roads) for (let i = 1; i < road.points.length; i++) {
+    const a = road.points[i - 1], b = road.points[i], lane = rightLane(road);
+    if (road.oneway !== '-1') add(a, b, lane);
+    if (!['yes', '1', 'true'].includes(road.oneway ?? '')) add(b, a, lane);
+  }
+  return (a: Point, b: Point) => {
+    const offset = exact.get(edgeKey(a, b));
+    if (offset !== undefined) return offset;
+    const [x, z] = a;
+    let best: number | undefined, gap = Infinity;
+    for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) {
+      for (const edge of cells.get(key(x + dx * cellSize, z + dz * cellSize)) ?? []) {
+        const from = distance(a, edge.a), to = distance(b, edge.b);
+        if (from > tolerance || to > tolerance || from + to >= gap) continue;
+        best = edge.offset;
+        gap = from + to;
+      }
+    }
+    return best;
+  };
+}
+
 function polyline(points: Point[]) {
   const vertices = points.map((point, index) => ({
     start: 0, point, length: index ? distance(points[index - 1], point) : 0,
@@ -144,12 +178,7 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
     /^\d{1,5}\p{L}?$/u.test(route.ref) && typeof route.to === 'string');
   const directedEdges = new Set(busRoutes.flatMap(({ path }) =>
     path.slice(1).map((point, index) => edgeKey(path[index], point))));
-  const preferredLanes = new Map<string, number>();
-  for (const road of roads) for (let i = 1; i < road.points.length; i++) {
-    const a = road.points[i - 1], b = road.points[i], lane = rightLane(road);
-    if (road.oneway !== '-1') preferredLanes.set(edgeKey(a, b), lane);
-    if (!['yes', '1', 'true'].includes(road.oneway ?? '')) preferredLanes.set(edgeKey(b, a), lane);
-  }
+  const preferredLane = roadLaneLookup(roads);
   return busRoutes.flatMap(route => {
     const relation = Number(route.id.split('/')[1]);
     if (!Number.isSafeInteger(relation) || existing.has(relation)) return [];
@@ -163,7 +192,9 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
 
     const lane = center.map((point, index) => {
       const before = center[Math.max(0, index - 1)], after = center[Math.min(center.length - 1, index + 1)];
-      const offset = preferredLanes.get(edgeKey(point, after)) ?? preferredLanes.get(edgeKey(before, point)) ??
+      // A shared vertex keeps the incoming road's lane offset, as in the
+      // ambient route builder. The OSM export can differ by a centimetre.
+      const offset = preferredLane(before, point) ?? preferredLane(point, after) ??
         (directedEdges.has(edgeKey(after, point)) || directedEdges.has(edgeKey(point, before)) ? 1.56 : 0);
       const span = distance(before, after);
       return span < .01 ? point : [point[0] - (after[1] - before[1]) * offset / span,

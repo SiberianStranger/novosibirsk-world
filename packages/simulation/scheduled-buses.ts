@@ -61,8 +61,11 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
   type Agent = (typeof agents)[number];
   const footprint = (agent: Agent, index: number) => {
     const trafficZones = occupiedTrafficZones(agent.route.path, agent.distance);
-    return (physics?.frame(busId(index)) ? busFootprint(agent.pose) : agent.contact.obstacles())
-      .map(disc => ({ ...disc, trafficId: busId(index), trafficZones }));
+    const discs: DrivingObstacle[] = physics?.frame(busId(index)) ? busFootprint(agent.pose) : agent.contact.obstacles();
+    // Keep the contact footprint's live position accessors. A separate
+    // vehicle can legally move this body while resolving contact in the tick.
+    for (const disc of discs) Object.assign(disc, { trafficId: busId(index), trafficZones });
+    return discs;
   };
   const overlapping = (footprint: readonly DrivingObstacle[], bodies: readonly DrivingObstacle[]) =>
     bodies.find(body => footprint.some(disc => (disc.x - body.x) ** 2 + (disc.z - body.z) ** 2 <

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Mesh, Raycaster, Vector3 } from 'three';
+import { makeNetworkBusRoutes } from '../../packages/simulation/network-bus-routes.ts';
 import { mapBusCrossings, mappedSignalSites } from '../../packages/simulation/network-traffic-signals.ts';
 import { makeCityTraffic } from '../../packages/simulation/city-traffic.ts';
 import { createDrivingGround } from '../../packages/simulation/city-session.ts';
@@ -524,6 +525,21 @@ test('an ambient driver reacts and brakes over distance, and can still make cont
   for (let i = 0; i < 22; i++) late.step(tick, [close]);
   assert.ok(incoming > 10, 'a late incursion produces real relative contact before braking can avoid it');
   assert.ok(!late.obstacles().some((disc) => discsOverlap(disc, close)));
+});
+
+test('public route vertices keep their carriageway across independently rounded source nodes', () => {
+  const road = { id: 'road', kind: 'primary', oneway: 'yes', lanes: '3', width: 9.6,
+    points: [[0, 0], [0, 100], [0, 200], [0, 320]] as [number, number][] };
+  const [route] = makeNetworkBusRoutes({
+    schemaVersion: 1, crs: 'EPSG:32644', origin: { easting: 622720, northing: 6099712 },
+    stops: [{ id: 'a', name: 'Start' }, { id: 'b', name: 'End' }],
+    routes: [{ id: 'relation/1', mode: 'bus', ref: '1', to: 'End', stopIds: ['a', 'b'],
+      roadStopPositions: [[0, 0], [0, 320]], path: [[0, 0], [.01, 100], [0, 200], [0, 320]] }],
+  }, [road], []);
+  assert.ok(route);
+  for (const station of [0, 50, 100, 150, 200, 250]) {
+    assert.ok(Math.abs(route.path.at(station).x + 3.2) < .015, 'the route stays in its directed curb lane');
+  }
 });
 
 test('published bus geometry adopts the existing road phases and reserves the full junction', () => {
