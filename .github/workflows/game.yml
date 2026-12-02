@@ -2,7 +2,7 @@ name: Game build and checks
 
 on:
   push:
-    branches: [main, ci/game-update, fix/0.5.2-integration, work/0.5.3-integration]
+    branches: [main, ci/game-update, fix/0.5.2-integration, work/0.5.3-integration, work/0.5.4-integration]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -36,6 +36,7 @@ jobs:
       - run: npm ci
       - run: python3 -B -X utf8 tools/geo/p2_verify.py
       - run: python3 -B -X utf8 tools/geo/regional_verify_delivery.py apps/web/public/world/region
+      - run: python3 -B -X utf8 tools/geo/test_north_corridor.py
       - run: npm test
 
   web:
@@ -101,7 +102,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [walking, seating, p2, p3, metro, survey, loading, region, oblast, city-physics, car-takeover, car-takeover-natural]
+        scenario: [walking, seating, people-bus, people-metro, p2, p3, metro, survey, loading, region, oblast, city-physics, car-takeover, car-takeover-natural]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -170,6 +171,14 @@ jobs:
         with:
           name: public-bus-atlas-${{ github.sha }}
           path: ${{ runner.temp }}/browser-captures/atlas-bus-routes.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Save pedestrian travel capture
+        if: startsWith(matrix.scenario, 'people-') && !cancelled()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.scenario }}-${{ github.sha }}
+          path: ${{ runner.temp }}/browser-captures/people-*.png
           if-no-files-found: ignore
           retention-days: 7
       - name: Save oblast checkpoint captures
@@ -245,7 +254,8 @@ jobs:
                 'Browser scenario (walking)', 'Browser scenario (p2)', 'Browser scenario (p3)',
                 'Browser scenario (metro)', 'Browser scenario (survey)', 'Browser scenario (loading)', 'Browser scenario (region)',
                 'Browser scenario (oblast)', 'Browser scenario (city-physics)', 'Browser scenario (car-takeover)',
-                'Browser scenario (car-takeover-natural)')
+                'Browser scenario (car-takeover-natural)', 'Browser scenario (seating)',
+                'Browser scenario (people-bus)', 'Browser scenario (people-metro)')
             foreach ($name in $required) {
               if (-not ($jobs | Where-Object { $_.name -ceq $name -and $_.conclusion -ceq 'success' })) {
                 throw "Required job did not pass in the selected run: $name"
