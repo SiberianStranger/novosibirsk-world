@@ -722,6 +722,38 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   await capture('city-rigid-articulated-pedestrian');
   await waitFor('the impacted player stands again', async () => (await probe()).pedestrianPhysics?.mode === 'standing', 90000);
   await pause();
+  const memorial = { x: 78.2491, z: -115.3351, yaw: .176 };
+  // The mapped south plinth starts 1.2 m along the side from the middle figure.
+  const sideX = .43 - 5.62 / 2 - .65, sideZ = -13.2 - 1.2;
+  const mantleStart = {
+    x: memorial.x + sideX * Math.cos(memorial.yaw) + sideZ * Math.sin(memorial.yaw),
+    z: memorial.z - sideX * Math.sin(memorial.yaw) + sideZ * Math.cos(memorial.yaw),
+    yaw: memorial.yaw + Math.PI / 2,
+  };
+  await importFile(await writeSave('city-memorial-side-plinth', {
+    ...street, ...mantleStart, cameraYaw: mantleStart.yaw, cameraPitch: .23,
+  }));
+  const base = await waitFor('standing on the memorial approach', async () => {
+    const frame = (await probe()).pedestrianPhysics;
+    return frame?.grounded && frame;
+  }, 25000);
+  await holdKey('ShiftLeft', 'Shift', 16, () => holdKey('KeyW', 'w', 87, async () => {
+    await waitFor('approach the reachable memorial edge by walking', async () => {
+      const state = await probe();
+      return separation(state, mantleStart) >= .26;
+    }, 35000);
+    await key('Space', ' ', 32);
+    const grasp = await waitFor('jump grabs the stone edge', async () => (await probe()).pedestrianPhysics?.mantle, 35000);
+    assert.ok(grasp.edge.y > base.foot.y + 1);
+  }));
+  await capture('city-rigid-memorial-mantle');
+  const top = await waitFor('mantle puts both feet on the measured upper plinth', async () => {
+    const body = (await probe()).pedestrianPhysics;
+    return body && !body.mantle && body.grounded && Math.abs(body.foot.y - 1.83) < .08 && body;
+  }, 50000);
+  console.log('CITY_MEMORIAL_MANTLE ' + JSON.stringify({ start: base.foot, landed: top.foot }));
+  await capture('city-rigid-memorial-mantle-landed');
+  await pause();
   const low = { y: -0.23, steering: 0,
     orientation: { x: 0, y: Math.sin(car.yaw / 2), z: 0, w: Math.cos(car.yaw / 2) },
     velocity: { x: 0, y: 0, z: 0 }, angularVelocity: { x: 0, y: 0, z: 0 } };
