@@ -636,13 +636,14 @@ export async function createSquare(
       segmentDistance(x, z, path.points[i], b) < path.width / 2 + .3));
   const shelterGround = (x: number, z: number) => map.elevation(x, z);
   let northFurniture: ReturnType<typeof northStreetFurniture> | undefined;
-  let northLoading = false, northRetry = 0;
+  let northRequest:Promise<void>|undefined, northRetry = 0;
+  const inNorthCorridor = (x:number,z:number) => z<=-340 && z>=-8300 && x>=-1500 && x<=4400;
   const syncNorthFurniture = (x:number,z:number) => {
     if(northFurniture) { northFurniture.update(x,z,shelterGround,options.region?.revision); return; }
-    if(z > -340 || z < -8300 || x < -1500 || x > 4400 || northLoading || performance.now()<northRetry) return;
-    northLoading = true;
+    if(!inNorthCorridor(x,z) || performance.now()<northRetry) return;
+    if(northRequest)return northRequest;
     const url=(import.meta.env?.BASE_URL??'./')+'world/transit/north-corridor.json';
-    void fetch(url).then(response=>{
+    northRequest=fetch(url).then(response=>{
       if(!response.ok)throw new Error('North corridor HTTP '+response.status);
       return response.json() as Promise<NorthCorridor>;
     }).then(data=>{
@@ -651,7 +652,8 @@ export async function createSquare(
     }).catch(error=>{
       console.warn('Northern street furniture unavailable',error);
       northRetry=performance.now()+30000;
-    }).finally(()=>{northLoading=false;});
+    }).finally(()=>{northRequest=undefined;});
+    return northRequest;
   };
   let shelterMap: Square | undefined;
   let streetSeats: readonly Seat[] = props.seats;
@@ -949,6 +951,12 @@ export async function createSquare(
     syncPhysicalTraffic: props.syncPhysical,
     draw,
     resetCamera: chase.reset,
+    async prepareSurveyDetail(x:number,z:number) {
+      if(!inNorthCorridor(x,z))return;
+      await syncNorthFurniture(x,z);
+      if(!northFurniture)throw new Error('North survey furniture did not load');
+      northFurniture.update(x,z,shelterGround,options.region?.revision);
+    },
     trafficStep,
     trafficGreen: props.isGreen,
     trafficObstacles:()=>props.getObstacles(),
