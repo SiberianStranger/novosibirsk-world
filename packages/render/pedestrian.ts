@@ -62,13 +62,17 @@ function loadModel(): Promise<GLTF> {
 export interface Pedestrian {
   root: THREE.Group;
   /** Advance the visual pose by dt seconds at speed metres per second. */
-  update(dt: number, speed: number, seat?: CivilianSeatPose): void;
-  setClothing(variant: number): void;
+  update(dt: number, speed: number): void;
   setFall(fall?: PedestrianFall): void;
   dispose(): void;
 }
 
-export async function createPedestrian(variant = 0, canSit = false): Promise<Pedestrian> {
+export interface CivilianPedestrian extends Pedestrian {
+  update(dt: number, speed: number, seat?: CivilianSeatPose): void;
+  setClothing(variant: number): void;
+}
+
+export async function createPedestrian(variant = 0, canSit = false): Promise<CivilianPedestrian> {
   const { scene, animations } = await loadModel();
   const root = new THREE.Group();
   root.name = 'Pedestrian';
