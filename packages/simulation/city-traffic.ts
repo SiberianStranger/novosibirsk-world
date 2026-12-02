@@ -1,3 +1,4 @@
+import { makeBusBerthPlanner, type BusBerth, type BusPlatform } from './bus-berth';
 import type { Point, Square, Way } from '../world/area';
 import { confirmedCrossings } from '../world/pedestrian-crossings';
 import type { DrivePoint, DrivePose, TrafficPath, TrafficSeed } from './driving';
@@ -10,11 +11,12 @@ interface LaneRun {
   speedLimit: number;
   curb: number;
   transfer: boolean;
+  passingOffset?: number;
 }
 
 type Road = Way & { junction?: string; access?: string };
 interface OrientedRoad { road: Road; points: Point[]; transfer?: true }
-type LaneVertex = { point: Point; limit: number; curb: number; transfer: boolean };
+type LaneVertex = { point: Point; limit: number; curb: number; transfer: boolean; passingOffset?: number };
 
 // A negative way ID reverses the point order. A tuple selects an inclusive
 // range when the route joins a mapped way between its end nodes.
@@ -171,13 +173,16 @@ function buildLane(ways: OrientedRoad[], divided: boolean, laneIndex: number,
     way.points.slice(index ? 1 : 0).map((point) => ({
       point, offset: curbLane && !way.transfer ? way.road.width / 2 * (1 - 1 / lanesAcross(way.road)) :
         laneOffset(way.road, divided, laneIndex), width: way.road.width, limit: roadSpeed(way.road), transfer: !!way.transfer,
+      passingOffset: divided && laneIndex === 1 && !way.transfer &&
+        ['yes', '1', 'true'].includes(way.road.oneway ?? '') && lanesAcross(way.road) >= 2
+        ? laneOffset(way.road, true, 1) - laneOffset(way.road, true, 0) : undefined,
     })),
   ).filter(({ point }, index, vertices) => !index || metres(point, vertices[index - 1].point) > 0.02);
-  const lane = centerline.map(({ point, offset, width, limit, transfer }, i) => {
+  const lane = centerline.map(({ point, offset, width, limit, transfer, passingOffset }, i) => {
     const a = centerline[Math.max(0, i - 1)].point, b = centerline[Math.min(i + 1, centerline.length - 1)].point;
     const length = metres(a, b) || 1;
     return { point: [point[0] - (b[1] - a[1]) * offset / length,
-      point[1] + (b[0] - a[0]) * offset / length] as Point, limit, curb: width / 2 - offset + 0.6, transfer };
+      point[1] + (b[0] - a[0]) * offset / length] as Point, limit, curb: width / 2 - offset + 0.6, transfer, passingOffset };
   });
   const smooth = lane.flatMap((vertex, i): LaneVertex[] => {
     const { point } = vertex;
@@ -201,12 +206,13 @@ function buildLane(ways: OrientedRoad[], divided: boolean, laneIndex: number,
   points.unshift(extend(first, points[1]));
   points.push(extend(last, points[points.length - 2]));
   let start = 0;
-  const runs = points.slice(1).flatMap(({ point: end, limit, transfer }, i): LaneRun[] => {
+  const runs = points.slice(1).flatMap(({ point: end, limit, transfer, passingOffset }, i): LaneRun[] => {
     const { point, curb } = points[i], length = metres(point, end);
     if (length < 0.001) return [];
     const speedLimit = length > 8 ? limit : Math.min(points[i].limit, limit);
     const run: LaneRun = { start, length, point, direction: [(end[0] - point[0]) / length, (end[1] - point[1]) / length],
-      speedLimit, curb, transfer: transfer || points[i].transfer };
+      speedLimit, curb, transfer: transfer || points[i].transfer,
+      passingOffset: passingOffset === points[i].passingOffset ? passingOffset : undefined };
     start += length;
     return [run];
   });
@@ -227,6 +233,7 @@ function buildLane(ways: OrientedRoad[], divided: boolean, laneIndex: number,
   const path: TrafficPath = {
     length, endsAtBoundary: true, crossings: [],
     speedLimitAt: (distance) => runAt(distance).speedLimit,
+    ...(divided && laneIndex === 1 ? { passingLaneAt: (distance: number) => runAt(distance).passingOffset } : {}),
     at(distance) {
       const [x, z] = position(distance);
       const a = position(distance - 1), b = position(distance + 1);
@@ -267,6 +274,8 @@ export interface ScheduledBusRoute {
   routeNumber?: string;
   relation?: number;
   stations: number[];
+  berths?: readonly (BusBerth | undefined)[];
+  resolveBerth?(stop: number): BusBerth | undefined;
   stopNames?: string[];
   initial: number[];
   destination: string;
@@ -276,7 +285,8 @@ export interface ScheduledBusRoute {
 }
 
 /** Consecutive way members from OSM relations 1694925 and 1694926. */
-export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square['playableCells']): ScheduledBusRoute[] {
+export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square['playableCells'], platforms: readonly BusPlatform[] = []): ScheduledBusRoute[] {
+  const planBerth = makeBusBerthPlanner(roads);
   const western = [25657592, 132905065, 1130684495, 132903879, 132903876, 172805393, 172805395,
     172805394, 172805396, 138362441, 138362440];
   const runs = [
@@ -327,7 +337,7 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
       const { x, z } = path.at(distance);
       return covered([x, z]);
     })) return [];
-    const projectStop = (point: Point, name: string) => ({ ...stationAlong(path, point), name });
+    const projectStop = (point: Point, name: string) => ({ ...stationAlong(path, point), name, point });
     const inRoute = ({ station, gap }: { station: number; gap: number }) =>
       station > 10 && path.length - station > 10 && gap < 14;
     const stops = stations.map((point, index) => projectStop(point, stopNames[index]))
@@ -344,8 +354,13 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
     const spacing = Math.min(620, path.length / 4);
     const rest = [path.length - spacing, path.length * 0.31, path.length * 0.57];
     const initial = [first, ...rest.map((offset) => (first + offset) % path.length)];
-    const base = { path, routeNumber: '8', relation, stations: stops.map(stop => stop.station),
-      stopNames: stops.map(stop => stop.name), initial, destination };
+    function stopGeometry(list: typeof stops) {
+      const berths = list.map(stop => planBerth(path, stop.station, stop.point,
+        platforms.filter(platform => platform.name === stop.name)));
+      return { berths, stations: list.map((stop, index) => berths[index]?.station ?? stop.station),
+        stopNames: list.map(stop => stop.name) };
+    }
+    const base = { path, routeNumber: '8', relation, ...stopGeometry(stops), initial, destination };
     const expanded = [...stops, ...supplementary.map((point, index) =>
       projectStop(point, index === 0 ? 'Площадь Свердлова' : 'Колыванская улица')).filter(inRoute)]
       .sort((a, b) => a.station - b.station);
@@ -355,7 +370,7 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
       { routeNumber: '21', relation: outbound ? 13766528 : 13766533, destination: outbound ? 'УМ-3' : destination, phase: .13 },
       { routeNumber: '54', relation: outbound ? 13761755 : 13761757, destination: outbound ? 'Улица Твардовского' : destination, phase: .24 },
     ].map(({ phase, ...service }) => ({
-      ...base, ...service, stations: expanded.map(stop => stop.station), stopNames: expanded.map(stop => stop.name),
+      ...base, ...service, ...stopGeometry(expanded),
       initial: [phase, phase + .48].map(offset => (first + path.length * offset) % path.length),
     }));
     return [{ base, added }];

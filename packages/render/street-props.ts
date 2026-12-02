@@ -189,7 +189,11 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
     new THREE.InstancedMesh(lowerShell.wells, surface(0x22272d), count),
     new THREE.InstancedMesh(lamps, surface(0xd1ddd9, 0.42), count),
     new THREE.InstancedMesh(tail, surface(0x8d2b32, 0.42), count)];
-  const pieces = [...body, tireMesh];
+  const indicators = new THREE.InstancedMesh(joined([
+    box(0, .72, 2.265, .13, .105, .055), box(0, .71, -2.28, .13, .105, .055),
+  ]), new THREE.MeshStandardMaterial({ color: 0xffc540, emissive: 0xff9200, emissiveIntensity: 1.1 }), seeds.length);
+  const pieces = [...body, tireMesh, indicators];
+  let indicatorCount = 0, time = 0;
   const palette = [0x343d43, 0xa7a8a4, 0x842e32, 0xe3ded1, 0x4d6171, 0xa38b69];
   pieces.forEach((piece) => {
     piece.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -237,12 +241,23 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
   }
 
   function sync() {
-    simulation.states().forEach((pose, i) => place(pose, i, pose.active));
+    indicatorCount = 0;
+    const blink = Math.floor(time / .42) % 2 === 0;
+    simulation.states().forEach((pose, i) => {
+      place(pose, i, pose.active);
+      if (!blink || !pose.active || !pose.signal) return;
+      wheelPosition.set(.77 * pose.signal, 0, 0).multiply(frame.scale).applyQuaternion(frame.quaternion);
+      frame.position.add(wheelPosition);
+      frame.updateMatrix();
+      indicators.setMatrixAt(indicatorCount++, frame.matrix);
+    });
+    indicators.count = indicatorCount;
     simulation.parkedStates().forEach((pose, i) => place(pose, seeds.length + i));
     pieces.forEach((piece) => { piece.instanceMatrix.needsUpdate = true; });
     signals(simulation.aspect);
   }
   function step(dt: number, externalObstacles?: readonly DrivingObstacle[]) {
+    time += dt;
     simulation.step(dt, externalObstacles);
     if (!physics) sync();
   }

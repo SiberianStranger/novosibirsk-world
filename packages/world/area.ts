@@ -143,6 +143,7 @@ function streetElevation(world: Square) {
 const operaColumnBases = [...operaPierPlinths, ...operaLampPlinths];
 
 export interface RegionalSurface {
+  localMap?(x: number, z: number): Square;
   covered(x: number, z: number, radius: number): boolean;
   open(x: number, z: number, radius: number): boolean;
   ground(x: number, z: number): 'asphalt' | 'paving' | 'grass';
