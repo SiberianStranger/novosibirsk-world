@@ -406,6 +406,7 @@ export interface TrafficPath {
   length: number;
   at(distance: number): DrivePose;
   crossings: TrafficCrossing[];
+  yields?: TrafficCrossing[];
   merge?: { id: number; stop: number; clear: number };
   endsAtBoundary?: boolean;
   speedLimitAt?(distance: number): number;
@@ -417,17 +418,24 @@ export interface TrafficCrossing {
   junction?: number;
   junctions?: readonly number[];
   exclusive?: boolean;
+  unsignalized?: boolean;
   stop?: number;
   clear?: number;
   walkLinks?: string[];
 }
+export const trafficGates = (path: TrafficPath) => {
+  const crossings = path.crossings ?? [];
+  return path.yields?.length ? [...crossings, ...path.yields] : crossings;
+};
 export const trafficStopLine = (crossing: TrafficCrossing) => crossing.stop ?? crossing.distance - 5;
 export function crossingJunctions(crossing: TrafficCrossing): readonly number[] {
   return crossing.junctions ?? (crossing.junction === undefined ? [] : [crossing.junction]);
 }
 
-export function occupiedTrafficZones(path: TrafficPath, distance: number): TrafficZone[] {
-  return (path.crossings ?? []).flatMap(crossing => distance > trafficStopLine(crossing) + 1e-6 &&
+export const nativeEntryClearance = 2.6;
+
+export function occupiedTrafficZones(path: TrafficPath, distance: number, admitted?: TrafficCrossing): TrafficZone[] {
+  return trafficGates(path).flatMap(crossing => (crossing === admitted || distance > trafficStopLine(crossing) + 1e-6) &&
     distance < (crossing.clear ?? crossing.distance + 6)
     ? crossingJunctions(crossing).map(junction => ({ junction, phase: crossing.phase, exclusive: crossing.exclusive })) : []);
 }
@@ -532,12 +540,13 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
   }));
   const trafficFootprint = (pose: DrivePose, trafficIndex: number) => {
     const { path, distance } = cars[trafficIndex];
-    const trafficZones = occupiedTrafficZones(path, distance);
+    const trafficZones = occupiedTrafficZones(path, distance, admissions[trafficIndex]);
     const discs = vehicleFootprint(pose).map((disc) => ({
       ...disc, trafficIndex, trafficId: trafficId(trafficIndex), trafficZones,
     }));
     return physics?.frame(trafficId(trafficIndex)) ? discs : attachContactBody(discs, bodies[trafficIndex]);
   };
+  const admissions: (TrafficCrossing | undefined)[] = cars.map(() => undefined);
   const footprints = cars.map(trafficFootprint);
   const boxOccupant = (crossing: TrafficCrossing, index: number, fixed: readonly DrivingObstacle[]) => {
     const external = crossingOccupant(crossing, fixed);
@@ -615,6 +624,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
       if (parkingMoved) fixed = [...external, ...parkedFootprints.flat()];
       cars.forEach((car, index) => {
         waits[index] = undefined;
+        admissions[index] = undefined;
         if (claimed.has(index)) return;
         const { path, distance } = car;
         if (!car.active && elapsed < car.returnAt) return;
@@ -622,7 +632,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         const forward = Math.max(0, car.speed);
         const headway = 0.85 + forward * 0.65;
         const lookahead = Math.min(56, forward ** 2 / (2 * 3.25) + headway + 4);
-        const approaches = path.crossings.filter((crossing) => {
+        const approaches = trafficGates(path).filter((crossing) => {
           const gap = trafficStopLine(crossing) - distance;
           return gap >= (physics ? -0.45 : 0) && gap <= lookahead;
         });
@@ -661,6 +671,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         let pedestrian: DrivingObstacle | undefined;
         let leader: DrivingObstacle | undefined;
         let gate: TrafficWait | undefined;
+        let admit: TrafficCrossing | undefined;
         for (let probe = distance + 0.5; nearby.length && probe <= probeEnd; probe += 0.5) {
           const pose = path.at(path.endsAtBoundary ? probe : probe % path.length);
           const footprint = vehicleFootprint(pose);
@@ -691,7 +702,8 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         for (const crossing of approaches) {
           const line = trafficStopLine(crossing);
           const aspect = junctionSignal(elapsed, crossing.phase);
-          const mustStop = aspect === 'red' || aspect === 'amber' && line - distance > forward ** 2 / (2 * 3.25);
+          const mustStop = !crossing.unsignalized &&
+            (aspect === 'red' || aspect === 'amber' && line - distance > forward ** 2 / (2 * 3.25));
           const occupant = mustStop ? undefined : boxOccupant(crossing, index, fixed)?.trafficId;
           const walkway = crossing.walkLinks?.find(id => occupiedCrossings.has(id));
           let reason: TrafficWait['reason'] | undefined = mustStop ? 'signal' : occupant ? 'junction' :
@@ -719,6 +731,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
               if (hit) { reason = 'receiving-space'; blocker = hit.trafficId; }
             }
           }
+          if (!reason && physics && line - distance <= nativeEntryClearance) admit = crossing;
           if (reason && line - distance < stop) {
             stop = line - distance;
             gate = { reason, blocker, junction: crossing.junction };
@@ -741,6 +754,9 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
           target = Math.min(target, Math.sqrt(cap ** 2 + 2 * braking * ahead));
         }
         if (physics) {
+          // Native motion takes a tick to leave the braking buffer. Advertise
+          // the permission now so another approach cannot launch in that tick.
+          if (target > .6 && stop > nativeEntryClearance) admissions[index] = admit;
           const goal = path.at(Math.min(path.length, distance + 5 + forward * 0.55));
           const registration = { ...car, sideways: car.sideX * Math.cos(car.yaw) - car.sideZ * Math.sin(car.yaw) };
           // Approach the line under braking and keep the brakes applied at rest.

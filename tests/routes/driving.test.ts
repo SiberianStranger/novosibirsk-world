@@ -7,7 +7,7 @@ import { mapBusCrossings, mappedSignalSites } from '../../packages/simulation/ne
 import { makeCityTraffic } from '../../packages/simulation/city-traffic.ts';
 import { createDrivingGround } from '../../packages/simulation/city-session.ts';
 import { sampleCarGround, sedan } from '../../packages/simulation/car-ground.ts';
-import { createDriving, createJunctionTraffic, junctionGreen, junctionSignal, junctionWalkGreen, vehicleFootprint, type DrivingObstacle, type DrivingOptions, type DriveInput, type TrafficPath } from '../../packages/simulation/driving.ts';
+import { createDriving, createJunctionTraffic, junctionGreen, junctionSignal, junctionWalkGreen, occupiedTrafficZones, vehicleFootprint, type DrivingObstacle, type DrivingOptions, type DriveInput, type TrafficPath } from '../../packages/simulation/driving.ts';
 import { advanceWalkLink, confirmedCrossings, crossingClear, makeCrossingPaint, walkLine } from '../../packages/world/pedestrian-crossings.ts';
 import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save.ts';
 import { createChaseCamera } from '../../packages/render/chase-camera.ts';
@@ -564,6 +564,30 @@ test('published bus geometry adopts the existing road phases and reserves the fu
   assert.equal(turn.crossings[0].phase, 0);
   assert.equal(turn.crossings[0].exclusive, true);
   assert.ok(turn.crossings[0].stop! < 40 && turn.crossings[0].clear! > 60);
+});
+
+test('a vehicle can reserve the junction while it is still rolling out of its braking buffer', () => {
+  const movement = { distance: 28, stop: 20, clear: 39, phase: 1 as const, junction: 6, exclusive: true };
+  const path: TrafficPath = { length: 100, at: z => ({ x: 0, z, yaw: 0 }), crossings: [movement] };
+  assert.deepEqual(occupiedTrafficZones(path, 18.5), []);
+  assert.deepEqual(occupiedTrafficZones(path, 18.5, movement), [{ junction: 6, phase: 1, exclusive: true }]);
+  assert.deepEqual(occupiedTrafficZones(path, 40, movement), []);
+});
+
+test('a narrow merge follows committed traffic throughout both signal phases', () => {
+  const path: TrafficPath = { length: 120, endsAtBoundary: true, crossings: [],
+    at: z => ({ x: 0, z, yaw: 0 }), yields: [
+      { distance: 25, stop: 16, clear: 42, phase: 0, junction: -1, exclusive: true, unsignalized: true },
+    ] };
+  const car = createJunctionTraffic([{ path, distance: 16, cruise: 6 }]);
+  const bus = { x: 6, z: 24, radius: 1.2, trafficId: 'scheduled/0',
+    trafficZones: [{ junction: -1, phase: 0 as const, exclusive: true }] };
+  for (let i = 0; i < 3 * 8; i++) car.step(.125, [bus]);
+  assert.equal(car.states()[0].z, 16);
+  assert.equal(car.inspect()[0].wait?.blocker, 'scheduled/0');
+  for (let i = 0; i < 4 * 8; i++) car.step(.125);
+  assert.equal(car.aspect(0), 'red');
+  assert.ok(car.states()[0].z > 28);
 });
 
 test('a committed long turn takes priority beyond the local obstacle sensing range', () => {

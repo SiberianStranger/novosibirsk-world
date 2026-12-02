@@ -1,6 +1,6 @@
 import { busFootprint, busSpaceOpen, createBusContact, nearBusDoor } from './bus-driving';
 import type { ScheduledBusRoute } from './city-traffic';
-import { crossingOccupant, occupiedTrafficZones, trafficStopLine, type DrivePoint, type DrivePose, type DrivingObstacle, type DrivingOptions, type TrafficWait } from './driving';
+import { crossingOccupant, nativeEntryClearance, occupiedTrafficZones, trafficGates, trafficStopLine, type DrivePoint, type DrivePose, type DrivingObstacle, type DrivingOptions, type TrafficCrossing, type TrafficWait } from './driving';
 import type { CityRigidFrame, CityRigidPhysics } from './city-rigid-physics';
 import { projectingDistance } from './route-projection';
 import { readRigidVehicle, rigidVehicleCheckpoint, type RigidVehicleCheckpoint } from './rigid-checkpoint';
@@ -55,12 +55,13 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       entryDistance: 0, terminal: false,
       pending: undefined as RigidVehicleCheckpoint | undefined,
       wait: undefined as TrafficWait | undefined,
+      admitted: undefined as TrafficCrossing | undefined,
     };
   }));
   const busId = (index: number) => `scheduled/${index}`;
   type Agent = (typeof agents)[number];
   const footprint = (agent: Agent, index: number) => {
-    const trafficZones = occupiedTrafficZones(agent.route.path, agent.distance);
+    const trafficZones = occupiedTrafficZones(agent.route.path, agent.distance, agent.admitted);
     const discs: DrivingObstacle[] = physics?.frame(busId(index)) ? busFootprint(agent.pose) : agent.contact.obstacles();
     // Keep the contact footprint's live position accessors. A separate
     // vehicle can legally move this body while resolving contact in the tick.
@@ -89,7 +90,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
     for (const [index, agent] of agents.entries()) {
       physics?.remove(busId(index));
       Object.assign(agent, { distance: agent.initial, speed: 0, live: false, cold: true, stop: 0, dwell: 0,
-        returnAt: 0, entryDistance: 0, terminal: false, pending: undefined, wait: undefined });
+        returnAt: 0, entryDistance: 0, terminal: false, pending: undefined, wait: undefined, admitted: undefined });
       agent.contact.reset(agent.route.path.at(agent.initial));
     }
   }
@@ -103,6 +104,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
     for (const [index, agent] of agents.entries()) {
       const id = busId(index);
       agent.wait = undefined;
+      agent.admitted = undefined;
       const { path, stations, dispatch } = agent.route;
       if (!agent.live && clock < agent.returnAt) continue;
       if (!agent.live && dispatch) {
@@ -173,14 +175,15 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       const station = stations[agent.stop] ?? Infinity;
       let signal = Infinity;
       let gate: TrafficWait | undefined;
+      let admit: TrafficCrossing | undefined;
       const reach = Math.max(18, agent.speed ** 2 / (2 * 2.2) + 11);
-      if (isGreen) for (const crossing of path.crossings ?? []) {
+      for (const crossing of trafficGates(path)) {
         const line = trafficStopLine(crossing);
         const gap = line - agent.distance;
         if (gap < (physics ? -.15 : 0) || gap > reach || line >= signal) continue;
         const occupant = crossingOccupant(crossing, external) ?? crossingOccupant(crossing, obstacles);
         let wait: TrafficWait | undefined;
-        if (!isGreen(crossing.phase)) {
+        if (!crossing.unsignalized && isGreen && !isGreen(crossing.phase)) {
           wait = { reason: 'signal' };
         } else if (occupant) {
           wait = { reason: 'junction', blocker: occupant.trafficId };
@@ -200,6 +203,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
           }
         }
         if (wait) { signal = line; gate = wait; }
+        else if (physics && gap <= nativeEntryClearance) admit = crossing;
       }
       const pace = Math.min(10.8, path.speedLimitAt?.(agent.distance + 4) ?? Infinity);
       const terminal = dispatch ? path.length : Infinity;
@@ -222,6 +226,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       const speed = agent.speed + Math.sign(target - agent.speed) * Math.min(Math.abs(target - agent.speed), change * dt);
       const next = Math.min(station, signal, path.length, agent.distance + speed * dt);
       if (physics) {
+        if (target > .6 && stopAt - agent.distance > nativeEntryClearance) agent.admitted = admit;
         const current = physics.frame(id);
         if (current && Math.hypot(current.position.x - nominal.x, current.position.z - nominal.z) < 1.35) physics.demote(id);
         const goal = path.at(Math.min(path.length, agent.distance + 6 + Math.max(0, agent.speed) * 0.55));
@@ -330,7 +335,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
   function resume(checkpoint: AmbientBusCheckpoint, arrived: boolean) {
     const agent = agents[checkpoint.slot], next = checkpoint.origin + (arrived ? 2 : 1);
     Object.assign(agent, { live: true, cold: false, distance: checkpoint.distance, speed: checkpoint.speed,
-      dwell: checkpoint.dwell, terminal: false, entryDistance: 0,
+      dwell: checkpoint.dwell, terminal: false, entryDistance: 0, admitted: undefined,
       stop: next < agent.route.stations.length ? next : -1, pending: checkpoint.physical });
     agent.contact.reset({ x: checkpoint.x, z: checkpoint.z, yaw: checkpoint.yaw });
     agent.contact.restoreMotion(checkpoint.speed);

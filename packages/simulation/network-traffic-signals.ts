@@ -1,9 +1,10 @@
 import { segmentDistance, type Way } from '../world/area';
 import { confirmedCrossings } from '../world/pedestrian-crossings';
-import { crossingJunctions, trafficStopLine, type DrivePose, type TrafficPath } from './driving';
+import { crossingJunctions, trafficGates, trafficStopLine, type DrivePose, type TrafficPath } from './driving';
 
 interface Approach extends DrivePose {
   phase: 0 | 1;
+  unsignalized?: boolean;
 }
 
 export interface MappedSignalSites {
@@ -13,9 +14,9 @@ export interface MappedSignalSites {
 
 export function mappedSignalSites(paths: Iterable<TrafficPath>, walks: readonly Way[] = []): MappedSignalSites {
   const sites = new Map<number, Approach[]>();
-  for (const path of new Set(paths)) for (const crossing of path.crossings) {
+  for (const path of new Set(paths)) for (const crossing of trafficGates(path)) {
     for (const junction of crossingJunctions(crossing)) {
-      const approach = { ...path.at(crossing.distance), phase: crossing.phase };
+      const approach = { ...path.at(crossing.distance), phase: crossing.phase, unsignalized: crossing.unsignalized };
       const previous = sites.get(junction);
       if (previous) previous.push(approach);
       else sites.set(junction, [approach]);
@@ -72,10 +73,10 @@ export function mapBusCrossings(path: TrafficPath, sites: MappedSignalSites) {
       }
       return [];
     });
-    path.crossings.push({
-      distance: (first + last) / 2, stop, clear, phase: aligned.phase,
-      junctions: [...new Set(junctions)], exclusive: turn > .48, walkLinks,
-    });
+    const movement = { distance: (first + last) / 2, stop, clear, phase: aligned.phase,
+      junctions: [...new Set(junctions)], exclusive: aligned.unsignalized || turn > .48, walkLinks };
+    if (aligned.unsignalized) (path.yields ??= []).push({ ...movement, unsignalized: true });
+    else path.crossings.push(movement);
   }
   path.crossings.sort((a, b) => trafficStopLine(a) - trafficStopLine(b));
 }

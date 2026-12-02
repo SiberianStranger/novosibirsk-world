@@ -249,6 +249,15 @@ function stationAlong(path: TrafficPath, point: Point) {
   return { station, gap: Math.sqrt(closest) };
 }
 
+function reserveKrasnyLaneMerge(path: TrafficPath) {
+  const { station, gap } = stationAlong(path, [243, 1594]);
+  if (gap > 5 || station < 27 || path.length - station < 27) return;
+  // At ways 509742823 and 309686448 the trajectories converge through a bend.
+  // A bus sweeps across the sedan lane, so both approaches share a reservation.
+  path.yields = [{ distance: station, stop: station - 24, clear: station + 23,
+    phase: 1, junction: -1, exclusive: true, unsignalized: true }];
+}
+
 export interface ScheduledBusRoute {
   path: TrafficPath;
   routeNumber?: string;
@@ -309,6 +318,7 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
       }
     }
     const { path } = buildLane(ways, false, 0, laneCoverage, true);
+    reserveKrasnyLaneMerge(path);
     if (coverage && [0, path.length].some((distance) => {
       const { x, z } = path.at(distance);
       return covered([x, z]);
@@ -404,6 +414,7 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
     return counts.map((count, index) => ({ phase, count, cruise, corridor, index,
       ...buildLane(route, counts.length > 1, index, laneCoverage) }));
   });
+  for (const { path } of lanes) reserveKrasnyLaneMerge(path);
   // Residential one-way ways 29276716 and 1078422677 share the north portal bend.
   for (const { path, corridor } of lanes) {
     if (corridor > 1) continue;

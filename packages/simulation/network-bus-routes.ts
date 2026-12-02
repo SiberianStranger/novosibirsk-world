@@ -1,6 +1,6 @@
 import type { Point, Way } from '../world/area';
 import type { ScheduledBusRoute } from './city-traffic';
-import { occupiedTrafficZones, type DrivePoint, type TrafficPath } from './driving';
+import { occupiedTrafficZones, trafficGates, type DrivePoint, type TrafficPath } from './driving';
 import { mapBusCrossings, type MappedSignalSites } from './network-traffic-signals';
 
 interface NetworkStop {
@@ -228,7 +228,7 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
       };
       if (signals) mapBusCrossings(path, signals);
       const section = stations.slice(first, last + 1);
-      if (path.length >= 170 && !path.crossings.some(crossing => crossing.clear === path.length)) output.push({
+      if (path.length >= 170 && !trafficGates(path).some(crossing => crossing.clear === path.length)) output.push({
         relation, routeNumber: route.ref, destination: section.at(-1)!.name.slice(0, 80),
         partial: route.partial || first > 0 || last < stations.length - 1,
         stations: section.map(stop => stop.at - start), stopNames: section.map(stop => stop.name),

@@ -3,7 +3,7 @@ import { createStreetTraffic } from '../../packages/render/street-props';
 import { createDrivingGround } from '../../packages/simulation/city-session';
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import { makeScheduledBusRoutes } from '../../packages/simulation/city-traffic';
-import { createJunctionTraffic, vehicleFootprint, type DrivePose, type TrafficWait } from '../../packages/simulation/driving';
+import { createJunctionTraffic, trafficGates, vehicleFootprint, type DrivePose, type TrafficWait } from '../../packages/simulation/driving';
 import { makeNetworkBusRoutes, type PublicTransitNetwork } from '../../packages/simulation/network-bus-routes';
 import { mappedSignalSites } from '../../packages/simulation/network-traffic-signals';
 import { createPedestrianContact } from '../../packages/simulation/pedestrian-contact';
@@ -226,7 +226,7 @@ const result = { scenario, site, center, seed, native, seconds, fleet: { cars: s
     eligible: eligible.map(route => ({ route: route.routeNumber, relation: route.relation, signalGates: route.path.crossings.length,
       terminal: route.path.at(route.path.length) })),
     dispatched: dispatched.size, peakExtra, movingLabels: [...movingLabels].sort() } : undefined,
-}, paths: paths.map(path => path.crossings.map(crossing => ({
+}, paths: paths.map(path => trafficGates(path).map(crossing => ({
   ...crossing, pose: path.at(crossing.distance),
 }))), buses: routes.map(route => ({ route: route.routeNumber, junctions: route.path.crossings.map(c => ({ ...c, pose: route.path.at(c.distance) })), stations: route.stations.map(distance => route.path.at(distance)) })),
   crosswalks: walkers.map(walker => ({ id: walker.id, legs: walker.legs, pose: walker.contact.position })), physics: physics?.report(), vehicles: Object.fromEntries(observations), events, cycles, gridlock, violations,
