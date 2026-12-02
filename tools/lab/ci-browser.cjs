@@ -1522,6 +1522,7 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
     passenger: { ...opening.passenger, clock: 0 },
   }));
   await walkIntoServiceBus(bus, probe, holdKey);
+  await turnBusCamera(probe, key, () => 0, 'face the bus aisle');
   await verify('bus', 'KeyW', 'w', 87);
 }
 
@@ -1542,6 +1543,17 @@ async function walkIntoServiceBus(bus, probe, holdKey) {
       return passenger.zone === 'onboard' && passenger.mode === 'bus' &&
         passenger.routeId === bus.id && passenger.x > -.56;
     }, 90000)));
+}
+
+async function turnBusCamera(probe, key, heading, label) {
+  await waitFor(label, async () => {
+    const { cameraYaw, passenger } = await probe();
+    const delta = cameraYaw - heading(passenger);
+    const difference = Math.atan2(Math.sin(delta), Math.cos(delta));
+    if (Math.abs(difference) < .15) return true;
+    const turn = difference > 0 ? ['ArrowRight', 'ArrowRight', 39] : ['ArrowLeft', 'ArrowLeft', 37];
+    await key(...turn, Math.min(480, 90 + Math.abs(difference) * 220));
+  }, 45000);
 }
 
 async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, capture }) {
@@ -1616,10 +1628,8 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
     assert.ok(Date.now()-began < 600000, 'Full bus journey did not complete: '+JSON.stringify(detail));
     await delay(350);
   }
-  await holdKey('ArrowRight', 'ArrowRight', 39, () => waitFor('face the open bus doorway', async () => {
-    const difference = (await probe()).cameraYaw + Math.PI / 2;
-    return Math.abs(Math.atan2(Math.sin(difference), Math.cos(difference))) < .07;
-  }, 30000));
+  await turnBusCamera(probe, key, passenger => Math.atan2(-1.65 - passenger.x, -passenger.z),
+    'face the center of the open bus doorway');
   await holdKey('KeyW', 'w', 87, () => waitFor('walk through the open bus door at the next stop', async () => {
     const state = await probe();
     return state.passenger.zone === 'street' && separation(state, { x: endX, z: endZ }) < 3;
