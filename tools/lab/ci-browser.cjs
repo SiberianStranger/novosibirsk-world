@@ -1428,6 +1428,12 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
       .catch(async error => { throw new Error(error.message + ' ' + JSON.stringify({ before, after: await diagnostics() }), { cause: error }); });
     const at = await probe();
     assert.equal(at.seating.kind, kind);
+    if (kind === 'street') {
+      await holdKey('ArrowRight', 'ArrowRight', 39, () => waitFor('camera rotates clear of the tree', async () => {
+        const delta = (await probe()).cameraYaw - at.cameraYaw;
+        return Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))) > .43;
+      }));
+    }
     if (kind === 'bus' || kind === 'metro') {
       await waitFor('passenger remains seated on a moving ' + kind, async () => {
         const current = await probe();
@@ -1445,6 +1451,23 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
     await waitFor(kind + ' standing', async () => !(await probe()).seating);
     await capture(kind + '-standing');
     console.log('Completed public seating controls ' + kind + ' ' + JSON.stringify(at.seating));
+    if (kind === 'metro') {
+      await waitFor('coach seat can be reused', seatHint);
+      await key('KeyF', 'f', 70);
+      await waitFor('second coach seat', async () => (await probe()).seating?.motion === 'seatedIdle', 45000);
+      await pause();
+      const checkpoint = await save();
+      assert.equal(checkpoint.snapshot.passenger.mode, 'metro');
+      assert.equal(checkpoint.snapshot.passenger.zone, 'onboard');
+      await importFile(checkpoint.filename);
+      assert.equal((await probe()).seating, undefined);
+      await waitFor('restored stand position remains in the aisle', seatHint);
+      await key('KeyF', 'f', 70);
+      await waitFor('coach seat after restore', async () => (await probe()).seating?.motion === 'seatedIdle', 45000);
+      await key('KeyW', 'w', 87, 250);
+      await waitFor('ordinary movement makes the coach passenger rise', async () => !(await probe()).seating, 45000);
+      console.log('Metro seat resumed safely as a standing coach passenger and yielded to movement');
+    }
     await pause();
   }
   const site = (await probe()).streetSeats[0];
