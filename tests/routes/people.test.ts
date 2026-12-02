@@ -93,3 +93,15 @@ test('local courses take a bounded detour around a solid obstacle',()=>{
   assert.ok(path.some(point=>Math.abs(point.z)>1.05));
   assert.equal(localPeoplePath({x:0,z:0},{x:4,z:0},()=>false),undefined);
 });
+
+test('an expired curb path releases the door and does not reserve the same visit again',()=>{
+  const people=createCityPeople(network,{...level,open:x=>x<1.5});
+  const clock={value:0};
+  people.seed([stop],{x:0,z:0},street);
+  advance(clock,7,people,[]);
+  advance(clock,5,people,[at(6,true,0,1)]);
+  assert.equal(people.doorOccupancy().size,1);
+  advance(clock,24,people,[at(6,true,0,1)]);
+  assert.equal(people.doorOccupancy().size,0);
+  assert.equal(people.stats().boardedBus,0);
+});
