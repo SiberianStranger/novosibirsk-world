@@ -1,7 +1,7 @@
 name: Pedestrian commute QA
 on:
   push:
-    branches: ['work/054-people']
+    branches: ['work/054-people-proof']
 permissions:
   contents: read
 jobs:
