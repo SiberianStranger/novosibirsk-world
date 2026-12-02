@@ -1474,7 +1474,9 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
       await waitFor('passenger remains seated on a moving ' + kind, async () => {
         const current = await probe();
         assert.equal(current.seating?.motion, 'seatedIdle');
-        return current.passenger.elapsed > at.passenger.elapsed + .9;
+        if (current.passenger.elapsed <= Math.max(0, at.passenger.elapsed) + .9) return false;
+        const motion = current.passenger.serviceBus?.rigid?.velocity;
+        return kind === 'metro' || motion && Math.hypot(motion.x, motion.z) > .5;
       }, 100000);
     }
     await capture(label + '-seated');
