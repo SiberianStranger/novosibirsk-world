@@ -2,7 +2,7 @@
 
 ## 0.5.4 — Street journeys and the north corridor
 
-[Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.4) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46984897151).
+Published December 3, 2026 (Moscow time). [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.4) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46984897151) · [Public Pages hashes](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46990054280) · [Windows download and native dialogs](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46989685140).
 
 - Press C to crouch and stand inside a bus. Walk through the open passenger door. The street entrance no longer needs an interaction prompt. Service buses have a seated driver with both hands on the wheel. Drivers and other NPCs use the stock low-poly civilian model. The mature model is reserved for the player.
 - Pedestrians retain their identities through walking, waiting, seating, boarding, riding and alighting. They wait at a specific platform, reserve actual seats and yield to passengers leaving the bus. Metro riders are bound to a specific train departure. The managed simulation has 24 pedestrian slots and allocates at most eight visible managed rigs alongside ambient walkers. Distant travel advances at a coarser rate.
