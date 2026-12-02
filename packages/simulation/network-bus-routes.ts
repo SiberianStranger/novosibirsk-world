@@ -1,5 +1,5 @@
 import { makeBusBerthPlanner } from './bus-berth';
-import type { Point, Way } from '../world/area';
+import { segmentDistance, type Point, type Way } from '../world/area';
 import type { ScheduledBusRoute } from './city-traffic';
 import { occupiedTrafficZones, trafficGates, type DrivePoint, type TrafficPath } from './driving';
 import { mapBusCrossings, type MappedSignalSites } from './network-traffic-signals';
@@ -35,9 +35,10 @@ const edgeKey = (a: Point, b: Point) => pointKey(a) + '/' + pointKey(b);
 const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const isPoint = (point: Point) => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite);
+const tagsOf = (road: Way) => (road as Way & { tags?: Record<string, string> }).tags;
 const rightLane = (road: Way) => {
-  const oneWay = ['yes', '1', 'true', '-1'].includes(road.oneway ?? '');
-  const tagged = Number(road.lanes);
+  const oneWay = ['yes', '1', 'true', '-1'].includes(road.oneway ?? tagsOf(road)?.oneway ?? '');
+  const tagged = Number(road.lanes ?? tagsOf(road)?.lanes);
   const lanes = tagged || (oneWay ? 1 : 2), laneWidth = road.width / lanes;
   const curbLane = (lanes - 1) * laneWidth / 2;
   return tagged >= 2 && laneWidth >= 2.7 && laneWidth <= 4.6 ? curbLane : Math.min(4.6, curbLane);
@@ -72,6 +73,48 @@ function roadLaneLookup(roads: readonly Way[]) {
         best = edge.offset;
         gap = from + to;
       }
+    }
+    return best;
+  };
+}
+
+// Registry paths insert stop positions inside OSM edges. Match the
+// containing directed span as well as coincident pairs of vertices.
+function corridorLaneLookup(roads: readonly Way[]) {
+  const size = 24;
+  const cells = new Map<string, { a: Point; b: Point; lane: number; length: number; direction: number }[]>();
+  for (const road of roads) {
+    const tags = tagsOf(road);
+    if (road.layer || Number(tags?.layer ?? 0)) continue;
+    const lane = rightLane(road);
+    const oneWay = road.oneway ?? tags?.oneway ?? '';
+    const direction = oneWay === '-1' ? -1 : ['yes', '1', 'true'].includes(oneWay) || tags?.junction === 'roundabout' ? 1 : 0;
+    for (let i = 1; i < road.points.length; i++) {
+      const a = road.points[i - 1], b = road.points[i], length = distance(a, b);
+      if (length < .02) continue;
+      const edge = { a, b, lane, length, direction };
+      for (let x = Math.floor((Math.min(a[0], b[0]) - .3) / size); x <= Math.floor((Math.max(a[0], b[0]) + .3) / size); x++) {
+        for (let z = Math.floor((Math.min(a[1], b[1]) - .3) / size); z <= Math.floor((Math.max(a[1], b[1]) + .3) / size); z++) {
+          const key = x + '/' + z, entries = cells.get(key);
+          if (entries) entries.push(edge);
+          else cells.set(key, [edge]);
+        }
+      }
+    }
+  }
+  return (a: Point, b: Point) => {
+    const length = distance(a, b);
+    if (length < .02) return;
+    const x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2;
+    let best: number | undefined, score = Infinity;
+    for (const edge of cells.get(Math.floor(x / size) + '/' + Math.floor(z / size)) ?? []) {
+      const alignment = ((b[0] - a[0]) * (edge.b[0] - edge.a[0]) +
+        (b[1] - a[1]) * (edge.b[1] - edge.a[1])) / (length * edge.length);
+      if (Math.abs(alignment) < .98 || (edge.direction && alignment * edge.direction < 0)) continue;
+      const gap = segmentDistance(a[0], a[1], edge.a, edge.b) + segmentDistance(b[0], b[1], edge.a, edge.b);
+      if (gap > .32 || gap >= score) continue;
+      best = edge.lane;
+      score = gap;
     }
     return best;
   };
@@ -182,7 +225,7 @@ function routeKey(id: string) {
 
 export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, roads: readonly Way[],
   existingRelations: readonly number[], signals?: MappedSignalSites,
-  localRoads?: (x: number, z: number) => readonly Way[] | undefined): ScheduledBusRoute[] {
+  localRoads?: (x: number, z: number) => readonly Way[] | undefined, detailedRoads: readonly Way[] = []): ScheduledBusRoute[] {
   if (network?.schemaVersion !== 1 || network.crs !== 'EPSG:32644' ||
       network.origin?.easting !== 622720 || network.origin?.northing !== 6099712 ||
       !Array.isArray(network.routes) || !Array.isArray(network.stops)) return [];
@@ -198,8 +241,11 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
   const directedEdges = new Set(busRoutes.flatMap(({ path }) =>
     path.slice(1).map((point, index) => edgeKey(path[index], point))));
   const preferredLane = roadLaneLookup(roads);
+  const corridorLane = corridorLaneLookup(detailedRoads);
+  const planDetailedBerth = detailedRoads.length ? makeBusBerthPlanner(detailedRoads) : undefined;
   return busRoutes.flatMap(route => {
     const relation = routeKey(route.id);
+    const registry = route.id.startsWith('nsk-registry/54AV34-0116/');
     if (!Number.isSafeInteger(relation) || existing.has(relation)) return [];
     const center = route.path.filter((point, i) => !i || distance(point, route.path[i - 1]) > .02);
     if (center.length < 2) return [];
@@ -214,7 +260,8 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
       const before = center[Math.max(0, index - 1)], after = center[Math.min(center.length - 1, index + 1)];
       // A shared vertex keeps the incoming road's lane offset, as in the
       // ambient route builder. The OSM export can differ by a centimetre.
-      const offset = preferredLane(before, point) ?? preferredLane(point, after) ??
+      const offset = preferredLane(before, point) ?? (registry ? corridorLane(before, point) : undefined) ??
+        preferredLane(point, after) ?? (registry ? corridorLane(point, after) : undefined) ??
         (directedEdges.has(edgeKey(after, point)) || directedEdges.has(edgeKey(point, before)) ? 1.56 : 0);
       const span = distance(before, after);
       return span < .01 ? point : [point[0] - (after[1] - before[1]) * offset / span,
@@ -247,12 +294,20 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
       };
       if (signals) mapBusCrossings(path, signals);
       const section = stations.slice(first, last + 1);
-      const berths = section.map(stop => stop.platform?.kind === 'platform' && isPoint(stop.platform.position)
-        ? planBerth(path, stop.at - start, stop.roadStop, [stop.platform]) : undefined);
+      const berthOptions = (index: number) => ({
+        linkedPlatform: registry,
+        endpoint: registry && first === 0 && index === 0 ? 'origin' as const :
+          registry && last === stations.length - 1 && index === section.length - 1 ? 'terminal' as const : undefined,
+      });
+      const berths = section.map((stop, index) => stop.platform?.kind === 'platform' && isPoint(stop.platform.position)
+        ? planBerth(path, stop.at - start, stop.roadStop, [stop.platform], berthOptions(index)) ??
+          (registry ? planDetailedBerth?.(path, stop.at - start, stop.roadStop, [stop.platform], berthOptions(index)) : undefined)
+        : undefined);
       if (path.length >= 170 && !trafficGates(path).some(crossing => crossing.clear === path.length)) output.push({
         relation, routeNumber: route.ref, destination: section.at(-1)!.name.slice(0, 80),
         ...(throughService ? { throughService } : {}),
         partial: route.partial || first > 0 || last < stations.length - 1,
+        requiresBerth: true,
         stations: section.map((stop, index) => berths[index]?.station ?? stop.at - start), berths, stopNames: section.map(stop => stop.name),
         initial: [0], path, dispatch: dispatchNear(path, Math.abs(relation) + first, section.at(-1)!.at - start,
           throughService ? berths[0]?.station ?? section[0].at - start : undefined),
@@ -264,7 +319,7 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
           if (!loaded?.length || loaded === roads) return;
           let plan = localPlanners.get(loaded);
           if (!plan) { plan = makeBusBerthPlanner(loaded); localPlanners.set(loaded, plan); }
-          return plan(path, stop.at - start, stop.roadStop, [platform]);
+          return plan(path, stop.at - start, stop.roadStop, [platform], berthOptions(index));
         } } : {}),
       });
       first = last;

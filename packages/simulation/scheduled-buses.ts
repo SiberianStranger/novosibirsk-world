@@ -174,7 +174,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         agent.distance = 0;
         agent.cold = false;
       }
-      if (agent.live && agent.berth && agent.distance >= agent.berth.departure) {
+      if (agent.live && agent.berth && agent.berth.endpoint !== 'terminal' && agent.distance >= agent.berth.departure) {
         agent.berth = undefined;
         agent.sweep = undefined;
         agent.leaving = false;
@@ -249,6 +249,9 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         agent.pendingBerth = agent.route.resolveBerth(agent.stop);
       }
       const proposed = agent.route.berths?.[agent.stop] ?? agent.pendingBerth;
+      if (agent.route.requiresBerth && !agent.berth && !proposed && stations[agent.stop] - agent.distance <= 20) {
+        nextStop(agent);
+      }
       let manoeuvreStop = Infinity;
       let manoeuvreWait: TrafficWait | undefined;
       if (!agent.berth && proposed && agent.distance >= proposed.approach - .3) {
@@ -284,7 +287,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
           agent.berthWait = 0;
         }
       }
-      if (agent.berth && !agent.leaving && agent.distance >= agent.berth.station - 1.75 && servedStop(agent) < 0 &&
+      if (agent.berth && agent.berth.endpoint !== 'terminal' && !agent.leaving && agent.distance >= agent.berth.station - 1.75 && servedStop(agent) < 0 &&
           agent.berthIndex !== agent.stop) {
         const berth = agent.berth, sweepAt = (d: number) => berthPose(path, berth, d);
         const blocker = laneSweepBlocker(sweepAt, agent.distance, berth.departure, busFootprint, manoeuvreTraffic(), blocked, 5);
@@ -375,7 +378,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         continue;
       }
       agent.speed = speed;
-      if (next === station) {
+      if (next === station && (!agent.route.requiresBerth || agent.berthIndex === agent.stop && agent.berth)) {
         arrive(agent);
       } else if (next >= path.length) {
         if (dispatch) Object.assign(agent, { terminal: true, speed: 0 });
@@ -399,6 +402,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       agent.speed = Math.max(0, body.speed);
       const station = (agent.berthIndex === agent.stop ? agent.berth?.station : undefined) ?? stations[agent.stop];
       if (station !== undefined && Math.abs(agent.distance - station) < 1.8 && agent.speed < 0.75 && !agent.dwell &&
+          (!agent.route.requiresBerth || agent.berthIndex === agent.stop && agent.berth) &&
           (!agent.berth || curbsideDoor(agent.pose, agent.berth))) arrive(agent);
       if (agent.distance >= path.length - 0.8) {
         if (agent.route.dispatch) {
@@ -433,7 +437,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
     return berth?.pose ?? route.path.at(route.stations[origin]);
   }
   function stoppedAtDoor(agent: Agent, slot: number) {
-    if (!agent.live || !agent.dwell || (agent.berth && !curbsideDoor(agent.pose, agent.berth))) return false;
+    if (!agent.live || !agent.dwell || (agent.route.requiresBerth && !agent.berth) || (agent.berth && !curbsideDoor(agent.pose, agent.berth))) return false;
     if (originStaged(agent) && servedStop(agent) === 0 && agent.dwell > 6.5) return false;
     const body = physics?.frame(busId(slot));
     const speed = body ? Math.hypot(body.velocity.x, body.velocity.z) : Math.abs(agent.speed + agent.contact.longitudinalRecoil());

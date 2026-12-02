@@ -275,6 +275,7 @@ export interface ScheduledBusRoute {
   relation?: number;
   stations: number[];
   berths?: readonly (BusBerth | undefined)[];
+  requiresBerth?: boolean;
   resolveBerth?(stop: number): BusBerth | undefined;
   stopNames?: string[];
   initial: number[];
@@ -358,7 +359,7 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
     function stopGeometry(list: typeof stops) {
       const berths = list.map(stop => planBerth(path, stop.station, stop.point,
         platforms.filter(platform => platform.name === stop.name)));
-      return { berths, stations: list.map((stop, index) => berths[index]?.station ?? stop.station),
+      return { berths, requiresBerth: platforms.length > 0, stations: list.map((stop, index) => berths[index]?.station ?? stop.station),
         stopNames: list.map(stop => stop.name) };
     }
     const base = { path, routeNumber: '8', relation, ...stopGeometry(stops), initial, destination };

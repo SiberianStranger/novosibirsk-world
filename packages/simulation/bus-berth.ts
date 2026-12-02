@@ -18,11 +18,16 @@ export interface BusBerth {
   departure: number;
   offset: number;
   alignment?: number;
+  endpoint?: 'origin' | 'terminal';
   pose: DrivePose;
 }
 
 type Segment = { a: Point; b: Point; width: number };
 const cellSize = 24;
+interface BerthOptions {
+  endpoint?: 'origin' | 'terminal';
+  linkedPlatform?: boolean;
+}
 const cellKey = (x: number, z: number) => Math.floor(x / cellSize) + '/' + Math.floor(z / cellSize);
 const approachLength = 24;
 const departureLength = 24;
@@ -45,7 +50,7 @@ export function makeBusBerthPlanner(roads: readonly Way[]) {
     }
   }
 
-  return (path: TrafficPath, anchor: number, roadStop: Point, candidates: readonly BusPlatform[]): BusBerth | undefined => {
+  return (path: TrafficPath, anchor: number, roadStop: Point, candidates: readonly BusPlatform[], options: BerthOptions = {}): BusBerth | undefined => {
     const nominal = path.at(anchor);
     const sin = Math.sin(nominal.yaw), cos = Math.cos(nominal.yaw);
     let best: { segment: Segment; distance: number } | undefined;
@@ -68,7 +73,7 @@ export function makeBusBerthPlanner(roads: readonly Way[]) {
       if (!Number.isFinite(x) || !Number.isFinite(z)) return [];
       const local = busLocalPoint(nominal, { x, z });
       const side = sideDistance(x, z);
-      if (side < curbSpace - 3.5 || side > curbSpace + 16 || Math.abs(local.z) > 22) return [];
+      if (side < curbSpace - 3.5 || side > curbSpace + (options.linkedPlatform ? 24 : 16) || Math.abs(local.z) > 22) return [];
       return [{ platform: candidate, score: Math.abs(local.z) + .45 * Math.abs(side - curbSpace) }];
     }).sort((a, b) => a.score - b.score);
     const platform = feasible[0]?.platform;
@@ -79,22 +84,25 @@ export function makeBusBerthPlanner(roads: readonly Way[]) {
     const heading = Math.atan2(tangentX, tangentZ);
     let target: { station: number; center: DrivePose; offset: number; clearance: number; score: number } | undefined;
     for (let step = -8; step <= 8; step++) {
-      const station = requested + step / 2;
+      const station = options.endpoint === 'origin' ? 0 : options.endpoint === 'terminal'
+        ? path.length : requested + step / 2;
+      if (station < 0 || station > path.length) continue;
       const center = path.at(station);
       const angle = Math.abs(Math.sin(center.yaw - heading));
       const lateralGap = curbSpace - urbanBus.width / 2 - sideDistance(center.x, center.z);
       const clearance = lateralGap > 2.5 ? .53 : curbClearance;
       const offset = clearance - lateralGap;
-      if (offset > .45 || offset < -5 || angle > .16) continue;
+      if (offset > .45 || offset < -5 || angle > .16 || Math.cos(center.yaw - heading) < 0) continue;
       const score = Math.abs(step / 2) + 5 * angle;
       if (!target || score < target.score) target = { station, center, offset, clearance, score };
     }
     if (!target) return;
     const { station, center, offset, clearance } = target;
     const alignment = Math.abs(offset) > 2 ? 10 : dwellAlignment;
-    const approach = station - (Math.abs(offset) > 2 ? 34 : approachLength);
-    const departure = station + (Math.abs(offset) > 2 ? 30 : departureLength);
-    if (approach < 2 || departure > path.length - 2) return;
+    const approach = options.endpoint === 'origin' ? 0 : station - (Math.abs(offset) > 2 ? 34 : approachLength);
+    const departure = options.endpoint === 'terminal' ? path.length : station + (Math.abs(offset) > 2 ? 30 : departureLength);
+    if ((options.endpoint !== 'origin' && approach < 2) ||
+        (options.endpoint !== 'terminal' && departure > path.length - 2)) return;
     // Leave the existing intersection safety model in charge where a bay
     // would otherwise cross a stop line or a committed movement.
     if (trafficGates(path).some(c => approach < (c.clear ?? c.distance + 7) + 3 && departure > trafficStopLine(c) - 3)) return;
@@ -103,14 +111,18 @@ export function makeBusBerthPlanner(roads: readonly Way[]) {
     const curb = busPoint(parked, -(urbanBus.width / 2 + clearance), 0);
     const waiting = Math.max(.65, Math.min(2.1, sideDistance(px, pz) - curbSpace));
     return { platformId: platform.id, platform: busPoint(parked, -(urbanBus.width / 2 + clearance + waiting), 0),
-      curb, station, approach, departure, offset, alignment, pose: parked };
+      curb, station, approach, departure, offset, alignment, endpoint: options.endpoint, pose: parked };
   };
 }
 
 export function berthPose(path: TrafficPath, berth: BusBerth, station: number) {
   const pullIn = { start: berth.approach, end: berth.station - (berth.alignment ?? dwellAlignment), from: 0, to: berth.offset };
   const merge = { start: berth.station, end: berth.departure, from: berth.offset, to: 0 };
-  return shiftedLanePose(path.at, station, d => laneOffsetAt(d <= berth.station ? pullIn : merge, d));
+  return shiftedLanePose(path.at, station, d => {
+    if (berth.endpoint === 'origin' && d <= berth.station || berth.endpoint === 'terminal' && d >= berth.station)
+      return berth.offset;
+    return laneOffsetAt(d <= berth.station ? pullIn : merge, d);
+  });
 }
 
 export function curbsideDoor(pose: DrivePose, berth: BusBerth) {

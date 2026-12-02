@@ -755,6 +755,24 @@ test('a route 1 bus reaches the mapped Ordzhonikidze platform in the native city
   assert.fail('the bus never opened at the correctly aligned curb');
 });
 
+test('a public bus passes an unresolved stop with doors closed and boards at the next verified curb', () => {
+  const path: TrafficPath = { length: 230, at: z => ({ x: 0, z, yaw: 0 }), crossings: [] };
+  const berth = { platformId: 'mapped-stop', platform: { x: -4.82, z: 120 }, curb: { x: -4.16, z: 120 },
+    station: 120, approach: 96, departure: 144, offset: -2.68, pose: { x: -2.68, z: 120, yaw: 0 } };
+  const fleet = createScheduledBusTraffic([{ path, initial: [0], stations: [45, 120], requiresBerth: true,
+    stopNames: ['Unchecked road marker', 'Mapped curb'], destination: 'Mapped curb', berths: [undefined, berth] }], () => false);
+  for (let index = 0; index < 28 * 60; index++) {
+    fleet.step(1 / 60, []);
+    const state = fleet.frames()[0];
+    if (!state.open) continue;
+    assert.equal(state.currentStop, 1);
+    assert.equal(state.platformId, 'mapped-stop');
+    assert.ok(Math.abs(state.pose.x - berth.pose.x) < .05);
+    return;
+  }
+  assert.fail('the bus never served the verified curb');
+});
+
 test('a scheduled bus docks at the platform, holds for people, and waits for a departure gap', () => {
   const path: TrafficPath = { length: 240, endsAtBoundary: true, at: z => ({ x: 0, z, yaw: 0 }), crossings: [] };
   const berth = { platformId: 'stop/platform', platform: { x: -5.2, z: 70 }, curb: { x: -4.56, z: 70 },
