@@ -1,3 +1,4 @@
+import { frameProfile, createGpuTimer } from './frame-profile';
 import * as T from 'three';
 import { plazaEntranceWalk } from '../world/metro-entrances';
 import polygonClipping from 'polygon-clipping';
@@ -743,7 +744,10 @@ export async function createSquare(
     },
   }));
   function trafficStep(dt: number, obstacles: readonly DrivingObstacle[]) {
+    const trafficAt = frameProfile.stamp();
     props.step(dt, [...obstacles, ...walkerObstacles]);
+    frameProfile.record('roadTraffic', trafficAt);
+    const pedestriansAt = frameProfile.stamp();
     const vehicles = [...obstacles, ...props.getObstacles()];
     for (const npc of pedestrians) {
       const { contact } = npc;
@@ -760,12 +764,14 @@ export async function createSquare(
       npc.distance = next;
       if (next === 0 || next === npc.route.length) npc.dir *= -1;
     }
+    frameProfile.record('pedestrianSimulation', pedestriansAt);
   }
   const chase = createChaseCamera();
   const surveyOrtho = survey ? new T.OrthographicCamera(-1,1,1,-1,.05,3000) : null;
   const target = new T.Vector3();
   const outdoorFog = scene.fog;
   const underground = new T.Color(0x202728);
+  let gpuTimer: ReturnType<typeof createGpuTimer> | null | undefined;
   let lastW = 0,
     lastH = 0;
   function draw(
@@ -798,7 +804,9 @@ export async function createSquare(
     const activeMap = pocket ? options.pocket : map;
     root.visible = !belowStreet && !pocket;
     if (root.visible) {
+      const syncAt = frameProfile.stamp();
       regional?.sync();
+      frameProfile.record('regionRenderSync', syncAt);
       const shelterFocus = survey ?? (ride?.scene === 'bus' ? ride.vehiclePose : undefined) ?? p;
       syncShelters(shelterFocus.x, shelterFocus.z);
     }
@@ -816,7 +824,9 @@ export async function createSquare(
         carDriver.update(dt, driver.speed);
       }
       const busPose=ride?.scene==='bus'?ride.vehiclePose:null;
+      const transportAt = frameProfile.stamp();
       transport.update(activity.passenger, dt, activity.scheduledBuses,busPose?activeMap.elevation(busPose.x,busPose.z):0);
+      frameProfile.record('transportPresentation', transportAt);
       setDistrictDetailVisibility(detail,activity.grid,options.district.featureCells);
     } else {
       transport.root.visible=false;
@@ -826,6 +836,7 @@ export async function createSquare(
     scene.fog = belowStreet || survey?.span ? null : outdoorFog;
     actor.root.visible = !title && !isDriving;
     blob.visible = !title && !isDriving && !interior && !p.vehicleRide;
+    const animationAt = frameProfile.stamp();
     const elevation = activeMap.elevation(p.x, p.z);
     const feet = walkerFeetHeight(p, elevation);
     const airborne = Math.max(0, feet - elevation);
@@ -873,6 +884,7 @@ export async function createSquare(
       const { x: vx, z: vz } = npc.contact.velocity;
       npc.actor.update(dt, Math.hypot(vx, vz));
     }
+    frameProfile.record('pedestrianPresentation', animationAt);
     const passengerView = interior && ride ? transport.getView(seat ? { ...ride, state: { ...ride.state,
       x: seat.x, z: seat.z, yaw: seat.yaw } } : ride, p, seat) : null;
     if (survey) {
@@ -915,6 +927,12 @@ export async function createSquare(
     foliage.forEach((fn) => fn(survey ? -T.MathUtils.degToRad(survey.heading) : yaw));
     actor.setDistance(camera.position.distanceTo(actor.root.position));
     regional?.drawn.clear();
+    const profile = frameProfile.current();
+    if (profile) {
+      if (gpuTimer === undefined) gpuTimer = createGpuTimer(renderer.getContext()) ?? null;
+      gpuTimer?.begin(profile);
+    }
+    const submitAt = frameProfile.stamp();
     if (survey?.span && surveyOrtho) {
       surveyOrtho.left=-survey.span/2;surveyOrtho.right=survey.span/2;
       surveyOrtho.top=survey.span/(2*camera.aspect);surveyOrtho.bottom=-surveyOrtho.top;
@@ -922,6 +940,12 @@ export async function createSquare(
       surveyOrtho.updateProjectionMatrix();
       renderer.render(scene,surveyOrtho);
     } else renderer.render(scene, camera);
+    frameProfile.record('renderSubmit', submitAt);
+    if (profile) {
+      gpuTimer?.end();
+      profile.render = { ...renderer.info.memory, calls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles, tiles: regional?.drawn.size ?? 0 };
+    }
   }
   return {
     get streetSeats() { return streetSeats; },

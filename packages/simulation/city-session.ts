@@ -1,3 +1,4 @@
+import { frameProfile } from '../render/frame-profile';
 import { insideSurface, polyBounds, roadLookup, StreetMap, type Point, type Surface } from '../world/area';
 import type { DistrictZone, loadStreamedSquare } from '../world/streamed-square';
 import { createDriving, type DriveInput, type DrivingObstacle, type DrivingSnapshot, type DrivingSurface } from './driving';
@@ -509,17 +510,23 @@ export function createCitySession(
     const walking = !controlled.occupied && ride.zone === 'street';
     const street = surfaceAt(actor) === surface;
     pedestrianImpact = 0;
+    const rigidPrepareAt = frameProfile.stamp();
     world.begin(travelPose(actor));
+    frameProfile.record('rigidPrepare', rigidPrepareAt);
     traffic.trafficStep(dt, trafficExclusions(actor));
     const owned = ownedObstacles().map(({ body: _body, ...disc }) => disc);
     const roadVehicles = traffic.trafficObstacles(), people = traffic.pedestrianObstacles?.() ?? [];
+    const busesAt = frameProfile.stamp();
     scheduledBuses.step(dt, [...roadVehicles, ...owned, ...passenger.busObstacles(), ...people],
       travelPose(actor), traffic.trafficGreen, passenger.ambientReservation());
+    frameProfile.record('scheduledBuses', busesAt);
     const obstacles = [...roadVehicles, ...scheduledBuses.obstacles()];
     const sin = Math.sin(actor.cameraYaw), cos = Math.cos(actor.cameraYaw);
     const passengerMotion = ride.zone === 'street' ? motion : { ...motion,
       side: cos * motion.side - sin * motion.forward, forward: cos * motion.forward + sin * motion.side };
+    const passengerSimulationAt = frameProfile.stamp();
     passenger.step(dt, !controlled.occupied ? passengerMotion : undefined, [...obstacles, ...owned, ...people]);
+    frameProfile.record('passengerSimulation', passengerSimulationAt);
     const input = { ...controls, steer: -controls.steer };
     for (const entry of cars()) {
       const state = entry.snapshot(), id = nativeId(state.vehicleId);
@@ -579,10 +586,14 @@ export function createCitySession(
         advanceWalker(actor, { side: 0, forward: 0, turn: motion.turn, run: false }, dt);
       }
     }
+    const rigidStepAt = frameProfile.stamp();
     world.step(dt);
+    frameProfile.record('rigidStep', rigidStepAt);
+    const syncAt = frameProfile.stamp();
     traffic.syncPhysicalTraffic?.();
     scheduledBuses.syncPhysical();
     passenger.syncPhysical();
+    frameProfile.record('rigidTrafficSync', syncAt);
     let driven: ReturnType<CityRigidPhysics['frame']>;
     for (const entry of cars()) {
       const body = world.frame(nativeId(entry.snapshot().vehicleId));

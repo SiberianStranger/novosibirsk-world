@@ -10,7 +10,7 @@ const { browserAudio, installAudioProbe } = require('./browser-audio.cjs');
 const basename = '/novosibirsk-world/play/';
 const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
-assert.ok(['walking', 'seating', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['walking', 'seating', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'profile'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -417,7 +417,7 @@ async function main() {
       assert.deepEqual(issues, []);
       return;
     }
-    const labMode = scenario === 'car-takeover' ? 'takeover' : scenario === 'car-takeover-natural' ? 'takeover-natural' : '1';
+    const labMode = scenario === 'car-takeover' ? 'takeover' : scenario === 'car-takeover-natural' ? 'takeover-natural' : scenario === 'profile' ? 'profile' : '1';
     const target = scenario === 'walking' ? url : url + '?lab=' + labMode;
     if (scenario === 'p2' || scenario === 'city-physics' || scenario === 'metro') await send('Page.addScriptToEvaluateOnNewDocument', {
       source: `(${installAudioProbe.toString()})();`,
@@ -455,6 +455,11 @@ async function main() {
         },
         reset: () => cleanStart(target),
       };
+      if (scenario === 'profile') {
+        await checkFrameProfile(session, renderer);
+        assert.deepEqual(issues, []);
+        return;
+      }
       if (scenario === 'p2') await checkDriving(session);
       else if (scenario === 'city-physics') await checkCityPhysics(session, memory);
       else if (scenario === 'car-takeover') await checkCarTakeover(session);
@@ -1126,6 +1131,86 @@ async function checkRegion({ probe, begin, holdKey, pause, save, writeSave, impo
   }
 
   console.log('Verified normal regional save import, rendered terrain, walking and local map at three distant locations.');
+}
+
+async function checkFrameProfile({ probe, begin, key, holdKey, pause, save, writeSave, importFile, evaluate }, renderer) {
+  const duration = Number(process.env.NSK_PROFILE_MS || 6000);
+  assert.ok(Number.isInteger(duration) && duration >= 3000 && duration <= 125000);
+  const results = {};
+  const summarize = values => {
+    const sorted = [...values].sort((a, b) => a - b);
+    const quantile = q => sorted[Math.ceil(q * sorted.length) - 1];
+    return { n: sorted.length, mean: values.reduce((a, b) => a + b, 0) / values.length,
+      p50: quantile(.5), p95: quantile(.95), p99: quantile(.99), max: sorted.at(-1) };
+  };
+  const snapshot = async () => {
+    const { x, z, speed, phase, overlay, cameraYaw, cameraPosition, cityPhysics, regional, buses, passenger } = await probe();
+    return { x, z, speed, phase, overlay, cameraYaw, cameraPosition, cityPhysics, regional,
+      activeBuses: buses.length, passenger: { mode: passenger.mode, zone: passenger.zone, clock: passenger.clock } };
+  };
+  const capture = async name => {
+    const before = await snapshot();
+    await evaluate('window.nskFrameProfile.start()');
+    await delay(duration);
+    const frames = await evaluate('window.nskFrameProfile.finish()', 60000);
+    assert.ok(frames.length >= 4, name + ' did not record animation frames');
+    const rendered = frames.filter(frame => frame.render);
+    if (name !== 'title') assert.ok(rendered.length > 0 && frames.some(frame => frame.ticks > 0), name);
+    const names = new Set(frames.flatMap(frame => Object.keys(frame.phases)));
+    const phases = Object.fromEntries([...names].map(phase => [phase, summarize(frames.map(frame => frame.phases[phase] ?? 0))]));
+    const totals = Object.fromEntries(['calls', 'triangles', 'textures', 'geometries', 'tiles'].map(
+      field => [field, rendered.length && summarize(rendered.map(frame => frame.render[field]))]));
+    const gpu = rendered.flatMap(frame => frame.gpu === undefined ? [] : [frame.gpu]);
+    const summary = { before, after: await snapshot(), frames: frames.length, rendered: rendered.length,
+      interval: summarize(frames.slice(1).map(frame => frame.interval)),
+      cpu: summarize(frames.map(frame => frame.cpu)), ticks: summarize(frames.map(frame => frame.ticks)),
+      gpu: gpu.length ? summarize(gpu) : null, phases, totals };
+    results[name] = { summary, frames };
+    if (process.env.NSK_PROFILE_OUTPUT) await fs.writeFile(process.env.NSK_PROFILE_OUTPUT,
+      JSON.stringify({ renderer, webgl, duration, results }, null, 2));
+    console.log('FRAME_PROFILE ' + JSON.stringify({ name, ...summary }));
+  };
+  const webgl = await evaluate(`(() => {
+    const canvas = document.querySelector('#world');
+    const gl = canvas.getContext('webgl2');
+    return { browser: navigator.userAgent, width: canvas.width, height: canvas.height,
+      gpuTimerSupported: !!gl.getExtension('EXT_disjoint_timer_query_webgl2'),
+      threads: navigator.hardwareConcurrency, devicePixelRatio };
+  })()`);
+  await capture('title');
+  await begin();
+  await delay(1500);
+  await capture('square');
+  await key('KeyM', 'm', 77);
+  await waitFor('atlas open', async () => (await probe()).overlay === 'atlas');
+  await capture('atlas');
+  await key('KeyM', 'm', 77);
+  await pause();
+  const opening = (await save()).snapshot;
+  const { rigidWalker: _body, ...standing } = opening;
+  const street = { ...standing, velocityX: 0, velocityZ: 0 };
+  const yaw = Math.PI / 2 + .176;
+  const east = Math.cos(.176), north = Math.sin(.176);
+  const memorial = { x: 78.2491 - 12.1 * east - 13 * north, z: -115.3351 + 12.1 * north - 13 * east,
+    yaw, cameraYaw: yaw };
+  await importFile(await writeSave('profile-memorial-approach', { ...street, ...memorial }));
+  await holdKey('KeyW', 'w', 87, () => capture('memorial'));
+  await pause();
+  const car = street.driving;
+  await importFile(await writeSave('profile-starter-door', { ...street,
+    x: car.x + Math.cos(car.yaw) * 1.7, z: car.z - Math.sin(car.yaw) * 1.7 }));
+  await key('KeyE', 'e', 69);
+  await waitFor('drive from the starter door', async () => (await probe()).driving.occupied);
+  await holdKey('KeyW', 'w', 87, () => capture('drive'));
+  await pause();
+
+  const { bus } = await readAsset('world/p3/transit.json');
+  const curb = busCurbApproach(bus);
+  await importFile(await writeSave('profile-bus-curb', { ...street, ...curb, cameraYaw: curb.yaw, cameraPitch: .13,
+    passenger: { ...street.passenger, clock: 0 } }));
+  await walkIntoServiceBus(bus, probe, holdKey);
+  await capture('bus');
+
 }
 
 async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, mouse, capture }) {
