@@ -1,6 +1,6 @@
 # Novosibirsk 1:1 — Technical specification
 
-Siberian Kino is a third-person city game at 1:1 scale. Version 0.5.3 adds walk-up bus boarding, street and passenger seating, more bus services and a bus route layer in the Atlas. It also adds the Bulgarian House arcade and articulated pedestrian impacts. The game retains the 259 detailed central cells and streams 43,443 terrain addresses across Novosibirsk Oblast and the Kamen access road. [Roadmap](../ROADMAP.md) · [Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.3).
+Siberian Kino is a third-person city game at 1:1 scale. Version 0.5.4 extends the detailed city north from Lenin Square through Kalinina Square to the Jubilee department store. Pedestrians walk, wait, sit and ride the bus and metro. Route 34 passes through the mapped northern corridor on the same bus. C crouches inside a bus, and a forward jump climbs a reachable ledge at the monument. [Roadmap](../ROADMAP.md) · [Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.4).
 
 The fourteen chapters describe the full game and its acceptance criteria. The roadmap records which parts are playable today.
 

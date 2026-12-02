@@ -1,6 +1,6 @@
 # Siberian Kino roadmap
 
-Version 0.5.3 adds walk-up bus boarding, seating, a bus route layer and articulated pedestrian impacts. The bus fleet uses sections of newly mapped variants. The metro connects Ploshchad Lenina and Krasny Prospekt on opposite tracks. The game preserves the 16.97 km² detailed centre and streams the rest of Novosibirsk Oblast, both reservoir shores and the 01К-02 approach to Kamen-na-Obi. Four seasons, the full regional passenger network and additional individually modeled landmarks remain planned. [Version milestones and playable quality](knowledge/decisions/0005-release-milestones.md).
+Version 0.5.4 extends the detailed city through Kalinina Square to the north corridor and adds continuous passenger service on municipal route 34. Managed pedestrians retain their identities on bus and metro trips. Verified curb approaches, bus crouching and ledge climbing use the regular movement controls. The game retains the regional terrain and the 01К-02 approach to Kamen-na-Obi. [Version milestones and playable quality](knowledge/decisions/0005-release-milestones.md).
 
 | Stage | Available today | Further work and verification |
 | --- | --- | --- |
@@ -11,6 +11,10 @@ Version 0.5.3 adds walk-up bus boarding, seating, a bus route layer and articula
 | P4. Metropolitan corridors | Roads, terrain, water and building massing connect the city, Tolmachevo, Pashino, Krasnoobsk, Akademgorodok, Koltsovo, Berdsk and the northern bypass | Improve street-level detail, elevation control, lower road decks and integrated-GPU measurements |
 | P5. Region | 43,443 terrain addresses cover the pinned oblast boundary and the Kamen access road. Six directed journeys from Kargat are verified | Add local landmarks, rail passenger services, broader seasonal and land-cover detail; evaluate neighboring regions separately |
 | P6. Full release | Planned | Complete final journeys on both platforms and target laptops. Verify offline installation, updates, migrations, and rollback |
+
+## Acceptance for 0.5.4
+
+The source passed 190 tests, three mapped driving routes and fourteen Chromium scenarios. The checks include complete pedestrian bus and metro trips, low-poly seated actors, crouching and walking inside a bus, the physical memorial climb and the lower terrace jump. The route 34 test keeps the same bus from the station through the north corridor to Tyulenina, with a portable save at AZS. Independent curb tests cover the main station, Kalinina Square, Uchitelskaya, AZS, Jubilee and both termini. [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46984897151) · [Paired browser profile](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46984897826) · [Matched street-level views](assets/source/photo-texture-acceptance.md).
 
 ## Acceptance for 0.5.3
 

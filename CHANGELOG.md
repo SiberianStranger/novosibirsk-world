@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.4 — Street journeys and the north corridor
+
+[Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.4) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46984897151).
+
+- Press C to crouch and stand inside a bus. Walk through the open passenger door. The street entrance no longer needs an interaction prompt. Service buses have a seated driver with both hands on the wheel. Drivers and other NPCs use the stock low-poly civilian model. The mature model is reserved for the player.
+- Pedestrians retain their identities through walking, waiting, seating, boarding, riding and alighting. They wait at a specific platform, reserve actual seats and yield to passengers leaving the bus. Metro riders are bound to a specific train departure. The managed simulation has 24 pedestrian slots and allocates at most eight visible managed rigs alongside ambient walkers. Distant travel advances at a coarser rate.
+- Mapped curb approaches let scheduled buses signal, pull in, stop with the passenger door near the platform and wait for a safe gap before merging. Cars can pass a stopped vehicle along an eligible adjacent mapped lane after checking the space to move out and return.
+- The monument collider follows the visible stone tiers. Walk around the plinth corners and use a forward jump to climb a reachable ledge. The player grips the edge, places one foot followed by the other and stands on the surface. A blocked landing prevents the grab. Moving away releases it.
+- The detailed route extends from Lenin Square and the railway station through Kalinina Square, Bogdana Khmelnitskogo Street, Uchitelskaya and AZS to the Jubilee department store. The new detailed landmarks include the Kalinina stela, House-Book, cafe frontage and Jubilee glazing and sign. Lane markings, tram track, tagged overhead wires, lamps and trees stream around the observer.
+
+### Transit and site coverage
+
+The two public directions of municipal route 34 retain the official 35 and 34 stop records. The continuous passenger paths measure 19.260 and 18.650 km between the railway station and Tyulenina. The ride continues on the same bus through Kalinina Square, Uchitelskaya, AZS and Jubilee, including after a portable save. Lines 5 and 8 connect the north network to Lenin Square. A regional geometry audit confirmed 67 of 69 modeled berths. The two unresolved platforms remain in the route data and keep their doors closed: the outward Ice Arena stop and the inbound Svechnikova stop.
+
+Native curb tests measured about 24 cm of clearance at the tested Ordzhonikidze bay, 5 cm at AZS and 11 cm at Uchitelskaya. The northern corpus spans 3.44 km² and includes 1,160 road fragments, 1,073 paths, 351 surfaces and 1,045 buildings. Window, door and facade proportions follow the cited references and are modeled estimates. [North corridor](docs/research/north-corridor.md) · [Facade sources](assets/source/northern-frontages.md) · [Traffic verification](tools/lab/README.md).
+
+### Browser performance
+
+A paired Chromium SwiftShader run used the same runner and camera poses. On the square, submitted triangles fell from 978,300 to 406,362 and the median software frame interval improved from 733.3 to 633.4 ms. Mean JavaScript time changed from 96.20 to 93.05 ms. At Kalinina, triangles fell from 834,245 to 193,471 and the software median went from 516.7 to 416.6 ms. Mean JavaScript time rose from 65.76 to 90.94 ms there. Initial resident path planning peaked at 63.7 ms at the measured northern spawn. Its settled median was 0.2 ms. The paired run measures software rendering. [Paired profile](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46984897826).
+
 ## 0.5.3 — Street transit, seating and physical impacts
 
 Published December 2, 2026 (Moscow time). [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.3) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46932409386) · [Public Pages hashes](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46934256166) · [Windows download and native dialogs](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46934164702).
