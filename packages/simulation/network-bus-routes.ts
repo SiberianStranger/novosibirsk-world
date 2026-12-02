@@ -135,8 +135,9 @@ function projectStops(geometry: ReturnType<typeof polyline>['vertices'], stops: 
   });
 }
 
-function dispatchNear(path: TrafficPath, seed: number, lastStop: number) {
+function dispatchNear(path: TrafficPath, seed: number, lastStop: number, firstStop?: number) {
   const terminal = path.at(path.length);
+  const origin = firstStop === undefined ? undefined : path.at(firstStop);
   const spacing = 44;
   const cells = new Map<string, { x: number; z: number; along: number }[]>();
   const cellSize = 128;
@@ -149,6 +150,8 @@ function dispatchNear(path: TrafficPath, seed: number, lastStop: number) {
     else cells.set(cell, [sample]);
   }
   return ({ x, z }: DrivePoint) => {
+    // This public path begins at the departure platform, with no mapped layover approach.
+    if (origin && Math.hypot(origin.x - x, origin.z - z) <= 105) return firstStop;
     if (Math.hypot(terminal.x - x, terminal.z - z) <= 350) return;
     let nearest: { x: number; z: number; along: number } | undefined;
     let closest = 110;
@@ -226,11 +229,12 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
     }).filter(({ at }, i, all) => !i || at - all[i - 1].at >= 9);
     if (stations.length < 2) return [];
 
-    // Model consecutive service sections of roughly 1–3 km. All joins and
-    // final stop positions remain on mapped road geometry.
+    const throughService = route.ref === '34' && !route.partial && route.id.startsWith('nsk-registry/54AV34-0116/');
+    // The registered route 34 remains continuous. Other imported services
+    // retain their existing sections and saved fleet indices.
     const output: ScheduledBusRoute[] = [];
     for (let first = 0; first < stations.length - 1;) {
-      let last = first + 1;
+      let last = throughService ? stations.length - 1 : first + 1;
       while (last + 1 < stations.length && stations[last + 1].at - stations[first].at < 2300) last++;
       const start = Math.max(0, stations[first].at - 145);
       // Keep following the mapped road after the last section stop. End
@@ -247,9 +251,11 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
         ? planBerth(path, stop.at - start, stop.roadStop, [stop.platform]) : undefined);
       if (path.length >= 170 && !trafficGates(path).some(crossing => crossing.clear === path.length)) output.push({
         relation, routeNumber: route.ref, destination: section.at(-1)!.name.slice(0, 80),
+        ...(throughService ? { throughService } : {}),
         partial: route.partial || first > 0 || last < stations.length - 1,
         stations: section.map((stop, index) => berths[index]?.station ?? stop.at - start), berths, stopNames: section.map(stop => stop.name),
-        initial: [0], path, dispatch: dispatchNear(path, Math.abs(relation) + first, section.at(-1)!.at - start),
+        initial: [0], path, dispatch: dispatchNear(path, Math.abs(relation) + first, section.at(-1)!.at - start,
+          throughService ? berths[0]?.station ?? section[0].at - start : undefined),
         ...(localRoads ? { resolveBerth(index: number) {
           if (berths[index]) return berths[index];
           const stop = section[index], platform = stop?.platform;

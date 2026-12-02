@@ -4,18 +4,19 @@ import test from 'node:test';
 import { Mesh, Raycaster, Vector3 } from 'three';
 import { streetBus } from '../../packages/render/passenger-scene';
 import { createPassenger, metroPortalStreetGate, stationFloor, type PassengerMotion, type PassengerNetwork } from '../../packages/simulation/passenger.ts';
-import { busFootprint, busLocalPoint, busPoint, urbanBus } from '../../packages/simulation/bus-driving.ts';
+import { busDoorThreshold, busFootprint, busLocalPoint, busPoint, urbanBus } from '../../packages/simulation/bus-driving.ts';
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import { initRigidPhysics } from '../../packages/simulation/rigid-world';
 import { createCitySession } from '../../packages/simulation/city-session.ts';
 import { makeNetworkBusRoutes, type PublicTransitNetwork } from '../../packages/simulation/network-bus-routes';
-import { makeScheduledBusRoutes } from '../../packages/simulation/city-traffic.ts';
+import { makeCityTraffic, makeScheduledBusRoutes } from '../../packages/simulation/city-traffic.ts';
+import { mappedSignalSites } from '../../packages/simulation/network-traffic-signals.ts';
 import { createScheduledBusTraffic } from '../../packages/simulation/scheduled-buses.ts';
 import { createPedestrianContact } from '../../packages/simulation/pedestrian-contact.ts';
 import { createDriving, createJunctionTraffic, vehicleFootprint, type DrivePose, type TrafficPath, type TrafficSeed } from '../../packages/simulation/driving.ts';
 import { createSnapshot, exportSave, parseSave, type SaveSnapshot } from '../../packages/simulation/save.ts';
 import { CAMERA_DISTANCE, spawnWalker } from '../../packages/simulation/walk.ts';
-import { StreetMap, type Point, type Square } from '../../packages/world/area.ts';
+import { StreetMap, WORLD_RELEASE, type Point, type Square } from '../../packages/world/area.ts';
 import { streetMetroMouths } from '../../packages/world/metro-entrances';
 import { metroLayout } from '../../packages/world/metro-layout.ts';
 import { loadStreamedSquare } from '../../packages/world/streamed-square.ts';
@@ -1242,4 +1243,109 @@ test('bus crouch holds local position while moving, survives a save and releases
   restored.step(.05, { ...motion, squat: true });
   assert.equal(restored.snapshot().squatting, false);
   assert.ok(restored.snapshot().z > z);
+});
+
+test('ride route 34 continuously from its published origin through Kalinina, Uchitelskaya, AZS and Jubilee', async () => {
+  const publicNetwork = JSON.parse(readFileSync('apps/web/public/world/transit/network.json', 'utf8')) as PublicTransitNetwork;
+  const north = JSON.parse(readFileSync('apps/web/public/world/transit/north-corridor.json', 'utf8')) as
+    Pick<Square, 'bounds' | 'roads' | 'paths' | 'buildings' | 'surfaces'>;
+  const base = new URL('file:///siberian-kino/world/');
+  const { world } = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+    fetch: async input => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
+  });
+  const sites = mappedSignalSites(makeCityTraffic(world.roads, world.paths, world.playableCells).seeds.map(seed => seed.path), world.paths);
+  const routes = makeNetworkBusRoutes({ ...publicNetwork, routes: publicNetwork.routes.filter(route => route.ref === '34') },
+    world.roads, [], sites, () => north.roads);
+  const through = routes.filter(route => route.routeNumber === '34' && route.throughService);
+  assert.equal(through.length, 2);
+  assert.deepEqual(through.map(route => route.stations.length).sort(), [34, 35]);
+  assert.ok(through.every(route => route.path.length > 18_000 && !route.partial));
+
+  const outward = through.find(route => route.stations.length === 35)!;
+  const fleet = createScheduledBusTraffic([outward], () => false);
+  let rider = createPassenger(network, { isBlocked: () => false }, undefined, fleet);
+  const station = outward.path.at(outward.stations[0]);
+  // The service boards at its first published platform, with no invented pre-route leg.
+  for (let tick = 0; tick < 10 && !fleet.frames()[0].open; tick++) fleet.step(.125, [], station);
+  const departure = fleet.frames()[0];
+  assert.ok(departure.open && departure.currentStop === 0);
+  assert.match(departure.stopName!, /Новосибирск-Главный/i);
+  const from = { ...busPoint(departure.pose, -busDoorThreshold - .18, .17), yaw: departure.pose.yaw + Math.PI / 2 };
+  const inside = busPoint(departure.pose, -busDoorThreshold + .10, .17);
+  assert.notEqual(rider.enterBusOnFoot(from, inside, [], 0, inside), undefined);
+  const anchor = rider.ambientOrigin();
+  assert.ok(anchor);
+  const origin = rider.snapshot().ambientBus?.origin;
+  assert.equal(origin, 0);
+  const visited = new Set<string>();
+  let savedAndRestored = false;
+  let last = 0;
+  for (let tick = 0; tick < 3200 * 8 && rider.snapshot().zone !== 'arrived'; tick++) {
+    const before = fleet.frames()[0];
+    fleet.step(.125, [], before.pose, () => true, rider.ambientReservation());
+    rider.step(.125);
+    const frame = fleet.frames()[0];
+    const state = rider.snapshot();
+    assert.equal(state.ambientBus?.slot, 0);
+    assert.equal(state.ambientBus?.origin, origin);
+    const distance = state.ambientBus!.distance;
+    assert.ok(distance >= last - 1e-5);
+    last = distance;
+    if (frame.open && frame.stopName) visited.add(frame.stopName);
+    if (frame.open && frame.stopName === 'АЗС' && !savedAndRestored) {
+      const map = new StreetMap(JSON.parse(readFileSync('apps/web/public/world/lenin-square.json', 'utf8')) as Square);
+      const snapshot = createSnapshot({ ...spawnWalker(map), ...from, locale: 'ru', worldRelease: WORLD_RELEASE, passenger: state });
+      const portable = parseSave(exportSave(snapshot));
+      assert.ok(portable.passenger?.ambientBus?.nextStop);
+      assert.ok(portable.passenger.ambientBus.nextStop > 1);
+      fleet.reset();
+      rider = createPassenger(network, { isBlocked: () => false }, undefined, fleet);
+      assert.ok(rider.restore(portable.passenger));
+      rider.resumeAmbient();
+      assert.deepEqual(rider.ambientOrigin(), anchor);
+      assert.equal(rider.snapshot().zone, 'onboard');
+      savedAndRestored = true;
+    }
+  }
+  assert.ok(savedAndRestored, JSON.stringify([...visited]));
+  assert.deepEqual([...visited].filter(name => /площадь калинина|учительская|^АЗС$|юби(лей|лейн)/i.test(name)),
+    ['Площадь Калинина', 'Учительская', 'АЗС', outward.stopNames!.find(name => /юбилей/i.test(name))!], JSON.stringify([...visited]));
+  const arrival = rider.presentation();
+  assert.equal(arrival.state.zone, 'arrived');
+  assert.equal(arrival.stop, outward.stopNames!.at(-1));
+  assert.ok(arrival.doorsOpen);
+  assert.ok(last > 18_000);
+
+  // Use the same complete route with the actual northern road surroundings
+  // and native vehicle physics for the AZS approach and departure.
+  const azs = outward.stopNames!.indexOf('АЗС');
+  const berth = outward.berths?.[azs] ?? outward.resolveBerth?.(azs);
+  assert.equal(berth?.platformId, 'node/660745862');
+  assert.ok(berth);
+  await initRigidPhysics();
+  const northMap = new StreetMap({ ...world, ...north, playableCells: undefined });
+  const physics = new CityRigidPhysics(northMap, (x, z) => northMap.legacyCovered(x, z), undefined, () => 'asphalt');
+  const native = createScheduledBusTraffic([{ ...outward, dispatch: undefined, initial: [berth.approach - 7] }],
+    (x, z, radius) => !northMap.ambientDrivingOpen(x, z, radius), physics);
+  let curbGap: number | undefined;
+  let departed = false;
+  try {
+    for (let tick = 0; tick < 35 * 60 && !departed; tick++) {
+      physics.begin(berth.platform);
+      native.step(1 / 60, [], berth.platform, () => true);
+      physics.step(1 / 60);
+      native.syncPhysical();
+      const frame = native.frames()[0];
+      if (frame.open && frame.stopName === 'АЗС') {
+        const curb = busLocalPoint(frame.pose, berth.curb);
+        assert.ok(frame.physical && Math.abs(curb.z) < 1.45);
+        curbGap ??= -curb.x - urbanBus.width / 2;
+      }
+      departed = curbGap !== undefined && !frame.open && frame.speed > 2 && native.inspect()[0].distance > berth.departure;
+    }
+    assert.ok(curbGap !== undefined && curbGap >= -.08 && curbGap < .25, JSON.stringify({ curbGap, state: native.inspect()[0] }));
+    assert.ok(departed, 'the same full-route vehicle merges out after the AZS dwell');
+  } finally {
+    physics.engine.dispose();
+  }
 });

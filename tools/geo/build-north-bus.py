@@ -239,6 +239,9 @@ def main():
     args = parser.parse_args()
     network = json.loads(args.network.read_bytes())
     stops = {row["id"]: row for row in network["stops"]}
+    # The outward OSM platform has no name. Use its registered stop name.
+    if not stops["node/1264765789"]["name"]:
+        stops["node/1264765789"]["name"] = "Гребенщикова"
     with sqlite3.connect(args.osm_db.resolve().as_uri() + "?mode=ro", uri=True) as conn:
         graph = road_graph(conn)
         routes = [build_route(direction, order, stops, graph) for direction, order in ORDERS.items()]

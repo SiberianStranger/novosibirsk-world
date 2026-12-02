@@ -647,7 +647,8 @@ function closeOverlay() {
   if (phase === 'walk') canvas.focus({ preventScroll: true });
 }
 async function prepareSave(s: SaveSnapshot) {
-  const vehicles = [s.driving, ...(s.parkedCars ?? []), s.passenger?.bus, s.passenger?.serviceBus].filter((v): v is NonNullable<typeof v> => v != null);
+  const vehicles = [s.driving, ...(s.parkedCars ?? []), s.passenger?.bus, s.passenger?.serviceBus, s.passenger?.ambientBus]
+    .filter((v): v is NonNullable<typeof v> => v != null);
   await region.prepare([s, ...vehicles]);
   return city.prepare(s, view);
 }
@@ -680,7 +681,8 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
       labRestoredPassenger = city.passenger();
     }
   }
-  region.update(actor.x, actor.z);
+  const focus = city.travelPose(actor);
+  region.update(focus.x, focus.z);
   region.releasePins();
   cached = s;
   groundAt = -1;
@@ -1094,7 +1096,8 @@ function frame(time: number) {
   let vehicleImpact = 0;
   if (playing) {
     const streamAt = frameProfile.stamp();
-    region.update(actor.x, actor.z);
+    const focus = city.travelPose(actor);
+    region.update(focus.x, focus.z);
     frameProfile.record('regionUpdate', streamAt);
     const simulationAt = frameProfile.stamp();
     accumulator += dt;

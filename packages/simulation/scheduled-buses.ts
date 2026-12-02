@@ -14,12 +14,13 @@ export interface AmbientBusCheckpoint extends AmbientBusSeat, DrivePose {
   distance: number;
   speed: number;
   dwell: number;
+  nextStop?: number;
   physical?: RigidVehicleCheckpoint;
 }
 
 export function readAmbientBus(value: unknown): AmbientBusCheckpoint | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return;
-  const { slot, origin, destination, distance, speed, dwell, x, z, yaw, physical,
+  const { slot, origin, destination, distance, speed, dwell, nextStop, x, z, yaw, physical,
     routeNumber = '8' } = value as AmbientBusCheckpoint;
   const body = physical === undefined ? undefined : readRigidVehicle(physical);
   if (!Number.isSafeInteger(slot) || slot < 0 || !Number.isSafeInteger(origin) || origin < 0 ||
@@ -27,8 +28,10 @@ export function readAmbientBus(value: unknown): AmbientBusCheckpoint | undefined
     typeof destination !== 'string' || !destination.length || destination.length > 80 ||
     ![distance, speed, dwell, x, z, yaw].every(Number.isFinite) || distance < 0 ||
     speed < 0 || speed > 100 || dwell < 0 || dwell > 7 || Math.abs(yaw) > Math.PI ||
+    (nextStop !== undefined && (!Number.isSafeInteger(nextStop) || nextStop < -1)) ||
     (physical !== undefined && (!body || Math.hypot(body.x - x, body.z - z) > 0.02))) return;
   return { slot, origin, routeNumber, destination, distance, speed, dwell, x, z, yaw,
+    ...(nextStop === undefined ? {} : { nextStop }),
     ...(body ? { physical: body } : {}) };
 }
 
@@ -89,6 +92,8 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
   const servedStop = (agent: Agent) => agent.dwell > 0 ?
     (agent.stop === -1 ? agent.route.stations.length - 1 : agent.stop - 1) : -1;
   const at = (agent: Agent, distance: number) => agent.berth ? berthPose(agent.route.path, agent.berth, distance) : agent.route.path.at(distance);
+  const originStaged = (agent: Agent) => agent.route.throughService && agent.route.dispatch &&
+    agent.entryDistance === agent.route.stations[0];
   function nextStop(agent: Agent) {
     agent.pendingBerth = undefined;
     agent.berthCheckedAt = -Infinity;
@@ -109,7 +114,8 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
     return {
       pose: { ...agent.pose }, active: agent.live,
       speed: agent.speed + agent.contact.longitudinalRecoil(), open: stoppedAtDoor(agent, index),
-      opacity: agent.route.dispatch ? Math.max(0, Math.min(1, (agent.distance - agent.entryDistance) / 9))
+      opacity: originStaged(agent) ? (stop === 0 ? Math.min(1, (7 - agent.dwell) / .5) : 1)
+        : agent.route.dispatch ? Math.max(0, Math.min(1, (agent.distance - agent.entryDistance) / 9))
         : Math.min(1, agent.distance / 9, (agent.route.path.length - agent.distance) / 9),
       destination: agent.route.destination,
       routeNumber: agent.route.routeNumber ?? '8',
@@ -153,16 +159,22 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         const distance = dispatch(observer);
         if (distance === undefined || !Number.isFinite(distance) || distance < 0 || distance >= path.length) continue;
         const entry = path.at(distance);
-        if (Math.hypot(entry.x - observer.x, entry.z - observer.z) < dispatchClearance) continue;
+        const atOrigin = agent.route.throughService && distance === stations[0];
+        if (!atOrigin && Math.hypot(entry.x - observer.x, entry.z - observer.z) < dispatchClearance) continue;
         agent.cold = false;
         agent.distance = distance;
         agent.entryDistance = distance;
+        if (atOrigin) {
+          agent.berth = agent.route.berths?.[0] ?? agent.route.resolveBerth?.(0);
+          agent.berthIndex = agent.berth ? 0 : -1;
+          if (agent.berth) agent.distance = agent.berth.station;
+        }
       }
       if (!agent.live && agent.cold && clock > 1.5) {
         agent.distance = 0;
         agent.cold = false;
       }
-      if (agent.berth && agent.distance >= agent.berth.departure) {
+      if (agent.live && agent.berth && agent.distance >= agent.berth.departure) {
         agent.berth = undefined;
         agent.sweep = undefined;
         agent.leaving = false;
@@ -193,7 +205,12 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         if (dispatch) extraActive++;
         agent.speed = agent.cold ? 5.3 : 0;
         agent.cold = false;
-        agent.stop = stations.findIndex((distance) => distance > agent.distance + 1);
+        if (originStaged(agent)) {
+          agent.stop = 0;
+          arrive(agent);
+        } else {
+          agent.stop = stations.findIndex((distance) => distance > agent.distance + 1);
+        }
         continue;
       }
       const advance = (distance: number) => {
@@ -207,7 +224,8 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         agent.wait = { reason: 'dwell' };
         const busyDoor = doorOccupied?.has(index) && agent.occupiedSeconds < 14;
         if (busyDoor) agent.occupiedSeconds += dt;
-        if (!busyDoor && (passenger?.slot !== index || servedStop(agent) !== passenger.origin + 1))
+        const holdStop = agent.route.throughService ? stations.length - 1 : (passenger?.origin ?? -2) + 1;
+        if (!busyDoor && (passenger?.slot !== index || servedStop(agent) !== holdStop))
           agent.dwell = Math.max(0, agent.dwell - dt);
         if (physics?.guide(id, registration, { ...nominal, speed: 0 }, 'bus')) agent.pending = undefined;
         else advance(agent.distance);
@@ -394,15 +412,29 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
   }
   function rideDetails({ slot, origin }: AmbientBusSeat) {
     const agent = agents[slot], route = agent?.route;
-    const start = route?.stopNames?.[origin], target = route?.stopNames?.[origin + 1];
+    if (!route) return;
+    const currentStop = servedStop(agent), lastStop = route.stations.length - 1;
+    const next = route.throughService ? (agent.stop < 0 ? lastStop : Math.max(origin + 1, agent.stop)) : origin + 1;
+    const previous = route.throughService ? Math.max(origin, currentStop, next - 1) : origin;
+    const start = route.stopNames?.[previous], target = route.stopNames?.[next];
     if (!route || !start || !target) return;
-    const originDistance = route.stations[origin], targetDistance = route.stations[origin + 1];
+    const targetDistance = route.stations[next];
+    const legDistance = route.stations[Math.min(previous, next - 1)];
     return { start, target, destination: route.destination, routeNumber: route.routeNumber ?? '8', frame: frame(agent, slot),
-      currentStop: servedStop(agent), startPose: route.berths?.[origin]?.pose ?? route.path.at(originDistance), open: stoppedAtDoor(agent, slot),
-      progress: Math.max(0, Math.min(1, (agent.distance - originDistance) / (targetDistance - originDistance))) };
+      currentStop, throughService: route.throughService, lastStop,
+      open: stoppedAtDoor(agent, slot),
+      progress: Math.max(0, Math.min(1, (agent.distance - legDistance) / (targetDistance - legDistance))) };
+  }
+
+  function startPose({ slot, origin }: AmbientBusSeat) {
+    const route = agents[slot]?.route;
+    if (!route || route.stations[origin] === undefined) return;
+    const berth = route.berths?.[origin] ?? route.resolveBerth?.(origin);
+    return berth?.pose ?? route.path.at(route.stations[origin]);
   }
   function stoppedAtDoor(agent: Agent, slot: number) {
     if (!agent.live || !agent.dwell || (agent.berth && !curbsideDoor(agent.pose, agent.berth))) return false;
+    if (originStaged(agent) && servedStop(agent) === 0 && agent.dwell > 6.5) return false;
     const body = physics?.frame(busId(slot));
     const speed = body ? Math.hypot(body.velocity.x, body.velocity.z) : Math.abs(agent.speed + agent.contact.longitudinalRecoil());
     return speed < (agent.berth ? .13 : .35) && (!body || body.upright >= 0.65 && Math.abs(body.velocity.y) < 0.45 &&
@@ -433,18 +465,25 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
     const { x, z, yaw } = physical ?? agent.pose;
     return { ...seat, x, z, yaw, distance: agent.distance, speed: agent.speed,
       dwell: agent.dwell, destination: agent.route.destination, routeNumber: agent.route.routeNumber ?? '8',
+      ...(agent.route.throughService ? { nextStop: agent.stop } : {}),
       ...(physical ? { physical } : {}) };
   }
   function accepts(checkpoint: AmbientBusCheckpoint, arrived: boolean) {
     const detail = rideDetails(checkpoint), route = agents[checkpoint.slot]?.route;
     if (!detail || !route || detail.destination !== checkpoint.destination || detail.routeNumber !== checkpoint.routeNumber ||
         checkpoint.distance > route.path.length || (arrived && !checkpoint.dwell)) return false;
+    if (route.throughService) {
+      const next = checkpoint.nextStop;
+      if (next === undefined || next >= route.stations.length || (next >= 0 && next <= checkpoint.origin) ||
+          (arrived && next !== -1)) return false;
+    } else if (checkpoint.nextStop !== undefined) return false;
     const nominal = route.path.at(checkpoint.distance);
     return Math.hypot(checkpoint.x - nominal.x, checkpoint.z - nominal.z) < 64;
   }
   function resume(checkpoint: AmbientBusCheckpoint, arrived: boolean) {
-    const agent = agents[checkpoint.slot], next = checkpoint.origin + (arrived ? 2 : 1);
-    const served = checkpoint.origin + (arrived ? 1 : 0);
+    const agent = agents[checkpoint.slot], next = checkpoint.nextStop ?? checkpoint.origin + (arrived ? 2 : 1);
+    const served = checkpoint.nextStop === undefined ? checkpoint.origin + (arrived ? 1 : 0)
+      : next === -1 ? agent.route.stations.length - 1 : next - 1;
     const mapped = agent.route.berths?.[served] ?? agent.route.resolveBerth?.(served);
     const berth = mapped && curbsideDoor(checkpoint, mapped) ? mapped : undefined;
     Object.assign(agent, { live: true, cold: false, distance: checkpoint.distance, speed: checkpoint.speed,
@@ -456,7 +495,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
     agent.contact.restoreMotion(checkpoint.speed);
   }
   return {
-    step, reset, syncPhysical, atDoor, openDoors, rideDetails, capture, accepts, resume,
+    step, reset, syncPhysical, atDoor, openDoors, rideDetails, startPose, capture, accepts, resume,
     frames: () => agents.map((agent, index) => (!agent.live && dormantFrames[index]) || frame(agent, index)),
     inspect: () => agents.map(({ live, distance, speed, wait }, index) => {
       const id = busId(index);

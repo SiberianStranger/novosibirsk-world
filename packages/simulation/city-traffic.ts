@@ -280,6 +280,7 @@ export interface ScheduledBusRoute {
   initial: number[];
   destination: string;
   partial?: boolean;
+  throughService?: boolean;
   /** Additional mapped services may start in the player's wider district. */
   dispatch?(observer: DrivePoint): number | undefined;
 }

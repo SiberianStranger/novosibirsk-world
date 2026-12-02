@@ -656,7 +656,7 @@ export function createCitySession(
   }
 
   return {
-    network, surface, pocket, surfaceAt, carAction, prepare, restore, interact, tick, physics,
+    network, surface, pocket, surfaceAt, travelPose, carAction, prepare, restore, interact, tick, physics,
     carNear: (actor: Walker) => Boolean(accessibleParked(actor)),
     starterDriving: () => starterVehicle().snapshot(),
     saveCars: () => ({ driving: driving.snapshot(), parkedCars: [...parked.values()].map(car => car.snapshot()) }),

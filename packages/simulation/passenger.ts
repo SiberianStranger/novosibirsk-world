@@ -536,6 +536,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     if (ambientSeat) {
       const detail = ambientRide();
       if (detail?.open && Math.abs(state.z) <= 1.42) return 'alight';
+      if (detail?.throughService && detail.open) return 'none';
       return state.zone === 'onboard' && !state.stopRequested ? 'request-stop' : 'none';
     }
     const parkedBus = state.mode === 'bus' && manual && !manual.frame().occupied;
@@ -697,9 +698,14 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     }
     if (state.zone === 'onboard' && ambientSeat) {
       const detail = ambientRide();
-      if (detail?.open && detail.currentStop === ambientSeat.origin + 1) {
-        state.zone = 'arrived';
-        state.station = 1;
+      if (detail?.open) {
+        const arrival = detail.throughService ? detail.lastStop : ambientSeat.origin + 1;
+        if (detail.currentStop === arrival) {
+          state.zone = 'arrived';
+          state.station = 1;
+        } else if (detail.throughService && detail.currentStop > ambientSeat.origin) {
+          state.stopRequested = false;
+        }
       } else if (!detail?.open) state.elapsed += dt;
     } else if (state.zone === 'onboard') {
       state.elapsed = Math.min(trip().travelSeconds, state.elapsed + (state.mode === 'bus' ? busDelta : dt));
@@ -950,7 +956,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     ambientReservation: () => ambientSeat,
     ambientDoorSlot: (person: PassengerPoint) => ambientSeat?.slot ??
       (state.zone === 'street' ? boardingAmbient(person)?.slot : undefined),
-    ambientOrigin: () => ambientRide()?.startPose,
+    ambientOrigin: () => ambientSeat && fleet?.startPose(ambientSeat),
     resumeAmbient: () => {
       if (!savedAmbient) return;
       fleet!.resume(savedAmbient, state.zone === 'arrived');
