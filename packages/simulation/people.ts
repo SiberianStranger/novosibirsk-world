@@ -9,7 +9,7 @@ export interface PersonFrame extends PersonPose {
   id: string;
   action: PersonAction;
   speed: number;
-  seat?: SeatedPose;
+  seat?: SeatedPose & { height: number };
 }
 
 type Course = { points: readonly PersonPoint[]; cursor: number; pace: number };
