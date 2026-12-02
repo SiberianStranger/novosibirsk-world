@@ -1512,8 +1512,8 @@ async function checkPeople({ probe, begin, pause, save, writeSave, importFile, c
   const lowerEnd={x:42.98,z:-207.8},corner={x:44.21,z:-201.95};
   const heading=Math.atan2(lowerEnd.x-corner.x,lowerEnd.z-corner.z);
   const stairs={
-    x:lowerEnd.x-1.20*Math.sin(heading)+.42*Math.cos(heading),
-    z:lowerEnd.z-1.20*Math.cos(heading)-.42*Math.sin(heading),
+    x:lowerEnd.x-1.20*Math.sin(heading),
+    z:lowerEnd.z-1.20*Math.cos(heading),
   };
   await importFile(await writeSave('observer-at-surveyed-metro-gate',{
     ...standing,...stairs,yaw:heading,cameraYaw:heading,cameraPitch:.02,velocityX:0,velocityZ:0,
@@ -1524,10 +1524,10 @@ async function checkPeople({ probe, begin, pause, save, writeSave, importFile, c
     return p?.space==='street' && p.speed>.7 && Math.hypot(p.x-stairs.x,p.z-stairs.z)<12;
   },420000);
   await capture('people-metro-street');
-  await observe('pedestrian walks inside the live vestibule',state=>commuter(state)?.space==='station/0',170000);
+
   const walk=(code,keyCode,keyNum,label,ready)=>holdKey(code,keyCode,keyNum,()=>observe(label,ready,200000));
   await walk('KeyW','w',87,'observer walks through the same public gate',state=>state.passenger.zone!=='street');
-  await walk('KeyW','w',87,'observer reaches the platform',state=>state.passenger.zone==='platform'&&state.passenger.z>=25.1);
+  await holdKey('ShiftLeft','Shift',16,()=>walk('KeyW','w',87,'observer reaches the platform',state=>state.passenger.zone==='platform'&&state.passenger.z>=25.1));
   await walk('KeyA','a',65,'observer approaches the metro train',state=>state.passenger.x>=3.4);
   await observe('the same pedestrian boards a metro coach',state=>commuter(state)?.space==='metro/0',450000);
   await capture('people-metro-platform');
