@@ -1480,8 +1480,8 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
       await waitFor('restored stand position remains in the aisle', seatHint);
       await key('KeyF', 'f', 70);
       await waitFor('coach seat after restore', async () => (await probe()).seating?.motion === 'seatedIdle', 45000);
-      await key('KeyW', 'w', 87, 250);
-      await waitFor('ordinary movement makes the coach passenger rise', async () => !(await probe()).seating, 45000);
+      await holdKey('KeyW', 'w', 87, () =>
+        waitFor('ordinary movement makes the coach passenger rise', async () => !(await probe()).seating, 45000));
       console.log('Metro seat resumed safely as a standing coach passenger and yielded to movement');
     }
     await pause();

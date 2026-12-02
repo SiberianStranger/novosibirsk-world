@@ -174,7 +174,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       let signal = Infinity;
       let gate: TrafficWait | undefined;
       const reach = Math.max(18, agent.speed ** 2 / (2 * 2.2) + 11);
-      if (isGreen) for (const crossing of path.crossings) {
+      if (isGreen) for (const crossing of path.crossings ?? []) {
         const line = trafficStopLine(crossing);
         const gap = line - agent.distance;
         if (gap < (physics ? -.15 : 0) || gap > reach || line >= signal) continue;

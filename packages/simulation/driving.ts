@@ -427,7 +427,7 @@ export function crossingJunctions(crossing: TrafficCrossing): readonly number[] 
 }
 
 export function occupiedTrafficZones(path: TrafficPath, distance: number): TrafficZone[] {
-  return path.crossings.flatMap(crossing => distance > trafficStopLine(crossing) + 1e-6 &&
+  return (path.crossings ?? []).flatMap(crossing => distance > trafficStopLine(crossing) + 1e-6 &&
     distance < (crossing.clear ?? crossing.distance + 6)
     ? crossingJunctions(crossing).map(junction => ({ junction, phase: crossing.phase, exclusive: crossing.exclusive })) : []);
 }
