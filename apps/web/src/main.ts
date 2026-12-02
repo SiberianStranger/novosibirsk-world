@@ -1,4 +1,5 @@
 import './style.css';
+import { frameProfile } from '../../../packages/render/frame-profile';
 import { loadRegionalWorld, type RegionalWorld } from '../../../packages/world/regional-world';
 import { StreetLabel, leninSquare } from './driving-street';
 import { readSurvey } from '../../../packages/world/survey';
@@ -36,6 +37,9 @@ const canvas = $<HTMLCanvasElement>('world'),
   file = $<HTMLInputElement>('file');
 const labMode = new URLSearchParams(location.search).get('lab');
 const labEnabled = labMode !== null;
+if (labMode === 'profile') Object.defineProperty(window, 'nskFrameProfile', {
+  value: { start: frameProfile.start, finish: frameProfile.finish },
+});
 type Phase = 'loading' | 'title' | 'walk' | 'pause' | 'error';
 let phase: Phase = 'loading',
   overlay: 'atlas' | 'credits' | null = null;
@@ -1079,13 +1083,17 @@ for (const [id, key] of [['accelerate', 'KeyW'], ['reverse', 'KeyS'], ['brake', 
 function frame(time: number) {
   requestAnimationFrame(frame);
   if (!view || document.hidden) return;
+  frameProfile.begin(time);
   const dt = lastFrame ? Math.min(0.1, (time - lastFrame) / 1000) : 0;
   lastFrame = time;
   const playing = phase === 'walk';
   let speed = lastSpeed;
   let vehicleImpact = 0;
   if (playing) {
+    const streamAt = frameProfile.stamp();
     region.update(actor.x, actor.z);
+    frameProfile.record('regionUpdate', streamAt);
+    const simulationAt = frameProfile.stamp();
     accumulator += dt;
     while (accumulator >= tickLength) {
       let seatedStopRequest = false;
@@ -1144,7 +1152,10 @@ function frame(time: number) {
       vehicleImpact = Math.max(vehicleImpact, city.drivingTelemetry().impact);
       lastSpeed = speed;
       accumulator -= tickLength;
+      frameProfile.tick();
     }
+    frameProfile.record('simulation', simulationAt);
+    const hudAt = frameProfile.stamp();
     if (groundAt < 0 || time - groundAt > 220) {
       lastSoundGround = city.surfaceAt(actor).ground(actor.x, actor.z);
       const nearest = view.trafficObstacles().reduce((best, car) =>
@@ -1165,6 +1176,7 @@ function frame(time: number) {
       drawMap(city.activity(actor), mapMarkers());
     }
 
+    frameProfile.record('hud', hudAt);
     if (time - lastAutosave > 15000) {
       lastAutosave = time;
       saveLocal();
@@ -1180,13 +1192,18 @@ function frame(time: number) {
         inVehicle || passenger.scene === 'station', streetTrafficProximity, vehicleSound, vehicleImpact, passenger);
     }
     const seat = eligibleForSeat(activity) ? seating.pose() : undefined;
+    const drawAt = frameProfile.stamp();
     view.draw(actor, speed, playing ? dt : 0, phase === 'title', activity, seat);
+    frameProfile.record('draw', drawAt);
     if (overlay === 'atlas' && time - lastAtlasFrame >= 32) {
       lastAtlasFrame = time;
+      const atlasAt = frameProfile.stamp();
       drawMap(activity, atlasMarkers);
+      frameProfile.record('atlasPaint', atlasAt);
     }
     redraw = false;
   }
+  frameProfile.end();
 }
 window.addEventListener('resize', () => (redraw = true));
 canvas.addEventListener('webglcontextlost', (e) => {

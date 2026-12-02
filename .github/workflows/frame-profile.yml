@@ -1,0 +1,33 @@
+name: Frame profiling
+
+on:
+  push:
+    branches: [work/054-profile]
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - run: node tools/lab/ci-browser.cjs docs/play profile
+        env:
+          NSK_PROFILE_OUTPUT: ${{ runner.temp }}/frame-profile.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: frame-profile-${{ github.sha }}
+          path: ${{ runner.temp }}/frame-profile.json
+          if-no-files-found: error
+          retention-days: 7
