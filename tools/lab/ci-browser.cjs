@@ -1718,7 +1718,10 @@ async function checkPeople({ probe, begin, pause, save, writeSave, importFile, c
     const lateral=gate.passenger.x>0 ? ['KeyD','d',68] : ['KeyA','a',65];
     await walk(...lateral,'observer walks to the corridor centerline',state=>Math.abs(state.passenger.x)<.17);
   }
-  await holdKey('ShiftLeft','Shift',16,()=>walk('KeyW','w',87,'observer reaches the platform',state=>state.passenger.zone==='platform'&&state.passenger.z>=25.1));
+  await holdKey('ShiftLeft','Shift',16,()=>walk('KeyW','w',87,'observer reaches the platform',state=>state.passenger.zone==='platform'&&state.passenger.z>=25.67));
+  if ((await probe()).passenger.z>26.04) {
+    await holdKey('ShiftLeft','Shift',16,()=>walk('KeyS','s',83,'center the observer on the coach door',state=>state.passenger.z<=25.94));
+  }
   await walk('KeyA','a',65,'observer approaches the metro train',state=>state.passenger.x>=3.4);
   await observe('the same pedestrian boards a metro coach',state=>commuter(state)?.space==='metro/0',450000);
   await capture('people-metro-platform');
