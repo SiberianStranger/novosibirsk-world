@@ -113,6 +113,7 @@ let noticeTimer = 0,
 let streetTrafficProximity = 0;
 let minimapZoom = 1, minimapAutoScale = 1, lastMinimapFrame = 0;
 let regionalAtlas: RegionalAtlas | undefined;
+let atlasTransit: PublicTransitNetwork | undefined;
 const bigMap = $<HTMLCanvasElement>('bigmap');
 let atlasMarkers: MapMarker[] = [];
 let atlasStopsKey = '',
@@ -213,6 +214,9 @@ function renderUi() {
   label('atlas-title', locale === 'ru' ? 'Атлас' : 'Atlas');
   label('map-overview', locale === 'ru' ? 'Вся область' : 'Entire region');
   label('map-player', locale === 'ru' ? 'К игроку' : 'Find player');
+  label('atlas-bus-routes', locale === 'ru' ? 'Автобусы' : 'Bus routes');
+  label('atlas-bus-complete', locale === 'ru' ? 'Полный маршрут' : 'Complete route');
+  label('atlas-bus-partial', locale === 'ru' ? 'Участок маршрута' : 'Mapped section');
   bigMap.setAttribute('aria-label', locale === 'ru' ? 'Карта Новосибирской области' : 'Novosibirsk Oblast map');
   label('map-caption', l.map + '  M');
   label('apply', offerTemporary ? l.temporary : l.apply);
@@ -362,7 +366,10 @@ function drawMap(activity: CityActivity, markers: readonly MapMarker[]) {
   const wide = overlay === 'atlas';
   const pose = activity.passenger.vehiclePose ?? actor;
   if (wide) {
-    regionalAtlas ??= new RegionalAtlas(bigMap, region);
+    if (!regionalAtlas) {
+      regionalAtlas = new RegionalAtlas(bigMap, region, atlasTransit);
+      $<HTMLButtonElement>('atlas-bus-routes').disabled = !regionalAtlas.hasBusRoutes;
+    }
     regionalAtlas.paint(pose, selected, markers, locale, activity.pocket ? city.pocket.data : undefined);
     return;
   }
@@ -1000,6 +1007,13 @@ $('map-player').onclick = () => {
   regionalAtlas.view.zoomAt(0.52 / regionalAtlas.view.scale);
   refreshMap();
 };
+$('atlas-bus-routes').onclick = () => {
+  if (!regionalAtlas?.hasBusRoutes) return;
+  regionalAtlas.setBusRoutesVisible(!regionalAtlas.busRoutesVisible);
+  $('atlas-bus-routes').setAttribute('aria-pressed', String(regionalAtlas.busRoutesVisible));
+  show('atlas-bus-legend', regionalAtlas.busRoutesVisible);
+  refreshMap();
+};
 $<HTMLInputElement>('diagnostics-setting').onchange = (event) => {
   diagnosticsEnabled = (event.currentTarget as HTMLInputElement).checked;
   try { localStorage.setItem('nsk.diagnostics', diagnosticsEnabled ? 'on' : 'off'); } catch {}
@@ -1224,6 +1238,7 @@ async function boot() {
       district.runtimeRoads ? Promise.resolve({ schemaVersion: 1, edges: district.runtimeRoads }) :
         transitFile(read<{ schemaVersion: number; edges: DrivingRoad[] }>(new URL(district.manifest.driving, districtUrl))),
     ]));
+    atlasTransit = publicTransit;
     if (network.schemaVersion !== 1 || pocketData.schemaVersion !== 1 || roads.schemaVersion !== 1)
       throw new Error('World activity schema');
     const starter = (district.manifest as typeof district.manifest & {

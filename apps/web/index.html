@@ -309,12 +309,17 @@
         <div class="map-actions">
           <button id="map-overview"></button>
           <button id="map-player"></button>
+          <button id="atlas-bus-routes" type="button" aria-pressed="false" disabled></button>
           <button id="map-zoom-out" aria-label="Отдалить карту">−</button>
           <button id="map-zoom-in" aria-label="Приблизить карту">+</button>
           <button id="map-close">×</button>
         </div>
       </div>
       <canvas id="bigmap" tabindex="0" width="700" height="480"></canvas>
+      <div id="atlas-bus-legend" hidden>
+        <span id="atlas-bus-complete"></span>
+        <span id="atlas-bus-partial"></span>
+      </div>
       <div id="stops"></div>
     </section>
     <div id="notice" role="status" hidden></div>

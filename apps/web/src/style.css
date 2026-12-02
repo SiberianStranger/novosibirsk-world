@@ -458,6 +458,29 @@ footer a {
 #atlas #stops {
   margin-top: 0;
 }
+#atlas-bus-routes[aria-pressed='true'] {
+  background: #d9d3b0;
+  color: #1b2624;
+}
+#atlas-bus-legend:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  padding: 7px 12px;
+  background: #1b2624eb;
+  font-size: 12px;
+}
+#atlas-bus-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 21px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-top: 2px solid currentColor;
+}
+#atlas-bus-partial::before {
+  border-top-style: dashed;
+}
 .map-open #map-button {
   display: none;
 }

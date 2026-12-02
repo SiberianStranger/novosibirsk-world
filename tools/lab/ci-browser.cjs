@@ -524,7 +524,7 @@ async function main() {
     await send('Page.navigate', { url: url + '?lab=1' });
     await ready();
     await begin();
-    await checkControls({ evaluate, key, holdKey, mouse, menu, initial });
+    await checkControls({ evaluate, key, holdKey, mouse, menu, send, initial });
     await send('Page.reload');
     await ready();
     await begin();
@@ -896,7 +896,7 @@ async function checkSurvey(send, evaluate, url) {
   console.log('Rendered three distinct survey views in one WebGL scene');
 }
 
-async function checkControls({ evaluate, key, holdKey, mouse, menu, initial: spawn }) {
+async function checkControls({ evaluate, key, holdKey, mouse, menu, send, initial: spawn }) {
   const probe = () => evaluate('window.nskProbe()');
   await waitFor('rendered game frame', async () => {
     const { calls, triangles } = await probe();
@@ -928,6 +928,25 @@ async function checkControls({ evaluate, key, holdKey, mouse, menu, initial: spa
     const state = await probe();
     return Math.hypot(state.atlasCenter[0] - state.x, state.atlasCenter[1] - state.z) < 2;
   });
+  const atlasPixels = () => evaluate(`(() => {
+    const canvas = document.getElementById('bigmap');
+    const bytes = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let hash = 2166136261;
+    for (let index = 0; index < bytes.length; index++) hash = Math.imul(hash ^ bytes[index], 16777619);
+    return hash;
+  })()`);
+  const initialAtlas = await atlasPixels();
+  await mouse('atlas-bus-routes');
+  await waitFor('public bus route layer is visible', async () =>
+    (await evaluate("document.querySelector('#atlas-bus-routes').getAttribute('aria-pressed')")) === 'true' &&
+      (await atlasPixels()) !== initialAtlas);
+  if (process.env.NSK_BROWSER_CAPTURES) {
+    const screenshot = await send('Page.captureScreenshot', { format: 'png' }, 60000);
+    await fs.mkdir(process.env.NSK_BROWSER_CAPTURES, { recursive: true });
+    await fs.writeFile(path.join(process.env.NSK_BROWSER_CAPTURES, 'atlas-bus-routes.png'), Buffer.from(screenshot.data, 'base64'));
+  }
+  await mouse('atlas-bus-routes');
+  assert.equal(await evaluate("document.querySelector('#atlas-bus-routes').getAttribute('aria-pressed')"), 'false');
   await mouse('map-overview');
   await waitFor('atlas overview restores region', async () => (await probe()).atlasZoom === 1);
   await atlas(false);

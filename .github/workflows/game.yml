@@ -162,6 +162,14 @@ jobs:
           path: ${{ runner.temp }}/browser-captures/*.png
           if-no-files-found: ignore
           retention-days: 7
+      - name: Save public bus atlas capture
+        if: matrix.scenario == 'walking' && !cancelled()
+        uses: actions/upload-artifact@v6
+        with:
+          name: public-bus-atlas-${{ github.sha }}
+          path: ${{ runner.temp }}/browser-captures/atlas-bus-routes.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Save oblast checkpoint captures
         if: matrix.scenario == 'oblast' && !cancelled()
         uses: actions/upload-artifact@v6
