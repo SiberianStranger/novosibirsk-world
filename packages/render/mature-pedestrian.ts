@@ -58,6 +58,7 @@ let cached: ReturnType<typeof loadStreetModels> | undefined;
 export interface MaturePedestrian extends Pedestrian {
   /** Camera distance in world metres. Can be called less frequently than update(). */
   setDistance(distance: number): void;
+  setClothing(variant: number): void;
   reachForDoor(target?: THREE.Vector3, weight?: number, side?: 'left' | 'right'): void;
   bakeDrivingPose(grips: readonly [THREE.Vector3, THREE.Vector3]): THREE.Mesh;
   fitSoles(ground: (x: number, z: number) => number, support: number): void;
@@ -65,7 +66,7 @@ export interface MaturePedestrian extends Pedestrian {
 }
 
 /** The actor faces local +Z. Movement and world translation belong to the simulation. */
-export async function createMaturePedestrian(): Promise<MaturePedestrian> {
+export async function createMaturePedestrian(commuter = false): Promise<MaturePedestrian> {
   cached ??= loadStreetModels().catch((error: unknown) => {
     cached = undefined;
     throw error;
@@ -76,6 +77,26 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
   const model = clone(template.scene);
   root.add(model);
   const body = bodyOf(model);
+  const clothTint = {value:new THREE.Vector3()};
+  let wardrobe: THREE.Material | undefined;
+  if (commuter && !Array.isArray(body.material)) {
+    wardrobe = body.material.clone();
+    wardrobe.customProgramCacheKey = () => 'commuter-shirt-atlas';
+    wardrobe.onBeforeCompile = shader => {
+      shader.uniforms.commuterClothTint = clothTint;
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>',
+        `#include <common>
+uniform vec3 commuterClothTint;`).replace('#include <map_fragment>', `
+          #include <map_fragment>
+          #ifdef USE_MAP
+            float shirt = step(0.665, vMapUv.x) * (1.0 - step(0.501, vMapUv.y));
+            float shade = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+            diffuseColor.rgb = mix(diffuseColor.rgb, shade * commuterClothTint, shirt);
+          #endif
+        `);
+    };
+    body.material = wardrobe;
+  }
   body.castShadow = true;
   // The source is in centimetres. Keep the extended sprint and landing poses in view.
   body.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 82), 116);
@@ -138,6 +159,11 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
       locomotion.update(0, 0, 0);
       return driver;
     },
+    setClothing(variant) {
+      // Multipliers relative to the original navy fabric luminance.
+      const shirts = [[2.9,1.18,1.04],[1.62,2.48,1.32],[3.35,2.85,2.11],[1.25,2.07,2.38]];
+      clothTint.value.fromArray(shirts[variant % shirts.length]);
+    },
     setDistance(distance) {
       if (!Number.isFinite(distance)) return;
       const near = level === 0 ? 12 : 10;
@@ -161,6 +187,7 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
     dispose() {
       locomotion.dispose();
       body.skeleton.dispose();
+      wardrobe?.dispose();
       root.removeFromParent();
     },
   };
