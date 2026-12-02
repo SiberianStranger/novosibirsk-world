@@ -1,3 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { StreetMap } from '../../packages/world/area';
+import { landmarkWorld, memorialPlacement, memorialPedestals, memorialApron, memorialDais } from '../../packages/world/street-levels';
+import { createCitySession } from '../../packages/simulation/city-session';
+import { spawnWalker } from '../../packages/simulation/walk';
+import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { performance } from 'node:perf_hooks';
@@ -336,4 +342,138 @@ test('a kerb catches the receiving sedan after a lateral bus strike', t => {
   const flat = response(false), tripped = response(true);
   assert.ok(tripped > flat + 12 && flat < 15, JSON.stringify({flat,tripped}));
   t.diagnostic(JSON.stringify({flatDegrees:flat,kerbDegrees:tripped}));
+});
+
+
+test('normal input clears twelve memorial corners and climbs a reachable side plinth', () => {
+  const map = new StreetMap(JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8')));
+  const city = new CityRigidPhysics(map,()=>true,undefined,()=> 'asphalt');
+  const {yaw} = memorialPlacement;
+  const direction = (x:number,z:number) => ({x:x*Math.cos(yaw)+z*Math.sin(yaw),z:-x*Math.sin(yaw)+z*Math.cos(yaw),y:0});
+  function spawn(x:number,z:number) {
+    city.removePedestrian();
+    const [wx,wz]=landmarkWorld(memorialPlacement,x,z), pose={x:wx,z:wz,yaw};
+    city.begin(pose);
+    const person=city.pedestrian(pose,direction(0,0),false);
+    steps(city.engine,.25);
+    return person;
+  }
+  try {
+    // Follow both edges through each exposed apron corner and the four
+    // outside corners of the dais.
+    const dais = memorialDais;
+    const ring = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,z])=>[dais.x+x*dais.width/2,dais.z+z*dais.depth/2]);
+    for (const polygon of [memorialApron,ring]) for (let i=0;i<polygon.length;i++) {
+      const current=polygon[i], prev=polygon[(i+polygon.length-1)%polygon.length],next=polygon[(i+1)%polygon.length];
+      const unit=(a:number[],b:number[])=>{const x=b[0]-a[0],z=b[1]-a[1],l=Math.hypot(x,z);return [x/l,z/l];};
+      const [wx,wz]=landmarkWorld(memorialPlacement,current[0],current[1]);
+      // The last re-entrant apron corner is buried inside the central plinth.
+      if (polygon === memorialApron && i === 7) {
+        assert.ok(map.elevation(wx,wz)>3.5);
+        continue;
+      }
+      const incoming=unit(prev,current),outgoing=unit(current,next);
+      const corner=[current[0]+.42*(incoming[1]+outgoing[1]),current[1]-.42*(incoming[0]+outgoing[0])];
+      const person=spawn(corner[0]-incoming[0],corner[1]-incoming[1]);
+      for (const end of [corner,[corner[0]+outgoing[0],corner[1]+outgoing[1]]]) {
+        const [x,z]=landmarkWorld(memorialPlacement,end[0],end[1]);
+        let remaining=Infinity;
+        for (let j=0;j<240 && remaining>.075;j++) {
+          const foot=city.pedestrianFrame()!.foot,dx=x-foot.x,dz=z-foot.z;
+          remaining=Math.hypot(dx,dz);
+          const factor=1.52/Math.max(.12,remaining);
+          person.target={x:factor*dx,y:0,z:factor*dz};city.engine.step();
+        }
+        assert.ok(remaining<.08,JSON.stringify({i,corner,remaining}));
+      }
+    }
+    for (const box of memorialPedestals) for (const sx of [-1,1]) for (const sz of [-1,1]) {
+      const person=spawn(box.x+sx*(box.width/2+.31),box.z+sz*(box.depth/2-.7));
+      const start = person.body.translation();
+      person.target=direction(-sx*.45,sz*2.1);
+      steps(city.engine,.85);
+      const end=person.body.translation();
+      assert.ok(Math.hypot(end.x-start.x,end.z-start.z)>.95);
+      person.target=direction(0,0);
+      steps(city.engine,.35);
+      assert.ok(person.grounded && !person.airborne,JSON.stringify({center:box.z,sx,sz}));
+    }
+    for (const side of [-1,1]) {
+      const box=memorialPedestals[1], person=spawn(box.x+side*(box.width/2+.55),box.z-1.2);
+      person.target=direction(-side*1.52,0);
+      steps(city.engine,.23);
+      assert.ok(city.engine.jumpPedestrian(person,1.06) && person.mantle);
+      const start=city.pedestrianFrame()!.foot, top=person.mantle.edge.y;
+      assert.ok(Math.abs(top-start.y-1.2)<.015);
+      let previous=start, largestStep=0;
+      for (let i=0;i<200;i++) {
+        city.engine.step();
+        const feet=city.pedestrianFrame()!.foot;
+        largestStep=Math.max(largestStep,Math.hypot(feet.x-previous.x,feet.y-previous.y,feet.z-previous.z));
+        previous=feet;
+      }
+      assert.ok(person.grounded && !person.mantle && largestStep < .042);
+      assert.ok(map.walkingOpen(previous.x,previous.z,previous.y+.032,.248));
+      assert.ok(Math.abs(previous.y-top)<.012 && Math.abs(previous.y-map.elevation(previous.x,previous.z))<.012);
+    }
+  } finally { city.engine.dispose(); }
+});
+
+test('a blocked landing rejects the grab and reversing releases an active mantle', () => {
+  const world=testRoad();
+  try {
+    world.addGround({ center:{x:0,y:.65,z:1.5},size:{x:3,y:1.3,z:2} });
+    const roof=world.addGround({ center:{x:0,y:2.15,z:1.1},size:{x:2,y:.2,z:1} });
+    const pose={x:0,y:0,z:.17,yaw:0};
+    let person=world.addPedestrian('walker',pose);
+    steps(world,.3); person.target={x:0,y:0,z:1.5};
+    assert.ok(world.jumpPedestrian(person,1.06) && !person.mantle && person.launched);
+    world.remove(person); world.removeTerrain(roof);
+    person=world.addPedestrian('walker',pose); steps(world,.3); person.target={x:0,y:0,z:1.5};
+    assert.ok(world.jumpPedestrian(person,1.06) && person.mantle);
+    steps(world,.33); person.target={x:0,y:0,z:-1.5}; world.step(); assert.equal(person.mantle,undefined);
+    steps(world,1.2); assert.ok(person.grounded && person.body.translation().y<.85);
+  } finally { world.dispose(); }
+});
+
+
+test('a forward key and one jump press climb the memorial through the city session', () => {
+  const data=JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8'));
+  const map=new StreetMap(data), actor=spawnWalker(map);
+  const district={world:data,streetMap:map,update:()=>({center:'c0_-1'})} as Parameters<typeof createCitySession>[0];
+  const {starterCar}=JSON.parse(readFileSync('apps/web/public/world/p2/manifest.json','utf8'));
+  const network=JSON.parse(readFileSync('apps/web/public/world/p3/transit.json','utf8'));
+  const native=new CityRigidPhysics(map,()=>true,undefined,()=> 'asphalt');
+  const session=createCitySession(district,map,network,starterCar,[],()=>native);
+  const box=memorialPedestals[1], [x,z]=landmarkWorld(memorialPlacement,box.x-box.width/2-.65,box.z-1.2);
+  Object.assign(actor,{x,z,yaw:memorialPlacement.yaw+Math.PI/2,cameraYaw:memorialPlacement.yaw+Math.PI/2});
+  const traffic={trafficStep(){},trafficObstacles:()=>[],reseatTraffic(){}};
+  const tick=(forward:number,jump=false)=>session.tick(actor,{side:0,forward,turn:0,run:false,jump},zeroDrive,1/60,traffic);
+  try {
+    for(let i=0;i<20;i++)tick(0);
+    for(let i=0;i<16;i++)tick(1);
+    tick(1,true);
+    assert.ok(native.pedestrianFrame()?.mantle);
+    for(let i=0;i<115;i++)tick(i<50?1:0);
+    const end=native.pedestrianFrame()!;
+    assert.ok(end.grounded && !end.mantle && Math.abs(end.foot.y-1.83)<.015);
+    assert.ok(Math.abs(actor.rigidFeet!-end.foot.y)<.001);
+  } finally {native.engine.dispose();}
+});
+test('walking to a ledge before a standing jump and catching it during a running jump both work', () => {
+  for (const running of [false,true]) {
+    const world=testRoad();
+    try {
+      world.addGround({center:{x:0,y:.65,z:2},size:{x:4,y:1.3,z:2}});
+      const walker=world.addPedestrian('walker',{x:0,y:0,z:running ? -.25 : .67,yaw:0});
+      steps(world,.25);
+      walker.target={x:0,y:0,z:running ? 3.3 : 0};
+      if (running) walker.body.setLinvel(walker.target,true);
+      assert.ok(world.jumpPedestrian(walker,1.06));
+      if (running) assert.ok(!walker.mantle && walker.launched);
+      let held=false;
+      for(let i=0;i<265;i++) {world.step(); held ||= !!walker.mantle;}
+      assert.ok(held && walker.grounded && Math.abs(walker.body.translation().y-2.12)<.06);
+    } finally { world.dispose(); }
+  }
 });

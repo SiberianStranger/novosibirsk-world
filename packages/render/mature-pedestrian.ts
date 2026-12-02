@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { createMantlePose } from './mantle-pose';
+import type { Mantle } from '../simulation/ledge-mantle';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { SeatedPose } from '../simulation/seating';
@@ -62,7 +64,7 @@ export interface MaturePedestrian extends Pedestrian {
   reachForDoor(target?: THREE.Vector3, weight?: number, side?: 'left' | 'right'): void;
   bakeDrivingPose(grips: readonly [THREE.Vector3, THREE.Vector3]): THREE.Mesh;
   fitSoles(ground: (x: number, z: number) => number, support: number): void;
-  update(dt: number, speed: number, jumpElapsed?: number, yaw?: number, squatting?: boolean, seat?: SeatedPose): void;
+  update(dt: number, speed: number, jumpElapsed?: number, yaw?: number, squatting?: boolean, seat?: SeatedPose, mantle?: Mantle): void;
 }
 
 /** The actor faces local +Z. Movement and world translation belong to the simulation. */
@@ -101,6 +103,7 @@ uniform vec3 commuterClothTint;`).replace('#include <map_fragment>', `
   // The source is in centimetres. Keep the extended sprint and landing poses in view.
   body.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 82), 116);
   const locomotion = createMatureLocomotion(model, idle, captures);
+  const mantlePose = createMantlePose(model);
   const contact = createPedestrianFallPose(root, model, true);
   let fall: PedestrianFall | undefined;
   let level = 0;
@@ -174,14 +177,16 @@ uniform vec3 commuterClothTint;`).replace('#include <map_fragment>', `
     fitSoles(ground, support) {
       if (!fall) fitSolesToTerrain(root, body, soles[level], ground, support);
     },
-    update(dt, speed, jumpElapsed = 0, yaw, squatting = false, seat) {
+    update(dt, speed, jumpElapsed = 0, yaw, squatting = false, seat, mantle) {
+      mantlePose.reset();
       resetReach();
       contact.reset();
       if (fall) {
         if ('bodyDriven' in fall && fall.bodyDriven === true) locomotion.update(dt, 0, 0, yaw);
         contact.apply(fall);
       } else {
-        locomotion.update(dt, speed, jumpElapsed, yaw, squatting, seat);
+        locomotion.update(dt, mantle ? 0 : speed, mantle ? 0 : jumpElapsed, yaw, squatting, seat);
+        if (mantle) mantlePose.apply(mantle);
       }
     },
     dispose() {

@@ -4,7 +4,7 @@ import { ShapeUtils, Vector2 } from 'three';
 import { insideSurface, OPERA_ID, polyBounds, type Point, type StreetMap, type Surface, type Way } from '../world/area';
 import { metroParapets, metroStreetLevel, metroStreetTreads, mouthRings, streetMetroMouths } from '../world/metro-entrances';
 import { bridgeSections, footbridgeStructure, foundationEdge, buildingDatum, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
-import { landmarkLocal, landmarkWorld, memorialApron, memorialApronHeight, memorialDais, memorialDaisNosing, memorialPedestals,
+import { landmarkLocal, landmarkWorld, memorialApron, memorialApronHeight, memorialSolids, memorialFigureSolids,
   memorialPlacement, operaApproach, operaDoorWallX, operaLampPlinths, operaLanding, operaPierPlinths, operaPlacement, operaTreads,
   type GroundBox } from '../world/street-levels';
 import type { RigidWorld, Vector3 } from './rigid-world';
@@ -205,18 +205,20 @@ export class CityPhysicalTerrain {
 
   private landmarks(origin: Vector3) {
     const result: BodyRegion = { colliders: [], triangles: 0 };
-    const box = (placement: typeof operaPlacement, shape: GroundBox, altitude: number) => {
+    const box = (placement: typeof operaPlacement, shape: GroundBox, altitude: number,bottom=0) => {
       const [x, z] = landmarkWorld(placement, shape.x, shape.z);
-      const collider = this.physics.addGround({ center: { x: x - origin.x, y: altitude / 2 - origin.y, z: z - origin.z },
-        size: { x: shape.width, y: altitude, z: shape.depth },
+      const collider = this.physics.addGround({ center: { x: x - origin.x, y: (altitude+bottom) / 2 - origin.y, z: z - origin.z },
+        size: { x: shape.width, y: altitude-bottom, z: shape.depth },
         rotation: { x: 0, y: Math.sin(placement.yaw / 2), z: 0, w: Math.cos(placement.yaw / 2) } });
       result.colliders.push(collider);
     };
     box(operaPlacement, operaApproach, operaApproach.height);
     for (const shape of [...operaTreads, operaLanding, ...operaLampPlinths, ...operaPierPlinths])
       box(operaPlacement, shape, operaPlacement.y + shape.height);
-    for (const shape of [memorialDais, memorialDaisNosing, ...memorialPedestals])
-      box(memorialPlacement, shape, memorialPlacement.y + shape.height);
+    for (const shape of memorialSolids)
+      box(memorialPlacement, shape, memorialPlacement.y + shape.height,memorialPlacement.y + shape.bottom);
+    for (const shape of memorialFigureSolids)
+      box(memorialPlacement,shape,memorialPlacement.y+shape.height,memorialPlacement.y+shape.bottom);
     const mesh = new Mesh(memorialPlacement.x, memorialPlacement.z);
     const top = memorialPlacement.y + memorialApronHeight;
     const apron = memorialApron.map(point => landmarkWorld(memorialPlacement, ...point));

@@ -2,7 +2,7 @@ import { kalininaIsland, kalininaMoundHeight } from './kalinina-island';
 import { metroStreetLevel, touchesMetroParapet } from './metro-entrances';
 import { theatreGardenPaths } from './theatre-paths';
 import { containsGroundBox, curbExtraWidth, landmarkLocal, memorialApron, memorialApronHeight, memorialDais,
-  memorialDaisNosing, memorialPedestals, memorialPlacement, operaDoorWallX, operaLampPlinths, operaLanding,
+  memorialSurfaces, memorialRaisedSolids, memorialFigureSolids, memorialPlacement, operaDoorWallX, operaLampPlinths, operaLanding,
   operaPavement, operaPierPlinths, operaPlacement, plazaPavingId, streetLevels } from './street-levels';
 export type Point = [number, number];
 export interface Surface {
@@ -229,9 +229,9 @@ export class StreetMap {
     return this.openAt(x, z, r, 'car', false);
   }
   walkingOpen(x: number, z: number, feetLimit: number, r = 0.28): boolean {
-    return this.openAt(x, z, r, 'walker') && (feetLimit === Infinity || this.elevation(x, z) <= feetLimit + 1e-6);
+    return this.openAt(x, z, r, 'walker',true,feetLimit) && (feetLimit === Infinity || this.elevation(x, z) <= feetLimit + 1e-6);
   }
-  private openAt(x: number, z: number, r: number, mode: 'planar' | 'car' | 'walker', requireCoverage = true): boolean {
+  private openAt(x: number, z: number, r: number, mode: 'planar' | 'car' | 'walker', requireCoverage = true, feetLimit = Infinity): boolean {
     if(touchesMetroParapet(x,z,r))return false;
     if (this.hasKalinina && Math.abs(x-kalininaIsland.x)<kalininaIsland.baseRadius+r && Math.hypot(x-kalininaIsland.x,z-kalininaIsland.z)<kalininaIsland.baseRadius+r) return false;
     if(mode==='car' && metroStreetLevel(x,z)!==undefined)return false;
@@ -248,8 +248,17 @@ export class StreetMap {
     // Inner granite dais. The OSM outline also contains low walkable paving.
     if (this.memorial) {
       const local = landmarkLocal(memorialPlacement, x, z);
-      if (mode === 'walker' ? memorialPedestals.some(box => containsGroundBox(box, local.x, local.z, r))
-        : containsGroundBox(memorialDais, local.x, local.z, r)) return false;
+      if (mode !== 'walker' && containsGroundBox(memorialDais,local.x,local.z,r)) return false;
+      if (mode === 'walker') {
+        const meets = (box: typeof memorialRaisedSolids[number]) => {
+          const dx=Math.max(0,Math.abs(local.x-box.x)-box.width/2);
+          const dz=Math.max(0,Math.abs(local.z-box.z)-box.depth/2);
+          return dx*dx+dz*dz <= r*r &&
+            (!Number.isFinite(feetLimit) || memorialPlacement.y+box.height > feetLimit+.001 &&
+             memorialPlacement.y+box.bottom < feetLimit+1.64);
+        };
+        if (memorialRaisedSolids.some(meets) || memorialFigureSolids.some(meets)) return false;
+      }
     }
     if (mode === 'walker' && this.hasOpera && x > 190 && x < 225 && z > -192 && z < -94) {
       const local = landmarkLocal(operaPlacement, x, z);
@@ -283,8 +292,8 @@ export class StreetMap {
     if (this.hasOpera) height = Math.max(height, operaPavement(x, z));
     if (this.memorial && Math.abs(x - memorialPlacement.x) < 17 && Math.abs(z - memorialPlacement.z) < 24) {
       const local = landmarkLocal(memorialPlacement, x, z);
-      if (containsGroundBox(memorialDaisNosing, local.x, local.z)) return memorialPlacement.y + memorialDaisNosing.height;
-      if (containsGroundBox(memorialDais, local.x, local.z)) return memorialPlacement.y + memorialDais.height;
+      for (const shape of memorialSurfaces) if (containsGroundBox(shape,local.x,local.z))
+        height = Math.max(height,memorialPlacement.y + shape.height);
       if (insideRing(local.x, local.z, memorialApron)) height = Math.max(height, memorialPlacement.y + memorialApronHeight);
     }
     return height;

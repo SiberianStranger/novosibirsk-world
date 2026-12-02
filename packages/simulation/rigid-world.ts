@@ -1,4 +1,5 @@
 import Rapier, { type Collider, type ColliderDesc, type DynamicRayCastVehicleController, type RigidBody } from 'rapier-rigid';
+import { findMantle, mantleDuration, mantleFeet, mantleLandingClear, type Mantle } from './ledge-mantle';
 import { createHumanRagdoll, ragdollDirections, removeRagdoll, type HumanRagdoll } from './human-ragdoll';
 import { clamp, starterCar } from './car-physics';
 import { sedan } from './car-ground';
@@ -71,7 +72,7 @@ export type RigidPedestrian = {
   id: string; body: RigidBody; mode: 'standing' | 'falling' | 'rising';
   age: number; quiet: number; target: Vector3; yaw: number; impactImpulse: number; contactImpulse: number; grounded: boolean;
   airborne: boolean; launched: boolean; unsupported: number; stepTime: number; stepY: number;
-  heading: number; before: Vector3; ragdoll?: HumanRagdoll; lastDirections?: Record<string,Vector3>; recoveryFloor?: number;
+  heading: number; before: Vector3; mantle?: Mantle; jumpStart?: { y:number; apex:number }; ragdoll?: HumanRagdoll; lastDirections?: Record<string,Vector3>; recoveryFloor?: number;
 };
 type Route = { points: readonly { x: number; z: number }[]; speed: number; next: number };
 export const pedestrianHalfHeight = 0.82;
@@ -212,8 +213,18 @@ export class RigidWorld {
   }
 
   jumpPedestrian(p: RigidPedestrian, apex: number) {
-    if (p.mode !== 'standing' || !p.grounded || p.launched) return false;
+    if (p.mode !== 'standing' || !p.grounded || p.launched || p.mantle) return false;
+    const toward = magnitude(p.target) > .15 ? p.target : rotate(course(p.yaw),forward);
+    p.mantle = findMantle(this.world,p.body,toward,apex);
+    if (p.mantle) {
+      p.heading = p.yaw = Math.atan2(p.mantle.inward.x,p.mantle.inward.z);
+      p.body.setRotation(course(p.yaw),true);
+      p.grounded = false;
+      p.stepTime = 0;
+      return true;
+    }
     p.grounded = false;
+    p.jumpStart = {y:p.body.translation().y-pedestrianHalfHeight,apex};
     p.launched = p.airborne = true;
     p.stepTime = 0;
     p.body.applyImpulse({ x: 0, y: p.body.mass() * Math.sqrt(2 * gravity * apex), z: 0 }, true);
@@ -395,6 +406,33 @@ export class RigidWorld {
     if (p.mode !== 'standing') { this.recover(p); return; }
     const { body } = p;
     const velocity = body.linvel(), position = body.translation();
+    if (!p.mantle && p.launched && p.jumpStart && this.ticks%4 === 0 &&
+        position.y-pedestrianHalfHeight-p.jumpStart.y > .25 && velocity.y > -1.5) {
+      p.mantle=findMantle(this.world,body,p.target,p.jumpStart.apex,p.jumpStart.y);
+      if (p.mantle) {
+        p.heading=p.yaw=Math.atan2(p.mantle.inward.x,p.mantle.inward.z);
+        body.setRotation(course(p.yaw),true);
+        p.jumpStart=undefined;
+      }
+    }
+    if (p.mantle) {
+      const climb = p.mantle;
+      const backing = dot(p.target,climb.inward) < -.5;
+      const expected = mantleFeet(climb);
+      if (backing || !mantleLandingClear(this.world,body,climb) ||
+          Math.hypot(expected.x-position.x,expected.y+pedestrianHalfHeight-position.y,expected.z-position.z) > .34) {
+        p.mantle = undefined;
+      } else {
+        climb.time = Math.min(mantleDuration,climb.time+rigidStep);
+        const next = mantleFeet(climb);
+        const aimY = next.y + pedestrianHalfHeight;
+        body.setLinvel({x:clamp((next.x-position.x)/rigidStep,-3,3),
+          y:clamp((aimY-position.y)/rigidStep+gravity*rigidStep,-2,4.5),
+          z:clamp((next.z-position.z)/rigidStep,-3,3)},true);
+        if (climb.time >= mantleDuration) p.mantle = undefined;
+        return;
+      }
+    }
     if (Math.abs(p.yaw - p.heading) > 1e-4) {
       body.setRotation(course(p.yaw), false);
       p.heading = p.yaw;
@@ -403,13 +441,23 @@ export class RigidWorld {
     p.stepTime = Math.max(0, p.stepTime - rigidStep);
     const floor = this.floor(position);
     if (p.grounded && !p.launched && !p.stepTime && pace > 0.1 && floor) {
-      const reach = 0.38 / pace, probeHeight = 0.26;
-      const ahead = this.floor({ x: position.x + p.target.x * reach,
-        y: position.y + probeHeight, z: position.z + p.target.z * reach });
-      const rise = ahead ? floor.timeOfImpact + probeHeight - ahead.timeOfImpact : 0;
-      if (rise > 0.055 && rise < 0.25) {
-        p.stepY = position.y - floor.timeOfImpact + rise + pedestrianHalfHeight + 0.014;
-        p.stepTime = 0.30;
+      // Narrow nosings may put two distinct risers within the capsule's reach.
+      // Select the first accessible tread, then probe again as the player ascends.
+      const riseAt = (distance: number) => {
+        const ahead = this.floor({ x: position.x + p.target.x * distance/pace,
+          y: position.y + .26, z: position.z + p.target.z * distance/pace });
+        return ahead ? floor.timeOfImpact + .26 - ahead.timeOfImpact : 0;
+      };
+      let rise = riseAt(.43);
+      if (rise > .255) {
+        for (const near of [.20,.28,.36]) {
+          const tread = riseAt(near);
+          if (tread > .045 && tread <= .255) { rise = tread; break; }
+        }
+      }
+      if (rise > .045 && rise <= .255) {
+        p.stepY = position.y - floor.timeOfImpact + rise + pedestrianHalfHeight + .014;
+        p.stepTime = .25;
       }
     }
     const stepVelocity = clamp((p.stepY - position.y) * 16, -0.38, 1.82);
@@ -424,12 +472,20 @@ export class RigidWorld {
   }
 
   private updateSupport(p: RigidPedestrian) {
-    if (p.mode !== 'standing') { p.grounded = p.airborne = p.launched = false; return; }
+    if (p.mode !== 'standing' || p.mantle) { p.grounded = p.airborne = p.launched = false; return; }
     const position = p.body.translation(), velocity = p.body.linvel();
     const floor = this.floor(position);
     const clearance = (floor?.timeOfImpact ?? Infinity) - pedestrianHalfHeight;
-    p.grounded = clearance < (p.grounded ? 0.085 : 0.05) && Math.abs(velocity.y) < 0.65;
+    let supported = clearance < (p.grounded ? .085 : .05);
+    if (!supported && !p.launched && Math.abs(velocity.y)<.65) {
+      // A rounded heel can already rest on the edge while the centre ray still sees the lower floor.
+      const hit = this.world.castShape({ ...position,y:position.y-.54+.045 },identity,down,
+        new Rapier.Ball(.275),.001,.105,true,Rapier.QueryFilterFlags.ONLY_FIXED);
+      supported = !!hit && hit.normal1.y > .48;
+    }
+    p.grounded = supported && Math.abs(velocity.y) < .65;
     if (p.grounded) {
+      p.jumpStart=undefined;
       p.unsupported = 0;
       p.airborne = p.launched = false;
     } else {
@@ -472,6 +528,7 @@ export class RigidWorld {
         const torque = { x: contactTorque.x + footTorque.x, y: contactTorque.y, z: contactTorque.z + footTorque.z };
         actor.body.lockRotations(false, true);
         actor.body.applyTorqueImpulse(scale(torque, Math.min(1, 116 / (magnitude(torque) || 1))), true);
+        actor.mantle = undefined;
         actor.mode = 'falling';
         actor.age = actor.quiet = 0;
         actor.stepTime = 0;

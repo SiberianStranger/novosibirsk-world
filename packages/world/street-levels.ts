@@ -41,6 +41,43 @@ export const memorialPedestals: GroundBox[] = [
   { x: 0.43, z: 13.15, width: 5.62, depth: 11.96, height: 1.75 },
 ];
 
+// Top elevations of the three stacked solids that form the central plinth.
+export const memorialUpperTiers = [
+  { x: .35, z: 0, width: 5.95, depth: 8.45, height: 3.65, bottom: .55 },
+  { x: .37, z: 0, width: 5.65, depth: 7.86, height: 4.15, bottom: 3.53 },
+  { x: .34, z: 0, width: 5.9, depth: 8.06, height: 4.28, bottom: 4.10 },
+];
+export const memorialSurfaces = [memorialDais, memorialDaisNosing, ...memorialPedestals, ...memorialUpperTiers];
+
+export const memorialSolids = [
+  { ...memorialDais,bottom:0 }, { ...memorialDaisNosing,bottom:memorialDais.height },
+  ...memorialUpperTiers, { ...memorialPedestals[0],bottom:.55 },
+  ...memorialPedestals.slice(1).flatMap(cap => [
+    { x:.47,z:cap.z,width:5.4,depth:cap.depth-.16,height:1.61,bottom:.55 },
+    { ...cap,bottom:1.59 },
+  ]),
+];
+
+export const memorialRaisedSolids = memorialSolids.slice(2);
+
+// Separate shoe/leg volumes leave the space between the bronze figures traversable.
+// Fractions and figure turns follow trousersAndShoes in the visible sculpture.
+export const memorialFigureSolids = [
+      [.2,0,4.28,6.5,-.16,.073,.077], [0,-17.3,1.75,5.3,-.16,.093,.087],
+      [.65,-13.2,1.75,5.85,.08,-.072,.077], [0,-9.4,1.75,5.15,.30,.053,.092],
+      [0,10.45,1.75,5.55,-.22,-.098,.087], [.65,15.8,1.75,5.2,.24,.067,.070],
+    ].flatMap(([x,z,base,height,turn,stride,spread]) => {
+      const boxes: (GroundBox & {bottom:number})[]=[];
+      const angle = turn-Math.PI/2, top = base;
+      for (const sign of [-1,1]) {
+        const sx=sign*spread*height, sz=(sign*stride+.018)*height;
+        const legX=x+sx*Math.cos(angle)+sz*Math.sin(angle), legZ=z-sx*Math.sin(angle)+sz*Math.cos(angle);
+        boxes.push({x:legX,z:legZ,width:.14*height,depth:.088*height,height:top+.46*height,bottom:top});
+      }
+      boxes.push({x,z,width:.17*height,depth:.25*height,height:top+.94*height,bottom:top+.43*height});
+      return boxes;
+    });
+
 export function landmarkLocal(placement: typeof operaPlacement, x: number, z: number) {
   const dx = x - placement.x, dz = z - placement.z;
   const c = Math.cos(placement.yaw), s = Math.sin(placement.yaw);

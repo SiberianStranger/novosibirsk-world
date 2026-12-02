@@ -907,14 +907,14 @@ export async function createSquare(
       actor.root.position.set(seat.x, seat.motion ? (seat.floor ?? elevation) + .002 : activeMap.elevation(seat.x, seat.z) + .01, seat.z);
       actor.root.rotation.set(0, seat.yaw, 0);
     }
-    actor.update(dt, seat?.speed ?? speed, animationTime, seat?.yaw ?? p.yaw, p.squatting && !seat, seat);
+    actor.update(dt, seat?.speed ?? speed, animationTime, seat?.yaw ?? p.yaw, p.squatting && !seat, seat, physical?.mantle);
     const exitingDriver = activity?.departingDriver;
     if (exitingDriver?.reach && !interior && !physical?.airborne && !p.squatting && !fall) {
       actor.root.rotation.set(0, exitingDriver.reachYaw, 0);
       grip.set(exitingDriver.x, map.elevation(exitingDriver.x, exitingDriver.z) + exitingDriver.height + 1.12, exitingDriver.z);
       actor.reachForDoor(grip, exitingDriver.reach, exitingDriver.reachArm);
     }
-    if (!seat && !title && !interior && !isDriving && (!physical || physical.mode === 'standing')) {
+    if (!physical?.mantle && !seat && !title && !interior && !isDriving && (!physical || physical.mode === 'standing')) {
       const deck = p.vehicleRide;
       if (deck?.vehicleId === activity?.car.vehicleId && activity)
         actor.fitSoles((x, z) => starterDeck(activity.car, x, z)?.height ?? activeMap.elevation(x, z), feet);

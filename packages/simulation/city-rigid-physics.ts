@@ -52,6 +52,10 @@ export class CityRigidPhysics {
       // Translate all native frames together. Velocities and local orientations remain invariant.
       const bodies = this.engine.vehicles.map(car => car.body);
       for (const person of this.engine.pedestrians) {
+        if (person.jumpStart) person.jumpStart.y += this.origin.y-next.y;
+        if (person.mantle) for (const pt of [person.mantle.start,person.mantle.edge,person.mantle.landing]) {
+          pt.x += this.origin.x-next.x; pt.y += this.origin.y-next.y; pt.z += this.origin.z-next.z;
+        }
         if (person.recoveryFloor !== undefined) person.recoveryFloor += this.origin.y - next.y;
         if (person.ragdoll) bodies.push(person.ragdoll.capsule, ...person.ragdoll.bodies.values());
         else bodies.push(person.body);
@@ -233,7 +237,9 @@ export class CityRigidPhysics {
     const { body, mode, age, contactImpulse, grounded, airborne } = this.person;
     const position = this.absolute(body.translation()), rotation = body.rotation();
     const foot = rotate(rotation, vector(0, this.person.ragdoll ? -.92 : -pedestrianHalfHeight, 0));
-    return { position, rotation, foot: vector(position.x + foot.x, position.y + foot.y, position.z + foot.z),
+    const climb = this.person.mantle;
+    const mantle = climb && { ...climb, start:this.absolute(climb.start),edge:this.absolute(climb.edge),landing:this.absolute(climb.landing) };
+    return { position, rotation, mantle, foot: vector(position.x + foot.x, position.y + foot.y, position.z + foot.z),
       recoveryFloor: this.person.recoveryFloor === undefined ? undefined : this.origin.y + this.person.recoveryFloor,
       directions: this.person.ragdoll ? ragdollDirections(this.person.ragdoll) : this.person.lastDirections,
       velocity: body.linvel(), angularVelocity: body.angvel(), mode, age, contactImpulse, grounded, airborne };
