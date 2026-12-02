@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,8 @@ import threading
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
+
+from PIL import Image, ImageDraw
 
 from tools.geo import panorama_archive as archive
 
@@ -115,6 +118,45 @@ class PanoramaTests(unittest.TestCase):
             self.assertEqual(record["field_of_view_deg"], [114.69, 60])
             self.assertEqual(parse_qs(urlsplit(record["source_url"]).query)["l"], ["stv,sta"])
             self.assertEqual(list((destination / "images").iterdir()), [])
+
+    def test_yandex_viewport_keeps_attribution_and_original_png(self):
+        source = ("https://yandex.ru/maps/geo/novosibirsk/53118058/?l=stv%2Csta"
+                  "&panorama%5Bpoint%5D=82.920766%2C55.030078&panorama%5Bdirection%5D=174.89%2C-12.55")
+        view = {"url": source, "ready": True, "viewport": [800, 500], "bounds": [0, 0, 800, 380]}
+        buffer = io.BytesIO()
+        with Image.new("RGB", (800, 500), "darkgreen") as png:
+            painter = ImageDraw.Draw(png)
+            painter.rectangle((0, 380, 800, 500), fill="white")
+            painter.text((680, 460), "Yandex", fill="black")
+            png.save(buffer, "PNG")
+        original = buffer.getvalue()
+
+        def reply(method, **_parameters):
+            if method == "Runtime.evaluate":
+                return {"result": {"value": view.copy()}}
+            self.assertEqual(method, "Page.captureScreenshot")
+            self.assertFalse(_parameters["captureBeyondViewport"])
+            return {"data": archive.base64.b64encode(original).decode()}
+
+        browser = archive.SurveyChrome()
+        browser.page = "fixture"
+        with patch.object(browser, "local_url", return_value="fixture"), patch.object(archive, "DevTools") as tools:
+            tools.return_value.request.side_effect = reply
+            row, image = archive.capture_yandex_viewport(browser)
+        self.assertEqual(image, original)
+        self.assertEqual(row["kind"], "panorama-viewport")
+        self.assertEqual(row["projection"], "perspective")
+        self.assertEqual(row["viewport"], [800, 500])
+        self.assertEqual(row["view_bounds_css_px"], [0, 0, 800, 380])
+        self.assertIn("captured_at", row)
+        with tempfile.TemporaryDirectory(dir=archive.ROOT / "local") as scratch:
+            output = Path(scratch)
+            archive.save_yandex_viewport(output, 8, row, image, threading.Event())
+            second = archive.save_yandex_viewport(output, 8, row, image, threading.Event())
+            self.assertEqual(second, "already archived")
+            record = json.loads((output / "manifest.jsonl").read_text(encoding="utf-8"))
+            self.assertEqual((output / record["image"]).read_bytes(), original)
+            self.assertEqual((record["width"], record["height"]), (800, 500))
 
     def test_durable_route(self):
         (archive.ROOT / "local").mkdir(exist_ok=True)

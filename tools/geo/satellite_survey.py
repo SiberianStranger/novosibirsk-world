@@ -601,7 +601,8 @@ def yandex_view_layer(view):
 class SurveyChrome:
     """Own a temporary, supervised Chrome profile, with access limited to the rendered map page."""
 
-    def __init__(self):
+    def __init__(self, label="satellite-browser", profile_group="satellite-survey"):
+        self.label, self.profile_group = label, profile_group
         self.profile = None
         self.process = None
         self.page = None
@@ -618,13 +619,16 @@ class SurveyChrome:
         return f"ws://127.0.0.1:{port}" + (browser if target_id is None else "/devtools/page/" + target_id)
 
     def launch(self, frame, stop, layer="satellite"):
+        self.launch_url(frame.yandex_url_for(layer), stop, min(frame.width + 245, 1920), min(frame.height + 150, 1080))
+
+    def launch_url(self, url, stop, width, height, *, headless=False):
         if os.name != "nt":
             raise ValueError("Отдельное окно Chrome для Яндекс Карт доступно в Windows.")
         if self.process and self.process.poll() is not None:
             self.close()
         if not self.profile:
             chrome = chrome_executable()
-            directory = ROOT / "local/research/satellite-survey/profiles"
+            directory = ROOT / "local/research" / self.profile_group / "profiles"
             directory.mkdir(parents=True, exist_ok=True)
             self.profile = TemporaryDirectory(prefix="chrome-", dir=directory)
             report = Path(self.profile.name) / "startup.log"
@@ -632,10 +636,10 @@ class SurveyChrome:
                 with report.open("wb") as output:
                     self.process = subprocess.Popen([
                         sys.executable, "-I", "-S", "-X", "utf8", str(ROOT / "tools/lab/host_budget.py"),
-                        "run", "satellite-browser", "--", str(chrome), "--new-window", "--no-first-run",
+                        "run", self.label, "--", str(chrome), "--headless" if headless else "--new-window", "--no-first-run",
                         "--no-default-browser-check", "--remote-debugging-port=0",
                         "--remote-debugging-address=127.0.0.1", f"--user-data-dir={self.profile.name}",
-                        f"--window-size={min(frame.width + 245, 1920)},{min(frame.height + 150, 1080)}", "about:blank",
+                        f"--window-size={width},{height}", "about:blank",
                     ], cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
                 deadline = time.monotonic() + 25
                 while True:
@@ -658,11 +662,11 @@ class SurveyChrome:
                             and (item["targetId"] == self.page or item["url"] == "about:blank")), None)
             if current:
                 with closing(DevTools(self.local_url(current))) as page:
-                    page.request("Page.navigate", url=frame.yandex_url_for(layer))
+                    page.request("Page.navigate", url=url)
                 browser.request("Target.activateTarget", targetId=current)
                 self.page = current
             else:
-                self.page = browser.request("Target.createTarget", url=frame.yandex_url_for(layer), background=False)["targetId"]
+                self.page = browser.request("Target.createTarget", url=url, background=False)["targetId"]
 
     def cancel_startup(self):
         if self.process and self.process.poll() is None:
@@ -733,9 +737,11 @@ class SurveyChrome:
             except (ValueError, OSError):
                 pass
             try:
-                self.process.wait(3)
+                self.process.wait(5)
             except subprocess.TimeoutExpired:
-                raise ValueError("Закройте отдельное окно Chrome, чтобы удалить его временный профиль.") from None
+                # The private supervisor owns this browser tree through a Windows Job Object.
+                self.process.terminate()
+                self.process.wait(5)
         if self.profile:
             self.profile.cleanup()
         self.profile, self.process, self.page = None, None, None

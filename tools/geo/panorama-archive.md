@@ -2,7 +2,7 @@
 
 Run `start-panorama-archive.bat` to open the Russian-language Windows app. The app requires Python 3.11 or later with Tkinter. Browser capture also requires Node.js, Google Chrome and Playwright. Install the capture dependency locally with `npm install --prefix local/qa/playwright --ignore-scripts playwright`, or set `PLAYWRIGHT_MODULE` to an existing Playwright module.
 
-1. Choose **Съёмка в Chrome** and paste the address with **Вставить**, Ctrl+V, or the field's context menu. **Открыть в Chrome** opens the supplied page in a separate profile. Close that window before starting a browser image run. The address can point to a rights-cleared viewer that exposes the fields below, or to a specific Yandex panorama for reference.
+1. Choose **Съёмка в Chrome** and paste the address with **Вставить**, Ctrl+V, or the field's context menu. **Открыть в Chrome** opens the supplied page in a separate profile. Close that window before starting a browser image run. The address can point to a rights-cleared viewer that exposes the fields below, or to a specific Yandex panorama for manual viewport capture.
 2. Set the center, radius, point limit and storage budget. The defaults are Lenin Square, a 1,500 m radius, five points and 512 MiB.
 3. Choose **Начать / продолжить**. Each completed image is indexed before the next one starts. **Остановить** preserves completed frames. Resume with the same starting URL and archive folder.
 
@@ -10,12 +10,12 @@ The archive defaults to `local/screenshots/panorama-archive`. Chrome's profile l
 
 | Source | Result |
 | --- | --- |
-| **Съёмка в Chrome** | Directional JPEGs from a viewer with source-provided pose, date, attribution and field of view. The program follows visible frame and neighbor links in the same viewer origin and checks distance before saving a neighbor. A Yandex panorama link opens in the reference viewer and archives its URL, explicit camera coordinates and angles where provided. |
+| **Съёмка в Chrome** | Directional JPEGs from a viewer with source-provided pose, date, attribution and field of view. The program follows visible frame and neighbor links in the same viewer origin and checks distance before saving a neighbor. For a Yandex panorama, open the URL in Chrome, wait for the view to load, select **Начать / продолжить**, review the viewport, and choose **Сохранить кадр**. The full original PNG includes the site's credits and controls. Its record describes a perspective viewport, with URL, capture time, camera coordinates, and angles when present in the URL. |
 | **Wikimedia Commons** | Licensed original files from a geographic search with a maximum radius of 10 km. Spherical category labels and wide-format candidates are recorded separately. |
 | **Яндекс · HTML и ссылки** | Pose and source link from a saved page. The browser button opens the normal Yandex Maps viewer for reference. Saving this metadata produces no image files. |
 | **Импорт по списку** | Existing JPEG, PNG or WebP files with rights and coordinates supplied in a JSON list. The browser and Commons modes do not require a per-file list. |
 
-The consumer Yandex Maps terms in §4.6 restrict copying and reproduction without permission or an explicit exception. The API terms in §5.1.6 separately limit storage to qualifying temporary service caching. The Yandex reference button opens the ordinary viewer and leaves the page and account controls intact. The browser archive mode expects an independently rights-cleared viewer with the contract described below. [Yandex Maps terms](https://yandex.ru/legal/maps_termsofuse/ru/) · [Yandex Maps API terms](https://yandex.ru/legal/maps_api/ru/) · [Yandex panorama help](https://yandex.ru/support/maps/ru/concept/panoramas)
+The consumer Yandex Maps terms in §4.6 restrict copying and reproduction without permission or an explicit exception. The API terms in §5.1.6 separately limit storage to qualifying temporary service caching. The Yandex reference button opens the ordinary viewer and leaves the page and account controls intact. Automated traversal of linked points uses the viewer contract described below. The manual viewport mode takes one user-selected frame per save. [Yandex Maps terms](https://yandex.ru/legal/maps_termsofuse/ru/) · [Yandex Maps API terms](https://yandex.ru/legal/maps_api/ru/) · [Yandex panorama help](https://yandex.ru/support/maps/ru/concept/panoramas)
 
 Commons coordinates may refer to the subject rather than the camera. Each file retains the attribution and license from its Commons page. [Geographic search](https://www.mediawiki.org/wiki/API:Geosearch) · [Image information API](https://www.mediawiki.org/wiki/API:Imageinfo) · [Commons reuse guide](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia)
 

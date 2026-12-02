@@ -42,6 +42,8 @@ PROFILES = {
     'asset-convert': Budget((896, 2560), (512, 1536), 384),
     # Measured 205 MiB for this specific single-process wardrobe rebuild.
     'wardrobe-fit': Budget((640, 1600), (352, 1100), 272),
+    # One panorama viewport in an isolated Chrome profile, with no crawl.
+    'panorama-viewport': Budget((1536, 3072), (768, 1536), 1024),
     'web-build': Budget((1024, 3072), (512, 1536), 768),
 }
 
