@@ -1,0 +1,11 @@
+{
+  "width": 1024, "height": 640,
+  "poses": [
+    {"id":"lenin-cooperative","x":-47,"z":-190,"height":1.68,"heading":358,"pitch":8,"hfov":78,"grounded":true},
+    {"id":"kalinina-k1-stela","x":-583.13,"z":-3320.18,"height":1.68,"heading":39.32,"pitch":10,"hfov":95,"grounded":true},
+    {"id":"kalinina-k2-book","x":-501.33,"z":-3378.64,"height":1.68,"heading":336.255,"pitch":7.02,"hfov":100,"grounded":true},
+    {"id":"kalinina-k3-residences","x":-605.88,"z":-3427.56,"height":1.68,"heading":228.79,"pitch":8,"hfov":100,"grounded":true},
+    {"id":"kalinina-cafe","x":-649,"z":-3320,"height":1.68,"heading":282,"pitch":3,"hfov":72,"grounded":true},
+    {"id":"jubilee-streetfront","x":2493,"z":-7552,"height":1.68,"heading":160,"pitch":4,"hfov":83,"grounded":true}
+  ]
+}

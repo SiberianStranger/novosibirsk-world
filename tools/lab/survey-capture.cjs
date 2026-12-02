@@ -32,7 +32,7 @@ const views=plan.poses.flatMap((p,i)=>{
   return Array.from({length:360/step},(_,n)=>{
     if(p.metro!==undefined&&!['lenin','krasny'].includes(p.metro))throw Error('Unknown metro station');
     if(p.metroDoors!==undefined&&(!p.metro||!['open','closed'].includes(p.metroDoors)))throw Error('Invalid survey doors');
-    const heading=((pose.heading+n*step)%360+360)%360,view={...pose,heading,...(p.metro?{metro:p.metro}:{}),...(p.metroDoors?{metroDoors:p.metroDoors}:{})};
+    const heading=((pose.heading+n*step)%360+360)%360,view={...pose,heading,...(p.grounded?{grounded:1}:{}),...(p.metro?{metro:p.metro}:{}),...(p.metroDoors?{metroDoors:p.metroDoors}:{})};
     const url=new URL(base);for(const [k,v] of Object.entries({survey:1,...view}))url.searchParams.set(k,String(v));
     return {viewport,id:step===360?id:id+'-'+String(heading).padStart(3,'0'),pose:view,url:url.href,
       markers:p.markers||[],reference:n===0?p.reference:undefined,crop:p.crop};
@@ -94,9 +94,9 @@ const safe=s=>String(s).replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;
     for(const v of views){
       const [width,height]=v.viewport;
       await page.setViewportSize({width,height});
-      await page.evaluate(p=>{
+      v.render=await page.evaluate(p=>{
         document.querySelector('#survey-grid')?.remove();
-        window.nskSetSurveyPose(Object.fromEntries(Object.entries(p).map(([k,v])=>[k,String(v)])));
+        return window.nskSetSurveyPose(Object.fromEntries(Object.entries(p).map(([k,v])=>[k,String(v)])));
       },v.pose);
       const file=v.id+'.png';await page.screenshot({path:path.join(out,file)});
       await page.evaluate(({marks,w,h})=>{
