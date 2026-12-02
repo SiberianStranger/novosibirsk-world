@@ -127,8 +127,8 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     const { buses } = inputs;
     const rank = resources.rank(plan.queue,person.id);
     const visit = buses.findIndex(bus => bus.active && bus.open && bus.currentStop !== undefined &&
-      (bus.platformId === plan.stop.id ||
-        gap(bus.platform ?? busPoint(bus.pose,-2.2,busDoorZ),point(plan.stop.benchX,plan.stop.benchZ)) < 18));
+      (bus.platformId ? bus.platformId === plan.stop.id :
+        gap(bus.platform ?? busPoint(bus.pose,-2.2,busDoorZ),point(plan.stop.benchX,plan.stop.benchZ)) < 15));
     const active = plan.slot === undefined ? undefined : buses[plan.slot];
     switch (plan.stage) {
       case 'seek': {

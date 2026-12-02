@@ -22,7 +22,7 @@ export function createPeopleRenderer(root: Group, budget: number) {
     }).sort((a,b) => a.rank-b.rank).slice(0,budget);
     while (!failed && slots.length + pending < candidates.length) {
       pending++;
-      void createMaturePedestrian().then(actor => {
+      void createMaturePedestrian(true).then(actor => {
         actor.root.name='City pedestrian';
         actor.root.visible=false;
         root.add(actor.root);
@@ -38,8 +38,12 @@ export function createPeopleRenderer(root: Group, budget: number) {
     for (const {frame,pose,distance} of candidates) {
       const slot = slots.find(slot=>slot.id===frame.id) ?? slots.find(slot=>!slot.id);
       if (!slot) continue;
-      slot.id=frame.id;
       const {actor}=slot;
+      if (slot.id!==frame.id) {
+        const hash=Array.from(frame.id).reduce((value,char)=>Math.imul(value,31)+char.charCodeAt(0),0);
+        actor.setClothing((hash>>>0)%4);
+        slot.id=frame.id;
+      }
       actor.root.visible=true;
       actor.root.position.copy(pose.position);
       actor.root.rotation.set(0,pose.yaw,0);
