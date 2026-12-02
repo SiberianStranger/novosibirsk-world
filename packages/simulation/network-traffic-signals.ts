@@ -1,6 +1,7 @@
 import { segmentDistance, type Way } from '../world/area';
 import { confirmedCrossings } from '../world/pedestrian-crossings';
 import { urbanBus } from './bus-driving';
+import { isChapelTrafficJunction } from './city-traffic';
 import { crossingJunctions, trafficGates, trafficStopLine, type DrivePose, type TrafficPath } from './driving';
 
 interface Approach extends DrivePose {
@@ -84,8 +85,11 @@ export function mapBusCrossings(path: TrafficPath, sites: MappedSignalSites) {
     const turn = Math.abs(Math.atan2(Math.sin(after.yaw - before.yaw), Math.cos(after.yaw - before.yaw)));
     const aligned = approaches.reduce((nearest, approach) =>
       Math.abs(Math.cos(after.yaw - approach.yaw)) > Math.abs(Math.cos(after.yaw - nearest.yaw)) ? approach : nearest);
+    // The chapel carriageway bends bring neighboring vehicle footprints together
+    // even on through movements. Keep one bus or conflicting movement in its box.
+    const exclusive = aligned.unsignalized || turn > .48 || approaches.some(isChapelTrafficJunction);
     const movement = { distance: (first + last) / 2, stop, clear, phase: aligned.phase,
-      junctions: [...new Set(junctions)], exclusive: aligned.unsignalized || turn > .48, walkLinks };
+      junctions: [...new Set(junctions)], exclusive, walkLinks };
     if (aligned.unsignalized) (path.yields ??= []).push({ ...movement, unsignalized: true });
     else path.crossings.push(movement);
   }

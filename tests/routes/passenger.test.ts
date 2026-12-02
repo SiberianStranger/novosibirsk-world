@@ -660,6 +660,8 @@ test('both verified directions of route 8 bring separate buses through the squar
   const routes = services.filter(route => route.routeNumber === '8');
   assert.deepEqual(routes.map(({ destination }) => destination), ['Цветной проезд', 'Новосибирск-Главный']);
   assert.ok(routes.every(({ stations }) => stations.length === 3));
+  assert.ok(routes.every(({ path }) => path.crossings.some(crossing =>
+    crossing.phase === 1 && crossing.exclusive)), 'through buses reserve the narrow chapel lanes');
   for (const { path } of routes) for (const distance of [0, path.length]) {
     assert.ok(busFootprint(path.at(distance)).every(({ x, z }) => !streetMap.covered(x, z)),
       'the full bus footprint is outside the playable map at each portal');

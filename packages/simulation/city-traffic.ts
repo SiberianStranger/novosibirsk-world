@@ -249,6 +249,10 @@ function stationAlong(path: TrafficPath, point: Point) {
   return { station, gap: Math.sqrt(closest) };
 }
 
+export function isChapelTrafficJunction({ x, z }: DrivePoint) {
+  return Math.hypot(x - 94, z - 212) < 40;
+}
+
 function reserveKrasnyLaneMerge(path: TrafficPath) {
   const { station, gap } = stationAlong(path, [243, 1594]);
   if (gap > 5 || station < 27 || path.length - station < 27) return;
@@ -283,7 +287,7 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
       stopNames: ['Площадь Ленина', 'Дом Ленина', 'Кинотеатр Маяковского'],
       supplementary: [[211.64, 947.74], [277.51, 1398.77]] as Point[],
       relation: 1694925, near: [-138, -218] as Point, destination: 'Цветной проезд',
-      signals: [{ point: [77, 205] as Point, phase: 1 as const, offset: 13, junctions: [2], exclusive: false }] },
+      signals: [{ point: [77, 205] as Point, phase: 1 as const, offset: 13, junctions: [2], exclusive: true }] },
     { ids: [215285376, 250099448, 250099443, 1026597860, 1028682512, 93333370,
       138097969, 173152690, 173152691, 173152696, -25657620, ...[...western].reverse().map((id) => -id), -389191733, 26004804],
       core: ['way/138097969', 'way/25657592'],
@@ -291,7 +295,7 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
       stopNames: ['Кинотеатр Маяковского', 'Дом Ленина', 'Площадь Ленина'],
       supplementary: [[237.59, 937.48], [304.78, 1397.26]] as Point[],
       relation: 1694926, near: [51, -47] as Point, destination: 'Новосибирск-Главный',
-      signals: [{ point: [106, 215] as Point, phase: 1 as const, offset: 13, junctions: [0], exclusive: false },
+      signals: [{ point: [106, 215] as Point, phase: 1 as const, offset: 13, junctions: [0], exclusive: true },
         // The bus turns into westbound Lenina. Wait while still parallel to
         // Krasny, with a complete bus length clear of the turn and crosswalk.
         { point: [0, -210] as Point, phase: 0 as const, offset: 32, junctions: [1, 3], exclusive: true }] },
@@ -451,7 +455,7 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
   junctions.forEach(({ point, lanes }, junction) => {
     // Turning scheduled buses sweep across the waiting lines at the chapel.
     // Give their full body room between the two staggered carriageways.
-    const chapel = metres(point, [94, 212]) < 40;
+    const chapel = isChapelTrafficJunction({ x: point[0], z: point[1] });
     const entrance = chapel ? 12 : 6.5;
     const exit = chapel ? 9 : 6.5;
     for (const [lane, { first, last }] of lanes) {
