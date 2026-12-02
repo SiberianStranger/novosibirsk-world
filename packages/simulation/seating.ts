@@ -42,7 +42,7 @@ export function streetBenchSeats(x: number, z: number, yaw: number, floor = 0): 
 
 export const stationSeats = metroBenchPositions.map(positions =>
   positions.flatMap(z => [-1, 1].flatMap(side =>
-    [-.26, .26].map(offset => seat('station', side * 1.27, z + offset, side * Math.PI / 2, .59, .02)))));
+    [-.26, .26].map(offset => seat('station', side * 1.32, z + offset, side * Math.PI / 2, .59, .02)))));
 
 export const metroSeats = Array.from({ length: metroLayout.carCount }, (_, index) => {
   const carCenter = -metroLayout.cabinDoorOffset - index * metroLayout.carPitch;
@@ -50,7 +50,7 @@ export const metroSeats = Array.from({ length: metroLayout.carCount }, (_, index
     if (length < .5) return [];
     const count = Math.floor(length / .58);
     return [-1, 1].flatMap(side => Array.from({ length: count }, (_, position) =>
-      seat('metro', side * .43, carCenter - z + (position + .5 - count / 2) * .58, -side * Math.PI / 2, metroSeatTop, .10)));
+      seat('metro', side * .402, carCenter - z + (position + .5 - count / 2) * .58, -side * Math.PI / 2, metroSeatTop, .10)));
   });
 }).flat();
 
