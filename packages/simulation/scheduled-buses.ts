@@ -172,7 +172,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         const line = trafficStopLine(crossing);
         const gap = line - agent.distance;
         if (gap < (physics ? -.15 : 0) || gap > reach || line >= signal) continue;
-        const occupant = crossingOccupant(crossing, obstacles);
+        const occupant = crossingOccupant(crossing, external) ?? crossingOccupant(crossing, obstacles);
         let wait: TrafficWait | undefined;
         if (!isGreen(crossing.phase)) {
           wait = { reason: 'signal' };

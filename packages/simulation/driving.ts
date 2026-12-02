@@ -539,6 +539,15 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
     return physics?.frame(trafficId(trafficIndex)) ? discs : attachContactBody(discs, bodies[trafficIndex]);
   };
   const footprints = cars.map(trafficFootprint);
+  const boxOccupant = (crossing: TrafficCrossing, index: number, fixed: readonly DrivingObstacle[]) => {
+    const external = crossingOccupant(crossing, fixed);
+    if (external) return external;
+    for (let slot = 0; slot < footprints.length; slot++) {
+      if (slot === index) continue;
+      const ambient = crossingOccupant(crossing, footprints[slot]);
+      if (ambient) return ambient;
+    }
+  };
   const waits: (TrafficWait | undefined)[] = cars.map(() => undefined);
   const pedestrianSeenAt = cars.map(() => -Infinity);
   let elapsed = 0;
@@ -681,9 +690,9 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         const emergency = reactsToPedestrian && pedestrianGap < forward ** 2 / (2 * 3.25) + 0.75;
         for (const crossing of approaches) {
           const line = trafficStopLine(crossing);
-          const occupant = crossingOccupant(crossing, nearby)?.trafficId;
           const aspect = junctionSignal(elapsed, crossing.phase);
           const mustStop = aspect === 'red' || aspect === 'amber' && line - distance > forward ** 2 / (2 * 3.25);
+          const occupant = mustStop ? undefined : boxOccupant(crossing, index, fixed)?.trafficId;
           const walkway = crossing.walkLinks?.find(id => occupiedCrossings.has(id));
           let reason: TrafficWait['reason'] | undefined = mustStop ? 'signal' : occupant ? 'junction' :
             walkway ? 'pedestrian' : undefined;

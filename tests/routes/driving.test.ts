@@ -525,6 +525,19 @@ test('an ambient driver reacts and brakes over distance, and can still make cont
   assert.ok(!late.obstacles().some((disc) => discsOverlap(disc, close)));
 });
 
+test('a committed long turn takes priority beyond the local obstacle sensing range', () => {
+  const path = { length: 100, endsAtBoundary: true, at: (x: number) => ({ x, z: 0, yaw: Math.PI / 2 }),
+    crossings: [{ distance: 28, stop: 20, clear: 35, phase: 1 as const, junction: 1 }] };
+  const car = createJunctionTraffic([{ path, distance: 20, cruise: 8 }]);
+  const turning = { x: 60, z: 80, radius: 1, trafficId: 'scheduled/0',
+    trafficZones: [{ junction: 1, phase: 1 as const, exclusive: true }] };
+  for (let i = 0; i < 5 * 8; i++) car.step(.125, [turning]);
+  assert.equal(car.states()[0].x, 20);
+  assert.equal(car.inspect()[0].wait?.blocker, 'scheduled/0');
+  for (let i = 0; i < 4 * 8; i++) car.step(.125);
+  assert.ok(car.states()[0].x > 32);
+});
+
 test('the long square crosswalk leaves a full approach green between pedestrian groups', () => {
   const phase = 0, walkSeconds = 42 / 1.55;
   assert.equal(junctionWalkGreen(16, phase, walkSeconds), true);

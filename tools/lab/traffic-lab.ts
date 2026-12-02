@@ -200,4 +200,3 @@ if (args.has('--assert-flow') && (cycles.length || gridlock.length || violations
     blocked: release.blocking.size, cleared: release.cleared.size }));
   process.exitCode = 1;
 }
-
