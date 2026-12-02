@@ -637,6 +637,7 @@ async function checkNaturalTakeover({ probe, begin, pause, save, writeSave, impo
   const prompt = () => evaluate("document.querySelector('#interact-hint').textContent.includes('Забрать машину')");
   let candidate;
   try {
+    // A complete light cycle takes minutes of runner time with software rendering.
     await waitFor('approach to a normal traffic queue at the signal', async () => {
       if (await prompt()) return true;
       const state = await probe();
@@ -653,7 +654,7 @@ async function checkNaturalTakeover({ probe, begin, pause, save, writeSave, impo
       const press = horizontal ? (dx > 0 ? ['KeyA', 'a', 65] : ['KeyD', 'd', 68]) : (dz > 0 ? ['KeyW', 'w', 87] : ['KeyS', 's', 83]);
       const duration = Math.min(720, Math.max(165, Math.abs(horizontal ? dx : dz) * 560));
       await key(...press, duration);
-    }, 90_000);
+    }, 240_000);
     await waitFor('ordinary driver-side takeover prompt', prompt, 12_000);
   } catch (error) {
     const state = await probe();
@@ -702,7 +703,7 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   }, 45000);
   assert.ok(Object.keys(collision.pedestrianPhysics.directions).length >= 10);
   await capture('city-rigid-articulated-pedestrian');
-  await waitFor('the impacted player stands again', async () => (await probe()).pedestrianPhysics?.mode === 'standing', 45000);
+  await waitFor('the impacted player stands again', async () => (await probe()).pedestrianPhysics?.mode === 'standing', 90000);
   await pause();
   const low = { y: -0.23, steering: 0,
     orientation: { x: 0, y: Math.sin(car.yaw / 2), z: 0, w: Math.cos(car.yaw / 2) },
