@@ -192,6 +192,7 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
   const pieces = [...body, tireMesh];
   const palette = [0x343d43, 0xa7a8a4, 0x842e32, 0xe3ded1, 0x4d6171, 0xa38b69];
   pieces.forEach((piece) => {
+    piece.name = 'Traffic cars';
     piece.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     // Cars span several blocks and their transforms change each frame.
     piece.frustumCulled = false;

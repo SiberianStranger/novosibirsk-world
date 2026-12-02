@@ -38,7 +38,8 @@ const canvas = $<HTMLCanvasElement>('world'),
 const labMode = new URLSearchParams(location.search).get('lab');
 const labEnabled = labMode !== null;
 if (labMode === 'profile') Object.defineProperty(window, 'nskFrameProfile', {
-  value: { start: frameProfile.start, finish: frameProfile.finish },
+  value: { start: frameProfile.start, finish: frameProfile.finish,
+    requestCensus: frameProfile.requestCensus, readCensus: frameProfile.readCensus },
 });
 type Phase = 'loading' | 'title' | 'walk' | 'pause' | 'error';
 let phase: Phase = 'loading',
@@ -377,10 +378,12 @@ function drawMap(activity: CityActivity, markers: readonly MapMarker[]) {
     regionalAtlas.paint(pose, selected, markers, locale, activity.pocket ? city.pocket.data : undefined);
     return;
   }
+  const mapAt = frameProfile.stamp();
   const element = $<HTMLCanvasElement>('minimap');
   if (activity.passenger.scene !== 'street') paintInteriorMap(element, activity.passenger, minimapZoom);
   else paintMinimap(element, activity.pocket ? city.pocket.data : region.localMap(pose.x, pose.z),
     pose, selected, minimapZoom * minimapAutoScale, markers, locale);
+  frameProfile.record('minimapPaint', mapAt);
 }
 function refreshMap(paint = true) {
   const wide = overlay === 'atlas';
