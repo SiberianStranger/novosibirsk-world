@@ -662,7 +662,9 @@ class SurveyChrome:
                             and (item["targetId"] == self.page or item["url"] == "about:blank")), None)
             if current:
                 with closing(DevTools(self.local_url(current))) as page:
-                    page.request("Page.navigate", url=url)
+                    response = page.request("Page.navigate", url=url)
+                    if error := response.get("errorText"):
+                        raise ValueError(f"Chrome не открыл указанный адрес ({error}).")
                 browser.request("Target.activateTarget", targetId=current)
                 self.page = current
             else:

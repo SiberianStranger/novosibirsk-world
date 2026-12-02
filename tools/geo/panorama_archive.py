@@ -27,7 +27,7 @@ import threading
 import time
 import webbrowser
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
@@ -118,15 +118,15 @@ def yandex_reference(value):
     if url.hostname not in ("yandex.ru", "www.yandex.ru") or not url.path.startswith("/maps/"):
         return None
     query = parse_qs(url.query)
-    panorama = {}
-    for key in ("id", "point", "direction", "span"):
-        if values := query.get(f"panorama[{key}]"):
-            panorama[key] = values[0]
-    if not panorama:
+    fields = ("id", "point", "direction", "span", "full")
+    panorama = {key: query[f"panorama[{key}]"][0] for key in fields if f"panorama[{key}]" in query}
+    if not ({"id", "point"} & panorama.keys()):
         raise ValueError("Откройте конкретную панораму на Яндекс Картах и скопируйте её адрес.")
-    public_query = [(key, query[key][0]) for key in ("l", "ll", "z") if key in query]
-    public_query.extend((f"panorama[{key}]", value) for key, value in panorama.items())
-    source = urlunsplit(("https", "yandex.ru", url.path, urlencode(public_query), ""))
+    public_keys = {"l", "ll", "z", *(f"panorama[{key}]" for key in fields)}
+    public_query = url.query
+    if query.keys() - public_keys:
+        public_query = urlencode([(key, val) for key, val in parse_qsl(url.query) if key in public_keys])
+    source = urlunsplit(("https", "yandex.ru", url.path, public_query, ""))
     return source, panorama
 
 
@@ -160,12 +160,13 @@ PANORAMA_STATE = """(() => {
                r.width >= innerWidth / 2 && r.height >= innerHeight / 3 ?
                [r.x, r.y, r.width, r.height] : null;
     }).filter(Boolean);
-    return {url: location.href, viewport, bounds: visible[0] || null,
+    const limited = !visible.length && document.body?.textContent.trim().toLowerCase() === 'limited';
+    return {url: location.href, viewport, bounds: visible[0] || null, limited,
             ready: document.readyState !== 'loading'};
 })()"""
 
 
-def capture_yandex_viewport(browser):
+def capture_yandex_viewport(browser, requested_url=None):
     from PIL import Image, ImageStat
 
     if not browser.page:
@@ -175,10 +176,17 @@ def capture_yandex_viewport(browser):
             return page.request("Runtime.evaluate", expression=PANORAMA_STATE, returnByValue=True)["result"]["value"]
 
         view = state()
+        if view.get("limited"):
+            raise ValueError("Яндекс ограничил доступ к панораме в этом окне Chrome (limited).")
         reference = yandex_reference(view["url"])
         if not reference or not view["ready"] or not view["bounds"]:
             raise ValueError("Дождитесь отображения панорамы в отдельном Chrome и повторите проверку кадра.")
         row = yandex_link_record(reference)
+        if requested_url:
+            expected_id = yandex_reference(requested_url)[1].get("id")
+            if expected_id and row["provider_pano_id"] != expected_id:
+                raise ValueError("Открылась другая панорама. Проверьте адрес в Chrome.")
+            row["requested_source_url"] = requested_url
         image = page.request("Page.captureScreenshot", format="png", fromSurface=True,
                              captureBeyondViewport=False)["data"]
         if state() != view:
@@ -954,7 +962,7 @@ def graphical_app():
                         return
 
                     def capture_frame(_report):
-                        row, image = capture_yandex_viewport(panorama_chrome)
+                        row, image = capture_yandex_viewport(panorama_chrome, reference[0])
                         stop_if_requested(stop)
                         events.put(("preview", (directory, maximum_mib, row, image)))
 

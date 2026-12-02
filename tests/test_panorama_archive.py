@@ -119,6 +119,21 @@ class PanoramaTests(unittest.TestCase):
             self.assertEqual(parse_qs(urlsplit(record["source_url"]).query)["l"], ["stv,sta"])
             self.assertEqual(list((destination / "images").iterdir()), [])
 
+    def test_exact_yandex_fullscreen_link_preserves_panorama_id_and_camera(self):
+        source = ("https://yandex.ru/maps/geo/novosibirsk/53118058/?l=stv%2Csta&ll=82.920766%2C55.030078"
+                  "&panorama%5Bdirection%5D=95.228987%2C15.191386&panorama%5Bfull%5D=true"
+                  "&panorama%5Bid%5D=1568378043_680794082_23_1594966336"
+                  "&panorama%5Bpoint%5D=82.919858%2C55.031544"
+                  "&panorama%5Bspan%5D=102.941614%2C49.845532&z=17.26")
+        target, fields = archive.yandex_reference(source)
+        self.assertEqual(target, source)
+        self.assertEqual(fields["full"], "true")
+        record = archive.yandex_link_record((target, fields))
+        self.assertEqual(record["provider_pano_id"], "1568378043_680794082_23_1594966336")
+        self.assertEqual((record["lon"], record["lat"]), (82.919858, 55.031544))
+        self.assertEqual(record["direction_deg"], [95.228987, 15.191386])
+        self.assertEqual(record["field_of_view_deg"], [102.941614, 49.845532])
+
     def test_yandex_viewport_keeps_attribution_and_original_png(self):
         source = ("https://yandex.ru/maps/geo/novosibirsk/53118058/?l=stv%2Csta"
                   "&panorama%5Bpoint%5D=82.920766%2C55.030078&panorama%5Bdirection%5D=174.89%2C-12.55")
@@ -143,6 +158,12 @@ class PanoramaTests(unittest.TestCase):
         with patch.object(browser, "local_url", return_value="fixture"), patch.object(archive, "DevTools") as tools:
             tools.return_value.request.side_effect = reply
             row, image = archive.capture_yandex_viewport(browser)
+            target_with_id = source + "&panorama%5Bid%5D=1_2_3"
+            with self.assertRaisesRegex(ValueError, "другая панорама"):
+                archive.capture_yandex_viewport(browser, target_with_id)
+            view.update(limited=True, bounds=None)
+            with self.assertRaisesRegex(ValueError, "limited"):
+                archive.capture_yandex_viewport(browser)
         self.assertEqual(image, original)
         self.assertEqual(row["kind"], "panorama-viewport")
         self.assertEqual(row["projection"], "perspective")
