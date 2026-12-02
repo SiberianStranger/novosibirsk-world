@@ -1659,6 +1659,7 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
     const carrier = state.cityPhysics?.vehicles.find(vehicle => vehicle.id === `service/${bus.id}`);
     throw new Error(`${error.message}: ${JSON.stringify({ x: state.x, z: state.z, passenger: state.passenger, carrier })}`, { cause: error });
   });
+  await capture('passenger-bus-terminal-exit');
   console.log(`Passed P3 bus ${bus.route}, stop request, portable passenger resume and arrival exit`);
 }
 
@@ -1759,6 +1760,14 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   await capture('passenger-metro-onboard');
   await waitFor('metro HUD shows next station, ETA and distance', () => evaluate(
     "/Следующая Красный проспект/.test(document.querySelector('#journey-stops').textContent) && /Двери закрыты.+До прибытия.+Осталось/.test(document.querySelector('#journey-status').textContent)"));
+  await key('KeyC', 'c', 67);
+  await waitFor('C crouches inside the moving metro coach', async () => {
+    const frame = await probe();
+    return frame.squatting && frame.passenger.squatting && frame.passenger.zone === 'onboard';
+  });
+  await capture('passenger-metro-coach-crouch');
+  await key('KeyC', 'c', 67);
+  await waitFor('C stands inside the moving metro coach', async () => !(await ride()).squatting);
   await pause();
   await audio.muted();
   const travelling = await save();
