@@ -107,7 +107,7 @@ export function createMetroInterior(network:PassengerNetwork) {
     if (inside && seat && shot.distance < .75) {
       shot.position.set(L.trackX + Math.sin(yaw) * .31,y + 1.45,
         z + (z > car ? -.89 : .89));
-      shot.target.set(pivotX,y + 1.22,z);
+      shot.target.set(pivotX,y + 1.04,z);
       shot.distance = shot.position.distanceTo(shot.target);
     }
     shot.actor.x = x;
