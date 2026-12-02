@@ -1,4 +1,3 @@
-require('./local-admission.cjs')('web-build');
 const path = require('node:path');
 const {spawnSync} = require('node:child_process');
 for (const [script, args] of [

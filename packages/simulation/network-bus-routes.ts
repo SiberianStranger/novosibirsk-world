@@ -2,7 +2,14 @@ import type { Point, Way } from '../world/area';
 import type { ScheduledBusRoute } from './city-traffic';
 import type { DrivePoint, TrafficPath } from './driving';
 
-interface NetworkStop { id: string; name: string }
+interface NetworkStop {
+  id: string;
+  name: string;
+  position: Point;
+  kind: string;
+  modes: string[];
+  shelter?: boolean | null;
+}
 interface NetworkRoute {
   id: string;
   mode: string;

@@ -256,7 +256,6 @@ export interface ScheduledBusRoute {
   stations: number[];
   stopNames?: string[];
   initial: number[];
-  dispatch?: (observer: Pick<DrivePose, 'x' | 'z'>) => number | undefined;
   destination: string;
   /** Additional mapped services may start in the player's wider district. */
   dispatch?(observer: DrivePoint): number | undefined;

@@ -1,5 +1,3 @@
-import admit from './local-admission.cjs';
-admit('compile-test-fixtures');
 const { build, stop } = await import('esbuild');
 import { mkdir, cp } from 'node:fs/promises';
 import { run } from 'node:test';

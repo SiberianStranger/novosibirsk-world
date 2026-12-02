@@ -10,6 +10,9 @@ import { RigidWorld, rigidBus, rigidSedan, pedestrianHalfHeight, rigidVehicleFra
 type TerrainOptions = ConstructorParameters<typeof CityPhysicalTerrain>;
 type Registration = DrivePose & { speed: number; sideways?: number; yawRate?: number; rigid?: RigidCheckpoint };
 type TrafficGoal = { x: number; z: number; speed: number };
+type StreetFurnitureBox = {
+  x: number; z: number; width: number; depth: number; yaw: number; bottom: number; top: number;
+};
 export type CityRigidFrame = ReturnType<CityRigidPhysics['frame']>;
 export const rigidTrafficRadius = 86;
 const rebaseDistance = 256;
@@ -22,6 +25,8 @@ export class CityRigidPhysics {
   private readonly vehicles = new Map<string, RigidVehicle>();
   private origin = vector(0, 0, 0);
   private focus?: Vector3;
+  private streetFurniture: readonly StreetFurnitureBox[] = [];
+  private readonly furnitureColliders = new Map<StreetFurnitureBox, ReturnType<RigidWorld['addGround']>>();
   private person?: RigidPedestrian;
   private present = new Set<string>();
   readonly stats = { promotions: 0, evictions: 0, rebases: 0, peakVehicles: 0 };
@@ -50,12 +55,34 @@ export class CityRigidPhysics {
       }
       this.origin = next;
       this.terrain.clear();
+      for (const collider of this.furnitureColliders.values()) this.engine.removeTerrain(collider);
+      this.furnitureColliders.clear();
+      this.syncStreetFurniture(this.streetFurniture);
       this.stats.rebases++;
     }
     this.focus = vector(x, y, z);
     const positions = Array.from(this.vehicles.values(), car => this.absolute(car.body.translation()));
     this.terrain.sync(this.focus, this.origin, positions);
     this.present.clear();
+  }
+
+  syncStreetFurniture(boxes: readonly StreetFurnitureBox[]) {
+    this.streetFurniture = boxes;
+    const current = new Set(boxes);
+    for (const [box, collider] of this.furnitureColliders) {
+      if (current.has(box)) continue;
+      this.engine.removeTerrain(collider);
+      this.furnitureColliders.delete(box);
+    }
+    for (const box of boxes) {
+      if (this.furnitureColliders.has(box)) continue;
+      const collider = this.engine.addGround({
+        center: this.local(vector(box.x, (box.top + box.bottom) / 2, box.z)),
+        size: vector(box.width, box.top - box.bottom, box.depth),
+        rotation: { x: 0, y: Math.sin(box.yaw / 2), z: 0, w: Math.cos(box.yaw / 2) },
+      });
+      this.furnitureColliders.set(box, collider);
+    }
   }
 
   near({ x, z }: { x: number; z: number }) {

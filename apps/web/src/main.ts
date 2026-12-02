@@ -1244,7 +1244,7 @@ async function boot() {
       loadSlot(WORLD_RELEASE, async (save) => Boolean(await prepareSave(save))).catch(() => null);
     monitor.update('assemble');
     await allowLoadingPaint();
-    const scene = await monitor.wait(createSquare(canvas, district.streetMap, survey, { district, pocket, network, region, physics: city.physics,
+    const scene = await monitor.wait(createSquare(canvas, district.streetMap, survey, { district, pocket, network, publicTransit, region, physics: city.physics,
       takeoverFixture: labMode === 'takeover',
       signal: monitor.signal,
       onAssembly: (loaded, total) => monitor.update('assemble', 'geometry', loaded, total),

@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { plazaEntranceWalk } from '../world/metro-entrances';
 import polygonClipping from 'polygon-clipping';
-import { mouthRings, streetMetroMouths } from '../world/metro-entrances';
+import { metroStreetLevel, mouthRings, streetMetroMouths } from '../world/metro-entrances';
 import { makeMetroMouth } from './metro-entrances';
 import { regionalScene } from './regional-scene';
 import type { RegionalWorld } from '../world/regional-world';
@@ -14,7 +14,9 @@ import { makeCrownCaps, parkIds, parkPlanting } from './park-canopy';
 import { makePlazaPaving } from './plaza-paving';
 import { leninaStreet } from './lenina-street';
 import { preloadFir, makeFir } from './conifers';
-import { seatedCameraDepth, type SeatedPose } from '../simulation/seating';
+import { seatedCameraDepth, streetBenchSeats, type Seat, type SeatedPose } from '../simulation/seating';
+import type { PublicTransitNetwork } from '../simulation/network-bus-routes';
+import { createStopShelters } from './stop-shelters';
 import { createMaturePedestrian } from './mature-pedestrian';
 import { createChaseCamera } from './chase-camera';
 import { createDrivableCar } from './drivable-car';
@@ -35,6 +37,7 @@ interface CityOptions {
   takeoverFixture?: boolean;
   pocket: StreetMap;
   network: PassengerNetwork;
+  publicTransit?: PublicTransitNetwork;
   signal?: AbortSignal;
   onAssembly?: (loaded: number, total: number) => void;
   onAssets?: (kind: 'textures' | 'models', loaded: number, total: number) => void;
@@ -61,6 +64,7 @@ import {
   OPERA_ID,
   insideSurface,
   polyBounds,
+  segmentDistance,
   StreetMap,
   type Point,
   type Surface,
@@ -620,6 +624,29 @@ export async function createSquare(
   const props = await makeStreetProps(world, () => assembledStep('street-furniture'),
     (x, z, radius) => !map.ambientDrivingOpen(x, z, radius), options.physics, map, takeoverFixture);
   root.add(props.root);
+  const shelters = createStopShelters((options.publicTransit?.stops ?? []).filter(stop =>
+    stop.modes?.some(mode => mode === 'bus' || mode === 'tram' || mode === 'trolleybus')));
+  root.add(shelters.group);
+  let crossingPaths: readonly Way[] = [];
+  const blocksShelter = (x: number, z: number) => !map.walkingOpen(x, z, Infinity, .15) ||
+    map.ground(x, z) === 'asphalt' || metroStreetLevel(x, z) !== undefined ||
+    plazaEntranceWalk.slice(1).some((b, i) => segmentDistance(x, z, plazaEntranceWalk[i], b) < 1.4) ||
+    crossingPaths.some(path => path.points.slice(1).some((b, i) =>
+      segmentDistance(x, z, path.points[i], b) < path.width / 2 + .3));
+  const shelterGround = (x: number, z: number) => map.elevation(x, z);
+  let shelterMap: Square | undefined;
+  let streetSeats: readonly Seat[] = props.seats;
+  const syncShelters = (x: number, z: number) => {
+    const localMap = options.region?.localMap(x, z) ?? world;
+    if (localMap !== shelterMap) {
+      shelterMap = localMap;
+      crossingPaths = localMap.paths.filter(path => path.footway === 'crossing' || path.kind === 'steps');
+    }
+    if (!shelters.update(x, z, localMap.roads, shelterGround, blocksShelter)) return;
+    streetSeats = [...props.seats, ...shelters.placements.flatMap(shelter =>
+      streetBenchSeats(shelter.benchX, shelter.benchZ, shelter.yaw, shelter.groundY))];
+    options.physics?.syncStreetFurniture(shelters.placements.flatMap(placement => placement.obstacles));
+  };
   await assembledStep('street-traffic');
   registered = true;
   manager.itemEnd(registration);
@@ -770,7 +797,10 @@ export async function createSquare(
     const isDriving = !!activity?.driving.occupied;
     const activeMap = pocket ? options.pocket : map;
     root.visible = !belowStreet && !pocket;
-    if (root.visible) regional?.sync();
+    if (root.visible) {
+      regional?.sync();
+      syncShelters(p.x, p.z);
+    }
     pocketRoot.visible = !belowStreet && pocket;
     if(activity){
       const starter = activity.starterCar ?? activity.car;
@@ -893,7 +923,7 @@ export async function createSquare(
     } else renderer.render(scene, camera);
   }
   return {
-    streetSeats: props.seats,
+    get streetSeats() { return streetSeats; },
     syncPhysicalTraffic: props.syncPhysical,
     draw,
     resetCamera: chase.reset,

@@ -67,9 +67,6 @@ function busGlass(){
   glass.name='Bus passenger glazing';return glass;
 }
 
-const busFloor = urbanBus.floorHeight;
-const passengerDoorWidth = urbanBus.doorWidth;
-
 function busCabin() {
   const group = new THREE.Group();
   group.name = 'Route bus passenger saloon';

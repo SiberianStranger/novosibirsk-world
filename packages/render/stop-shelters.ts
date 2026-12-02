@@ -47,6 +47,7 @@ function locate(stop: Stop, roads: readonly Way[], groundAt: (x: number, z: numb
       yaw = Math.atan2(-nx, -nz);
     }
   }
+  if (!Number.isFinite(best)) return;
   const sin = Math.sin(yaw), cos = Math.cos(yaw);
   // Prefer the mapped location, then try nearby positions parallel to the same curb.
   for (const along of [0, -2.1, 2.1, -4.2, 4.2, -6.3, 6.3]) {
@@ -66,7 +67,7 @@ function locate(stop: Stop, roads: readonly Way[], groundAt: (x: number, z: numb
       return {x:cx,z:cz,width,depth,yaw,bottom:groundY+bottom,top:groundY+top};
     };
     const obstacles = [obstacle(-1.4,-.38,.09,.09,0,2.36),obstacle(1.4,-.38,.09,.09,0,2.36),
-      obstacle(0,0,1.85,.49,0,.88),obstacle(0,.46,3.18,1.98,2.36,2.46)];
+      obstacle(0,0,1.85,.26,0,.88),obstacle(0,.46,3.18,1.98,2.36,2.46)];
     return {id:stop.id,benchX,benchZ,groundY,yaw,obstacles,mappedShelter:stop.shelter ?? null};
   }
 
@@ -105,7 +106,7 @@ export function createStopShelters(stops: readonly Stop[]) {
   let lastBlocked: ((x:number,z:number)=>boolean) | undefined;
   let lastX = Infinity, lastZ = Infinity, lastRoads: readonly Way[] | undefined;
   function update(x: number, z: number, roads: readonly Way[], groundAt: (x: number, z: number) => number, blocked?: (x:number,z:number)=>boolean) {
-    if (roads === lastRoads && blocked === lastBlocked && Math.hypot(x - lastX, z - lastZ) < 12) return;
+    if (roads === lastRoads && blocked === lastBlocked && Math.hypot(x - lastX, z - lastZ) < 12) return false;
     const newRoads = roads !== lastRoads || blocked !== lastBlocked;
     lastBlocked = blocked;
     lastX = x; lastZ = z; lastRoads = roads;
@@ -146,6 +147,7 @@ export function createStopShelters(stops: readonly Stop[]) {
       }
       placements.push(entry.placement);
     }
+    return true;
   }
   function dispose() {
     unplaced.clear();

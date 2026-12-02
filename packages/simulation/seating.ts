@@ -20,8 +20,8 @@ export interface SeatedPose extends Pose {
   speed: number;
 }
 
-export const busFloor = .59;
-export const busPassengerDoorWidth = 1.42;
+export const busFloor = urbanBus.floorHeight;
+export const busPassengerDoorWidth = urbanBus.doorWidth;
 export const busSeatRows = [-4.26, -3.13, -2.04, 1.19, 2.27, 3.5] as const;
 export const busSeatX = .89;
 export const busSeatHeight = (z: number) =>
