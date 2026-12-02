@@ -1,11 +1,11 @@
 import { Group, Vector3 } from 'three';
-import { createMaturePedestrian, type MaturePedestrian } from './mature-pedestrian';
+import { createPedestrian, type CivilianPedestrian } from './pedestrian';
 import type { PersonFrame } from '../simulation/people';
 
 export interface PeopleDrawPose { position: Vector3; yaw: number }
 
 export function createPeopleRenderer(root: Group, budget: number) {
-  const slots: { actor: MaturePedestrian; id?: string }[] = [];
+  const slots: { actor: CivilianPedestrian; id?: string }[] = [];
   let pending = 0;
   let failed = false;
   const range = 72;
@@ -22,7 +22,7 @@ export function createPeopleRenderer(root: Group, budget: number) {
     }).sort((a,b) => a.rank-b.rank).slice(0,budget);
     while (!failed && slots.length + pending < candidates.length) {
       pending++;
-      void createMaturePedestrian(true).then(actor => {
+      void createPedestrian(0,true).then(actor => {
         actor.root.name='City pedestrian';
         actor.root.visible=false;
         root.add(actor.root);
@@ -35,7 +35,7 @@ export function createPeopleRenderer(root: Group, budget: number) {
     const wanted = new Set(candidates.map(({frame})=>frame.id));
     for (const slot of slots) if (slot.id && !wanted.has(slot.id)) slot.id=undefined;
     visibleIds.length=0;
-    for (const {frame,pose,distance} of candidates) {
+    for (const {frame,pose} of candidates) {
       const slot = slots.find(slot=>slot.id===frame.id) ?? slots.find(slot=>!slot.id);
       if (!slot) continue;
       const {actor}=slot;
@@ -47,12 +47,11 @@ export function createPeopleRenderer(root: Group, budget: number) {
       actor.root.visible=true;
       actor.root.position.copy(pose.position);
       actor.root.rotation.set(0,pose.yaw,0);
-      actor.setDistance(distance);
-      actor.update(dt,frame.speed,0,pose.yaw,false,frame.seat);
+      actor.update(dt,frame.speed,frame.seat);
       visibleIds.push(frame.id);
     }
     for (const slot of slots) if (!slot.id) slot.actor.root.visible=false;
   }
 
-  return {draw,stats:()=>({drawn:visibleIds.length,visibleIds,rigs:slots.length,budget})};
+  return {draw,stats:()=>({mesh:'civilian.glb',drawn:visibleIds.length,visibleIds,rigs:slots.length,budget})};
 }

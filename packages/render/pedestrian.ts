@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { PedestrianFall } from '../simulation/pedestrian-contact';
+import { civilianSeatSample, createCivilianSeatFit, type CivilianSeatPose } from './civilian-seat';
 import { createPedestrianFallPose } from './pedestrian-fall';
 
 const height = 1.72;
@@ -66,7 +67,12 @@ export interface Pedestrian {
   dispose(): void;
 }
 
-export async function createPedestrian(variant = 0): Promise<Pedestrian> {
+export interface CivilianPedestrian extends Pedestrian {
+  update(dt: number, speed: number, seat?: CivilianSeatPose): void;
+  setClothing(variant: number): void;
+}
+
+export async function createPedestrian(variant = 0, canSit = false): Promise<CivilianPedestrian> {
   const { scene, animations } = await loadModel();
   const root = new THREE.Group();
   root.name = 'Pedestrian';
@@ -103,6 +109,8 @@ export async function createPedestrian(variant = 0): Promise<Pedestrian> {
     return mixer.clipAction(clip).play();
   }
   const idle = action('Idle');
+  const sit = canSit ? action('Sitting').setLoop(THREE.LoopOnce,1).setEffectiveWeight(0) : undefined;
+  if (sit) sit.paused=true;
   const walk = action('Walk').setEffectiveWeight(0);
   const run = action('Run').setEffectiveWeight(0);
   mixer.update(0);
@@ -123,6 +131,7 @@ export async function createPedestrian(variant = 0): Promise<Pedestrian> {
   });
 
   const contact = createPedestrianFallPose(root, model);
+  const fitSeat = sit && createCivilianSeatFit(root,model);
   let pace = 0;
   let fall: PedestrianFall | undefined;
   return {
@@ -132,7 +141,12 @@ export async function createPedestrian(variant = 0): Promise<Pedestrian> {
       fall = next;
       if (fall) contact.apply(fall);
     },
-    update(dt, speed) {
+    setClothing(variant) {
+      for (const [source, material] of materials)
+        if (source.name === 'Shirt' && material instanceof THREE.MeshStandardMaterial)
+          material.color.setHex(shirtColors[variant%shirtColors.length]);
+    },
+    update(dt, speed, seat) {
       if (!Number.isFinite(dt) || dt <= 0) return;
       if (fall) return;
       const step = Math.min(dt, 0.1);
@@ -140,12 +154,19 @@ export async function createPedestrian(variant = 0): Promise<Pedestrian> {
       pace = THREE.MathUtils.damp(pace, target, 12, step);
       const moving = THREE.MathUtils.smoothstep(pace, 0.04, 0.48);
       const running = THREE.MathUtils.smoothstep(pace, 1.65, 3.1);
-      idle.setEffectiveWeight(1 - moving);
-      walk.setEffectiveWeight(moving * (1 - running));
-      run.setEffectiveWeight(moving * running);
+      const seated = sit && seat?.motion ? seat.weight : 0;
+      idle.setEffectiveWeight((1-moving)*(1-seated));
+      walk.setEffectiveWeight(moving*(1-running)*(1-seated));
+      run.setEffectiveWeight(moving*running*(1-seated));
+      if (sit) {
+        sit.setEffectiveWeight(seated);
+        if (seat?.motion) sit.time=civilianSeatSample(seat,sit.getClip().duration);
+      }
       walk.setEffectiveTimeScale(THREE.MathUtils.clamp(pace / 1.4, 0.35, 1.7));
       run.setEffectiveTimeScale(THREE.MathUtils.clamp(pace / 3.3, 0.65, 1.6));
+      fitSeat?.reset();
       mixer.update(step);
+      if (seat?.motion && sit) fitSeat?.apply(seat,sit.time);
     },
     dispose() {
       mixer.stopAllAction();

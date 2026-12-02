@@ -1,6 +1,6 @@
 # City pedestrian agents
 
-The city carries small pedestrian records independently of their animated bodies. An agent has a session-stable ID, a walk target list, its current coordinate space, its trip intention and one action. The city adapter supplies real stop, vehicle and portal information. A bounded, lazy animation pool presents those records through the existing pedestrian skin and seating clips.
+The city carries small pedestrian records independently of their animated bodies. An agent has a session-stable ID, a walk target list, its current coordinate space, its trip intention and one action. The city adapter supplies real stop, vehicle and portal information. A bounded, lazy animation pool presents those records through the existing low-poly `people/civilian.glb` model and its native seated clip. The 1,846-triangle civilian mesh is distinct from the detailed player asset. The pose adapter fits the clip to each seat height and constrains its shoes on the floor.
 
 ## The simulated trips
 

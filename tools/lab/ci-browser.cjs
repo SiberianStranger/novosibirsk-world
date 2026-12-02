@@ -1461,6 +1461,7 @@ async function checkPeople({ probe, begin, pause, save, writeSave, importFile, c
   const { rigidWalker: _rigidWalker, ...standing } = opening;
   const observe = async (label, predicate, time=120000) => waitFor(label,async()=>{
     const state = await probe();
+    assert.equal(state.people.mesh,'civilian.glb');
     assert.ok(state.people.people <= 24 && state.people.rigs <= state.people.budget);
     assert.ok(state.people.rigs + state.people.crossingAndAmbient <= 16);
     return predicate(state) ? state : false;
