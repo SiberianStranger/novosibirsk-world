@@ -1,11 +1,11 @@
 import { Group, Vector3 } from 'three';
-import { createPedestrian, type Pedestrian } from './pedestrian';
+import { createPedestrian, type CivilianPedestrian } from './pedestrian';
 import type { PersonFrame } from '../simulation/people';
 
 export interface PeopleDrawPose { position: Vector3; yaw: number }
 
 export function createPeopleRenderer(root: Group, budget: number) {
-  const slots: { actor: Pedestrian; id?: string }[] = [];
+  const slots: { actor: CivilianPedestrian; id?: string }[] = [];
   let pending = 0;
   let failed = false;
   const range = 72;
