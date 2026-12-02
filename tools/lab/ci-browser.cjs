@@ -1583,7 +1583,7 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   }
 }
 
-async function checkPeople({ probe, begin, pause, save, writeSave, importFile, capture, holdKey }, mode) {
+async function checkPeople({ probe, begin, pause, save, writeSave, importFile, capture, holdKey, key }, mode) {
   await begin();
   await pause();
   const opening = (await save()).snapshot;
@@ -1613,13 +1613,25 @@ async function checkPeople({ probe, begin, pause, save, writeSave, importFile, c
     const passenger = state=>state.peopleTrace.find(person=>person.id===id);
     await observe('NPC resting on the mapped stop bench',state=>state.people.drawn>0 && passenger(state)?.seat?.motion==='seatedIdle');
     await capture('people-stop-bench');
-    await observe('same NPC walks through a live bus door',state=>passenger(state)?.action==='board',420000);
+    await turnBusCamera(probe,key,()=>shelter.yaw,'look from the shelter toward its curb');
+    const entering = await observe('same NPC walks through a live bus door',state=>{
+      const p=passenger(state);
+      return p?.space.startsWith('bus/') && p.action==='board' && p.x<-.38;
+    },480000);
+    const slot=Number(passenger(entering).space.slice(4));
+    const carrier=entering.buses.find(bus=>bus.slot===slot);
+    assert.ok(carrier?.open);
+    console.log('NPC uses real bus doorway',JSON.stringify({slot,route:carrier.route,pose:carrier.pose}));
     await capture('people-bus-door');
     const board = await observe('same NPC occupies a seat aboard',state=>{
       const p=passenger(state);
       return p?.space.startsWith('bus/') && p.seat?.motion==='seatedIdle';
-    },130000);
+    },150000);
     await capture('people-bus-rider');
+    await observe('occupied carrier moves with stable local pose',state=>{
+      const now=state.buses.find(bus=>bus.slot===slot);
+      return passenger(state)?.space==='bus/'+slot && now?.speed>1.2;
+    },240000);
     await observe('same NPC alights at a different public stop',state=>{
       const p=passenger(state);
       return state.people.leftBus>0 && p?.space==='street' && Math.hypot(p.x-board.x,p.z-board.z)>40;
