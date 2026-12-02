@@ -66,13 +66,13 @@ export function makeKalininaLandmarks(world:Square,loader:T.TextureLoader) {
       const eastWing=edge([-517.52,-3476.71],[-504.30,-3456.46]);
       const end=edge([-504.30,-3456.46],[-484.46,-3471.50]);
       const wings=[
-        {f:westWing,photo:photograph(loader,'kalinina-book-west.jpg'),uv:[.012,.92,.98,.48,.012,.49,.98,.055]},
-        {f:eastWing,photo:photograph(loader,'kalinina-book-east.jpg'),uv:[.012,.50,.98,.84,.012,.09,.98,.43]},
+        {f:westWing,photo:photograph(loader,'kalinina-book-west.jpg')},
+        {f:eastWing,photo:photograph(loader,'kalinina-book-east.jpg')},
       ];
-      for(const {f,photo,uv} of wings){
+      for(const {f,photo} of wings){
         for(let floor=0;floor<10;floor++){
           const y=4.9+floor*3.01;
-          skin(mass,f,photo,0,y,.095,f.width-.35,1.74,uv);
+          skin(mass,f,photo,0,y,.095,f.width-.35,(f.width-.35)/12);
           box(detail,f,crown,0,y-1.01,.13,f.width,.12,.27);
         }
         box(mass,f,crown,0,34.86,.13,f.width,.5,.32);
@@ -101,11 +101,12 @@ export function makeKalininaLandmarks(world:Square,loader:T.TextureLoader) {
         }
         box(detail,side,concrete,0,2.88,.13,side.width,.35,.38);
       }
-      for(let i=0;i<10;i++){
-        skin(mass,f,slats,shopU+(i-4.5)*1.1,1.46,.095,1.1,2.82);
+      for(let i=0;i<17;i++){
+        const stripWidth=11/17;
+        skin(mass,f,slats,shopU+(i-8)*stripWidth,1.46,.095,stripWidth,2.82);
       }
-      box(mass,f,stone,shopU,3.43,.37,11.62,1.08,.85);
-      skin(mass,f,sign,shopU,3.43,.815,11.46,1.03,[.008,.92,.99,.36,.008,.36,.99,.056]);
+      box(mass,f,stone,shopU,3.43,.37,11.62,1.30,.85);
+      skin(mass,f,sign,shopU,3.43,.815,11.46,11.46*96/856);
       box(detail,f,steel,shopU-3.25,1.22,.14,1.55,2.43,.23);
       skin(detail,f,glass,shopU-3.25,1.28,.27,1.26,2.12);
       for (let i=0;i<2;i++) box(detail,f,concrete,shopU-3.25,.08+i*.13,.80-i*.23,2.01,.14,.51);

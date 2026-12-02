@@ -3,11 +3,11 @@ const path = require('node:path');
 const {spawnSync} = require('node:child_process');
 const {parseArgs} = require('node:util');
 const assert = require('node:assert/strict');
-const {values} = parseArgs({options:{before:{type:'string'},after:{type:'string'},out:{type:'string'}}});
+const {values} = parseArgs({options:{before:{type:'string'},after:{type:'string'},out:{type:'string'},plan:{type:'string'}}});
 if (!values.before || !values.after) throw Error('Expected --before and --after built game directories');
 const root=path.resolve(__dirname,'../..');
 const out=path.resolve(values.out??path.join(root,'local/screenshots/north-comparison'));
-const capture=path.join(__dirname,'survey-capture.cjs'),plan=path.join(__dirname,'northern-survey-poses.json');
+const capture=path.join(__dirname,'survey-capture.cjs'),plan=values.plan?path.resolve(values.plan):path.join(__dirname,'northern-survey-poses.json');
 for (const variant of ['before','after']) {
   const result=spawnSync(process.execPath,[capture,'--site',path.resolve(values[variant]),'--plan',plan,'--out',path.join(out,variant)],{stdio:'inherit'});
   if(result.error)throw result.error;

@@ -178,7 +178,14 @@ function cooperative(w: Work, [avenue, square, north, ...court]: Face[]) {
         const doorPlane = offset + (main ? .08 : depth + .03);
         solid(detail, f, m.base, u, .12, doorPlane + .19, width * .83, .24, .55);
         if(f === square && i === 1 && w.cooperativePhotos) {
-          panel(mass,f,w.cooperativePhotos.door,u,1.93,doorPlane,width*.68,3.48);
+          // Door and lettering are at different depths. Each samples its own rectified plane.
+          solid(detail,f,m.frame,u,1.31,doorPlane,1.04,2.15,.06);
+          panel(mass,f,w.cooperativePhotos.door,u,1.55,doorPlane+.045,1.00,1.45,[144,3.49,624,138.47]);
+          panel(detail,f,m.glass,u,.56,doorPlane+.044,.87,.46);
+          solid(detail,f,m.steel,u+.28,1.16,doorPlane+.085,.035,.26,.055);
+          panel(mass,f,w.cooperativePhotos.door,u,3.20,doorPlane+.07,1.85,.46,[0,212.95,768,250.18]);
+          panel(detail,f,m.glazing.regular[0],u,2.72,doorPlane,1.00,.56);
+          for(const side of [-1,1])panel(detail,f,m.glazing.regular[0],u+side*.84,1.64,doorPlane,.48,2.68);
         } else {
           panel(mass, f, m.steel, u, 1.74, doorPlane, width * .62, 3.05);
         for (const side of [-1, 1]) {
@@ -188,7 +195,18 @@ function cooperative(w: Work, [avenue, square, north, ...court]: Face[]) {
       } else window(w, f, u, h * .165, pitch * .72, h * .276, offset + .075);
       for (const yy of [.473, .748]) {
         const width=pitch * (oriel ? .57 : .61), depth = offset + (oriel ? .89 : .09);
-        if (f===square && w.cooperativePhotos) panel(mass,f,w.cooperativePhotos.light,u,h*yy,depth,width,h*.238);
+        if (f===square && w.cooperativePhotos) {
+          const apertureHeight=h*.238;
+          panel(mass,f,w.cooperativePhotos.light,u,h*yy,depth,apertureHeight*2/3,apertureHeight);
+          if(oriel){
+            const projection=.85,orielWidth=pitch*.96,run=orielWidth*.18;
+            for(const side of [-1,1]){
+              const rotation=side*Math.atan2(projection,run);
+              const centre=f.at(u+side*orielWidth*.41+.035*Math.sin(rotation),h*yy,offset+projection*.5+.035*Math.cos(rotation));
+              mass.add(m.glazing.regular[0],new T.PlaneGeometry(Math.hypot(run,projection)*.67,apertureHeight),centre,f.yaw+rotation);
+            }
+          }
+        }
         else window(w,f,u,h*yy,width,h*.238,depth);
       }
     }

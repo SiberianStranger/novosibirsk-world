@@ -12,10 +12,10 @@ The game streams markings, suspension cables, lamps and mapped trees along the p
 
 ## Photographic materials
 
-Each crop below uses original image pixels. Crops are given as x, y, width and height, before resizing into the shipped JPEG. Texture coordinates select a quadrilateral inside each Book-building crop. The underlying street photographs and owner panorama captures are not shipped.
+The six game textures are rectified from three original photographs. The portal JPG contains two separately rectified patches (door glazing and raised pharmacy letters). Their source pixel coordinates, independent line checks, baked sizes, atlas rectangles and normal/oblique camera poses are recorded in the [photo-texture acceptance record](photo-texture-acceptance.md). This supersedes the original crop-and-resize recipe.
 
-| Files | Original and licence | Pixel selection |
-| --- | --- | --- |
-| kalinina-book-west.jpg, kalinina-book-east.jpg | Centurion198, 25 June 2010. [Book building](https://commons.wikimedia.org/wiki/File:Площадь_Калинина-Дом-книжка.JPG), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | West 950,755,775,232 to 512×152. East 1940,751,810,235 to 512×150. |
-| kalinina-cafe-sign.jpg, kalinina-cafe-slats.jpg | К.Артём.1, 2023. [Square shopfront](https://commons.wikimedia.org/wiki/File:Kalinin_Square,_Novosibirsk_06.jpg), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Fascia 1620,560,1480,630 to 512×218. Timber 829,951,102,680 to 48×144. |
-| coop-tall-light.jpg, coop-pharmacy-door.jpg | К.Артём.1, 2018. [Co-operative](https://commons.wikimedia.org/wiki/File:Oblpotrebsoyuz_Building,_Novosibirsk_001.jpg), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Upper sash 2059,952,182,374 to 128×256. Pharmacy portal 1741,1680,236,547 to 128×288. |
+| Game textures | Original and adaptation license |
+| --- | --- |
+| kalinina-book-west.jpg, kalinina-book-east.jpg | Centurion198, 25 June 2010. [Book building](https://commons.wikimedia.org/wiki/File:Площадь_Калинина-Дом-книжка.JPG), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| kalinina-cafe-sign.jpg, kalinina-cafe-slats.jpg | К.Артём.1, 2023. [Square shopfront](https://commons.wikimedia.org/wiki/File:Kalinin_Square,_Novosibirsk_06.jpg), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| coop-tall-light.jpg, coop-pharmacy-door.jpg | К.Артём.1, 2018. [Co-operative](https://commons.wikimedia.org/wiki/File:Oblpotrebsoyuz_Building,_Novosibirsk_001.jpg), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |

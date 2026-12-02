@@ -4,6 +4,7 @@ Start with [current gear](handoff/current.md) and [work directions](handoff/work
 
 | Method | Source, instrument and playback | What is checked and where is the limit of the method |
 | --- | --- | --- |
+| Photographic facade planarity | [Plane selection, rectification, controls and QA](../assets/source/photo-texture-acceptance.md) | Independent sash and trim lines on a flat checker quad, physical aspect on the actual mesh and two grounded camera angles. |
 | Windows load limiting | [Limiter](../tools/lab/host_budget.py), [resource decision](decisions/0003-workstation-admission.md). python command -I -S tools/lab/host_budget.py status | Tolerance for physical memory and system commit, hard ceiling on the task tree, single slot. For local launch failures, remote public code CI is available. |
 | District on a scale 1:1 | [P2 Preparation and Tested Cycles](../data/derived/p2-world.md), [Cell Loading and Testing](../packages/world/streamed-square.ts) | Position of contours, 16 cells of 256 m each, coinciding portals. Heights by class remain estimates. Connectivity tests run regardless of render. |
 | Reconciliation with 2GIS and building series | [Area comparison](../docs/research/2gis-square.md), [address information](../docs/research/housing-series.md) | Verification of contours/parts is used. A similar plan does not prove the height of the roof or the material of a particular wall. The original private sets remain local. |
