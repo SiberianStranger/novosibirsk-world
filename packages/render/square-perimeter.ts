@@ -436,11 +436,29 @@ function bulgarianHouse(w: Work, fs: Face[], tower: boolean) {
     for (let i = 0; i < bays; i++) {
       const u = (i + .5) * pitch - f.span / 2;
       if (tower) solid(mass, f, sage, u, (h+4)/2, .10, pitch * .74, h-4, .24);
-      panel(mass, f, m.glass, u, 1.75, .18, pitch * .58, 2.97);
+      const width = Math.min(pitch*.62, 2.35), arch = new T.Shape();
+      arch.moveTo(-width/2,0); arch.lineTo(width/2,0); arch.lineTo(width/2,2.15);
+      arch.absarc(0,2.15,width/2,0,Math.PI,false); arch.closePath();
+      mass.add(m.glass,new T.ShapeGeometry(arch),f.at(u,.15,.19),f.yaw);
+      solid(detail,f,m.frame,u,1.60,.24,.065,2.84,.06);
+      solid(detail,f,m.frame,u,2.25,.24,width,.07,.06);
+      if (!tower && f.span > 35) {
+        const top = new T.Shape();
+        top.moveTo(-.54,0); top.lineTo(.54,0); top.lineTo(.54,.59);
+        top.absarc(0,.59,.54,0,Math.PI,false); top.closePath();
+        mass.add(sage,new T.ShapeGeometry(top),f.at(u,h-1.54,.14),f.yaw);
+        if (i % 7 === 3) {
+          const pediment = new T.Shape();
+          pediment.moveTo(-2.65,0); pediment.lineTo(2.65,0); pediment.lineTo(0,1.68); pediment.closePath();
+          mass.add(m.trim,new T.ExtrudeGeometry(pediment,{depth:.48,bevelEnabled:false}),
+            f.at(u,h+.05,-.8),f.yaw);
+          for (const offset of [-.68,.68]) window(w,f,u+offset,h+.56,.60,.67,-.26);
+        }
+      }
       for (let j = 1; j < floors; j++) {
         const y = 4 + (j-.5)*(h-4)/(floors-1);
         window(w, f, u, y, Math.min(1.8, pitch*.61), 1.68, .26);
-        if (tower && i === 1) {
+        if ((tower && i === 1) || (!tower && f.span > 35 && i % 7 === 3 && j < floors-1)) {
           solid(mass, f, m.trim, u, y-.72, .54, pitch*.76, .86, .8);
           solid(detail, f, sage, u, y-.23, .92, pitch*.76, .09, .10);
         }
