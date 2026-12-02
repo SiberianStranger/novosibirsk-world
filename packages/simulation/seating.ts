@@ -36,13 +36,13 @@ function seat(kind: SeatKind, x: number, z: number, yaw: number, height: number,
 export function streetBenchSeats(x: number, z: number, yaw: number, floor = 0): Seat[] {
   return [-.41, .41].map(offset => {
     const s = Math.sin(yaw), c = Math.cos(yaw);
-    return { ...seat('street', x + c * offset + s * .38, z - s * offset + c * .38, yaw, .4775, .06), floor };
+    return { ...seat('street', x + c * offset + s * .44, z - s * offset + c * .44, yaw, .4775, .06), floor };
   });
 }
 
 export const stationSeats = metroBenchPositions.map(positions =>
   positions.flatMap(z => [-1, 1].flatMap(side =>
-    [-.26, .26].map(offset => seat('station', side * 1.15, z + offset, side * Math.PI / 2, .59, .02)))));
+    [-.26, .26].map(offset => seat('station', side * 1.27, z + offset, side * Math.PI / 2, .59, .02)))));
 
 export const busSeats = [-1, 1].flatMap(side => busSeatRows.flatMap(z => {
   // Seats above wheel housings need a separate raised foot support.
@@ -50,8 +50,8 @@ export const busSeats = [-1, 1].flatMap(side => busSeatRows.flatMap(z => {
   const door = side < 0 ? urbanBus.passengerDoor : urbanBus.driverDoor;
   const width = side < 0 ? busPassengerDoorWidth : .82;
   if (Math.abs(z - door) < .48 + width / 2) return [];
-  return [{ ...seat('bus', side * busSeatX, z + .38, 0, 1.0825 - busFloor, 0),
-    approach: { x: side * .44, z: z + .38, yaw: 0 } }];
+  return [{ ...seat('bus', side * busSeatX, z + .50, 0, 1.0825 - busFloor, 0),
+    approach: { x: side * .44, z: z + .50, yaw: 0 } }];
 }));
 
 export function nearbySeat(seats: readonly Seat[], pose: Pose, blocked: (x: number, z: number) => boolean) {
