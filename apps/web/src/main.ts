@@ -1194,9 +1194,10 @@ function frame(time: number) {
       audio.update(dt, actor.jumpElapsed > 0 || inVehicle ? 0 : speed, lastSoundGround,
         inVehicle || passenger.scene === 'station', streetTrafficProximity, vehicleSound, vehicleImpact, passenger);
     }
-    const seat = eligibleForSeat(activity) ? seating.pose() : undefined;
+    const eligible = eligibleForSeat(activity);
+    const seat = eligible ? seating.pose() : undefined;
     const drawAt = frameProfile.stamp();
-    view.draw(actor, speed, playing ? dt : 0, phase === 'title', activity, seat);
+    view.draw(actor, speed, playing ? dt : 0, phase === 'title', activity, seat, eligible ? seating.seatAnchor : undefined);
     frameProfile.record('draw', drawAt);
     if (overlay === 'atlas' && time - lastAtlasFrame >= 32) {
       lastAtlasFrame = time;

@@ -7,6 +7,7 @@ import { StreetMap } from '../../packages/world/area';
 import { createCityPeople } from '../../packages/simulation/people-city';
 import { createPeopleResources } from '../../packages/simulation/people';
 import type { PassengerNetwork, PassengerPresentation } from '../../packages/simulation/passenger';
+import { streetBenchSeats } from '../../packages/simulation/seating';
 import type { ScheduledBusFrame } from '../../packages/simulation/scheduled-buses';
 
 const network = JSON.parse(readFileSync('apps/web/public/world/p3/transit.json','utf8')) as PassengerNetwork;
@@ -124,4 +125,16 @@ test('an expired curb path releases the door and does not reserve the same visit
   advance(clock,24,people,[at(6,true,0,1)]);
   assert.equal(people.doorOccupancy().size,0);
   assert.equal(people.stats().boardedBus,0);
+});
+
+test('the key interaction holds the actual player seat while the actor is still approaching it',()=>{
+  const people=createCityPeople(network,level);
+  const [reserved,free]=streetBenchSeats(0,0,0);
+  people.setPlayerSeat(street,reserved);
+  people.seed([stop],{x:0,z:0},street);
+  advance({value:0},7,people,[]);
+  assert.ok(people.frames().some(p=>p.seat?.x===free.x && p.seat?.z===free.z));
+  assert.ok(people.playerSeatTaken(street,free));
+  people.reset();
+  assert.ok(!people.playerSeatTaken(street,reserved));
 });

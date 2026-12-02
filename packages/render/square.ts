@@ -828,6 +828,7 @@ export async function createSquare(
     title: boolean,
     activity?: Activity,
     seat?: SeatedPose,
+    seatAnchor?: Seat,
   ) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
@@ -863,7 +864,7 @@ export async function createSquare(
     const residentSimulationAt = frameProfile.stamp();
     if (activity && !survey && !title && !pocket) {
       const focus = ride?.scene === 'bus' ? ride.vehiclePose ?? p : p;
-      managedPeople.setPlayerSeat(activity.passenger,seat);
+      managedPeople.setPlayerSeat(activity.passenger,seatAnchor);
       if (dt > 0) {
         managedPeople.seed(root.visible ? shelters.placements : [],focus,activity.passenger);
         managedPeople.step(dt,{ passenger:activity.passenger,buses:activity.scheduledBuses,observer:focus });
