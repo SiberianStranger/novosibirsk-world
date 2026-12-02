@@ -1,3 +1,4 @@
+import { makeBusBerthPlanner } from './bus-berth';
 import type { Point, Way } from '../world/area';
 import type { ScheduledBusRoute } from './city-traffic';
 import { occupiedTrafficZones, trafficGates, type DrivePoint, type TrafficPath } from './driving';
@@ -36,8 +37,10 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 const isPoint = (point: Point) => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite);
 const rightLane = (road: Way) => {
   const oneWay = ['yes', '1', 'true', '-1'].includes(road.oneway ?? '');
-  const lanes = (Number(road.lanes) || (oneWay ? 1 : 2));
-  return Math.min(4.6, road.width / 2 * (1 - 1 / lanes));
+  const tagged = Number(road.lanes);
+  const lanes = tagged || (oneWay ? 1 : 2), laneWidth = road.width / lanes;
+  const curbLane = (lanes - 1) * laneWidth / 2;
+  return tagged >= 2 && laneWidth >= 2.7 && laneWidth <= 4.6 ? curbLane : Math.min(4.6, curbLane);
 };
 
 function roadLaneLookup(roads: readonly Way[]) {
@@ -166,12 +169,23 @@ function dispatchNear(path: TrafficPath, seed: number, lastStop: number) {
   };
 }
 
+function routeKey(id: string) {
+  if (/^relation\/\d+$/.test(id)) return Number(id.split('/')[1]);
+  if (!/^nsk-registry\/[^/]+\/(outbound|inbound)$/.test(id)) return NaN;
+  let hash = 2166136261;
+  for (const char of id) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return -(hash >>> 0) - 1;
+}
+
 export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, roads: readonly Way[],
-  existingRelations: readonly number[], signals?: MappedSignalSites): ScheduledBusRoute[] {
+  existingRelations: readonly number[], signals?: MappedSignalSites,
+  localRoads?: (x: number, z: number) => readonly Way[] | undefined): ScheduledBusRoute[] {
   if (network?.schemaVersion !== 1 || network.crs !== 'EPSG:32644' ||
       network.origin?.easting !== 622720 || network.origin?.northing !== 6099712 ||
       !Array.isArray(network.routes) || !Array.isArray(network.stops)) return [];
-  const names = new Map(network.stops.map(stop => [stop.id, stop.name]));
+  const stopsById = new Map(network.stops.map(stop => [stop.id, stop]));
+  const planBerth = makeBusBerthPlanner(roads);
+  const localPlanners = new WeakMap<readonly Way[], ReturnType<typeof makeBusBerthPlanner>>();
   const existing = new Set(existingRelations);
   const busRoutes = network.routes.filter(route => route.mode === 'bus' &&
     Array.isArray(route.path) && route.path.length >= 2 && route.path.every(isPoint) &&
@@ -182,13 +196,14 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
     path.slice(1).map((point, index) => edgeKey(path[index], point))));
   const preferredLane = roadLaneLookup(roads);
   return busRoutes.flatMap(route => {
-    const relation = Number(route.id.split('/')[1]);
+    const relation = routeKey(route.id);
     if (!Number.isSafeInteger(relation) || existing.has(relation)) return [];
     const center = route.path.filter((point, i) => !i || distance(point, route.path[i - 1]) > .02);
     if (center.length < 2) return [];
     const geometry = polyline(center);
     const stops = projectStops(geometry.vertices, route.roadStopPositions)
-      .map((stop, index) => ({ ...stop, name: names.get(route.stopIds[index]) ?? '' }))
+      .map((stop, index) => ({ ...stop, platform: stopsById.get(route.stopIds[index]),
+        name: stopsById.get(route.stopIds[index])?.name ?? '', roadStop: route.roadStopPositions[index] }))
       .filter(({ gap, name }) => gap <= 0.5 && name.length > 0);
     if (stops.length < 2) return [];
 
@@ -203,11 +218,11 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
         point[1] + (after[0] - before[0]) * offset / span] as Point;
     });
     const mapped = polyline(lane);
-    const stations = stops.map(({ along, segment, name }) => {
+    const stations = stops.map(({ along, segment, name, platform, roadStop }) => {
       const a = geometry.vertices[segment - 1], b = geometry.vertices[segment];
       const offset = (along - a.start) / b.length;
       const laneStart = mapped.vertices[segment - 1], laneEnd = mapped.vertices[segment];
-      return { at: laneStart.start + (laneEnd.start - laneStart.start) * offset, name };
+      return { at: laneStart.start + (laneEnd.start - laneStart.start) * offset, name, platform, roadStop };
     }).filter(({ at }, i, all) => !i || at - all[i - 1].at >= 9);
     if (stations.length < 2) return [];
 
@@ -228,11 +243,23 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
       };
       if (signals) mapBusCrossings(path, signals);
       const section = stations.slice(first, last + 1);
+      const berths = section.map(stop => stop.platform?.kind === 'platform' && isPoint(stop.platform.position)
+        ? planBerth(path, stop.at - start, stop.roadStop, [stop.platform]) : undefined);
       if (path.length >= 170 && !trafficGates(path).some(crossing => crossing.clear === path.length)) output.push({
         relation, routeNumber: route.ref, destination: section.at(-1)!.name.slice(0, 80),
         partial: route.partial || first > 0 || last < stations.length - 1,
-        stations: section.map(stop => stop.at - start), stopNames: section.map(stop => stop.name),
-        initial: [0], path, dispatch: dispatchNear(path, relation + first, section.at(-1)!.at - start),
+        stations: section.map((stop, index) => berths[index]?.station ?? stop.at - start), berths, stopNames: section.map(stop => stop.name),
+        initial: [0], path, dispatch: dispatchNear(path, Math.abs(relation) + first, section.at(-1)!.at - start),
+        ...(localRoads ? { resolveBerth(index: number) {
+          if (berths[index]) return berths[index];
+          const stop = section[index], platform = stop?.platform;
+          if (platform?.kind !== 'platform' || !isPoint(platform.position)) return;
+          const loaded = localRoads(...stop.roadStop);
+          if (!loaded?.length || loaded === roads) return;
+          let plan = localPlanners.get(loaded);
+          if (!plan) { plan = makeBusBerthPlanner(loaded); localPlanners.set(loaded, plan); }
+          return plan(path, stop.at - start, stop.roadStop, [platform]);
+        } } : {}),
       });
       first = last;
     }

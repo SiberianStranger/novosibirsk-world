@@ -1,0 +1,106 @@
+import type { Point, Way } from '../world/area';
+import { busLocalPoint, busPoint, urbanBus } from './bus-driving';
+import { trafficGates, trafficStopLine, type DrivePoint, type DrivePose, type TrafficPath } from './driving';
+import { laneOffsetAt, shiftedLanePose } from './lane-manoeuvre';
+
+export interface BusPlatform {
+  id?: string;
+  name?: string;
+  position: readonly number[];
+}
+
+export interface BusBerth {
+  platformId?: string;
+  platform: DrivePoint;
+  curb: DrivePoint;
+  station: number;
+  approach: number;
+  departure: number;
+  offset: number;
+  pose: DrivePose;
+}
+
+type Segment = { a: Point; b: Point; width: number };
+const cellSize = 24;
+const cellKey = (x: number, z: number) => Math.floor(x / cellSize) + '/' + Math.floor(z / cellSize);
+const approachLength = 24;
+const departureLength = 24;
+const dwellAlignment = 5;
+const curbClearance = .12;
+
+export function makeBusBerthPlanner(roads: readonly Way[]) {
+  const cells = new Map<string, Segment[]>();
+  for (const road of roads) {
+    if (road.layer || road.bridge || road.width < 2.7) continue;
+    for (let i = 1; i < road.points.length; i++) {
+      const a = road.points[i - 1], b = road.points[i], segment = { a, b, width: road.width };
+      for (let x = Math.floor((Math.min(a[0], b[0]) - 12) / cellSize); x <= Math.floor((Math.max(a[0], b[0]) + 12) / cellSize); x++) {
+        for (let z = Math.floor((Math.min(a[1], b[1]) - 12) / cellSize); z <= Math.floor((Math.max(a[1], b[1]) + 12) / cellSize); z++) {
+          const key = x + '/' + z, current = cells.get(key);
+          if (current) current.push(segment);
+          else cells.set(key, [segment]);
+        }
+      }
+    }
+  }
+
+  return (path: TrafficPath, anchor: number, roadStop: Point, candidates: readonly BusPlatform[]): BusBerth | undefined => {
+    const nominal = path.at(anchor);
+    const sin = Math.sin(nominal.yaw), cos = Math.cos(nominal.yaw);
+    let best: { segment: Segment; distance: number } | undefined;
+    for (const segment of cells.get(cellKey(...roadStop)) ?? []) {
+      const { a, b } = segment, dx = b[0] - a[0], dz = b[1] - a[1], length = Math.hypot(dx, dz);
+      if (length < .01 || Math.abs((dx * sin + dz * cos) / length) < .90) continue;
+      const t = Math.max(0, Math.min(1, ((roadStop[0] - a[0]) * dx + (roadStop[1] - a[1]) * dz) / length ** 2));
+      const distance = Math.hypot(roadStop[0] - a[0] - dx * t, roadStop[1] - a[1] - dz * t);
+      if (distance <= 3.5 && (!best || distance < best.distance)) best = { segment, distance };
+    }
+    if (!best) return;
+    const { a, b, width } = best.segment, dx = b[0] - a[0], dz = b[1] - a[1], length = Math.hypot(dx, dz);
+    const forward = (dx * sin + dz * cos) >= 0 ? 1 : -1;
+    const tangentX = forward * dx / length, tangentZ = forward * dz / length;
+    const rightX = -tangentZ, rightZ = tangentX;
+    const sideDistance = (x: number, z: number) => (x - a[0]) * rightX + (z - a[1]) * rightZ;
+    const curbSpace = width / 2;
+    const feasible = candidates.flatMap(candidate => {
+      const [x, z] = candidate.position;
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return [];
+      const local = busLocalPoint(nominal, { x, z });
+      const side = sideDistance(x, z);
+      if (side < curbSpace - 3.5 || side > curbSpace + 16 || Math.abs(local.z) > 22) return [];
+      return [{ platform: candidate, score: Math.abs(local.z) + .45 * Math.abs(side - curbSpace) }];
+    }).sort((a, b) => a.score - b.score);
+    const platform = feasible[0]?.platform;
+    if (!platform) return;
+    const [px, pz] = platform.position;
+    const along = busLocalPoint(nominal, { x: px, z: pz }).z;
+    const station = anchor + Math.max(-12, Math.min(12, along));
+    const approach = station - approachLength, departure = station + departureLength;
+    if (approach < 2 || departure > path.length - 2) return;
+    // Leave the existing intersection safety model in charge where a bay
+    // would otherwise cross a stop line or a committed movement.
+    if (trafficGates(path).some(c => approach < (c.clear ?? c.distance + 7) + 3 && departure > trafficStopLine(c) - 3)) return;
+    const center = path.at(station), side = sideDistance(center.x, center.z);
+    const offset = side - (curbSpace - urbanBus.width / 2 - curbClearance);
+    if (offset > .45 || offset < -5 || Math.abs(Math.sin(center.yaw - Math.atan2(tangentX, tangentZ))) > .19) return;
+    const pose = busPoint(center, offset, 0);
+    const parked = { ...pose, yaw: center.yaw };
+    const curb = busPoint(parked, -(urbanBus.width / 2 + curbClearance), 0);
+    const waiting = Math.max(.65, Math.min(2.1, sideDistance(px, pz) - curbSpace));
+    return { platformId: platform.id, platform: busPoint(parked, -(urbanBus.width / 2 + curbClearance + waiting), 0),
+      curb, station, approach, departure, offset, pose: parked };
+  };
+}
+
+export function berthPose(path: TrafficPath, berth: BusBerth, station: number) {
+  const pullIn = { start: berth.approach, end: berth.station - dwellAlignment, from: 0, to: berth.offset };
+  const merge = { start: berth.station, end: berth.departure, from: berth.offset, to: 0 };
+  return shiftedLanePose(path.at, station, d => laneOffsetAt(d <= berth.station ? pullIn : merge, d));
+}
+
+export function curbsideDoor(pose: DrivePose, berth: BusBerth) {
+  const local = busLocalPoint(pose, berth.curb);
+  const sideGap = -local.x - urbanBus.width / 2;
+  return sideGap >= -.24 && sideGap <= .78 && Math.abs(local.z) <= 1.45 &&
+    Math.cos(pose.yaw - berth.pose.yaw) > .99;
+}

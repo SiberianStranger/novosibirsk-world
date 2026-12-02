@@ -527,6 +527,27 @@ test('an ambient driver reacts and brakes over distance, and can still make cont
   assert.ok(!late.obstacles().some((disc) => discsOverlap(disc, close)));
 });
 
+test('an ambient car passes a stopped vehicle on a mapped parallel lane and returns to its lane', () => {
+  const path: TrafficPath = { length: 260, endsAtBoundary: true, at: z => ({ x: 0, z, yaw: 0 }),
+    crossings: [], passingLaneAt: () => 3.2 };
+  const hazard = { x: 0, z: 27, radius: 1.35, trafficId: 'stopped' };
+  const car = createJunctionTraffic([{ path, distance: 0, cruise: 12, speed: 11 }]);
+  let left = false, right = false, maximum = 0;
+  for (let i = 0; i < 12 * 60; i++) {
+    car.step(1 / 60, [hazard]);
+    const { x, signal } = car.states()[0];
+    left ||= signal === 1;
+    right ||= signal === -1;
+    maximum = Math.max(maximum, x);
+  }
+  assert.ok(left && right && maximum > 2.9);
+  assert.ok(car.states()[0].z > 75 && Math.abs(car.states()[0].x) < .1);
+  const queued = createJunctionTraffic([{ path, distance: 0, cruise: 12, speed: 11 }]);
+  for (let i = 0; i < 8 * 60; i++) queued.step(1 / 60, [hazard, { x: 3.2, z: 20, radius: 1.35 }]);
+  assert.ok(queued.states()[0].z < 25);
+  assert.equal(queued.states()[0].x, 0);
+});
+
 test('public route vertices keep their carriageway across independently rounded source nodes', () => {
   const road = { id: 'road', kind: 'primary', oneway: 'yes', lanes: '3', width: 9.6,
     points: [[0, 0], [0, 100], [0, 200], [0, 320]] as [number, number][] };

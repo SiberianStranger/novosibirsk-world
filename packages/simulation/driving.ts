@@ -4,6 +4,7 @@ import {
 } from './car-physics';
 import type { CityRigidFrame, CityRigidPhysics } from './city-rigid-physics';
 import { ambientNativeId, canTakeTrafficCar, driverDoorReach, driverSide, type SteeringSide } from './car-takeover';
+import { laneOffsetAt, laneSweep, laneSweepBlocker, shiftedLanePose } from './lane-manoeuvre';
 import { projectingDistance } from './route-projection';
 import type { RigidCheckpoint } from './rigid-checkpoint';
 import { sampleCarGround, type CarGroundContact } from './car-ground';
@@ -21,6 +22,8 @@ export interface DrivingObstacle extends DrivePoint {
   /** Ambient car slot, shared by its discs and rendered instance. */
   trafficIndex?: number;
   trafficId?: string;
+  trafficMotion?: DrivePoint;
+  trafficSweep?: readonly DrivingObstacle[];
   /** Signal-controlled boxes committed to by this route-guided vehicle. */
   trafficZones?: readonly TrafficZone[];
   body?: DrivingContactBody;
@@ -30,7 +33,7 @@ export interface DrivingObstacle extends DrivePoint {
   yieldMargin?: number;
 }
 export interface TrafficWait {
-  reason: 'signal' | 'receiving-space' | 'junction' | 'pedestrian' | 'following' | 'merge' | 'contact' | 'terrain' | 'dwell' | 'entry' | 'terminal' | 'physical';
+  reason: 'signal' | 'receiving-space' | 'junction' | 'pedestrian' | 'following' | 'merge' | 'contact' | 'terrain' | 'dwell' | 'entry' | 'terminal' | 'physical' | 'berth' | 'lane-change';
   blocker?: string;
   junction?: number;
 }
@@ -410,6 +413,7 @@ export interface TrafficPath {
   merge?: { id: number; stop: number; clear: number };
   endsAtBoundary?: boolean;
   speedLimitAt?(distance: number): number;
+  passingLaneAt?(distance: number): number | undefined;
 }
 export interface TrafficZone { junction: number; phase: 0 | 1; exclusive?: boolean }
 export interface TrafficCrossing {
@@ -485,6 +489,8 @@ export function junctionWalkGreen(elapsed: number, phase: 0 | 1, crossingSeconds
 export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: readonly DrivePose[] = [],
   terrainBlocked: DrivingOptions['isBlocked'] = () => false, physics?: CityRigidPhysics) {
   const trafficQuantum = 1 / 60;
+  const passApproach = 22, passReturn = 42, passEnd = 64;
+  interface Pass { start: number; offset: number; sweep: readonly DrivingObstacle[] }
   const acceleration = 1.8, braking = 4.2;
   const mass = 1350, inertia = 2490;
   const speedLookahead = [0, 5, 12, 22];
@@ -501,8 +507,15 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
   const rest = { offsetX: 0, offsetZ: 0, sideX: 0, sideZ: 0, offsetYaw: 0, yawRate: 0, pitch: 0, roll: 0, pitchRate: 0, rollRate: 0 };
   const cars = seeds.map((seed, index) => {
     const pose = seed.path.at(seed.distance);
-    return { ...seed, steeringSide: seed.steeringSide ?? (index % 4 === 2 ? 'right' : 'left') as SteeringSide, speed: clamp(seed.speed ?? 0, 0, seed.cruise), returnAt: 0, active: true, ...pose, laneYaw: pose.yaw, ...rest };
+    return { ...seed, passing: undefined as Pass | undefined, nextPassAt: 0, steeringSide: seed.steeringSide ?? (index % 4 === 2 ? 'right' : 'left') as SteeringSide, speed: clamp(seed.speed ?? 0, 0, seed.cruise), returnAt: 0, active: true, ...pose, laneYaw: pose.yaw, ...rest };
   });
+  function passPose(path: TrafficPath, station: number, start: number, offset: number) {
+    const out = { start, end: start + passApproach, from: 0, to: offset };
+    const back = { start: start + passReturn, end: start + passEnd, from: offset, to: 0 };
+    return shiftedLanePose(path.at, station, d => laneOffsetAt(d < back.start ? out : back, d));
+  }
+  const routePose = (car: (typeof cars)[number], distance: number) =>
+    car.passing ? passPose(car.path, distance, car.passing.start, car.passing.offset) : car.path.at(distance);
   const localObstacles: (readonly DrivingObstacle[])[] = cars.map(() => []);
   const merging = cars.flatMap((car, index) => car.path.merge ? [{ car, index, zone: car.path.merge }] : []);
   const mergeOwners = new Map<number, number>();
@@ -539,11 +552,14 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
     },
   }));
   const trafficFootprint = (pose: DrivePose, trafficIndex: number) => {
-    const { path, distance } = cars[trafficIndex];
+    const { path, distance, passing } = cars[trafficIndex];
     const trafficZones = occupiedTrafficZones(path, distance, admissions[trafficIndex]);
+    const motion = { x: Math.sin(pose.yaw) * cars[trafficIndex].speed,
+      z: Math.cos(pose.yaw) * cars[trafficIndex].speed };
     const discs = vehicleFootprint(pose).map((disc) => ({
-      ...disc, trafficIndex, trafficId: trafficId(trafficIndex), trafficZones,
+      ...disc, trafficIndex, trafficId: trafficId(trafficIndex), trafficZones, trafficMotion: motion,
     }));
+    if (discs.length && passing) Object.assign(discs[0], { trafficSweep: passing.sweep });
     return physics?.frame(trafficId(trafficIndex)) ? discs : attachContactBody(discs, bodies[trafficIndex]);
   };
   const admissions: (TrafficCrossing | undefined)[] = cars.map(() => undefined);
@@ -574,7 +590,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         const footprint = vehicleFootprint(pose);
         if (footprint.some((disc) => other.some((obstacle) => overlaps(disc, obstacle)))) continue;
         physics?.remove(trafficId(index));
-        Object.assign(car, pose, rest, { distance, speed: 0, laneYaw: pose.yaw });
+        Object.assign(car, pose, rest, { distance, speed: 0, passing: undefined, laneYaw: pose.yaw });
         footprints[index] = trafficFootprint(car, index);
         break;
       }
@@ -627,6 +643,10 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         admissions[index] = undefined;
         if (claimed.has(index)) return;
         const { path, distance } = car;
+        if (car.passing && distance >= car.passing.start + passEnd) {
+          car.passing = undefined;
+          car.nextPassAt = elapsed + 4;
+        }
         if (!car.active && elapsed < car.returnAt) return;
         const origin = car.active ? car : path.at(0);
         const forward = Math.max(0, car.speed);
@@ -638,7 +658,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         });
         const exitReach = approaches.reduce((reach, crossing) => Math.max(reach,
           crossing.clear === undefined ? 0 : crossing.clear - distance + 4.5), 0);
-        const range = Math.max(20, lookahead + 9, exitReach);
+        const range = Math.max(20, lookahead + 9, exitReach, path.passingLaneAt && !car.passing ? 24 : 0);
         const nearby = fixed.filter((disc) => Math.abs(disc.x - origin.x) < range + disc.radius &&
           Math.abs(disc.z - origin.z) < range + disc.radius);
         for (let i = 0; i < cars.length; i++) {
@@ -673,7 +693,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         let gate: TrafficWait | undefined;
         let admit: TrafficCrossing | undefined;
         for (let probe = distance + 0.5; nearby.length && probe <= probeEnd; probe += 0.5) {
-          const pose = path.at(path.endsAtBoundary ? probe : probe % path.length);
+          const pose = routePose(car, path.endsAtBoundary ? probe : probe % path.length);
           const footprint = vehicleFootprint(pose);
           for (const obstacle of nearby) {
             if (!footprint.some((disc) => overlaps(disc, obstacle))) continue;
@@ -692,6 +712,27 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
             }
           }
           if ((!hasLead || following < Infinity) && (!hasPedestrian || pedestrianGap < Infinity)) break;
+        }
+        if (!car.passing && leader && !leader.pedestrian && following < car.cruise * .84 && forward > 1 &&
+            elapsed >= car.nextPassAt && path.passingLaneAt && distance + passEnd + 8 < path.length) {
+          const leadSpeed = leader.trafficMotion ? Math.hypot(leader.trafficMotion.x, leader.trafficMotion.z)
+            : leader.body ? Math.hypot(leader.body.velocityX, leader.body.velocityZ) : 0;
+          const offset = path.passingLaneAt(distance);
+          car.nextPassAt = elapsed + .55;
+          const clearJunction = !trafficGates(path).some(c => distance - 8 < (c.clear ?? c.distance + 9) &&
+            distance + passEnd + 14 > trafficStopLine(c)) &&
+            (!path.merge || distance - 8 > path.merge.clear || distance + passEnd + 14 < path.merge.stop);
+          if (leadSpeed < 3 && offset && clearJunction &&
+              [10, 20, 30, 40, 50, 64].every(ahead => path.passingLaneAt!(distance + ahead) === offset &&
+                (path.speedLimitAt?.(distance + ahead) ?? Infinity) >= 7)) {
+            const at = (station: number) => passPose(path, station, distance, offset);
+            const close = (body: DrivePoint) => Math.abs(body.x - origin.x) < 80 && Math.abs(body.z - origin.z) < 80;
+            const visible = fixed.filter(close);
+            for (let slot = 0; slot < cars.length; slot++)
+              if (slot !== index && cars[slot].active && close(cars[slot])) visible.push(...footprints[slot]);
+            if (!laneSweepBlocker(at, distance, distance + passEnd, vehicleFootprint, visible, terrainBlocked, 9))
+              car.passing = { start: distance, offset, sweep: laneSweep(at, distance, distance + passEnd, vehicleFootprint) };
+          }
         }
         if (pedestrianGap === Infinity) pedestrianSeenAt[index] = -Infinity;
         else if (pedestrianSeenAt[index] === -Infinity) pedestrianSeenAt[index] = elapsed;
@@ -757,7 +798,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
           // Native motion takes a tick to leave the braking buffer. Advertise
           // the permission now so another approach cannot launch in that tick.
           if (target > .6 && stop > nativeEntryClearance) admissions[index] = admit;
-          const goal = path.at(Math.min(path.length, distance + 5 + forward * 0.55));
+          const goal = routePose(car, Math.min(path.length, distance + 5 + forward * 0.55));
           const registration = { ...car, sideways: car.sideX * Math.cos(car.yaw) - car.sideZ * Math.sin(car.yaw) };
           // Approach the line under braking and keep the brakes applied at rest.
           const holding = stop <= 1.6 && (physics.near(car) || physics.frame(id));
@@ -774,7 +815,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         );
         const advanced = Math.max(0, distance + speed * trafficQuantum);
         const nextDistance = path.endsAtBoundary ? Math.min(advanced, path.length) : advanced % path.length;
-        const lane = path.at(nextDistance);
+        const lane = routePose(car, nextDistance);
         const h = trafficQuantum;
         const sideX = car.sideX + (-15 * car.offsetX - 5.8 * car.sideX) * h;
         const sideZ = car.sideZ + (-15 * car.offsetZ - 5.8 * car.sideZ) * h;
@@ -827,8 +868,8 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
     cars.forEach((car, index) => {
       const frame = physics.frame(trafficId(index));
       if (!frame || !car.active || claimed.has(index)) return;
-      car.distance = projectingDistance(car.path, car.distance, frame.position);
-      const lane = car.path.at(car.distance);
+      car.distance = projectingDistance({ length: car.path.length, at: distance => routePose(car, distance) }, car.distance, frame.position);
+      const lane = routePose(car, car.distance);
       Object.assign(car, { x: frame.position.x, z: frame.position.z, yaw: frame.yaw, laneYaw: lane.yaw,
         speed: frame.speed, sideX: frame.velocity.x - Math.sin(frame.yaw) * frame.speed,
         sideZ: frame.velocity.z - Math.cos(frame.yaw) * frame.speed, yawRate: frame.spin.y,
@@ -848,7 +889,10 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
 
   function vehicleState(index: number) {
     const { x, z, yaw, pitch, roll, speed, active, steeringSide } = cars[index];
-    return { x, z, yaw, pitch, roll, speed, steeringSide, active: active && !claimed.has(index),
+    const { passing, distance } = cars[index];
+    const signal = passing && distance <= passing.start + passApproach ? 1 :
+      passing && distance >= passing.start + passReturn ? -1 : 0;
+    return { x, z, yaw, pitch, roll, speed, steeringSide, signal, active: active && !claimed.has(index),
       ...(physics ? { physical: physics.frame(trafficId(index)) } : {}) };
   }
   function restoreClaims(indices: readonly number[]) {

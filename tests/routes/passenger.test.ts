@@ -8,6 +8,7 @@ import { busFootprint, busLocalPoint, busPoint, urbanBus } from '../../packages/
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import { initRigidPhysics } from '../../packages/simulation/rigid-world';
 import { createCitySession } from '../../packages/simulation/city-session.ts';
+import { makeNetworkBusRoutes, type PublicTransitNetwork } from '../../packages/simulation/network-bus-routes';
 import { makeScheduledBusRoutes } from '../../packages/simulation/city-traffic.ts';
 import { createScheduledBusTraffic } from '../../packages/simulation/scheduled-buses.ts';
 import { createPedestrianContact } from '../../packages/simulation/pedestrian-contact.ts';
@@ -714,6 +715,75 @@ test('scheduled buses keep circulating past the edge with a local observer or in
     assert.ok(heldOnRed && proceeded, 'the approach uses both signal aspects');
     assert.ok(exits >= 12 && restarts >= 12, 'the whole simulated fleet continues recycling');
   }
+});
+
+test('a route 1 bus reaches the mapped Ordzhonikidze platform in the native city world', async () => {
+  const base = new URL('file:///siberian-kino/world/');
+  const { world, streetMap } = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+    fetch: async input => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
+  });
+  const catalog = JSON.parse(readFileSync('apps/web/public/world/transit/network.json', 'utf8')) as PublicTransitNetwork;
+  const routes = makeNetworkBusRoutes({ ...catalog, routes: catalog.routes.filter(route => route.id === 'relation/13766396') },
+    world.roads, []);
+  const platformId = 'node/633566911';
+  const route = routes.find(item => item.berths?.some(berth => berth?.platformId === platformId));
+  const berth = route?.berths?.find(item => item?.platformId === platformId);
+  assert.ok(route && berth, 'map the correct direction of the observed shelter');
+  await initRigidPhysics();
+  const physics = new CityRigidPhysics(streetMap, (x, z) => streetMap.legacyCovered(x, z), undefined, () => 'asphalt');
+  const fleet = createScheduledBusTraffic([{ ...route, initial: [berth.approach - 29], stations: [berth.station],
+    berths: [berth], stopNames: ['Lenin Square'], dispatch: undefined }],
+    (x, z, r) => !streetMap.ambientDrivingOpen(x, z, r), physics);
+  const dt = 1 / 60;
+  let indicated = false;
+  for (let i = 0; i < 16 / dt; i++) {
+    physics.begin(berth.platform);
+    fleet.step(dt, [], berth.platform, () => true);
+    physics.step(dt);
+    fleet.syncPhysical();
+    const bus = fleet.frames()[0];
+    indicated ||= bus.signal === -1;
+    if (!bus.open) continue;
+    const local = busLocalPoint(bus.pose, berth.curb);
+    assert.ok(indicated && bus.physical, 'an indicated approach reaches the native stop');
+    assert.equal(bus.platformId, platformId);
+    assert.ok(-local.x - urbanBus.width / 2 >= -.15 && -local.x - urbanBus.width / 2 < .5);
+    assert.ok(Math.abs(local.z) < 1.45);
+    return;
+  }
+  assert.fail('the bus never opened at the correctly aligned curb');
+});
+
+test('a scheduled bus docks at the platform, holds for people, and waits for a departure gap', () => {
+  const path: TrafficPath = { length: 240, endsAtBoundary: true, at: z => ({ x: 0, z, yaw: 0 }), crossings: [] };
+  const berth = { platformId: 'stop/platform', platform: { x: -5.2, z: 70 }, curb: { x: -4.56, z: 70 },
+    station: 70, approach: 46, departure: 94, offset: -3.2, pose: { x: -3.2, z: 70, yaw: 0 } };
+  const fleet = createScheduledBusTraffic([{ path, stations: [70, 170], berths: [berth, undefined],
+    initial: [32], stopNames: ['Platform', 'End'], destination: 'End' }], () => false);
+  const blockedBay = { x: -3.2, z: 70, radius: 1.4, trafficId: 'parked' };
+  const movingLane = { x: 0, z: 88, radius: 1.4, trafficId: 'through' };
+  for (let i = 0; i < 3 * 60; i++) fleet.step(1 / 60, [blockedBay]);
+  assert.ok(!fleet.frames()[0].open && fleet.frames()[0].pose.z <= 47);
+  let turnedRight = false, opened = false;
+  for (let i = 0; i < 12 * 60; i++) {
+    fleet.step(1 / 60, []);
+    const state = fleet.frames()[0];
+    turnedRight ||= state.signal === -1;
+    if (state.open) { opened = true; break; }
+  }
+  assert.ok(turnedRight && opened);
+  const boarded = fleet.frames()[0];
+  assert.equal(boarded.platformId, berth.platformId);
+  assert.ok(Math.abs(boarded.pose.x - berth.pose.x) < .05);
+  for (let i = 0; i < 10 * 60; i++) fleet.step(1 / 60, [], undefined, undefined, undefined, new Set([0]));
+  assert.ok(fleet.frames()[0].open, 'commuters preserve the open door while crossing it');
+  for (let i = 0; i < 9 * 60; i++) fleet.step(1 / 60, [movingLane]);
+  const held = fleet.frames()[0];
+  assert.ok(!held.open && held.signal === 1 && Math.abs(held.pose.x - berth.pose.x) < .05);
+  assert.equal(fleet.inspect()[0].wait?.reason, 'lane-change');
+  for (let i = 0; i < 13 * 60; i++) fleet.step(1 / 60, []);
+  assert.ok(fleet.frames()[0].pose.z > 98);
+  assert.ok(Math.abs(fleet.frames()[0].pose.x) < .1);
 });
 
 test('a scheduled bus waits outside an occupied junction, then clears it without a circulation reset', () => {
