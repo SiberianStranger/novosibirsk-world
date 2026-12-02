@@ -21,7 +21,7 @@ export function readAmbientBus(value: unknown): AmbientBusCheckpoint | undefined
     routeNumber = '8' } = value as AmbientBusCheckpoint;
   const body = physical === undefined ? undefined : readRigidVehicle(physical);
   if (!Number.isSafeInteger(slot) || slot < 0 || !Number.isSafeInteger(origin) || origin < 0 ||
-    typeof routeNumber !== 'string' || !/^\d{1,3}$/.test(routeNumber) ||
+    typeof routeNumber !== 'string' || !/^\d{1,5}\p{L}?$/u.test(routeNumber) ||
     typeof destination !== 'string' || !destination.length || destination.length > 80 ||
     ![distance, speed, dwell, x, z, yaw].every(Number.isFinite) || distance < 0 ||
     speed < 0 || speed > 100 || dwell < 0 || dwell > 7 || Math.abs(yaw) > Math.PI ||
@@ -57,7 +57,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
   let clock = 0;
   const frame = (agent: (typeof agents)[number], index: number): ScheduledBusFrame => ({
     pose: { ...agent.pose }, active: agent.live,
-    speed: agent.speed + agent.contact.longitudinalRecoil(), open: agent.dwell > 0,
+    speed: agent.speed + agent.contact.longitudinalRecoil(), open: stoppedAtDoor(agent, index),
     opacity: Math.min(1, agent.distance / 9, (agent.route.path.length - agent.distance) / 9),
     destination: agent.route.destination,
     routeNumber: agent.route.routeNumber ?? '8',
@@ -191,7 +191,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
   function stoppedAtDoor(agent: Agent, slot: number) {
     if (!agent.live || !agent.dwell) return false;
     const body = physics?.frame(busId(slot));
-    const speed = body ? Math.hypot(body.velocity.x, body.velocity.z) : Math.abs(frame(agent, slot).speed);
+    const speed = body ? Math.hypot(body.velocity.x, body.velocity.z) : Math.abs(agent.speed + agent.contact.longitudinalRecoil());
     return speed < 0.35 && (!body || body.upright >= 0.65 && Math.abs(body.velocity.y) < 0.45 &&
       Math.abs(body.spin.y) < 0.2);
   }
@@ -204,6 +204,14 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       if (stoppedAtDoor(agent, slot)) return { slot, origin };
     }
   }
+  function openDoors() {
+    return agents.flatMap((agent, slot) => {
+      const origin = servedStop(agent);
+      if (origin < 0 || !agent.route.stopNames?.[origin + 1] || !stoppedAtDoor(agent, slot)) return [];
+      return [{ seat: { slot, origin }, pose: agent.pose }];
+    });
+  }
+
   function capture(seat: AmbientBusSeat): AmbientBusCheckpoint {
     const agent = agents[seat.slot];
     const frame = physics?.frame(busId(seat.slot));
@@ -228,7 +236,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
     agent.contact.restoreMotion(checkpoint.speed);
   }
   return {
-    step, reset, syncPhysical, atDoor, rideDetails, capture, accepts, resume,
+    step, reset, syncPhysical, atDoor, openDoors, rideDetails, capture, accepts, resume,
     frames: () => agents.map(frame),
     obstacles: (except?: number) => agents.flatMap((agent, index) => agent.live && index !== except
       ? (physics?.frame(busId(index)) ? busFootprint(agent.pose) : agent.contact.obstacles()) : []),

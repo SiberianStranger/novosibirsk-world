@@ -23,8 +23,10 @@ export function createMetroInterior(network:PassengerNetwork) {
   function passingTunnel(){
     if(tunnel)return tunnel;
     const m=new MetroMesh(), concrete=finish(0x31363a,.19),dark=finish(0x22282c,.16),glow=finish(0xe5d8a6,.74);
+    m.box(dark,L.trackX,3.45,L.firstCarZ+30,3.62,.22,160);
+    m.box(concrete,L.trackX,-1.42,L.firstCarZ+30,3.62,.14,160);
     for(const side of [-1,1]){
-      const x=L.trackX+side*2.60;
+      const x=L.trackX+side*1.76;
       m.box(dark,x,1.65,L.firstCarZ+30,.11,4.8,160);
       for(let z=-46;z<135;z+=2)m.box(concrete,x-side*.075,1.6,z,.12,4.65,.19);
       for(let z=-37;z<132;z+=16)m.box(glow,x-side*.13,1.57,z,.08,.14,.81);
@@ -76,9 +78,9 @@ export function createMetroInterior(network:PassengerNetwork) {
       // The public platform remains visible through the actual windows at dwell.
       // While passing into a tunnel, only add the wall beyond the end of the hall.
       const tube=passingTunnel();
-      if(distance>0&&left>0){
+      if(distance>=120&&left>=120){
         tube.visible=true;
-        tube.position.z=distance<120 ? distance-124 : left<120 ? 136-left : distance%16;
+        tube.position.z=distance%16;
       }else tube.visible=false;
     }
   }
@@ -98,7 +100,7 @@ export function createMetroInterior(network:PassengerNetwork) {
       const headroom=cz<L.hallStart||cz>L.hallEnd?3.39:st.station===0?(flatEnd?5.93:
         2.14+(L.leninCrown-2.14)*Math.sqrt(1-(cx/8.35)**2)-.65):L.krasnyCeiling-.70;
       return cy>floor+.18&&cy<floor+headroom;
-    });
+    },st.squatting ? 1.00 : 1.51);
   }
   function survey(index:0|1,open:boolean){
     root.visible=true;

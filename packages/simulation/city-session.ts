@@ -2,6 +2,7 @@ import { insideSurface, polyBounds, roadLookup, StreetMap, type Point, type Surf
 import type { DistrictZone, loadStreamedSquare } from '../world/streamed-square';
 import { createDriving, type DriveInput, type DrivingObstacle, type DrivingSnapshot, type DrivingSurface } from './driving';
 import { createPassenger, type PassengerNetwork, type PassengerPoint, type PassengerSnapshot } from './passenger';
+import { makeNetworkBusRoutes, type PublicTransitNetwork } from './network-bus-routes';
 import { metroCabinPoint, metroCabinRotation, metroTrackSide } from '../world/metro-layout';
 import type { BusSignal } from './bus-driving';
 import { makeScheduledBusRoutes } from './city-traffic';
@@ -79,12 +80,15 @@ export function createCitySession(
   district: District, pocket: StreetMap, network: PassengerNetwork,
   starter: StarterCar, roads: readonly DrivingRoad[],
   createPhysics?: (ground: ReturnType<typeof createDrivingGround>) => CityRigidPhysics,
+  publicTransit?: PublicTransitNetwork,
 ) {
   const surface = district.streetMap;
   const drivingGround = createDrivingGround(surface, roads);
   const physics = createPhysics?.(drivingGround), starterId = `owned/${starter.id}`;
   const zeroDrive = { throttle: 0, steer: 0, brake: 0 };
-  const scheduledBuses = createScheduledBusTraffic(makeScheduledBusRoutes(district.world.roads, district.world.playableCells),
+  const coreBusRoutes = makeScheduledBusRoutes(district.world.roads, district.world.playableCells);
+  const localBusNetwork = makeNetworkBusRoutes(publicTransit, district.world.roads, coreBusRoutes.map(route => route.relation ?? 0));
+  const scheduledBuses = createScheduledBusTraffic([...coreBusRoutes, ...localBusNetwork],
     (x, z, radius) => !surface.ambientDrivingOpen(x, z, radius), physics);
   const startPose = {
       vehicleId: starter.id, x: starter.position[0], z: starter.position[1],
@@ -285,6 +289,7 @@ export function createCitySession(
     }));
     scheduledBuses.reset();
     passenger.resumeAmbient();
+    if (passenger.snapshot().mode === 'metro') actor.squatting = passenger.snapshot().squatting === true;
     pedestrianImpact = pedestrianRecovery = 0;
     pedestrianFall = undefined;
     riding.reset();
@@ -319,14 +324,16 @@ export function createCitySession(
     return entering;
   }
 
-  function walkIntoMetro(actor: Walker, from: PassengerPoint, motion: Motion) {
+  function walkIntoTransit(actor: Walker, from: PassengerPoint, motion: Motion, obstacles: readonly DrivingObstacle[],
+    attempted?: PassengerPoint) {
     if (motion.jump || Math.hypot(motion.side, motion.forward) < 0.025 ||
         actor.vehicleRide || actor.dropping || actor.squatting || pedestrianFall) return;
     const body = physics?.pedestrianFrame();
     const height = surfaceAt(actor).elevation(actor.x, actor.z);
     const aboveStreet = body ? body.foot.y - height : walkerFeetHeight(actor, height) - height;
     if (aboveStreet > 0.24 || body && body.mode !== 'standing') return;
-    const turn = passenger.enterMetroOnFoot(from, actor);
+    const turn = passenger.enterMetroOnFoot(from, actor) ??
+      passenger.enterBusOnFoot({ ...from, yaw: actor.yaw }, actor, obstacles, height + aboveStreet, attempted);
     if (turn === undefined) return;
     removeStreetBody(actor);
     clearFlight(actor);
@@ -334,8 +341,10 @@ export function createCitySession(
     actor.cameraYaw = angle(actor.cameraYaw + turn);
   }
 
-  function passengerMovement(actor: Walker, before: PassengerSnapshot, dt: number, traffic: Traffic) {
+  function passengerMovement(actor: Walker, before: PassengerSnapshot, dt: number, traffic: Traffic,
+    obstacles: readonly DrivingObstacle[]) {
     const after = passenger.snapshot();
+    actor.squatting = after.squatting === true;
     const inCoach = (ride: PassengerSnapshot) => ride.mode === 'metro' &&
       (ride.zone === 'onboard' || ride.zone === 'arrived');
     let from: PassengerPoint = before, to: PassengerPoint = after;
@@ -350,7 +359,7 @@ export function createCitySession(
     }
     const distance = Math.hypot(to.x - from.x, to.z - from.z);
     const speed = dt > 0 ? Math.min(RUN_SPEED, distance / dt) : 0;
-    const exit = passenger.exitMetroOnFoot(before);
+    const exit = passenger.exitMetroOnFoot(before) ?? passenger.exitBusOnFoot(obstacles);
     if (exit) {
       Object.assign(actor, exit.pose);
       actor.cameraYaw = angle(actor.cameraYaw + exit.yawDelta);
@@ -444,7 +453,7 @@ export function createCitySession(
     const walking = !controlled.occupied && ride.zone === 'street';
     const person = walking && vehicleMeetsPlayer(actor) ? [playerObstacle(actor)] : [];
     scheduledBuses.step(dt, [...roadVehicles, ...ownedObstacles(), ...passenger.busObstacles(), ...person, ...people],
-      actor, traffic.trafficGreen, passenger.ambientReservation());
+      travelPose(actor), traffic.trafficGreen, passenger.ambientReservation());
     const obstacles = [...roadVehicles, ...scheduledBuses.obstacles()];
     for (const entry of cars()) {
       if (!entry.snapshot().occupied)
@@ -466,7 +475,7 @@ export function createCitySession(
       speed = map === surface
         ? riding.update(actor, input, dt, traffic.trafficCars?.() ?? [], [...passenger.busObstacles(), ...obstacles, ...parkedObstacles()], driving.frame())
         : step(actor, input, map, dt);
-      walkIntoMetro(actor, from, input);
+      walkIntoTransit(actor, from, input, [...roadVehicles, ...ownedObstacles(), ...people]);
     } else {
       // The same game tick advances jump and recovery, without translating along the street.
       actor.velocityX = actor.velocityZ = 0;
@@ -480,7 +489,7 @@ export function createCitySession(
         actor.cameraYaw = angle(actor.cameraYaw + angle(moved.yaw - controlled.yaw));
         speed = Math.hypot(moved.speed, moved.dynamics?.lateralSpeed ?? 0);
       } else {
-        speed = passengerMovement(actor, ride, dt, traffic);
+        speed = passengerMovement(actor, ride, dt, traffic, [...roadVehicles, ...ownedObstacles(), ...people]);
       }
     }
     const position = travelPose(actor);
@@ -499,7 +508,7 @@ export function createCitySession(
     const owned = ownedObstacles().map(({ body: _body, ...disc }) => disc);
     const roadVehicles = traffic.trafficObstacles(), people = traffic.pedestrianObstacles?.() ?? [];
     scheduledBuses.step(dt, [...roadVehicles, ...owned, ...passenger.busObstacles(), ...people],
-      actor, traffic.trafficGreen, passenger.ambientReservation());
+      travelPose(actor), traffic.trafficGreen, passenger.ambientReservation());
     const obstacles = [...roadVehicles, ...scheduledBuses.obstacles()];
     const sin = Math.sin(actor.cameraYaw), cos = Math.cos(actor.cameraYaw);
     const passengerMotion = ride.zone === 'street' ? motion : { ...motion,
@@ -518,7 +527,7 @@ export function createCitySession(
     if (bus?.occupied) passenger.driveBus(dt, input, obstacles);
 
     const oldX = actor.x, oldZ = actor.z;
-    if (!walking || !street) actor.squatting = false;
+    if (walking && !street || controlled.occupied) actor.squatting = false;
     if (motion.squat && walking && street) {
       const capsule = world.pedestrianFrame();
       if (actor.vehicleRide || (capsule ? capsule.mode === 'standing' && capsule.grounded : actor.jumpElapsed === 0))
@@ -526,6 +535,7 @@ export function createCitySession(
     }
     const crouched = actor.squatting === true;
     const nativePerson = walking && street && !actor.vehicleRide;
+    let attempted: PassengerPoint | undefined;
     if (nativePerson) {
       const priorFlight = actor.jumpElapsed;
       advanceWalker(actor, { ...motion, jump: false, sprint: !crouched && motion.sprint }, dt);
@@ -536,6 +546,7 @@ export function createCitySession(
       const s = Math.sin(actor.cameraYaw), c = Math.cos(actor.cameraYaw);
       const vx = (s * motion.forward - c * motion.side) * gain, vz = (c * motion.forward + s * motion.side) * gain;
       if (!crouched && magnitude > 0.025) actor.yaw = Math.atan2(vx, vz);
+      attempted = { x: actor.x + vx * dt, z: actor.z + vz * dt };
       const person = world.pedestrian(actor, { x: vx, y: 0, z: vz }, !!motion.jump && !crouched, priorFlight);
       if (motion.jump && !crouched && person.launched && priorFlight === 0)
         actor.flightBase = surface.elevation(actor.x, actor.z);
@@ -608,8 +619,9 @@ export function createCitySession(
       actor.cameraYaw = angle(actor.cameraYaw + angle(live.yaw - controlled.yaw));
     }
     const streetSpeed = nativePerson ? Math.hypot(actor.velocityX, actor.velocityZ) : 0;
-    if (walking) walkIntoMetro(actor, { x: oldX, z: oldZ }, motion);
-    const interiorSpeed = !walking && !controlled.occupied ? passengerMovement(actor, ride, dt, traffic) : 0;
+    const access = [...roadVehicles, ...owned, ...people];
+    if (walking) walkIntoTransit(actor, { x: oldX, z: oldZ }, motion, access, attempted);
+    const interiorSpeed = !walking && !controlled.occupied ? passengerMovement(actor, ride, dt, traffic, access) : 0;
     const position = travelPose(actor);
     grid = district.update([position.x, position.z]);
     if (controlled.occupied) {

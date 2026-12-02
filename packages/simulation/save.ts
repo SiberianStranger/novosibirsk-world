@@ -159,12 +159,14 @@ function parkedCarSnapshots(value: unknown, active: DrivingSnapshot | null) {
 function passengerSnapshot(value: unknown): PassengerSnapshot | null {
   const record = activityRecord(value);
   if (!record) return null;
-  const { zone, mode, station, stopRequested, metroOrigin } = record;
+  const { zone, mode, station, stopRequested, metroOrigin, squatting } = record;
   if (zone !== "street" && zone !== "passage" && zone !== "platform" && zone !== "onboard" && zone !== "arrived")
     throw new SaveError("data", "Invalid passenger zone.");
   if ((mode !== null && mode !== "bus" && mode !== "metro") || (station !== 0 && station !== 1) ||
       typeof stopRequested !== "boolean")
     throw new SaveError("data", "Invalid passenger mode, station or request.");
+  if (squatting !== undefined && (typeof squatting !== "boolean" || mode !== "metro"))
+    throw new Error("Invalid passenger stance");
   if (metroOrigin !== undefined && ((metroOrigin !== 0 && metroOrigin !== 1) ||
       mode !== "metro" || (zone !== "onboard" && zone !== "arrived")))
     throw new SaveError("data", "Invalid metro origin.");
@@ -191,6 +193,7 @@ function passengerSnapshot(value: unknown): PassengerSnapshot | null {
     yaw: boundedNumber(record.yaw, Math.PI, "passenger.yaw"),
     ...(busClock !== undefined ? { busClock } : {}),
     ...(metroOrigin !== undefined ? { metroOrigin } : {}),
+    ...(squatting !== undefined ? { squatting } : {}),
     ...(bus ? { bus } : {}),
     ...(serviceBus ? { serviceBus } : {}),
     ...(ambientBus ? { ambientBus } : {}),

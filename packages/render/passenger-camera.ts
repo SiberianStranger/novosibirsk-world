@@ -5,10 +5,10 @@ export type PassengerOrbit = Pick<Walker,'cameraYaw'|'cameraPitch'|'cameraDistan
 
 /** Follow the independently controlled view, shortening its boom at solid interior surfaces. */
 export function passengerCamera(x:number,y:number,z:number,actorYaw:number,orbit:PassengerOrbit,
-  yawOffset:number,clear:(x:number,y:number,z:number)=>boolean){
+  yawOffset:number,clear:(x:number,y:number,z:number)=>boolean,eyeHeight=1.51){
   const yaw=orbit.cameraYaw+yawOffset,pitch=orbit.cameraPitch;
   const dx=Math.sin(yaw),dz=Math.cos(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
-  const pivot=y+1.51,arm=orbit.cameraDistance,steps=Math.max(1,Math.ceil(arm/.14));
+  const pivot=y+eyeHeight,arm=orbit.cameraDistance,steps=Math.max(1,Math.ceil(arm/.14));
   let distance=0;
   for(let i=1;i<=steps;i++){
     const d=i*arm/steps;

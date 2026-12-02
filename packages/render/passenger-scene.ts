@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { CityRigidFrame } from '../simulation/city-rigid-physics';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type PassengerNetwork, type PassengerPresentation } from '../simulation/passenger';
-import { urbanBus } from '../simulation/bus-driving';
+import { busDoorHalfClearance, busDoorThreshold, urbanBus } from '../simulation/bus-driving';
 import type { ScheduledBusFrame } from '../simulation/scheduled-buses';
 
 const interiorOffset = -128;
@@ -66,19 +66,16 @@ function busGlass(){
   glass.name='Bus passenger glazing';return glass;
 }
 
-const busFloor = .59;
-const passengerDoorWidth = 1.42;
+const busFloor = urbanBus.floorHeight;
+const passengerDoorWidth = urbanBus.doorWidth;
 
-function busCabin(route: string) {
+function busCabin() {
   const group = new THREE.Group();
   group.name = 'Route bus passenger saloon';
-  const model = streetBus(route);
-  model.group.position.y = -busFloor;
-  group.add(model.group);
   const light = new THREE.PointLight(0xdacdd4, 5, 10, 1.6);
   light.position.set(0, 1.78, 0);
   group.add(light);
-  return { group, setDoorOpen: model.setDoorOpen };
+  return { group };
 }
 
 export function streetBus(route: string, destination?: string) {
@@ -274,7 +271,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
   interiors.position.y = interiorOffset;
   root.add(interiors);
   const metro = createMetroInterior(network);
-  const bus = busCabin(network.bus.route);
+  const bus = busCabin();
   const roadBus = streetBus(network.bus.route);
   const extraBuses: ReturnType<typeof streetBus>[] = [];
   const streetStops = new THREE.Group();
@@ -332,9 +329,21 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
     bus.group.visible = scene === 'bus';
     if(bus.group.visible && presentation.vehiclePose){
       const pose=presentation.vehiclePose;
-      bus.group.position.set(pose.x,ground+busFloor,pose.z);bus.group.rotation.y=pose.yaw;
+      const physical = presentation.passengerBusPhysical;
+      if (physical) {
+        const { rotation, position } = physical;
+        bus.group.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
+        bus.group.position.set(0, busFloor - 1.34, 0).applyQuaternion(bus.group.quaternion);
+        bus.group.position.x += position.x;
+        bus.group.position.y += position.y;
+        bus.group.position.z += position.z;
+      } else {
+        bus.group.position.set(pose.x, ground + busFloor, pose.z);
+        bus.group.rotation.set(0, pose.yaw, 0);
+      }
+      bus.group.updateMatrixWorld(true);
     }
-    placeRoadBus(roadBus, busPose, scene === 'street' || presentation.ambientBusSlot !== undefined,
+    placeRoadBus(roadBus, busPose, scene === 'street' || scene === 'bus',
       presentation.busSpeed, 1, presentation.busPhysical);
     streetStops.visible = scene === 'street'||scene==='bus';
     roadBus.setDoorOpen(presentation.busDoorsOpen);
@@ -356,26 +365,35 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
     }
     for (const [index, bus] of scheduled.entries()) {
       if (!extraBuses[index]) {
+        if (!bus.active || scene !== 'street' && scene !== 'bus') continue;
         const model = streetBus(bus.routeNumber, bus.destination);
         model.group.visible = false;
         root.add(model.group);
         extraBuses[index] = model;
       }
       const model = extraBuses[index];
-      placeRoadBus(model, bus.pose, index !== presentation.ambientBusSlot && bus.active &&
-        (scene === 'street'||scene==='bus'), bus.speed, bus.opacity, bus.physical);
+      placeRoadBus(model, bus.pose, bus.active && (scene === 'street' || scene === 'bus'),
+        bus.speed, index === presentation.ambientBusSlot ? 1 : bus.opacity, bus.physical);
       model.setDoorOpen(bus.open);
     }
-    bus.setDoorOpen(doorsOpen);
+    const occupiedModel = presentation.ambientBusSlot === undefined ? roadBus : extraBuses[presentation.ambientBusSlot];
+    if (scene === 'bus' && occupiedModel) {
+      occupiedModel.setDoorOpen(doorsOpen);
+      if (!presentation.passengerBusPhysical) occupiedModel.group.position.y = bus.group.position.y - busFloor;
+    }
   }
 
   function getView(presentation: PassengerPresentation, orbit:PassengerOrbit) {
     const { scene, state } = presentation;
     if (scene === 'street') return null;
     if (scene === 'station' || scene === 'metro') return metro.view(presentation, interiorOffset,orbit);
-    const shot=passengerCamera(state.x,0,state.z,state.yaw,orbit,0,(x,y,z)=>Math.abs(x)<1.08&&Math.abs(z)<4.41&&y>.17&&y<2.03);
+    const atDoor = presentation.doorsOpen && state.x < -0.6;
+    const y = atDoor ? -busFloor * Math.max(0, (-state.x - 0.6) / (busDoorThreshold - 0.6)) : 0;
+    const shot = passengerCamera(state.x, y, state.z, state.yaw, orbit, 0, (x, h, z) =>
+      Math.abs(z) < 4.41 && h > 0.17 && h < 2.03 &&
+      (Math.abs(x) < 1.08 || presentation.doorsOpen && x < 0 && Math.abs(z) < busDoorHalfClearance));
     for(const point of [shot.position,shot.target,shot.actor])bus.group.localToWorld(point);
-    shot.yaw+=bus.group.rotation.y;
+    shot.yaw += presentation.vehiclePose?.yaw ?? 0;
     return shot;
   }
 

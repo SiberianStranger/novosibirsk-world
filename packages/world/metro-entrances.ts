@@ -120,7 +120,7 @@ export function metroStreetTreads(site: StreetMouth) {
 
 export const metroParapets=streetMetroMouths.flatMap(site=>{
   const runs=entranceRuns(site),hw=site.width/2;
-  const walls:{a:Point;b:Point}[]=[];
+  const walls:{a:Point;b:Point;lintel?:boolean}[]=[];
   for(const [j,run] of runs.entries()){
     const {a,tx,tz,length}=run;
     const point=(u:number,v:number):Point=>[a[0]+tx*u-tz*v,a[1]+tz*u+tx*v];
@@ -129,7 +129,7 @@ export const metroParapets=streetMetroMouths.flatMap(site=>{
       const from=j>0&&turn===side?hw:0,to=j<runs.length-1&&turn===side?length-hw:length;
       walls.push({a:point(from,side*(hw+.13)),b:point(to,side*(hw+.13))});
     }
-    if(j===runs.length-1)walls.push({a:point(length+.15,-hw),b:point(length+.15,hw)});
+    if(j===runs.length-1)walls.push({a:point(length+.15,-hw),b:point(length+.15,hw),lintel:true});
   }
   return walls;
 }).map(w=>({...w,minX:Math.min(w.a[0],w.b[0]),maxX:Math.max(w.a[0],w.b[0]),minZ:Math.min(w.a[1],w.b[1]),maxZ:Math.max(w.a[1],w.b[1])}));

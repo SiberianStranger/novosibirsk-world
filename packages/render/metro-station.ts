@@ -239,7 +239,9 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
   }
   // The mural/relief is above the passenger passage, never across the opening.
   for(const [side,z] of [[-1,start],[1,end]]){
-    const depth=48, tunnelZ=z+side*depth/2;
+    // The consist remains visible for 120 m beyond the berth. Keep the
+    // bores open past its full length throughout the station-camera handoff.
+    const depth=230, tunnelZ=z+side*depth/2;
     for(const track of [-1,1]){
       const x=track*L.trackX;
       m.box(shadow,x,3.50,tunnelZ,3.62,.22,depth);
@@ -252,7 +254,6 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
         m.box(metal,wallX,1.62,z+side*d,.09,.24,.36);
         m.box(glowing,wallX-track*.055,1.62,z+side*d,.035,.10,.24);
       }
-      m.box(charcoal,x,1,z+side*depth,3.62,4.9,.15);
       m.box(lower,x,4.94,z,3.57,2.68,.45);
       if(metroDepartureEnd(track)===side){
         m.box(charcoal,x,3.84,z-side*.90,1.82,.48,.12);
