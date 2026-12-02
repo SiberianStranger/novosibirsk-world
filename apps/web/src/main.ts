@@ -417,18 +417,20 @@ function eligibleForSeat(activity: CityActivity) {
 function seatCandidate(activity: CityActivity) {
   if (!view || !eligibleForSeat(activity)) return;
   const { passenger } = activity;
+  const available = <T extends import('../../../packages/simulation/seating').Seat>(seats: readonly T[]) =>
+    seats.filter(place => !view?.peopleSeatTaken(passenger,place));
   if (passenger.scene === 'street') {
     const ground = city.surfaceAt(actor);
     const obstacles = [...view.pedestrianObstacles(), ...view.trafficObstacles()];
-    return nearbySeat(view.streetSeats, actor, (x, z) =>
+    return nearbySeat(available(view.streetSeats), actor, (x, z) =>
       !ground.open(x, z, .22) || obstacles.some(npc =>
         Math.hypot(npc.x - x, npc.z - z) < npc.radius + .30));
   }
   if (passenger.scene === 'station' && passenger.state.zone === 'platform')
-    return nearbySeat(stationSeats[passenger.state.station], passenger.state, (x, z) =>
+    return nearbySeat(available(stationSeats[passenger.state.station]), passenger.state, (x, z) =>
       !stationOpen(x, z, city.network.metro.stops[passenger.state.station].portals, passenger.state.station));
-  if (passenger.scene === 'metro') return nearbySeat(metroSeats, passenger.state, x => Math.abs(x) > .92);
-  if (passenger.scene === 'bus') return nearbySeat(busSeats, passenger.state, x => Math.abs(x) > .61);
+  if (passenger.scene === 'metro') return nearbySeat(available(metroSeats), passenger.state, x => Math.abs(x) > .92);
+  if (passenger.scene === 'bus') return nearbySeat(available(busSeats), passenger.state, x => Math.abs(x) > .61);
 }
 
 function refreshMovement() {
@@ -642,6 +644,7 @@ async function prepareSave(s: SaveSnapshot) {
   return city.prepare(s, view);
 }
 function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.prepare>>) {
+  view?.resetPeople();
   seating.clear();
   actor = {
     x: s.x,
@@ -1332,6 +1335,7 @@ async function boot() {
           }) : undefined;
           return {
             seating: seating.pose(),
+            peopleTrace: view?.peopleTrace(),
             seatCandidate: seatCandidate(activity),
             seatEligible: eligibleForSeat(activity),
             seatQueued,

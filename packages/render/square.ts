@@ -17,6 +17,8 @@ import { preloadFir, makeFir } from './conifers';
 import { seatedCameraDepth, streetBenchSeats, type Seat, type SeatedPose } from '../simulation/seating';
 import type { PublicTransitNetwork } from '../simulation/network-bus-routes';
 import { createStopShelters } from './stop-shelters';
+import { createCityPeople } from '../simulation/people-city';
+import { createPeopleRenderer } from './city-people';
 import { createMaturePedestrian } from './mature-pedestrian';
 import { createChaseCamera } from './chase-camera';
 import { createDrivableCar } from './drivable-car';
@@ -702,7 +704,7 @@ export async function createSquare(
   }[] = [];
   for (const [i, way] of routes
     .filter((_, i) => i % 5 === 0)
-    .slice(0, 9)
+    .slice(0, 4)
     .entries()) {
     const a = way.points[0],
       b = way.points[1];
@@ -761,6 +763,16 @@ export async function createSquare(
       if (next === 0 || next === npc.route.length) npc.dir *= -1;
     }
   }
+  const managedPeople = createCityPeople(options.network,{
+    open(x,z,streetDoor) {
+      return map.walkingOpen(x,z,map.elevation(x,z),.16) && (streetDoor || map.ground(x,z) !== 'asphalt');
+    },
+    elevation(x,z) { return map.elevation(x,z); },
+  });
+  const peopleRoot=new T.Group();
+  peopleRoot.name='Managed city travellers';
+  scene.add(peopleRoot);
+  const peopleRenderer=createPeopleRenderer(peopleRoot,Math.max(0,Math.min(8,16-pedestrians.length)));
   const chase = createChaseCamera();
   const surveyOrtho = survey ? new T.OrthographicCamera(-1,1,1,-1,.05,3000) : null;
   const target = new T.Vector3();
@@ -801,6 +813,14 @@ export async function createSquare(
       regional?.sync();
       const shelterFocus = survey ?? (ride?.scene === 'bus' ? ride.vehiclePose : undefined) ?? p;
       syncShelters(shelterFocus.x, shelterFocus.z);
+    }
+    if (activity && !survey && !title && !pocket) {
+      const focus = ride?.scene === 'bus' ? ride.vehiclePose ?? p : p;
+      managedPeople.setPlayerSeat(activity.passenger,seat);
+      if (dt > 0) {
+        managedPeople.seed(root.visible ? shelters.placements : [],focus,activity.passenger);
+        managedPeople.step(dt,{ passenger:activity.passenger,buses:activity.scheduledBuses,observer:focus });
+      }
     }
     pocketRoot.visible = !belowStreet && pocket;
     if(activity){
@@ -914,6 +934,13 @@ export async function createSquare(
     );
     foliage.forEach((fn) => fn(survey ? -T.MathUtils.degToRad(survey.heading) : yaw));
     actor.setDistance(camera.position.distanceTo(actor.root.position));
+    peopleRoot.visible = !survey && !title && !pocket;
+    if (peopleRoot.visible) peopleRenderer.draw(managedPeople.frames(),camera.position,dt,person => {
+      if (person.space !== 'street') return transport.peoplePose(person);
+      if (belowStreet) return;
+      const y = person.seat?.floor ?? person.y ?? map.elevation(person.x,person.z);
+      return { position:new T.Vector3(person.x,y+.006,person.z),yaw:person.yaw };
+    });
     regional?.drawn.clear();
     if (survey?.span && surveyOrtho) {
       surveyOrtho.left=-survey.span/2;surveyOrtho.right=survey.span/2;
@@ -935,7 +962,11 @@ export async function createSquare(
     trafficCars: props.cars,
     claimTraffic: props.claimTraffic,
     restoreTrafficClaims: props.restoreTrafficClaims,
-    pedestrianObstacles: () => walkerObstacles,
+    pedestrianObstacles: () => [...walkerObstacles,...managedPeople.streetObstacles()],
+    peopleDoorOccupancy: managedPeople.doorOccupancy,
+    peopleSeatTaken: managedPeople.playerSeatTaken,
+    peopleTrace: managedPeople.frames,
+    resetPeople: managedPeople.reset,
     reseatTraffic(obstacles: readonly DrivingObstacle[]) {
       for (const npc of pedestrians) {
         const pose = walkerPosition(npc);
@@ -944,7 +975,7 @@ export async function createSquare(
       }
       props.reseat([...obstacles, ...walkerObstacles]);
     },
-    stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, drawnRegionalTiles: [...(regional?.drawn ?? [])] }),
+    stats: () => ({ people:{...managedPeople.stats(),...peopleRenderer.stats(),crossingAndAmbient:pedestrians.length}, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, drawnRegionalTiles: [...(regional?.drawn ?? [])] }),
     camera,
   };
 }

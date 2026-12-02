@@ -134,7 +134,7 @@ export function metroPortalStreetGate(portal: MetroPortal, stationPortals: reado
   return streetMetroGate(portal.id, portal.position, portal.streetSpawn, Math.min(0, fork?.[2] ?? -Infinity));
 }
 
-function corridorGate(portal: MetroPortal, height: number): PassengerPose {
+export function corridorGate(portal: MetroPortal, height: number): PassengerPose {
   const [[x, z], [bx, bz]] = portal.corridor;
   if (height < -0.25) {
     for (let index = 1; index < portal.corridor.length; index++) {

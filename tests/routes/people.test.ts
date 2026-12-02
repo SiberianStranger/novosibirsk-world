@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { createCityPeople } from '../../packages/simulation/people-city';
+import { createPeopleResources } from '../../packages/simulation/people';
+import type { PassengerNetwork, PassengerPresentation } from '../../packages/simulation/passenger';
+import type { ScheduledBusFrame } from '../../packages/simulation/scheduled-buses';
+
+const network = JSON.parse(readFileSync('apps/web/public/world/p3/transit.json','utf8')) as PassengerNetwork;
+const street = {scene:'street',state:{clock:0,station:0}} as PassengerPresentation;
+const level = { open:()=>true, elevation:()=>0 };
+const stop = {id:'platform/fixture',benchX:0,benchZ:0,yaw:0,groundY:0};
+type BusVisit = ScheduledBusFrame & { currentStop: number; platformId: string; platform: {x:number;z:number}; visit:number };
+const at = (x:number,open:boolean,currentStop:number,visit:number): BusVisit => ({
+  pose:{x,z:0,yaw:0},active:true,speed:open?0:8,open,opacity:1,destination:'last stop',routeNumber:'8',
+  currentStop,platformId:stop.id,platform:{x:x-3,z:0},visit,
+});
+
+function advance(clock:{value:number}, seconds:number, people:ReturnType<typeof createCityPeople>, buses: readonly BusVisit[]) {
+  for (let i=0;i<seconds*30;i++) {
+    clock.value += 1/30;
+    people.step(1/30,{passenger:{ ...street,state:{...street.state,clock:clock.value}},buses});
+  }
+}
+
+test('a reservation is owner scoped and queues retain order after the first traveller leaves',()=>{
+  const r=createPeopleResources();
+  assert.ok(r.claim('seat','a'));
+  assert.equal(r.claim('seat','b'),false);
+  r.release('seat','b');
+  assert.equal(r.holder('seat'),'a');
+  assert.equal(r.join('line','a'),0);
+  assert.equal(r.join('line','b'),1);
+  r.leave('line','a');
+  assert.equal(r.rank('line','b'),0);
+  r.release('seat','a');
+  assert.ok(r.claim('seat','b'));
+});
+
+test('two distinct street travellers wait on the bench, board one bus in order, ride, and alight',()=>{
+  const people=createCityPeople(network,level);
+  const clock={value:0};
+  people.seed([stop],{x:0,z:0},street);
+  advance(clock,8,people,[]);
+  assert.equal(people.frames().filter(p=>p.seat?.motion==='seatedIdle').length,1);
+  let simultaneous=0, maxDoors=0;
+  for (let i=0;i<22;i++) {
+    advance(clock,1,people,[at(3.8,true,0,1)]);
+    simultaneous=Math.max(simultaneous,people.frames().filter(p=>p.action==='board').length);
+    maxDoors=Math.max(maxDoors,people.doorOccupancy().size);
+  }
+  assert.equal(simultaneous,1);
+  assert.equal(maxDoors,1);
+  const aboard=people.frames();
+  assert.equal(aboard.length,2);
+  assert.equal(new Set(aboard.map(p=>p.id)).size,2);
+  assert.ok(aboard.every(p=>p.space==='bus/0' && p.seat?.motion==='seatedIdle'));
+  assert.notDeepEqual([aboard[0].x,aboard[0].z],[aboard[1].x,aboard[1].z]);
+  advance(clock,10,people,[at(50,false,0,1)]);
+  assert.deepEqual(people.frames().map(p=>[p.id,p.x,p.z]),aboard.map(p=>[p.id,p.x,p.z]));
+  advance(clock,30,people,[at(115,true,1,2)]);
+  assert.ok(people.frames().every(p=>p.space==='street' && p.x>100));
+  assert.equal(people.stats().leftBus,2);
+  assert.equal(people.doorOccupancy().size,0);
+});
+
+test('a metro traveller walks through surveyed vestibules, reserves a moving coach seat and exits onto the destination street',()=>{
+  const people=createCityPeople(network,level);
+  const clock={value:1};
+  people.seed([],{x:52,z:-146},{ ...street,state:{...street.state,clock:1} });
+  let seated=false;
+  let originGate=false;
+  let last: ReturnType<typeof people.frames>=[];
+  for (let i=0;i<520;i++) {
+    advance(clock,1,people,[]);
+    last=people.frames();
+    originGate ||= last.some(p=>p.space==='station/0');
+    seated ||= last.some(p=>p.space==='metro/0'&&p.seat?.motion==='seatedIdle');
+    if (people.stats().exitedMetro===2) break;
+  }
+  assert.ok(originGate,JSON.stringify(last));
+  assert.ok(seated,JSON.stringify({last,stats:people.stats()}));
+  assert.equal(people.stats().exitedMetro,2,JSON.stringify({last,stats:people.stats()}));
+  assert.ok(last.every(p=>p.space==='street' && p.z<-1200));
+});
+
