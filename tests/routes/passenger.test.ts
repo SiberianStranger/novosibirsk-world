@@ -756,6 +756,20 @@ test('a route 1 bus reaches the mapped Ordzhonikidze platform in the native city
   assert.fail('the bus never opened at the correctly aligned curb');
 });
 
+test('a registered terminal loop serves the final passage of the stop coordinate', () => {
+  const first: Point = [0, 0], middle: Point = [0, 200], terminal: Point = [0, 300];
+  const catalog: PublicTransitNetwork = { schemaVersion: 1, crs: 'EPSG:32644',
+    origin: { easting: 622720, northing: 6099712 },
+    stops: [first, middle, terminal].map((position, index) =>
+      ({ id: 'stop/' + index, name: 'Stop ' + index, position, kind: 'platform', modes: ['bus'] })),
+    routes: [{ id: 'nsk-registry/54AV34-0116/outbound', mode: 'bus', ref: '34', to: 'Terminal', partial: false,
+      path: [first, middle, terminal, [100, 300], [100, 450], [0, 450], terminal],
+      stopIds: ['stop/0', 'stop/1', 'stop/2'], roadStopPositions: [first, middle, terminal] }] };
+  const [route] = makeNetworkBusRoutes(catalog, [], []);
+  assert.ok(route.stations[2] > 700);
+  assert.equal(route.stations[2], route.path.length);
+});
+
 test('a public bus passes an unresolved stop with doors closed and boards at the next verified curb', () => {
   const path: TrafficPath = { length: 230, at: z => ({ x: 0, z, yaw: 0 }), crossings: [] };
   const berth = { platformId: 'mapped-stop', platform: { x: -4.82, z: 120 }, curb: { x: -4.16, z: 120 },

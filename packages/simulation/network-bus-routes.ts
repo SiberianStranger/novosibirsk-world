@@ -21,6 +21,7 @@ interface NetworkRoute {
   path: Point[];
   stopIds: string[];
   roadStopPositions: Point[];
+  provenance?: { unmappedBoardingStopIds?: readonly string[] };
 }
 export interface PublicTransitNetwork {
   schemaVersion: number;
@@ -158,9 +159,14 @@ function polyline(points: Point[]) {
   };
 }
 
-function projectStops(geometry: ReturnType<typeof polyline>['vertices'], stops: Point[]) {
+function projectStops(geometry: ReturnType<typeof polyline>['vertices'], stops: Point[], exactTerminal = false) {
   let start = 1;
-  return stops.map(([x, z]) => {
+  return stops.map(([x, z], index) => {
+    // A published terminal loop can pass the same point before turning around.
+    // The last exact route node selects the documented departure-side curb.
+    const terminal = geometry.at(-1)!;
+    if (exactTerminal && index === stops.length - 1 && distance([x, z], terminal.point) <= .08)
+      return { gap: distance([x, z], terminal.point), along: terminal.start, segment: geometry.length - 1 };
     let best = { gap: Infinity, along: 0, segment: start };
     for (let i = start; i < geometry.length; i++) {
       const a = geometry[i - 1], b = geometry[i];
@@ -250,8 +256,10 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
     const center = route.path.filter((point, i) => !i || distance(point, route.path[i - 1]) > .02);
     if (center.length < 2) return [];
     const geometry = polyline(center);
-    const stops = projectStops(geometry.vertices, route.roadStopPositions)
-      .map((stop, index) => ({ ...stop, platform: stopsById.get(route.stopIds[index]),
+    const flagged = route.provenance?.unmappedBoardingStopIds;
+    const unmappedBoarding = new Set(Array.isArray(flagged) ? flagged : []);
+    const stops = projectStops(geometry.vertices, route.roadStopPositions, registry)
+      .map((stop, index) => ({ ...stop, platform: unmappedBoarding.has(route.stopIds[index]) ? undefined : stopsById.get(route.stopIds[index]),
         name: stopsById.get(route.stopIds[index])?.name ?? '', roadStop: route.roadStopPositions[index] }))
       .filter(({ gap, name }) => gap <= 0.5 && name.length > 0);
     if (stops.length < 2) return [];
