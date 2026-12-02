@@ -1822,10 +1822,21 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   assert.equal(resumed.routeId, metro.id);
   assert.equal(resumed.metroOrigin, 0);
   assert.ok(Math.abs(resumed.elapsed - travelling.snapshot.passenger.elapsed) < 1);
+  let arrivalElapsed = resumed.elapsed, arrivalProgress = Date.now(), arrivalLog = arrivalProgress;
   await waitFor('metro arrives at Krasny Prospekt', async () => {
     const p = await ride();
-    return p.zone === 'arrived' && p.station === 1;
-  }, 400000);
+    if (p.zone === 'arrived' && p.station === 1) return true;
+    if (p.elapsed > arrivalElapsed) {
+      arrivalElapsed = p.elapsed;
+      arrivalProgress = Date.now();
+    }
+    if (Date.now() - arrivalLog > 30000) {
+      console.log('Metro trip progress', { elapsed: p.elapsed, travelSeconds: metro.travelSeconds, clock: p.clock, zone: p.zone });
+      arrivalLog = Date.now();
+    }
+    assert.ok(Date.now() - arrivalProgress < 45000, 'Metro motion stopped before arrival: ' + JSON.stringify(p));
+    await delay(250);
+  }, 650000);
   await waitFor('metro HUD shows arrival and open doors', () => evaluate(
     "/Сейчас Красный проспект/.test(document.querySelector('#journey-stops').textContent) && /Прибыли.+Двери открыты/.test(document.querySelector('#journey-status').textContent)"));
   await walk('KeyD', 'd', 68, 'walking onto the destination platform', async () => {

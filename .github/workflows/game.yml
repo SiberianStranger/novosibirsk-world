@@ -97,7 +97,7 @@ jobs:
     if: ${{ needs.web.result == 'success' }}
     needs: web
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: ${{ matrix.scenario == 'metro' && 23 || 18 }}
     strategy:
       fail-fast: false
       matrix:
