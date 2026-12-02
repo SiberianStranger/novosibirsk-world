@@ -1348,7 +1348,9 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
 
   // Walk across the real memorial apron and jump onto its higher granite tier.
   const bearing = 0.176, east = Math.cos(bearing), north = Math.sin(bearing);
-  const along = -12.1, sideways = -13;
+  // Use the terrace between the centre and south plinths. The separate
+  // mantle case approaches the tall south plinth.
+  const along = -12.1, sideways = -5.6;
   const memorial = { x: 78.2491 + along * east + sideways * north, z: -115.3351 - along * north + sideways * east,
     yaw: Math.PI / 2 + bearing, cameraYaw: Math.PI / 2 + bearing };
   const depthAt = ({ x, z }) => (x - 78.2491) * east - (z + 115.3351) * north;
@@ -1370,6 +1372,10 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
     await waitFor('jump lands on the raised memorial terrace', async () => {
       const state = await probe();
       return state.jumpElapsed === 0 && state.walkingGround === 0.63 && Math.abs(state.walkingFeet - 0.63) < 0.025;
+    }, 30000).catch(async error => {
+      const state = await probe();
+      throw new Error(`${error.message}: ${JSON.stringify({ depth: depthAt(state), ground: state.walkingGround,
+        feet: state.walkingFeet, jump: state.jumpElapsed, body: state.pedestrianPhysics })}`, { cause: error });
     });
   });
   await pause();
