@@ -1151,7 +1151,7 @@ async function checkFrameProfile({ probe, begin, key, holdKey, pause, save, writ
   const capture = async name => {
     const before = await snapshot();
     await evaluate('window.nskFrameProfile.start()');
-    await delay(duration);
+    await delay(name === 'title' ? 3000 : duration);
     const frames = await evaluate('window.nskFrameProfile.finish()', 60000);
     assert.ok(frames.length >= 4, name + ' did not record animation frames');
     const rendered = frames.filter(frame => frame.render);
@@ -1161,7 +1161,18 @@ async function checkFrameProfile({ probe, begin, key, holdKey, pause, save, writ
     const totals = Object.fromEntries(['calls', 'triangles', 'textures', 'geometries', 'tiles'].map(
       field => [field, rendered.length && summarize(rendered.map(frame => frame.render[field]))]));
     const gpu = rendered.flatMap(frame => frame.gpu === undefined ? [] : [frame.gpu]);
-    const summary = { before, after: await snapshot(), frames: frames.length, rendered: rendered.length,
+    const after = await snapshot();
+    const gameTicks = frames.reduce((sum, frame) => sum + frame.ticks, 0);
+    const observedNativeSteps = before.cityPhysics && after.cityPhysics
+      ? after.cityPhysics.ticks - before.cityPhysics.ticks : null;
+    const nativeSteps = observedNativeSteps === null ? null : gameTicks * 2;
+    const tickTimings = ['simulation', 'roadTraffic', 'scheduledBuses', 'pedestrianSimulation',
+      'passengerSimulation', 'rigidPrepare', 'rigidStep', 'rigidTrafficSync'];
+    const msPerGameTick = gameTicks ? Object.fromEntries(tickTimings.filter(name => phases[name]).map(
+      name => [name, phases[name].mean * frames.length / gameTicks])) : null;
+    const summary = { before, after, frames: frames.length, rendered: rendered.length, gameTicks, nativeSteps, observedNativeSteps,
+      msPerGameTick, msPerNativeStep: nativeSteps && phases.rigidStep ?
+        phases.rigidStep.mean * frames.length / nativeSteps : null,
       interval: summarize(frames.slice(1).map(frame => frame.interval)),
       cpu: summarize(frames.map(frame => frame.cpu)), ticks: summarize(frames.map(frame => frame.ticks)),
       gpu: gpu.length ? summarize(gpu) : null, phases, totals };
@@ -1215,7 +1226,20 @@ async function checkFrameProfile({ probe, begin, key, holdKey, pause, save, writ
     passenger: { ...street.passenger, clock: 0 } }));
   await walkIntoServiceBus(bus, probe, holdKey);
   await capture('bus');
+  await pause();
 
+  const [x, z, heading, tile] = [9464.49, 6094.63, -.046, 'r4_2'];
+  const loadStart = Date.now();
+  await importFile(await writeSave('profile-region-seam', {
+    ...street, x, z, yaw: heading, cameraYaw: heading, cameraPitch: .13,
+  }));
+  await waitFor('regional mesh from both sides of the seam', async () => {
+    const state = await probe();
+    return state.drawnRegionalTiles.includes(tile) && state.drawnRegionalTiles.includes('r4_3');
+  }, 60000);
+  console.log('PROFILE_REGION_READY ' + JSON.stringify({ importToRenderedMs: Date.now() - loadStart,
+    regional: (await snapshot()).regional }));
+  await holdKey('KeyW', 'w', 87, () => capture('region-seam'));
 }
 
 async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, mouse, capture }) {
