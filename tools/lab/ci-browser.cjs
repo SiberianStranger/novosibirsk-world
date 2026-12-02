@@ -1415,7 +1415,8 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
     assert.ok(!await seatHint(), 'Player begins beyond interaction range');
     await holdKey('ShiftLeft', 'Shift', 16, () => holdKey(code, char, virtualKey, () =>
       waitFor(kind + ' hint after walking up', seatHint, 35000))).catch(async error => {
-        throw new Error(error.message + ' ' + JSON.stringify(await probe()), {cause:error});
+        const { x, z, yaw, cameraYaw, passenger, seating } = await probe();
+        throw new Error(error.message + ' ' + JSON.stringify({ x, z, yaw, cameraYaw, passenger, seating }), { cause: error });
       });
     await key('KeyF', 'f', 70);
     await waitFor(kind + ' settled seat', async () => (await probe()).seating?.motion === 'seatedIdle');
@@ -1444,7 +1445,7 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
   assert.ok(site, 'At least one interactable street bench is present');
   const sx = site.approach.x + 1.02 * Math.sin(site.yaw);
   const sz = site.approach.z + 1.02 * Math.cos(site.yaw);
-  const faceBench = site.yaw + Math.PI;
+  const faceBench = Math.atan2(-Math.sin(site.yaw), -Math.cos(site.yaw));
   await importFile(await writeSave('near-street-bench', {
     ...standing, x: sx, z: sz, yaw: faceBench, cameraYaw: faceBench, cameraPitch: .26, velocityX: 0, velocityZ: 0,
   }));
