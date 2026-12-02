@@ -5,12 +5,14 @@ import { createMetroStation } from './metro-station';
 import { createMetroTrain } from './metro-train';
 import { finish, MetroMesh } from './metro-mesh';
 import { seatedCameraDepth, type SeatedPose } from '../simulation/seating';
+import type { PersonFrame } from '../simulation/people';
 import { passengerCamera, type PassengerOrbit } from './passenger-camera';
 
 export function createMetroInterior(network:PassengerNetwork) {
   const root=new T.Group();root.name='Public underground passenger scene';
   const halls=new Map<number,T.Group>();
   let consist:ReturnType<typeof createMetroTrain>|null=null,tunnel:T.Group|null=null;
+  let visibleOrigin: 0 | 1 | undefined;
   const railFloor=stationFloor(L.hallStart+.5);
 
   function showHall(index:0|1,offset:number,side:MetroTrackSide=1,seconds=0,departure?:{track:MetroTrackSide;at:number}) {
@@ -36,11 +38,13 @@ export function createMetroInterior(network:PassengerNetwork) {
   }
   function update(p:PassengerPresentation) {
     root.visible=p.scene==='station'||p.scene==='metro';
+    visibleOrigin=undefined;
     if(!root.visible)return;
     for(const hall of halls.values())hall.visible=false;
     if(!consist){consist=createMetroTrain([network.metro.direction,network.metro.reverseDirection??'Площадь Маркса']);root.add(consist.group);}
     const origin=p.state.metroOrigin??p.metroBerthOrigin??p.state.station;
     consist.direction(origin);
+    visibleOrigin=origin;
     if(tunnel)tunnel.visible=false;
     const train=consist.group;
     const track=p.scene==='station'?metroTrackSide(p.state.station,origin):1;
@@ -66,7 +70,8 @@ export function createMetroInterior(network:PassengerNetwork) {
           const offset=entering?1.6*(network.metro.headway-opposite)**2:
             opposite<dwell?0:-1.6*(opposite-dwell)**2;
           train.rotation.y=Math.PI;train.position.z=metroTrackZ(offset,-1);
-          consist.direction(p.state.station===0?1:0);
+          visibleOrigin = p.state.station === 0 ? 1 : 0;
+          consist.direction(visibleOrigin);
         }
       }
     }else{
@@ -113,6 +118,22 @@ export function createMetroInterior(network:PassengerNetwork) {
     shot.actor.x = x;
     return shot;
   }
+  function peoplePose(person: PersonFrame) {
+    if (!root.visible) return;
+    const [space,key] = person.space.split('/');
+    const index = Number(key) as 0|1;
+    if (space === 'station') {
+      const hall = halls.get(index);
+      if (!hall?.visible) return;
+      const floor = stationFloor(person.z,person.x,network.metro.stops[index].portals,index);
+      return { position:hall.localToWorld(new T.Vector3(person.x,floor+.006,person.z)), yaw:person.yaw+hall.rotation.y };
+    }
+    if (space !== 'metro' || visibleOrigin !== index || !consist?.group.visible) return;
+    const {x,z} = metroCabinPoint(person.x,person.z,1);
+    return {position:consist.group.localToWorld(new T.Vector3(x,person.y??.006,z)),
+      yaw:person.yaw+Math.PI+consist.group.rotation.y};
+  }
+
   function survey(index:0|1,open:boolean){
     root.visible=true;
     for(const hall of halls.values())hall.visible=false;
@@ -123,5 +144,5 @@ export function createMetroInterior(network:PassengerNetwork) {
     if(tunnel)tunnel.visible=false;
     return railFloor;
   }
-  return {root,update,view,survey};
+  return {root,update,view,survey,peoplePose};
 }

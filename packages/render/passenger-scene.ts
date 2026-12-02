@@ -1,6 +1,7 @@
 import { createMetroInterior } from './metro-interior';
 import { passengerCamera, type PassengerOrbit } from './passenger-camera';
 import * as THREE from 'three';
+import type { PersonFrame } from '../simulation/people';
 import { busFloor, busPassengerDoorWidth as passengerDoorWidth, busSeatHeight, busSeatRows, busSeatX, seatedCameraDepth, type SeatedPose } from '../simulation/seating';
 import type { CityRigidFrame } from '../simulation/city-rigid-physics';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -413,5 +414,14 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
     for(const extra of extraBuses)extra.group.visible=false;
     return interiorOffset+metro.survey(index,open);
   }
-  return { root, update, getView, surveyMetro };
+  function peoplePose(person: PersonFrame) {
+    if (!root.visible) return;
+    if (!person.space.startsWith('bus/')) return metro.peoplePose(person);
+    const slot = Number(person.space.slice(4));
+    const carrier = extraBuses[slot]?.group;
+    if (!carrier?.visible) return;
+    return { position:carrier.localToWorld(new THREE.Vector3(person.x,person.y??busFloor,person.z)),
+      yaw:person.yaw+carrier.rotation.y };
+  }
+  return { root, update, getView, surveyMetro, peoplePose };
 }
