@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import type { SeatedPose } from '../simulation/seating';
 import type { Pedestrian } from './pedestrian';
 import { createMatureLocomotion, decodeMatureLocomotion } from './mature-locomotion';
 import type { PedestrianFall } from '../simulation/pedestrian-contact';
@@ -58,7 +59,7 @@ export interface MaturePedestrian extends Pedestrian {
   setDistance(distance: number): void;
   reachForDoor(target?: THREE.Vector3, weight?: number, side?: 'left' | 'right'): void;
   fitSoles(ground: (x: number, z: number) => number, support: number): void;
-  update(dt: number, speed: number, jumpElapsed?: number, yaw?: number, squatting?: boolean): void;
+  update(dt: number, speed: number, jumpElapsed?: number, yaw?: number, squatting?: boolean, seat?: SeatedPose): void;
 }
 
 /** The actor faces local +Z. Movement and world translation belong to the simulation. */
@@ -133,14 +134,14 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
     fitSoles(ground, support) {
       if (!fall) fitSolesToTerrain(root, body, soles[level], ground, support);
     },
-    update(dt, speed, jumpElapsed = 0, yaw, squatting = false) {
+    update(dt, speed, jumpElapsed = 0, yaw, squatting = false, seat) {
       resetReach();
       contact.reset();
       if (fall) {
         if ('bodyDriven' in fall && fall.bodyDriven === true) locomotion.update(dt, 0, 0, yaw);
         contact.apply(fall);
       } else {
-        locomotion.update(dt, speed, jumpElapsed, yaw, squatting);
+        locomotion.update(dt, speed, jumpElapsed, yaw, squatting, seat);
       }
     },
     dispose() {

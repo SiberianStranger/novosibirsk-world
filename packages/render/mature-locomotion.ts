@@ -1,12 +1,17 @@
 import * as THREE from 'three';
 import { angle, JUMP_DURATION, RUN_SPEED, SPRINT_SPEED, WALK_SPEED } from '../simulation/walk';
 
+import type { SeatedPose, SeatKind, SeatMotion } from '../simulation/seating';
+
 const LANDING_DURATION = 0.18;
 const motions = ['walk', 'run', 'sprint', 'jump', 'stop', 'turnLeft', 'turnRight'] as const;
 type Motion = typeof motions[number];
 type QuantizedClip = { times: number[]; distance: number; hip: number[]; joints: Record<string, number[]> };
 type DecodedClip = { clip: THREE.AnimationClip; distance: number };
-type StationaryMotion = 'idle' | 'squat';
+type SeatClip = `${SeatKind}_${SeatMotion}`;
+const seatClips: SeatClip[] = ['street', 'station', 'bus'].flatMap(kind =>
+  ['sitDown', 'seatedIdle', 'standUp'].map(motion => `${kind}_${motion}` as SeatClip));
+type StationaryMotion = 'idle' | 'squat' | SeatClip;
 type Mocap = Record<Motion, DecodedClip> & Partial<Record<StationaryMotion, DecodedClip>>;
 
 export function decodeMatureLocomotion(value: unknown): Mocap {
@@ -14,11 +19,11 @@ export function decodeMatureLocomotion(value: unknown): Mocap {
   if (data?.format !== 'siberian-kino.accad-locomotion.1') throw new Error('Unknown player motion format.');
   const decoded = {} as Mocap;
   const names: (Motion | StationaryMotion)[] = [...motions];
-  for (const name of ['idle', 'squat'] as const) if (data.clips?.[name]) names.push(name);
+  for (const name of ['idle', 'squat', ...seatClips] as const) if (data.clips?.[name]) names.push(name);
   for (const name of names) {
     const entry = data.clips?.[name];
     if (!entry || entry.times.length < 2 || !Number.isFinite(entry.distance) ||
-        !(name === 'idle' || name === 'squat' ? entry.distance === 0 : entry.distance > 0) || entry.hip.length !== 3 * entry.times.length ||
+        !(!motions.includes(name as Motion) ? entry.distance === 0 : entry.distance > 0) || entry.hip.length !== 3 * entry.times.length ||
         !entry.hip.every(Number.isFinite))
       throw new Error(`Player motion is incomplete: ${name}`);
     if (entry.times[0] !== 0 || !entry.times.every((time, i) => Number.isFinite(time) && (!i || time > entry.times[i - 1])))
@@ -60,13 +65,21 @@ export function createMatureLocomotion(model: THREE.Object3D, idleClip: THREE.An
   const squat = captures.squat && mixer.clipAction(captures.squat.clip).setLoop(THREE.LoopOnce, 1)
     .play().setEffectiveWeight(0);
   if (squat) squat.paused = true;
+  const sitting = new Map<SeatClip, THREE.AnimationAction>();
+  for (const name of seatClips) {
+    const clip = captures[name]?.clip;
+    if (!clip) continue;
+    const action = mixer.clipAction(clip).play().setEffectiveWeight(0);
+    action.paused = true;
+    sitting.set(name, action);
+  }
   let squatTime = 0;
   let pace = 0, phase = 0, landing = LANDING_DURATION;
   let lastYaw: number | undefined, previousSpeed = 0;
   let stopAge = 1, turnAge = 1, turn: 'turnLeft' | 'turnRight' = 'turnLeft';
 
   return {
-    update(dt: number, speed: number, jumpElapsed: number, yaw?: number, squatting = false) {
+    update(dt: number, speed: number, jumpElapsed: number, yaw?: number, squatting = false, seat?: SeatedPose) {
       const step = Number.isFinite(dt) ? THREE.MathUtils.clamp(dt, 0, 0.1) : 0;
       speed = Number.isFinite(speed) ? Math.max(0, speed) : 0;
       pace = THREE.MathUtils.damp(pace, speed, 17, step);
@@ -128,6 +141,18 @@ export function createMatureLocomotion(model: THREE.Object3D, idleClip: THREE.An
       actions.stop.setEffectiveWeight(stopping ? grounded * transition : 0);
       actions.turnLeft.setEffectiveWeight(!stopping && turn === 'turnLeft' ? grounded * transition : 0);
       actions.turnRight.setEffectiveWeight(!stopping && turn === 'turnRight' ? grounded * transition : 0);
+      const currentSeat = seat?.motion && sitting.get(`${seat.kind}_${seat.motion}`);
+      const seatWeight = currentSeat && seat ? seat.weight : 0;
+      if (currentSeat && seat) {
+        currentSeat.time = seat.motion === 'seatedIdle' ? seat.time % currentSeat.getClip().duration :
+          Math.min(seat.time, currentSeat.getClip().duration);
+      }
+      for (const action of sitting.values()) action.setEffectiveWeight(action === currentSeat ? seatWeight : 0);
+      if (seatWeight > 0) {
+        for (const action of [idle, squat, ...Object.values(actions)]) {
+          if (action) action.setEffectiveWeight(action.getEffectiveWeight() * (1 - seatWeight));
+        }
+      }
       mixer.update(step);
     },
     dispose() {

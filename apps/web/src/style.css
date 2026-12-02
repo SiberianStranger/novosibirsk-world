@@ -349,7 +349,9 @@ footer a {
   width: max-content;
   max-width: 90%;
 }
+#seat-hint,
 #interact-hint,
+#seat-action,
 #interact {
   display: block;
   padding: 8px 14px;
@@ -359,6 +361,7 @@ footer a {
   color: var(--paper);
   font-size: 13px;
 }
+#seat-action,
 #interact {
   display: none;
   pointer-events: auto;
@@ -546,6 +549,7 @@ footer a {
     max-height: calc(100dvh - 220px);
     transform: translateX(-50%);
   }
+  #seat-action:not([hidden]),
   #interact:not([hidden]) {
     display: block;
   }

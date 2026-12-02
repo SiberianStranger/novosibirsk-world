@@ -1,6 +1,7 @@
 import { createMetroInterior } from './metro-interior';
 import { passengerCamera, type PassengerOrbit } from './passenger-camera';
 import * as THREE from 'three';
+import { busFloor, busPassengerDoorWidth as passengerDoorWidth, busSeatHeight, busSeatRows, busSeatX, seatedCameraDepth, type SeatedPose } from '../simulation/seating';
 import type { CityRigidFrame } from '../simulation/city-rigid-physics';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type PassengerNetwork, type PassengerPresentation } from '../simulation/passenger';
@@ -186,10 +187,10 @@ export function streetBus(route: string, destination?: string) {
       box(group, panel, side * .95, 1.175, z, .38, .105, 1.41);
       box(group, panel, side * .79, .855, z, .07, .64, 1.41);
     }
-    for (const z of [-4.26, -3.13, -2.04, 1.19, 2.27, 3.5]) {
+    for (const z of busSeatRows) {
       if (z + .48 > openStart && z - .48 < openEnd) continue;
-      const x = side * .89;
-      const y = Math.abs(Math.abs(z) - axle) < .75 ? 1.22 : 1.03;
+      const x = side * busSeatX;
+      const y = busSeatHeight(z);
       box(group, upholstery, x, y, z, .49, .105, .49);
       box(group, upholstery, x, y + .29, z - .22, .48, .52, .09);
       box(group, panel, x, (y + busFloor) / 2, z, .095, y - busFloor, .14);
@@ -383,15 +384,25 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
     }
   }
 
-  function getView(presentation: PassengerPresentation, orbit:PassengerOrbit) {
+  function getView(presentation: PassengerPresentation, orbit:PassengerOrbit, seat?: SeatedPose) {
     const { scene, state } = presentation;
     if (scene === 'street') return null;
-    if (scene === 'station' || scene === 'metro') return metro.view(presentation, interiorOffset,orbit);
+    if (scene === 'station' || scene === 'metro') return metro.view(presentation, interiorOffset,orbit,seat);
+    const depth = seatedCameraDepth(seat);
+    const pivotZ = state.z - depth * .29;
     const atDoor = presentation.doorsOpen && state.x < -0.6;
     const y = atDoor ? -busFloor * Math.max(0, (-state.x - 0.6) / (busDoorThreshold - 0.6)) : 0;
-    const shot = passengerCamera(state.x, y, state.z, state.yaw, orbit, 0, (x, h, z) =>
+    const shot = passengerCamera(state.x, y, pivotZ, state.yaw, orbit, 0, (x, h, z) =>
       Math.abs(z) < 4.41 && h > 0.17 && h < 2.03 &&
-      (Math.abs(x) < 1.08 || presentation.doorsOpen && x < 0 && Math.abs(z) < busDoorHalfClearance));
+      (Math.abs(x) < 1.08 || presentation.doorsOpen && x < 0 && Math.abs(z) < busDoorHalfClearance),
+      1.51 - depth * .35);
+    if (seat && shot.distance < .68) {
+      const side = Math.sign(state.x);
+      shot.position.set(-side * .31, 1.44, Math.min(4.1, pivotZ + .68));
+      shot.target.set(state.x, 1.19, pivotZ);
+      shot.distance = shot.position.distanceTo(shot.target);
+    }
+    shot.actor.z = state.z;
     for(const point of [shot.position,shot.target,shot.actor])bus.group.localToWorld(point);
     shot.yaw += presentation.vehiclePose?.yaw ?? 0;
     return shot;

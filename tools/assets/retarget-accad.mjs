@@ -236,9 +236,11 @@ function solveLeg(leg, ankle, footOrientation, bendDirection, limits) {
   worldRotation(foot, calfAim.multiply(joint).multiply(axes.inverseBasis).multiply(bind.get(foot).world));
 }
 
-const motions = Object.fromEntries(Object.entries(files).map(([label, file]) => [label, readMotion(file)]));
+const seatingOnly = process.argv.includes('--seating');
+const motions = seatingOnly ? null : Object.fromEntries(Object.entries(files).map(([label, file]) => [label, readMotion(file)]));
 const pitchOf = pitchOfVector;
 const referencePitch = Object.fromEntries(tags.map(leg => {
+  if (!motions) return [leg.side, 0];
   const measured = motions.stand.slice(45, 110).map(pose =>
     pitchOf(delta(pose[leg.side + 'Foot'], pose[leg.side + 'ToeBase']))).sort((a, b) => a - b);
   return [leg.side, pitchOf(bindDelta(leg.foot, leg.toe)) - measured[Math.floor(measured.length / 2)]];
@@ -566,6 +568,102 @@ function makeSquat() {
   }
   preview.squat = { frames, duration, authored: true };
   return pack(times, 0, roots, quaternions);
+}
+
+// The CMU performer turns before this section. Transfer the measured timing of
+// hip descent, rearward travel and trunk flexion, then solve the game rig's
+// planted legs against each actual seat height.
+function makeSeatClips(source) {
+  const { skeleton, clip } = new BVHLoader().parse(readFileSync(source, 'utf8'));
+  const root = skeleton.bones[0];
+  const mixer = new AnimationMixer(root);
+  const action = mixer.clipAction(clip).setLoop(LoopOnce, 1).play();
+  action.paused = true;
+  function sample(time) {
+    action.time = time;
+    mixer.update(0);
+    root.updateMatrixWorld(true);
+    const b = name => world(skeleton.getBoneByName(name));
+    const center = b('root');
+    const side = b('lfemur').sub(b('rfemur')).normalize();
+    const front = side.cross(up).normalize();
+    const trunk = b('thorax').sub(center);
+    const feet = b('lfoot').add(b('rfoot')).multiplyScalar(.5);
+    return { y: center.y, back: feet.sub(center).dot(front), pitch: Math.atan2(trunk.dot(front), trunk.y) };
+  }
+  const stand = sample(1.21), sit = sample(3.04), rise = sample(7.82);
+  const limit = (n, a = 0, b = 1) => MathUtils.clamp(n, a, b);
+  const standHeight = stand.y;
+  const settled = sample(6.61);
+  const range = (value, a, b) => limit((value - a) / (b - a));
+  const results = {};
+  const hipAboveSeat = { street: .190, station: .205, bus: .199 };
+  for (const [kind, height] of Object.entries({street: .4775, station: .59, bus: .4925})) {
+    for (const [name, duration, from, to] of [
+      ['sitDown', 1.55, 1.21, 3.04], ['seatedIdle', 3.2, 3.04, 6.45], ['standUp', 1.23, 6.61, 7.82],
+    ]) {
+      for (const [bone, rest] of bind) bone.quaternion.copy(rest.local);
+      hip.position.copy(positions);
+      scene.updateMatrixWorld(true);
+      const keys = Object.fromEntries(jointOrder.map(joint => [joint.name, []]));
+      const times = [], roots = [];
+      const count = Math.ceil(duration * 30);
+      for (let index = 0; index <= count; index++) {
+        const phase = index / count;
+        const data = sample(MathUtils.lerp(from, to, phase));
+        const sitting = name === 'seatedIdle';
+        const descending = name === 'sitDown';
+        const depth = sitting ? 1 : descending ? range(data.y, standHeight, sit.y)
+          : range(data.y, rise.y, settled.y);
+        const rear = sitting ? 1 : descending ? range(data.back, stand.back, sit.back)
+          : range(data.back, rise.back, settled.back);
+        const rest = bind.get(hip).position;
+        const hips = rest.clone();
+        hips.y = MathUtils.lerp(rest.y - .01, height + hipAboveSeat[kind], depth);
+        hips.z = MathUtils.lerp(-.008, -.377, rear);
+        hip.position.copy(hip.parent.worldToLocal(hips.clone()));
+        hip.updateWorldMatrix(false, true);
+        const breath = sitting ? Math.sin(phase * Math.PI * 2) : 0;
+        const lean = sitting ? rad(7 + 1.8 * breath)
+          : limit((data.pitch - rad(11)) * .54, rad(3), rad(36)) * Math.sin(Math.PI * phase) +
+            rad(7) * (descending ? phase : 1 - phase);
+        worldRotation(pelvis, new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -lean * .16).multiply(bind.get(pelvis).world));
+        worldRotation(spine, new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), lean).multiply(bind.get(spine).world));
+        worldRotation(head, new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), lean * .32).multiply(bind.get(head).world));
+        for (const leg of tags) {
+          const foot = bind.get(leg.foot).position.clone();
+          foot.x = leg.sign * (kind === 'bus' ? .098 : .123);
+          foot.z = leg.sign * .018;
+          const pitch = pitchOf(bindDelta(leg.foot, leg.toe));
+          const yaw = leg.sign * rad(kind === 'bus' ? 2.5 : 8);
+          const toe = new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+          solveLeg(leg, foot, toe, new Vector3(.10 * leg.sign, 0, 1),
+            { knee: 115, down: 45, up: 35, yaw: 14, swing: 18 });
+          const upperPitch = rad(5 + 27 * depth + 2 * breath);
+          const elbow = rad(15 + 43 * depth);
+          orientArm(leg, upperPitch, rad(kind === 'bus' ? 3 : 8), elbow,
+            armDirection(upperPitch + elbow - rad(6), 0), 24 + 6 * depth, .4 + depth);
+        }
+        groundPose(hips, 0);
+        times.push(phase * duration);
+        roots.push(...hip.position.toArray());
+        for (const joint of jointOrder) keys[joint.name].push(...joint.quaternion.toArray());
+        saveFrame(kind + '_' + name, index, [], index % 8 === 0 || index === count);
+      }
+      results[kind + '_' + name] = pack(times, 0, roots, keys);
+    }
+  }
+  return results;
+}
+
+if (seatingOnly) {
+  const output = assetDirectory + '/locomotion.json';
+  const data = JSON.parse(readFileSync(output, 'utf8'));
+  const seating = makeSeatClips(sourceDirectory + '/14_31.bvh');
+  const destination = process.argv.includes('--publish') ? output : sourceDirectory + '/locomotion.json';
+  writeFileSync(destination, JSON.stringify({ ...data, clips: { ...data.clips, ...seating } }) + '\n');
+  if (meshSample) writeFileSync(sourceDirectory + '/seating-mesh.json', JSON.stringify(meshFrames));
+  process.exit(0);
 }
 
 const clips = {};
