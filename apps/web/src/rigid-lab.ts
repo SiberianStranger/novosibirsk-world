@@ -3,6 +3,7 @@ import { createDrivableCar } from '../../../packages/render/drivable-car';
 import { createMaturePedestrian } from '../../../packages/render/mature-pedestrian';
 import { streetBus } from '../../../packages/render/passenger-scene';
 import { createRigidYard, type YardLayout } from '../../../packages/simulation/rigid-yard';
+import { ragdollDirections } from '../../../packages/simulation/human-ragdoll';
 import { initRigidPhysics, pedestrianHalfHeight, rigidPose, rigidSpeed, rigidVehicleFrame, rotate, zeroDrive,
   type Quaternion, type RigidVehicle, type Vector3 } from '../../../packages/simulation/rigid-world';
 
@@ -162,9 +163,16 @@ async function play() {
       mesh.rotation.set(wheel.roll, wheel.steering, 0, 'YXZ');
     });
     const ped = rigidPose(yard.pedestrian.body);
-    transform(person.root, ped.position, ped.rotation, -pedestrianHalfHeight);
+    transform(person.root, ped.position, ped.rotation, yard.pedestrian.ragdoll ? -.92 : -pedestrianHalfHeight);
     person.setDistance(camera.position.distanceTo(person.root.position));
-    if (yard.pedestrian.mode === 'standing') person.update(dt, Math.hypot(ped.velocity.x, ped.velocity.z));
+    const walker = yard.pedestrian;
+    person.setFall(walker.mode === 'standing' ? undefined : {
+      bodyDriven: true, direction: walker.yaw, age: walker.age, speed: Math.hypot(ped.velocity.x, ped.velocity.z),
+      recoveryFloor: walker.recoveryFloor,
+      recovering: walker.mode === 'rising' ? true : undefined,
+      directions: walker.ragdoll ? ragdollDirections(walker.ragdoll) : walker.lastDirections,
+    });
+    person.update(dt, walker.mode === 'standing' ? Math.hypot(ped.velocity.x, ped.velocity.z) : 0);
 
     const direction = rotate(physical.rotation, { x: 0, y: 0, z: 1 });
     const bearing = vehicle ? Math.atan2(direction.x, direction.z) : yard.pedestrian.yaw;

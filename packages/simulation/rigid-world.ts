@@ -1,4 +1,5 @@
 import Rapier, { type Collider, type ColliderDesc, type DynamicRayCastVehicleController, type RigidBody } from 'rapier-rigid';
+import { createHumanRagdoll, ragdollDirections, removeRagdoll, type HumanRagdoll } from './human-ragdoll';
 import { clamp, starterCar } from './car-physics';
 import { sedan } from './car-ground';
 import { urbanBus } from './bus-driving';
@@ -70,7 +71,7 @@ export type RigidPedestrian = {
   id: string; body: RigidBody; mode: 'standing' | 'falling' | 'rising';
   age: number; quiet: number; target: Vector3; yaw: number; impactImpulse: number; contactImpulse: number; grounded: boolean;
   airborne: boolean; launched: boolean; unsupported: number; stepTime: number; stepY: number;
-  heading: number; before: Vector3;
+  heading: number; before: Vector3; ragdoll?: HumanRagdoll; lastDirections?: Record<string,Vector3>; recoveryFloor?: number;
 };
 type Route = { points: readonly { x: number; z: number }[]; speed: number; next: number };
 export const pedestrianHalfHeight = 0.82;
@@ -100,8 +101,10 @@ export class RigidWorld {
   }
 
   addGround({ center, size, rotation = identity, grip = 0.96 }: GroundBox) {
+    // Narrow upright roadside edges can catch a tyre sidewall, unlike open road or a ramp.
+    const kerb = Math.min(size.x,size.z) < .75 && size.y >= .10 && Math.abs(rotation.x) + Math.abs(rotation.z) < .01;
     const collider = this.world.createCollider(Rapier.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2)
-      .setTranslation(center.x, center.y, center.z).setRotation(rotation).setFriction(grip).setRestitution(0.06));
+      .setTranslation(center.x, center.y, center.z).setRotation(rotation).setCollisionGroups(kerb ? 0x0003ffff : 0x0002ffff).setFriction(grip).setRestitution(0.06));
     this.terrainGrip.set(collider.handle, grip);
     return collider;
   }
@@ -109,7 +112,7 @@ export class RigidWorld {
   addTerrain(vertices: Float32Array, indices: Uint32Array, origin: Vector3, grip = 0.96) {
     if (!indices.length) return undefined;
     const collider = this.world.createCollider(Rapier.ColliderDesc.trimesh(vertices, indices)
-      .setTranslation(origin.x, origin.y, origin.z).setFriction(grip).setRestitution(0.06));
+      .setTranslation(origin.x, origin.y, origin.z).setCollisionGroups(0x0003ffff).setFriction(grip).setRestitution(0.06));
     this.terrainGrip.set(collider.handle, grip);
     return collider;
   }
@@ -133,7 +136,8 @@ export class RigidWorld {
       .setAdditionalMassProperties(mass, { x: 0, y: 0, z: 0 }, {
         x: mass * (length ** 2 + height ** 2) / 13,
         y: yawInertia,
-        z: mass * (width ** 2 + height ** 2) / 13,
+        // Most sprung mass lies inside the outer bodywork; roof and fenders carry little mass.
+        z: mass * (width ** 2 + height ** 2) / (profile.driveFront ? 16 : 14),
       }, identity).setLinearDamping(0.046).setAngularDamping(0.16).setCcdEnabled(true));
     const controller = this.world.createVehicleController(body);
     controller.indexUpAxis = 1;
@@ -175,6 +179,11 @@ export class RigidWorld {
       (height - belt) / 2, length * (profile.driveFront ? 0.28 : 0.49))
       .setTranslation(0, (belt + height) / 2 - centerHeight, profile.driveFront ? -0.10 : 0), car);
     wheelMounts.forEach((point, index) => {
+      // The ray wheel provides ordinary suspension. Its recessed hub also contacts
+      // wheel arches and other vehicles when their tyres interlock.
+      this.dynamicCollider(Rapier.ColliderDesc.roundCuboid(profile.driveFront ? 0.075 : 0.115,
+        profile.wheelRadius * .58, profile.wheelRadius * .64, profile.wheelRadius * .14)
+        .setTranslation(point.x, profile.wheelRadius - centerHeight, point.z).setCollisionGroups(0x00010001), car);
       controller.addWheel(point, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, suspension, profile.wheelRadius);
       controller.setWheelSuspensionStiffness(index, stiffness);
       controller.setWheelSuspensionCompression(index, 4.8);
@@ -215,7 +224,13 @@ export class RigidWorld {
     if ('controller' in actor) {
       this.world.removeVehicleController(actor.controller);
       this.vehicles.splice(this.vehicles.indexOf(actor), 1);
-    } else this.pedestrians.splice(this.pedestrians.indexOf(actor), 1);
+    } else {
+      if (actor.ragdoll) {
+        this.clearRagdoll(actor.ragdoll);
+        actor.body = actor.ragdoll.capsule;
+      }
+      this.pedestrians.splice(this.pedestrians.indexOf(actor), 1);
+    }
     for (let i = 0; i < actor.body.numColliders(); i++) this.owners.delete(actor.body.collider(i).handle);
     this.world.removeRigidBody(actor.body);
   }
@@ -281,6 +296,22 @@ export class RigidWorld {
       controller.setWheelFrictionSlip(index, grip * (front ? 1 : 1 - 0.68 * handbrake));
     }
     controller.updateVehicle(rigidStep, Rapier.QueryFilterFlags.EXCLUDE_DYNAMIC);
+    // Rapier applies side impulses at 10% of the contact patch's vertical lever arm.
+    // Restore the omitted moment using its solved, traction-limited impulse. This
+    // transfers load across the suspension without adding any linear momentum.
+    const chassisUp = rotate(car.rotation, up), center = body.worldCom();
+    for (let i = 0; i < car.wheelMounts.length; i++) {
+      const impulse = controller.wheelSideImpulse(i);
+      if (!impulse || !controller.wheelIsInContact(i)) continue;
+      const normal = controller.wheelContactNormal(i)!, point = controller.wheelContactPoint(i)!;
+      const steering = controller.wheelSteering(i) ?? 0;
+      const axle = rotate(car.rotation, { x: -Math.cos(steering), y: 0, z: Math.sin(steering) });
+      const tangent = subtract(axle, scale(normal, dot(axle,normal)));
+      const length = magnitude(tangent);
+      if (length < 1e-4) continue;
+      const lever = scale(chassisUp, .9 * dot(chassisUp,subtract(point,center)));
+      body.applyTorqueImpulse(cross(lever,scale(tangent,impulse/length)),false);
+    }
     car.suspensionSolved = true;
     for (let i = 0; i < car.wheelRoll.length; i++) car.wheelRoll[i] = finite(controller.wheelRotation(i), car.wheelRoll[i]);
   }
@@ -296,30 +327,50 @@ export class RigidWorld {
     p.body.setRotation(course(p.yaw), true);
     p.body.lockRotations(true, true);
     p.heading = p.yaw;
+    p.lastDirections = undefined;
+    p.recoveryFloor = undefined;
     p.mode = 'standing';
     p.age = 0;
   }
 
+  private clearRagdoll(rig: HumanRagdoll) {
+    for (const segment of rig.bodies.values()) this.owners.delete(segment.collider(0).handle);
+    removeRagdoll(this.world,rig);
+  }
+
   private recover(p: RigidPedestrian) {
+    if (p.mode === 'falling') {
+      if (!p.ragdoll) {
+        p.ragdoll = createHumanRagdoll(this.world, p.body);
+        for (const body of p.ragdoll.bodies.values()) this.owners.set(body.collider(0).handle,p);
+        p.body = p.ragdoll.pelvis;
+      }
+      const rig = p.ragdoll, pelvis = rig.pelvis, position = pelvis.translation();
+      const floor = this.floor(position);
+      const supported = floor && floor.timeOfImpact < .46;
+      p.quiet = supported && magnitude(pelvis.linvel()) < .8 ? p.quiet + rigidStep : 0;
+      if (!supported || p.age < .8 || (p.quiet < .2 && p.age < 2.4)) return;
+      // Keep the torso orientation for the first recovery frame, with the old capsule
+      // tangent to the ground so switching back does not introduce penetration.
+      const rotation = pelvis.rotation(), velocity = pelvis.linvel();
+      const extent = .28 + Math.abs(rotate(rotation,up).y) * (pedestrianHalfHeight-.28);
+      p.lastDirections = ragdollDirections(rig);
+      p.recoveryFloor = position.y - floor.timeOfImpact;
+      p.body = rig.capsule;
+      this.clearRagdoll(rig);
+      p.ragdoll = undefined;
+      p.body.setTranslation({ ...position, y: position.y - floor.timeOfImpact + extent + .008 },true);
+      p.body.setRotation(rotation,true);
+      p.body.setLinvel(velocity,true);
+      p.body.setAngvel(stopped,true);
+      p.body.setEnabled(true);
+      p.mode = 'rising';
+      p.age = 0;
+    }
     const { body } = p;
     const velocity = body.linvel(), spin = body.angvel(), position = body.translation();
     const upright = rotate(body.rotation(), up);
     const floor = this.floor(position);
-    const restingDepth = 0.28 + Math.abs(upright.y) * (pedestrianHalfHeight - 0.28);
-    const close = floor && floor.timeOfImpact < restingDepth + 0.10;
-    if (magnitude(spin) > 8) body.setAngvel(scale(spin, 8 / magnitude(spin)), true);
-    if (p.mode === 'falling') {
-      if (close && (p.age > 0.68 || p.age > 0.24 && upright.y < 0.84)) {
-        body.setAngvel(scale(body.angvel(), Math.exp(-7 * rigidStep)), true);
-        body.applyImpulse({ x: -velocity.x * pedestrianMass * rigidStep * 6, y: 0,
-          z: -velocity.z * pedestrianMass * rigidStep * 6 }, true);
-      }
-      p.quiet = close && magnitude(velocity) < 0.72 && magnitude(spin) < 1.2 ? p.quiet + rigidStep : 0;
-      if (close && p.age > 0.62 && (p.quiet > 0.18 || p.age > 1.9)) {
-        p.mode = 'rising';
-        p.age = 0;
-      } else return;
-    }
     if (!floor) return;
     const yError = pedestrianHalfHeight + 0.008 - floor.timeOfImpact;
     const lift = clamp(gravity + yError * 56 - velocity.y * 12, 0, 32);
@@ -427,6 +478,10 @@ export class RigidWorld {
       }
     });
     for (const p of this.pedestrians) {
+      if (p.ragdoll) {
+        const spin = p.body.angvel(), rate = magnitude(spin);
+        if (rate > 9) p.body.setAngvel(scale(spin,9/rate),true);
+      }
       this.updateSupport(p);
       if (p.mode !== 'standing' || !p.grounded || p.target.x || p.target.z || p.contactImpulse > 22) continue;
       const speed = p.body.linvel();

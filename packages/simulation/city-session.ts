@@ -599,7 +599,7 @@ export function createCitySession(
         pedestrianImpact = p.contactImpulse / pedestrianMass;
         if (p.mode !== 'standing') actor.squatting = false;
         pedestrianFall = p.mode === 'standing' ? undefined : { direction: Math.atan2(p.velocity.x, p.velocity.z),
-          age: p.age, speed: Math.min(18, Math.hypot(p.velocity.x, p.velocity.z) + 3), bodyDriven: true,
+          age: p.age, speed: Math.min(18, Math.hypot(p.velocity.x, p.velocity.z) + 3), bodyDriven: true, directions: p.directions, recoveryFloor: p.recoveryFloor,
           ...(p.mode === 'rising' ? { recovering: true as const } : {}) };
       }
     } else if (controlled.occupied) {
