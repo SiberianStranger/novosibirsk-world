@@ -1,6 +1,7 @@
+import { localPeoplePath } from './people-path';
 import { busPoint, urbanBus } from './bus-driving';
 import { createPeople, createPeopleResources, personRise, personSit, personTransfer, personWait, personWalk,
-  type Person, type PersonFrame, type PersonPoint, type PersonSpace } from './people';
+  type Person, type PersonAction, type PersonPoint, type PersonSpace } from './people';
 import { corridorGate, metroPortalStreetGate, stationFloor, stationOpen, type PassengerNetwork, type PassengerPresentation } from './passenger';
 import type { ScheduledBusFrame } from './scheduled-buses';
 import { busFloor, busSeats, metroSeats, streetBenchSeats, type Seat, type SeatedPose } from './seating';
@@ -91,6 +92,17 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     personWalk(person,'walk',[{ ...place.approach,y },{ ...place,y }],.92);
   }
 
+  function walkStreet(person: Agent, action: PersonAction, targets: readonly PersonPoint[], pace: number, curb = false) {
+    let point: PersonPoint = person.pose;
+    const route: PersonPoint[] = [];
+    for (const target of targets) {
+      const segment = localPeoplePath(point,target,(x,z)=>ground.open(x,z,curb));
+      route.push(...(segment ?? [target]));
+      point = target;
+    }
+    personWalk(person,action,route,pace);
+  }
+
   function startBus(person: Agent, plan: BusPlan, bus: FleetVisit, slot: number, seconds: number) {
     if (!resources.claim(busDoor(slot),person.id)) return;
     busyBusDoors.add(slot);
@@ -101,7 +113,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     plan.deadline = seconds + 8;
     const threshold = busPoint(bus.pose,busStreetThreshold,busDoorZ);
     const curb = busPoint(bus.pose,busStreetThreshold - .65,busDoorZ);
-    personWalk(person,'board',[curb,threshold],1.42);
+    walkStreet(person,'board',[curb,threshold],1.55,true);
   }
 
   function endBusDoor(person: Agent, slot: number) {
@@ -123,7 +135,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
         const queuePosition = resources.join(plan.queue,person.id);
         plan.stage = 'bench';
         const seat = queuePosition === 0 ? reserveSeat(person,streetBenchSeats(plan.stop.benchX,plan.stop.benchZ,plan.stop.yaw,plan.stop.groundY)) : undefined;
-        personWalk(person,'walk',seat ? [seat.approach,seat] : [plan.ready],1.05);
+        walkStreet(person,'walk',seat ? [seat.approach,seat] : [plan.ready],1.05);
         return;
       }
       case 'bench':
@@ -133,8 +145,8 @@ export function createCityPeople(network: PassengerNetwork, ground: {
           releaseSeat(person);
           plan.stage = 'queue';
           const offset = Math.max(0,rank) * .54;
-          personWalk(person,'walk',[point(plan.ready.x + Math.cos(plan.stop.yaw)*offset,
-            plan.ready.z - Math.sin(plan.stop.yaw)*offset)],1.18);
+          walkStreet(person,'walk',[point(plan.ready.x + Math.cos(plan.stop.yaw)*offset,
+            plan.ready.z - Math.sin(plan.stop.yaw)*offset)],1.18,true);
         } else if (plan.place && !person.seated) personSit(person,plan.place);
         else if (!plan.place) personWait(person,'wait');
         return;
@@ -147,7 +159,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
         if (!active?.open || seconds >= (plan.deadline ?? Infinity)) {
           endBusDoor(person,plan.slot!);
           plan.stage = 'queue';
-          personWalk(person,'walk',[plan.ready]);
+          walkStreet(person,'walk',[plan.ready],1.22,true);
           return;
         }
         if (person.course) return;
@@ -190,7 +202,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
         plan.stage = 'away';
         plan.deadline = seconds + 2.5;
         const back = busPoint(active.pose,busStreetThreshold - 1.2,busDoorZ - 4);
-        personWalk(person,'leave',[clear,active.platform ?? back],1.25);
+        walkStreet(person,'leave',[clear,active.platform ?? back],1.25,true);
         return;
       }
       case 'away':
@@ -236,7 +248,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     const transit = network.metro;
     const phase = ((clock - station*transit.headway/2) % transit.headway + transit.headway) % transit.headway;
     const visibleHall = passenger.scene === 'station' && passenger.state.station === station;
-    const doors = visibleHall ? passenger.doorsOpen && passenger.metroBerthOrigin === station : phase < transit.dwell;
+    const doors = visibleHall ? passenger.doorsOpen && passenger.metroBerthOrigin === station : phase < transit.dwell - 2;
     const arrives = passenger.scene === 'metro' && passenger.state.metroOrigin === station
       ? passenger.state.zone === 'arrived'
       : passenger.scene === 'station' && passenger.state.station === destination && passenger.metroBerthOrigin === station
@@ -244,7 +256,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     switch (plan.stage) {
       case 'seek':
         plan.stage = 'door';
-        personWalk(person,'walk',mouth.street);
+        walkStreet(person,'walk',mouth.street,1.26,true);
         return;
       case 'door':
         if (person.course) return;
@@ -267,6 +279,12 @@ export function createCityPeople(network: PassengerNetwork, ground: {
         personWalk(person,'board',[platform],1.58);
         return;
       case 'enter':
+        if (!doors && person.course) {
+          resources.release(trainDoorKey(station),person.id);
+          plan.stage = 'queue';
+          personWalk(person,'board',[wait],1.44);
+          return;
+        }
         if (person.course) return;
         personTransfer(person,{ x:trainDoor,z:0,space:trainSpace(station),yaw:-Math.PI/2 });
         plan.stage = 'cabin';
@@ -305,7 +323,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
         counts.exitedMetro++;
         personTransfer(person,{ ...exit.gate,space:'street',yaw:exit.gate.yaw+Math.PI,y:undefined });
         plan.stage = 'done';
-        personWalk(person,'leave',[...exit.street.slice(0,-1)].reverse(),1.25);
+        walkStreet(person,'leave',[...exit.street.slice(0,-1)].reverse(),1.25,true);
         return;
       case 'done':
         if (!person.course) personWait(person,'wait');
