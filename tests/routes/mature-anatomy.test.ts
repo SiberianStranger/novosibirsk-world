@@ -12,6 +12,7 @@ const packed = JSON.parse(readFileSync(process.env.NSK_ANATOMY_MOTION ?? `${dire
 const capture = decodeMatureLocomotion(packed);
 const limits = {
   squat: [147, 26, 34, 31, 67],
+  seated: [116, 46, 36, 15, 19],
   idle: [27, 19, 17, 19, 20], walk: [84, 34, 24, 21, 27],
   run: [120, 43, 27, 23, 27], sprint: [124, 46, 27, 23, 27],
   jump: [127, 45, 29, 25, 34], stop: [93, 36, 25, 23, 30],
@@ -200,7 +201,7 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
         action.time = frame * clip.duration / 48;
         mixer.update(0);
         const label = `LOD ${lod} ${style} frame ${frame}`;
-        observe(style as Style, label, frame % 4 === 0);
+        observe(style.includes('_') ? 'seated' : style as Style, label, frame % 4 === 0);
         if (style === 'squat') squatSupport(label);
       }
       mixer.stopAllAction();
