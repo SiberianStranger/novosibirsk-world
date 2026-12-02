@@ -1254,7 +1254,7 @@ async function boot() {
     monitor.update('simulation');
     await allowLoadingPaint();
     const query = new URLSearchParams(location.search);
-    const survey = readSurvey(query, district.world.bounds);
+    const survey = readSurvey(query, query.get('grounded')==='1' ? region.manifest.bounds : district.world.bounds);
     const native = !survey && !query.has('planar') ? await monitor.wait((async () => {
       const [{ CityRigidPhysics }, { initRigidPhysics }] = await Promise.all([
         import('../../../packages/simulation/city-rigid-physics'), import('../../../packages/simulation/rigid-world'),
@@ -1288,12 +1288,30 @@ async function boot() {
       document.body.classList.add('survey');
       const renderSurvey = () => scene.draw(actor, 0, 0, true);
       // Reuse one renderer, one texture cache and one read-only survey session.
-      Object.defineProperty(window,'nskSetSurveyPose',{value:(fields:Record<string,string>)=>{
-        const next=readSurvey(new URLSearchParams({...fields,survey:'1'}),district.world.bounds);
-        Object.assign(survey,next);
+      const setSurveyPose = async (fields:Record<string,string>) => {
+        const grounded = fields.grounded==='1';
+        const next=readSurvey(new URLSearchParams({...fields,survey:'1'}),grounded ? region.manifest.bounds : district.world.bounds)!;
+        if(grounded) {
+          await region.prepare([next]);
+          if(!district.streetMap.covered(next.x,next.z))throw new Error('Survey position outside prepared map');
+          next.height+=district.streetMap.elevation(next.x,next.z);
+        }
+        Object.assign(survey,{span:undefined,metro:undefined,metroDoors:undefined},next);
         renderSurvey();
-      }});
-      renderSurvey();
+        if(grounded) {
+          const optional=scene as typeof scene & {prepareSurveyDetail?:(x:number,z:number)=>Promise<void>};
+          await optional.prepareSurveyDetail?.(next.x,next.z);
+          // Regional meshes are assembled one tile per frame in the shipping renderer.
+          for(let i=0;i<=region.resident.size;i++)renderSurvey();
+        }
+        return {camera:[scene.camera.position.x,scene.camera.position.y,scene.camera.position.z],stats:scene.stats()};
+      };
+      Object.defineProperty(window,'nskSetSurveyPose',{value:setSurveyPose});
+      if(query.get('grounded')==='1'){
+        const fields:Record<string,string>={};query.forEach((v,k)=>{fields[k]=v;});
+        await setSurveyPose(fields);
+      }
+      else renderSurvey();
       show('loading-screen', false);
       window.addEventListener('resize', renderSurvey);
       document.documentElement.dataset.survey = 'ready';
