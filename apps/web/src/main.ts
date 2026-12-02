@@ -1294,7 +1294,7 @@ async function boot() {
     })()) : undefined;
     city = createCitySession(district, pocket, network, starter, roads.edges, native ? ground =>
       new native(district.streetMap, (x, z) => district.streetMap.legacyCovered(x, z), region, ground.surfaceAt) : undefined,
-      publicTransit, northCorridor.roads);
+      publicTransit, northCorridor.roads, northCorridor.paths);
     districtDestinations = district.manifest.destinations ?? [];
     actor = spawnWalker(district.streetMap);
     const slotTask = survey ? Promise.resolve(null) :

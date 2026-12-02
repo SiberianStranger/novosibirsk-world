@@ -1289,7 +1289,7 @@ test('ride route 34 continuously from its published origin through Kalinina, Uch
     return roads;
   };
   const routes = makeNetworkBusRoutes({ ...publicNetwork, routes: publicNetwork.routes.filter(route => route.ref === '34') },
-    world.roads, [], sites, tileRoads, north.roads);
+    world.roads, [], sites, tileRoads, north.roads, north.paths);
   const through = routes.filter(route => route.routeNumber === '34' && route.throughService);
   assert.equal(through.length, 2);
   assert.deepEqual(through.map(route => route.stations.length).sort(), [34, 35]);

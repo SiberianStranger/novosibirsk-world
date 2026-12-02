@@ -4,6 +4,7 @@ import type { Point, Way } from '../world/area';
 type Road = Way & {tags?:Record<string,string>;osmId?:string};
 export interface NorthCorridor {
   roads:Road[];
+  paths?:Way[];
   rail?:Road[];
   points:{kind:string;position:Point;tags?:Record<string,string>}[];
   utilities:{id:string;points:Point[];tags?:Record<string,string>}[];

@@ -85,6 +85,7 @@ export function createCitySession(
   createPhysics?: (ground: ReturnType<typeof createDrivingGround>) => CityRigidPhysics,
   publicTransit?: PublicTransitNetwork,
   northernRoads?: readonly Way[],
+  northernPaths?: readonly Way[],
 ) {
   const surface = district.streetMap;
   const drivingGround = createDrivingGround(surface, roads);
@@ -96,7 +97,7 @@ export function createCitySession(
   const sites = publicTransit ? mappedSignalSites(makeCityTraffic(mappedRoads, paths, playableCells).seeds.map(seed => seed.path), paths) : undefined;
   const localBusNetwork = makeNetworkBusRoutes(publicTransit, mappedRoads, coreBusRoutes.map(route => route.relation ?? 0), sites,
     (x, z) => surface.regional?.covered(x, z, 0) ? surface.regional.localMap?.(x, z).roads : undefined,
-    northernRoads);
+    northernRoads, northernPaths);
   const scheduledBuses = createScheduledBusTraffic([...coreBusRoutes, ...localBusNetwork],
     (x, z, radius) => !surface.ambientDrivingOpen(x, z, radius), physics);
   const startPose = {
