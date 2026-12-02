@@ -2,7 +2,7 @@
 
 ## 0.5.3 — Street transit, seating and physical impacts
 
-[Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.3) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46932409386).
+Published December 2, 2026 (Moscow time). [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.3) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46932409386) · [Public Pages hashes](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46934256166) · [Windows download and native dialogs](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46934164702).
 
 - Walk through an open bus passenger door from the pavement. Walk back out at a stop or terminal. E still requests the next stop while riding.
 - Use C to crouch on the metro platform or in a moving coach. The street entrances connect to the platforms through their stairs and passages. The camera stays inside the coach as the player reaches its end walls.
