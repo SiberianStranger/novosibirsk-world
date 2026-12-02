@@ -18,6 +18,7 @@ import { JUMP_DURATION, jumpHeight, RUN_SPEED, SPRINT_DURATION, SPRINT_RECOVERY,
   walkerFeetHeight, walkerFlightTime, WALK_SPEED, type Motion, type Walker } from "../../packages/simulation/walk";
 import { createSnapshot, exportSave, parseSave } from "../../packages/simulation/save";
 import { AtlasViewport, RegionalAtlas, easeMinimapScale, paintMinimap } from "../../apps/web/src/atlas";
+import { TransitMapLayer } from "../../apps/web/src/transit-map";
 import { paintStreetLabels, streetAnchors } from "../../apps/web/src/map-street-labels";
 import { OblastStream, type OblastCatalog } from "../../packages/world/oblast-stream";
 import { RegionalWorld, type RegionalManifest } from "../../packages/world/regional-world";
@@ -961,6 +962,31 @@ test("Atlas viewport fits the province and zooms under the cursor while vehicle 
   assert.ok(stopped > settled && stopped < 0.5);
 });
 
+
+test("Atlas bus overlay culls distant geometry and reveals stops with zoom", () => {
+  const stop = { id: "stop", name: "Дом Ленина", position: [0, 0] as [number, number],
+    kind: "platform", modes: ["bus"] };
+  const route = { id: "bus-8", mode: "bus", ref: "8", to: "", partial: false, stopIds: [stop.id],
+    path: [[-35, 0], [35, 0]] as [number, number][], roadStopPositions: [stop.position] };
+  const layer = new TransitMapLayer({ schemaVersion: 1, crs: "EPSG:32644",
+    origin: { easting: 622720, northing: 6099712 },
+    stops: [stop, { ...stop, id: "remote-stop", position: [9000, 0] }],
+    routes: [route, { ...route, id: "bus-9", partial: true, path: [[-35, 10], [35, 10]], stopIds: [] },
+      { ...route, id: "remote-bus", path: [[8900, 0], [9100, 0]], stopIds: ["remote-stop"] },
+      { ...route, id: "tram", mode: "tram" }] });
+  const view = new AtlasViewport({ minX: -10000, maxX: 10000, minZ: -10000, maxZ: 10000 }, 700, 480);
+  const overview = layer.project(view);
+  assert.equal(overview.complete.length, 2);
+  assert.equal(overview.partial.length, 1);
+  assert.equal(overview.stops.length, 0);
+  view.zoom = 8;
+  assert.deepEqual(layer.project(view).stops, [{ point: [350, 240], label: "" }]);
+  view.zoom = 30;
+  const close = layer.project(view);
+  assert.deepEqual(close.complete, [[[326.9, 240], [373.1, 240]]]);
+  assert.equal(close.partial.length, 1);
+  assert.deepEqual(close.stops, [{ point: [350, 240], label: "Дом Ленина · 8" }]);
+});
 
 test("province Atlas reuses its coverage image and paints zoomed geometry without additional fetches", () => {
   const root = new URL("https://example.invalid/world/");

@@ -2,7 +2,9 @@ import { goal, polyBounds, type PlaceId, type Square, type Point, type Way } fro
 import type { SaveLocale } from '../../../packages/simulation/save';
 import type { PassengerPresentation } from '../../../packages/simulation/passenger';
 import type { RegionalWorld } from '../../../packages/world/regional-world';
+import type { PublicTransitNetwork } from '../../../packages/simulation/network-bus-routes';
 import { paintStreetLabels } from './map-street-labels';
+import { TransitMapLayer } from './transit-map';
 export const places: PlaceId[] = ['monument', 'novat', 'metro'];
 export type MapMarker = { id: string; point: Point; label: string };
 type MarkerPose = { x: number; z: number; yaw: number };
@@ -193,11 +195,26 @@ function buildCoverage(document: Document, region: RegionalWorld): Coverage | un
 export class RegionalAtlas {
   readonly view: AtlasViewport;
   private coverage?: Coverage;
+  private transit?: TransitMapLayer;
+  private showBusRoutes = false;
   private lastFrame?: { center: Point; zoom: number; x: number; z: number; yaw: number; revision: number;
     locale: SaveLocale; selected: string | null; markers: string; pocket?: Square };
 
-  constructor(private canvas: HTMLCanvasElement, private region: RegionalWorld) {
+  constructor(private canvas: HTMLCanvasElement, private region: RegionalWorld, network?: PublicTransitNetwork) {
     this.view = new AtlasViewport(region.manifest.bounds, canvas.width, canvas.height);
+    if (network?.schemaVersion === 1 && network.crs === 'EPSG:32644' &&
+      network.origin.easting === 622720 && network.origin.northing === 6099712) {
+      this.transit = new TransitMapLayer(network);
+    }
+  }
+
+  get hasBusRoutes() { return this.transit?.available ?? false; }
+  get busRoutesVisible() { return this.showBusRoutes; }
+  setBusRoutesVisible(visible: boolean) {
+    const show = this.hasBusRoutes && visible;
+    if (this.showBusRoutes === show) return;
+    this.showBusRoutes = show;
+    this.invalidate();
   }
 
   invalidate() { this.lastFrame = undefined; }
@@ -235,6 +252,7 @@ export class RegionalAtlas {
     }
     const visibleMarkers = markers.map((marker) => project(marker.point));
     if (labelRoads?.length) paintStreetLabels(context, labelRoads, project, player, visibleMarkers, width, height, scale, locale);
+    if (this.showBusRoutes) this.transit?.paint(context, view, [player, ...visibleMarkers]);
     if (scale < 0.06) this.paintPlaces(context, player, locale);
     else for (const [index, point] of visibleMarkers.entries()) {
       const [x, y] = point;
