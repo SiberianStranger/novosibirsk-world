@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 
 /** Bend both elbows and bake a reusable body from the seated pedestrian rig. */
-export function bakeSteeringPose(model: THREE.Object3D, body: THREE.SkinnedMesh,
-  grips: readonly [THREE.Vector3, THREE.Vector3]) {
+export function bakeSteeringPose(model: THREE.Object3D, grips: readonly [THREE.Vector3, THREE.Vector3]) {
   const restored: { joint: THREE.Object3D; rotation: THREE.Quaternion }[] = [];
   const gripError: number[] = [];
   const aim = (joint: THREE.Object3D, tip: THREE.Object3D, target: THREE.Vector3) => {
@@ -14,10 +13,15 @@ export function bakeSteeringPose(model: THREE.Object3D, body: THREE.SkinnedMesh,
     joint.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(from, to));
     joint.updateMatrixWorld(true);
   };
+  const joints = new Map<string, THREE.Object3D>();
+  model.traverse(object => {
+    const key = object.name.match(/^(UpperArm|LowerArm|Palm)[._]?([LR])(?:_|$)/);
+    if (key) joints.set(key[1] + key[2], object);
+  });
   for (const side of ['L', 'R']) {
-    const shoulder = model.getObjectByName(side + '_Upperarm');
-    const elbow = model.getObjectByName(side + '_Forearm');
-    const hand = model.getObjectByName(side + '_Hand');
+    const shoulder = joints.get('UpperArm' + side);
+    const elbow = joints.get('LowerArm' + side);
+    const hand = joints.get('Palm' + side);
     if (!shoulder || !elbow || !hand) throw new Error('Bus driver hand bones are missing.');
     const origin = shoulder.getWorldPosition(new THREE.Vector3());
     const oldElbow = elbow.getWorldPosition(new THREE.Vector3());
@@ -37,22 +41,30 @@ export function bakeSteeringPose(model: THREE.Object3D, body: THREE.SkinnedMesh,
     aim(elbow, hand, grip);
     gripError.push(hand.getWorldPosition(new THREE.Vector3()).distanceTo(grip));
   }
-  body.skeleton.update();
-  const geometry = body.geometry.clone();
-  const position = geometry.getAttribute('position');
+  const driver = new THREE.Group();
   const vertex = new THREE.Vector3();
-  for (let i = 0; i < position.count; i++) {
-    body.getVertexPosition(i, vertex).applyMatrix4(body.matrixWorld);
-    position.setXYZ(i, vertex.x, vertex.y, vertex.z);
-  }
-  geometry.deleteAttribute('skinIndex');
-  geometry.deleteAttribute('skinWeight');
-  geometry.computeVertexNormals();
-  geometry.computeBoundingSphere();
+  const skeletons = new Set<THREE.Skeleton>();
+  model.traverse(body => {
+    if (!(body instanceof THREE.SkinnedMesh)) return;
+    if (!skeletons.has(body.skeleton)) {
+      body.skeleton.update();
+      skeletons.add(body.skeleton);
+    }
+    const geometry = body.geometry.clone();
+    const position = geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i++) {
+      body.getVertexPosition(i, vertex).applyMatrix4(body.matrixWorld);
+      position.setXYZ(i, vertex.x, vertex.y, vertex.z);
+    }
+    geometry.deleteAttribute('skinIndex');
+    geometry.deleteAttribute('skinWeight');
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    driver.add(new THREE.Mesh(geometry, body.material));
+  });
   for (const { joint, rotation } of restored) joint.quaternion.copy(rotation);
   model.updateMatrixWorld(true);
-  body.skeleton.update();
-  const driver = new THREE.Mesh(geometry, body.material);
+  for (const skeleton of skeletons) skeleton.update();
   driver.userData.gripError = gripError;
   return driver;
 }

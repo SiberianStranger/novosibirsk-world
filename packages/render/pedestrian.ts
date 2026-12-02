@@ -58,6 +58,8 @@ function loadModel(): Promise<GLTF> {
   return template;
 }
 
+export { loadModel as loadCivilianModel };
+
 export interface Pedestrian {
   root: THREE.Group;
   /** Advance the visual pose by dt seconds at speed metres per second. */

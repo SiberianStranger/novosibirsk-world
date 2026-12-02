@@ -1942,9 +1942,18 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
   await capture('passenger-bus-crouch');
   await key('KeyC', 'c', 67);
   await waitFor('C stands inside the moving bus', async () => !(await probe()).passenger.squatting);
-  await turnBusCamera(probe, key, passenger => Math.atan2(.58 - passenger.x, 3.78 - passenger.z) - .25,
-    'frame the seated bus driver beside the player');
+  const aisleStart = (await probe()).passenger;
+  await turnBusCamera(probe, key, passenger => Math.atan2(-.42 - passenger.x, 2.22 - passenger.z),
+    'face the aisle toward the bus cab');
+  await holdKey('KeyW', 'w', 87, () => waitFor('walk down the aisle toward the driver', async () =>
+    (await probe()).passenger.z > 2.08, 30000));
+  await turnBusCamera(probe, key, passenger => Math.atan2(.58 - passenger.x, 3.82 - passenger.z),
+    'face the civilian driver and wheel from the aisle');
   await capture('passenger-bus-driver');
+  await turnBusCamera(probe, key, passenger => Math.atan2(aisleStart.x - passenger.x, aisleStart.z - passenger.z),
+    'face the passenger doorway again');
+  await holdKey('KeyW', 'w', 87, () => waitFor('walk back toward the middle doors', async () =>
+    (await probe()).passenger.z < aisleStart.z + .16, 30000));
   await holdKey('ArrowRight','ArrowRight',39,()=>waitFor('passenger turns to bus window',async()=>Math.abs((await probe()).cameraYaw)>.95));
   await capture('passenger-bus-street-window');
   await waitFor('bus HUD shows next stop and arrival', () => evaluate(

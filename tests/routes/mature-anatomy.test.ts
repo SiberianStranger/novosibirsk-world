@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { AnimationClip, AnimationMixer, Group, MathUtils, Matrix4, Mesh, Quaternion, Raycaster, SkinnedMesh, Texture, Vector3 } from 'three';
+import { AnimationClip, AnimationMixer, Box3, Group, MathUtils, Matrix4, Mesh, Quaternion, Raycaster, SkinnedMesh, Texture, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { bakeSteeringPose } from '../../packages/render/bus-driver';
 import { bakeBusDriver, streetBus } from '../../packages/render/passenger-scene';
 import { createMatureLocomotion, decodeMatureLocomotion } from '../../packages/render/mature-locomotion';
 import { fitSolesToTerrain, soleSamples } from '../../packages/render/sole-support';
@@ -274,39 +273,53 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
   console.log(diagnostics.join(' / '));
 });
 
-test('the shared bus driver mesh sits inside each cab with both hands at the wheel', async () => {
+test('every autonomous bus uses the default civilian NPC, with both hands on the wheel', async () => {
   const loader = new GLTFLoader().register(() => ({ name: 'AnatomyAtlas', loadTexture: async () => new Texture() }));
-  const file = readFileSync(`${directory}/street-lod2.glb`);
-  const { scene, animations } = await loader.parseAsync(Uint8Array.from(file).buffer, '');
-  const idle = AnimationClip.findByName(animations, 'Idle')!;
-  const rig = createMatureLocomotion(scene, idle, capture);
-  rig.update(0, 0, 0, 0, false, {
-    x: 0, z: 0, yaw: 0, weight: 1, speed: 0, kind: 'bus', time: .13, motion: 'seatedIdle',
-  });
-  scene.updateMatrixWorld(true);
-  const body = scene.getObjectByProperty('isSkinnedMesh', true) as SkinnedMesh;
-  const driver = bakeBusDriver({ bakeDrivingPose: grips => bakeSteeringPose(scene, body, grips) });
+  async function readAsset(path: string) {
+    return loader.parseAsync(Uint8Array.from(readFileSync(path)).buffer, '');
+  }
+  const { scene, animations } = await readAsset('apps/web/public/people/civilian.glb');
+  const actor = new Group().add(scene);
+  const mixer = new AnimationMixer(scene);
+  mixer.clipAction(AnimationClip.findByName(animations, 'Idle')!).play();
+  mixer.update(0);
+  actor.updateMatrixWorld(true);
+  const bounds = new Box3().setFromObject(scene, true);
+  const scale = 1.72 / (bounds.max.y - bounds.min.y);
+  scene.scale.setScalar(scale);
+  scene.position.y = -bounds.min.y * scale;
+  actor.updateMatrixWorld(true);
+  const driver = bakeBusDriver(actor, AnimationClip.findByName(animations, 'Sitting')!);
   const error = driver.userData.gripError as number[];
   assert.ok(error.length === 2 && error.every(value => value < .025), JSON.stringify(error));
+  const triangles = (root: Group) => {
+    let count = 0;
+    root.traverse(object => {
+      if (object instanceof Mesh) count += (object.geometry.index?.count ?? object.geometry.getAttribute('position').count) / 3;
+    });
+    return count;
+  };
+  const player = await readAsset(`${directory}/street-lod2.glb`);
+  assert.equal(triangles(driver), triangles(actor));
+  assert.ok(triangles(driver) < triangles(player.scene) * .30, 'the civilian is lighter than the lowest-detail player mesh');
   const service = streetBus('8', undefined, driver);
   const fleet = streetBus('21', 'Городская остановка', driver);
-  assert.equal(service.driver?.geometry, fleet.driver?.geometry);
-  assert.equal(service.driver?.material, fleet.driver?.material);
+  const bodyMeshes = driver.children as Mesh[];
+  service.driver!.children.forEach((body, i) => {
+    assert.equal((body as Mesh).geometry, bodyMeshes[i].geometry);
+    assert.equal((fleet.driver!.children[i] as Mesh).material, bodyMeshes[i].material);
+  });
   for (const bus of [service, fleet]) {
     assert.ok(bus.driver && bus.group.getObjectByName('Bus steering wheel'));
     bus.group.updateMatrixWorld(true);
-    const head = driver.geometry.boundingSphere!;
-    assert.ok(Number.isFinite(head.center.y) && head.radius < 1.15);
-    driver.geometry.computeBoundingBox();
-    const box = driver.geometry.boundingBox!;
-    assert.ok(box.max.y + driver.position.y > 1.82 && box.max.y + driver.position.y < 2.67);
-    assert.ok(box.max.z + driver.position.z < 5.1);
+    const box = new Box3().setFromObject(bus.driver, true);
+    assert.ok(box.max.y > 1.82 && box.max.y < 2.67 && box.max.z < 5.1, JSON.stringify(box));
     const forward = new Raycaster(new Vector3(.58, 2.01, 6.4), new Vector3(0, 0, -1));
     const hits = forward.intersectObject(bus.group, true);
     const glass = hits.findIndex(({ object }) => object instanceof Mesh && !Array.isArray(object.material) &&
       object.material.name === 'Bus passenger glazing' && object.material.transparent);
-    const driverHit = hits.findIndex(({ object }) => object === bus.driver);
+    const driverHit = hits.findIndex(({ object }) => object.parent === bus.driver);
     assert.ok(glass >= 0 && driverHit > glass, 'the seated driver can be seen head-on through the windshield');
   }
-  rig.dispose();
+  mixer.stopAllAction();
 });

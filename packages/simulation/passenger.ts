@@ -95,7 +95,6 @@ export interface PassengerPresentation {
   busSignal: BusSignal;
   driverExit: (PassengerPose & { height: number }) | null;
   driverHandover: number;
-  busPlayerDriving?: boolean;
   busSpeed: number;
   busPhysical?: NonNullable<CityRigidFrame>;
   passengerBusPhysical?: CityRigidFrame;
@@ -891,7 +890,6 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       doorsOpen, progress, travelSeconds: fleetTrip ? 0 : selected.travelSeconds, vehiclePose, busPose,
       busDoorsOpen: streetBusStopped(), busSignal: bus?.signal ?? 0, driverExit: manual?.driverPosition() ?? null,
       driverHandover: bus?.handover ?? 1,
-      busPlayerDriving: bus?.occupied && bus.handover >= 1,
       busSpeed: manual || offCourse(busPoseAt(busPhase())) ? busSpeed() : 0,
       busPhysical: physics?.frame(physicalId),
       passengerBusPhysical: scene === 'bus' ? fleetTrip?.frame.physical ?? (!fleetTrip ? physics?.frame(physicalId) : undefined) : undefined,

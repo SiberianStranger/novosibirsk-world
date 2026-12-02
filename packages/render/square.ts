@@ -64,7 +64,7 @@ import { makeOpera, makeMonument } from './landmarks';
 import { makeStreetProps } from './street-props';
 import { centralAvenuePavement, hasCentralLaneMarkings, makeRoadscape } from './roadscape';
 import { advanceWalkLink, confirmedCrossings, crossingClear, walkLine, type WalkLine } from '../world/pedestrian-crossings';
-import { createPedestrian } from './pedestrian';
+import { createPedestrian, loadCivilianModel } from './pedestrian';
 import {
   OPERA_ID,
   insideSurface,
@@ -689,14 +689,18 @@ export async function createSquare(
     return value;
   });
   const [actor, firPack, busDriver, carDriver] = await Promise.all([
-    model(createMaturePedestrian()), model(preloadFir()), model(createMaturePedestrian()), model(createPedestrian(4)), texturesReady,
+    model(createMaturePedestrian()), model(preloadFir()), model(createPedestrian(2)), model(createPedestrian(4)), texturesReady,
   ]);
   options.signal?.throwIfAborted();
   actor.root.name = 'Player model';
   const transitStarted = performance.now();
   busDriver.root.name = 'Bus driver outside the cab';
+  const civilian = await loadCivilianModel();
+  const drivingPose = T.AnimationClip.findByName(civilian.animations, 'Sitting');
+  if (!drivingPose) throw new Error('Civilian Sitting animation is missing.');
+  const seatedDriver = bakeBusDriver(busDriver.root, drivingPose);
   const transport = createPassengerScene(options.network, busDriver.root,
-    (dt, speed) => busDriver.update(dt, speed), bakeBusDriver(busDriver));
+    (dt, speed) => busDriver.update(dt, speed), seatedDriver);
   performance.measure('nsk:assembly:passenger-geometry', { start: transitStarted, end: performance.now() });
   await yieldToBrowser();
   transport.root.name = 'Public transport';

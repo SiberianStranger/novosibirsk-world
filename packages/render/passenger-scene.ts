@@ -7,7 +7,7 @@ import type { CityRigidFrame } from '../simulation/city-rigid-physics';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type PassengerNetwork, type PassengerPresentation } from '../simulation/passenger';
 import { busDoorHalfClearance, busDoorThreshold, urbanBus } from '../simulation/bus-driving';
-import type { MaturePedestrian } from './mature-pedestrian';
+import { bakeSteeringPose } from './bus-driver';
 import type { ScheduledBusFrame } from '../simulation/scheduled-buses';
 
 const interiorOffset = -128;
@@ -92,14 +92,21 @@ export function busDriverGrips(): [THREE.Vector3, THREE.Vector3] {
   return [grip(-1), grip(1)];
 }
 
-export function bakeBusDriver(actor: Pick<MaturePedestrian, 'bakeDrivingPose'>) {
-  const driver = actor.bakeDrivingPose(busDriverGrips());
+export function bakeBusDriver(model: THREE.Object3D, sitting: THREE.AnimationClip) {
+  const mixer = new THREE.AnimationMixer(model);
+  mixer.clipAction(sitting).play();
+  mixer.setTime(sitting.duration * .5);
+  model.updateWorldMatrix(true, true);
+  const driver = bakeSteeringPose(model, busDriverGrips());
+  mixer.stopAllAction();
+  mixer.uncacheRoot(model);
+  model.updateWorldMatrix(true, true);
   driver.name = 'Bus driver at the wheel';
   driver.position.copy(driverFeet);
   return driver;
 }
 
-export function streetBus(route: string, destination?: string, driverTemplate?: THREE.Mesh) {
+export function streetBus(route: string, destination?: string, driverTemplate?: THREE.Group) {
   const group = new THREE.Group();
   group.name = 'Low-floor city bus';
   const body = matte(0xd1d3c6), skirt = matte(0x416168), window = busGlass();
@@ -301,7 +308,7 @@ export function streetBus(route: string, destination?: string, driverTemplate?: 
   return { group, door, setDoorOpen, driverDoor, driver, indicator, wheels, materials, opacity: 1 };
 }
 
-export function createPassengerScene(network: PassengerNetwork, driver?: THREE.Object3D, animateDriver?: (dt: number, speed: number) => void, seatedDriver?: THREE.Mesh) {
+export function createPassengerScene(network: PassengerNetwork, driver?: THREE.Object3D, animateDriver?: (dt: number, speed: number) => void, seatedDriver?: THREE.Group) {
   const root = new THREE.Group();
   root.name = 'P3 passenger service';
   const interiors = new THREE.Group();
@@ -382,7 +389,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
     }
     placeRoadBus(roadBus, busPose, scene === 'street' || scene === 'bus',
       presentation.busSpeed, 1, presentation.busPhysical);
-    if (roadBus.driver) roadBus.driver.visible = presentation.driverExit === null || presentation.busPlayerDriving === true;
+    if (roadBus.driver) roadBus.driver.visible = presentation.driverExit === null;
     streetStops.visible = scene === 'street'||scene==='bus';
     roadBus.setDoorOpen(presentation.busDoorsOpen);
     roadBus.driverDoor.rotation.y = presentation.driverHandover < 0.32
