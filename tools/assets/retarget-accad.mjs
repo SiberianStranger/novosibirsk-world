@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { AnimationMixer, Box3, Euler, LoopOnce, MathUtils, Matrix4, Quaternion, Texture, Vector3 } from 'three';
 import { BVHLoader } from 'three/addons/loaders/BVHLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -681,6 +681,14 @@ for (const [bone, rest] of bind) bone.quaternion.copy(rest.local);
 hip.position.copy(positions);
 scene.updateMatrixWorld(true);
 clips.squat = makeSquat();
+// The published file carries the independently generated CMU seating clips.
+const published = assetDirectory + '/locomotion.json';
+if (existsSync(published)) {
+  const previous = JSON.parse(readFileSync(published, 'utf8'));
+  for (const [name, clip] of Object.entries(previous.clips)) {
+    if (/^(street|station|bus)_(sitDown|seatedIdle|standUp)$/.test(name)) clips[name] = clip;
+  }
+}
 const data = { format: 'siberian-kino.accad-locomotion.1', clips };
 writeFileSync(`${sourceDirectory}/retarget-preview.json`, JSON.stringify(preview));
 if (meshSample) writeFileSync(`${sourceDirectory}/retarget-mesh.json`, JSON.stringify({ frames: meshFrames,

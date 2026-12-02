@@ -37,3 +37,13 @@ Siberian Kino selected takes, retargeted joint motion to this character, aligned
 shoe contact, removed root travel, closed walk and run cycles and adapted the
 running stride for sprint. The retarget aligns the left and right steps and
 adjusts the head, palms, and fingers. The standing idle and the standing-to-squat transition are original game animations.
+
+Seating motion is adapted from Carnegie Mellon Graphics Lab trial 14_31.
+The data used in this project was obtained from mocap.cs.cmu.edu.
+The database was created with funding from NSF EIA-0196217.
+The game uses fitted player clips based on this capture and the BVH conversion
+distributed by EntVista. CMU permits redistribution and use in products and
+prohibits direct resale of the motion data, even in converted form.
+https://mocap.cs.cmu.edu/
+https://mocap.cs.cmu.edu/faqs.php
+https://huggingface.co/datasets/EntVista/metrixel-cmu-mocap-clean
