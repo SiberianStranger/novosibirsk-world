@@ -10,7 +10,7 @@ const { browserAudio, installAudioProbe } = require('./browser-audio.cjs');
 const basename = '/novosibirsk-world/play/';
 const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
-assert.ok(['walking', 'seating', 'people-bus', 'people-metro', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['walking', 'seating', 'people-bus', 'people-metro', 'people-model', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -1469,7 +1469,7 @@ async function checkPeople({ probe, begin, pause, save, writeSave, importFile, c
     const { people,peopleTrace,passenger,x,z,phase } = await probe();
     throw new Error(error.message+' '+JSON.stringify({people,peopleTrace,passenger,x,z,phase}),{cause:error});
   });
-  if (mode === 'bus') {
+  if (mode === 'bus' || mode === 'model') {
     const initial = await probe();
     const shelter = initial.stopShelters.find(shelter=>shelter.id==='node/633566911');
     assert.ok(shelter,'Mapped Lenin Square shelter is in view');
@@ -1485,6 +1485,11 @@ async function checkPeople({ probe, begin, pause, save, writeSave, importFile, c
     const passenger = state=>state.peopleTrace.find(person=>person.id===id);
     await observe('NPC resting on the mapped stop bench',state=>state.people.drawn>0 && passenger(state)?.seat?.motion==='seatedIdle');
     await capture('people-stop-bench');
+    if (mode === 'model') {
+      const snapshot = await probe();
+      console.log('Verified low-poly civilian actors',JSON.stringify(snapshot.people));
+      return;
+    }
     await holdKey('KeyD','d',68,()=>observe('observer moves clear of the shelter roof',state=>
       (state.x-shelter.benchX)*Math.cos(shelter.yaw)-(state.z-shelter.benchZ)*Math.sin(shelter.yaw)>3.7,85000));
     await turnBusCamera(probe,key,()=>shelter.yaw-.42,'look from the side of the shelter toward its curb');

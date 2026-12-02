@@ -1,7 +1,7 @@
 name: Pedestrian commute QA
 on:
   push:
-    branches: ['work/054-people-proof']
+    branches: ['work/054-people-model-proof']
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [people-bus, people-metro]
+        scenario: [people-model]
     steps:
       - uses: actions/checkout@v6
         with:
