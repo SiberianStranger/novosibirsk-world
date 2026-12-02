@@ -799,7 +799,8 @@ export async function createSquare(
     root.visible = !belowStreet && !pocket;
     if (root.visible) {
       regional?.sync();
-      syncShelters(p.x, p.z);
+      const shelterFocus = survey ?? (ride?.scene === 'bus' ? ride.vehiclePose : undefined) ?? p;
+      syncShelters(shelterFocus.x, shelterFocus.z);
     }
     pocketRoot.visible = !belowStreet && pocket;
     if(activity){
