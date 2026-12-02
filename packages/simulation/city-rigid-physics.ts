@@ -270,6 +270,8 @@ export class CityRigidPhysics {
     this.engine.step(dt);
   }
 
+  hasVehicle(id: string) { return this.vehicles.has(id); }
+
   frame(id: string) {
     const car = this.vehicles.get(id);
     if (!car) return;

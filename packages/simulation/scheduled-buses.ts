@@ -75,7 +75,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
   type Agent = (typeof agents)[number];
   const footprint = (agent: Agent, index: number) => {
     const trafficZones = occupiedTrafficZones(agent.route.path, agent.distance, agent.admitted);
-    const discs: DrivingObstacle[] = physics?.frame(busId(index)) ? busFootprint(agent.pose) : agent.contact.obstacles();
+    const discs: DrivingObstacle[] = physics?.hasVehicle(busId(index)) ? busFootprint(agent.pose) : agent.contact.obstacles();
     // Keep the contact footprint's live position accessors. A separate
     // vehicle can legally move this body while resolving contact in the tick.
     const motion = { x: Math.sin(agent.pose.yaw) * agent.speed, z: Math.cos(agent.pose.yaw) * agent.speed };
@@ -444,7 +444,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
     frames: () => agents.map((agent, index) => (!agent.live && dormantFrames[index]) || frame(agent, index)),
     inspect: () => agents.map(({ live, distance, speed, wait }, index) => {
       const id = busId(index);
-      const reason: TrafficWait | undefined = wait ?? (live && Math.abs(speed) < .05 && physics?.frame(id)
+      const reason: TrafficWait | undefined = wait ?? (live && Math.abs(speed) < .05 && physics?.hasVehicle(id)
         ? { reason: 'physical' } : undefined);
       return { id, distance, speed, wait: reason };
     }),

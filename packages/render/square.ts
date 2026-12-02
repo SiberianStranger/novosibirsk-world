@@ -840,7 +840,6 @@ export async function createSquare(
       const starter = activity.starterCar ?? activity.car;
       if (starter.physical) car.updateRigid(starter.physical);
       else car.update(starter, dt);
-      props.presentAcquired(activity.acquiredCars ?? []);
       const driver = activity.departingDriver;
       carDriver.root.visible = Boolean(driver && !interior && !pocket);
       if (driver) {
@@ -958,6 +957,7 @@ export async function createSquare(
       const y = person.seat?.floor ?? person.y ?? map.elevation(person.x,person.z);
       return { position:new T.Vector3(person.x,y+.006,person.z),yaw:person.yaw };
     });
+    if (root.visible) props.present(activity?.acquiredCars ?? []);
     regional?.drawn.clear();
     const profile = frameProfile.current();
     if (profile) {

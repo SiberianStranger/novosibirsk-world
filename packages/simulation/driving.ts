@@ -500,7 +500,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
   const trafficId = ambientNativeId;
   const claimed = new Set<number>();
   const parkedId = (index: number) => `parked/${index}`;
-  const parkedFootprint = (index: number) => (physics?.frame(parkedId(index)) ?
+  const parkedFootprint = (index: number) => (physics?.hasVehicle(parkedId(index)) ?
     vehicleFootprint(parkedPoses[index]) : parkedContacts[index].obstacles())
     .map(disc => ({ ...disc, trafficId: parkedId(index) }));
   const parkedFootprints = parkedContacts.map((_contact, index) => parkedFootprint(index));
@@ -560,7 +560,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
       ...disc, trafficIndex, trafficId: trafficId(trafficIndex), trafficZones, trafficMotion: motion,
     }));
     if (discs.length && passing) Object.assign(discs[0], { trafficSweep: passing.sweep });
-    return physics?.frame(trafficId(trafficIndex)) ? discs : attachContactBody(discs, bodies[trafficIndex]);
+    return physics?.hasVehicle(trafficId(trafficIndex)) ? discs : attachContactBody(discs, bodies[trafficIndex]);
   };
   const admissions: (TrafficCrossing | undefined)[] = cars.map(() => undefined);
   const footprints = cars.map(trafficFootprint);
@@ -671,7 +671,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         const id = trafficId(index);
         if (Math.hypot(car.offsetX, car.offsetZ) < 1.45 && Math.abs(car.offsetYaw) < 0.3 && physics?.demote(id))
           footprints[index] = trafficFootprint(car, index);
-        if (car.active && !physics?.frame(id)) separateFootprint(body, () => vehicleFootprint(car), nearby);
+        if (car.active && !physics?.hasVehicle(id)) separateFootprint(body, () => vehicleFootprint(car), nearby);
         const isClear = (pose: DrivePose) => {
           const next = vehicleFootprint(pose);
           return car.active ? canAdvanceFootprint(footprints[index], next, nearby, body)
@@ -801,7 +801,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
           const goal = routePose(car, Math.min(path.length, distance + 5 + forward * 0.55));
           const registration = { ...car, sideways: car.sideX * Math.cos(car.yaw) - car.sideZ * Math.sin(car.yaw) };
           // Approach the line under braking and keep the brakes applied at rest.
-          const holding = stop <= 1.6 && (physics.near(car) || physics.frame(id));
+          const holding = stop <= 1.6 && (physics.near(car) || physics.hasVehicle(id));
           const live = holding ? physics.drive(id, registration, { throttle: 0, steer: 0, brake: 1 })
             : physics.guide(id, registration, { ...goal, speed: Math.min(target, Math.sqrt(5 * (path.length - distance))) });
           if (live) {
@@ -923,7 +923,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
     step,
     inspect: () => cars.map(({ active, distance, speed }, index) => {
       const id = trafficId(index);
-      const wait: TrafficWait | undefined = waits[index] ?? (active && Math.abs(speed) < .05 && physics?.frame(id)
+      const wait: TrafficWait | undefined = waits[index] ?? (active && Math.abs(speed) < .05 && physics?.hasVehicle(id)
         ? { reason: 'physical' } : undefined);
       return { id, distance, speed, wait };
     }),
