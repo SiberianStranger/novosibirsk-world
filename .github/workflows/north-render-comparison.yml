@@ -1,0 +1,48 @@
+name: Northern street photo comparison
+on:
+  push:
+    branches:
+      - qa/054-north-art-render-01
+permissions:
+  contents: read
+jobs:
+  street-render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 38
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 15305167a32306b931a5465269b5062dc4754f65
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare the identical ground-relative camera hook for the baseline
+        run: |
+          git show --format= 26a3f689e928cacc9b57f1ac068e85b664fb5611 -- apps/web/src/main.ts | git -C baseline apply
+          npm ci --no-audit --no-fund
+          ln -s "$GITHUB_WORKSPACE/node_modules" baseline/node_modules
+          npm install --prefix "$RUNNER_TEMP/north-browser" --no-fund --no-audit playwright@1.57.0
+      - name: Build both sites
+        run: |
+          (cd baseline && npm run build)
+          npm run build
+      - name: Capture shipping WebGL scenes at six fixed street viewpoints
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/north-browser/node_modules/playwright"
+          node tools/lab/compare-northern-survey.cjs --before baseline/docs/play --after docs/play --out local/screenshots/north-comparison
+      - name: Save available images, camera coordinates and scene counters
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: north-grounded-comparison
+          path: local/screenshots/north-comparison
+          if-no-files-found: warn
+          retention-days: 14
