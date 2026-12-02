@@ -9,12 +9,20 @@ const labels = {
   bank: 'Gosbank', business: 'Business House', cooperative: 'Oblpotrebsoyuz',
   university: 'Building of State Institutions', cityHall: 'Prombank / City Hall', chamber: 'Lenin House',
   northResidence: 'Ordzhonikidze 27', northLink: 'Ordzhonikidze 25', southResidence: 'Deputatskaya 38',
+  bulgarianTower: 'Bulgarian House corner tower and pedestrian arcade',
+  bulgarianWing: 'Bulgarian House avenue wing', bulgarianCourt: 'Bulgarian House courtyard wing',
   telecom: 'Rostelecom, Ordzhonikidze 18', bankWing: 'State Bank, Lenina Street wing',
   leninaFour: 'Lenina 4', textile: 'Textile Syndicate, Lenina 6', sovetskaya: 'Sovetskaya Street continuation'
 };
 type Key = keyof typeof labels;
 const profiles: Record<Key, CenterFrontage> = {
   ...centerFrontages,
+  bulgarianTower: { id:'way/164581843', address:'Ordzhonikidze 23', stories:9, height:28.8, atticHeight:2.5,
+    wall:0xd6d5c9, trim:0xeae8db, mainEdges:[[-105.07,-232.625],[-95.255,-237.505]], source:'https://nsk.novosibdom.ru/node/2186' },
+  bulgarianWing: { id:'way/164581838', address:'Ordzhonikidze 23', stories:7, height:22.4, atticHeight:1.6,
+    wall:0xdbd9cd, trim:0xebe9de, mainEdges:[[-149.705,-248.16],[-113.65,-235.61]], source:'https://nsk.novosibdom.ru/node/2186' },
+  bulgarianCourt: { id:'way/164581840', address:'Ordzhonikidze 23', stories:6, height:19.2, atticHeight:1.6,
+    wall:0xd8d8cd, trim:0xeae8db, mainEdges:[[-89.215,-253.71],[-79.355,-263.595]], source:'https://nsk.novosibdom.ru/node/2186' },
   bankWing:{id:'way/45311830',address:'Lenina 2',stories:4,height:14.1,atticHeight:.7,wall:0xa15a4e,
     trim:0xb06a5e,mainEdges:[[-96.69,-105.095]],source:'https://heritage-institute.ru/wp-content/uploads/2020/03/Петрова-Е.-С._Памятники-конструктивизма.pdf'},
   leninaFour:{id:'way/45311829',address:'Lenina 4',stories:4,height:16,atticHeight:.7,wall:0xc0b8a9,
@@ -146,27 +154,53 @@ function business(w: Work, [front, side]: Face[]) {
   for (let i = 0; i <= 11; i++) solid(detail, front, m.steel, span * .67 * (i / 11 - .5), h + .98, -1.5, .065, 1.49, .06);
 }
 
-function cooperative(w: Work, [avenue, square]: Face[]) {
+function cooperative(w: Work, [avenue, square, north, ...court]: Face[]) {
   const { mass, detail, m, h } = w;
-  // Tall openings and shallow faceted oriels distinguish the stone street faces from the brick returns.
-  for (const [f, number] of [[avenue, 16], [square, 9]] as const) {
-    const pitch = f.span / number;
-    for (let i = 0; i < number; i++) {
-      const u = (i + .5) * pitch - f.span / 2;
-      const oriel = i === 1 || i === number - 2;
-      if (oriel) {
-        const width = pitch * .96, depth = .56;
-        const section = new T.Shape([new T.Vector2(-width / 2, 0), new T.Vector2(-width * .33, -depth),
-        new T.Vector2(width * .33, -depth), new T.Vector2(width / 2, 0)]);
-        const geom = new T.ExtrudeGeometry(section, { depth: h * .635, bevelEnabled: false }).rotateX(-Math.PI / 2);
-        mass.add(m.trim, geom, f.at(u, h * .28, .01), f.yaw);
-      }
-      window(w, f, u, h * .165, pitch * .72, h * .276);
-      for (const yy of [.473, .748]) window(w, f, u, h * yy, pitch * (oriel ? .59 : .61), h * .238, oriel ? .59 : .09);
+  for (const [f, bays] of [[avenue, 16], [square, 9], [north, 9]] as const) {
+    if (!f) continue;
+    const main = f === avenue, pitch = f.span / bays;
+    const oriels = main ? [2, bays - 3] : [Math.floor(bays / 2)];
+    if (main) {
+      const width = pitch * (bays - 4);
+      solid(mass, f, m.wall, 0, (h + .92) / 2, .12, width, h + .92, .25);
+      solid(mass, f, m.trim, 0, h + .91, .17, width + .22, .18, .47);
     }
-    solid(detail, f, m.trim, 0, h * .304, .10, f.span, .17, .22);
+    for (let i = 0; i < bays; i++) {
+      const u = (i + .5) * pitch - f.span / 2;
+      const oriel = oriels.includes(i);
+      const offset = main && i >= 2 && i <= bays - 3 ? .25 : 0;
+      if (oriel) {
+        const width = pitch * .96, depth = .85, bottom = main ? h * .30 : .12;
+        const section = new T.Shape([new T.Vector2(-width / 2, 0), new T.Vector2(-width * .32, -depth),
+          new T.Vector2(width * .32, -depth), new T.Vector2(width / 2, 0)]);
+        const geom = new T.ExtrudeGeometry(section, { depth: h * .92 - bottom, bevelEnabled: false }).rotateX(-Math.PI / 2);
+        mass.add(m.trim, geom, f.at(u, bottom, offset), f.yaw);
+        const doorPlane = offset + (main ? .08 : depth + .03);
+        solid(detail, f, m.base, u, .12, doorPlane + .19, width * .83, .24, .55);
+        panel(mass, f, m.steel, u, 1.74, doorPlane, width * .62, 3.05);
+        for (const side of [-1, 1]) {
+          panel(detail, f, m.glass, u + side * width * .146, 1.91, doorPlane + .025, width * .25, 1.95);
+        }
+      } else window(w, f, u, h * .165, pitch * .72, h * .276, offset + .075);
+      for (const yy of [.473, .748]) {
+        window(w, f, u, h * yy, pitch * (oriel ? .57 : .61), h * .238, offset + (oriel ? .89 : .09));
+      }
+    }
+    if (main) {
+      for (let i = 3; i < bays - 2; i++) {
+        const u = i * pitch - f.span / 2;
+        const pier = new T.CylinderGeometry(.23, .30, h * .55, 10);
+        detail.add(m.trim, pier, f.at(u, h * .593, .29), f.yaw);
+      }
+    }
+    solid(detail, f, m.trim, 0, h * .304, .24, f.span, .17, .56);
   }
-  panel(mass, square, m.photo, 0, h * .923, .10, 11.0, .86, samples.coop);
+  for (const f of court) {
+    const bays = Math.max(2, Math.round(f.span / 3.65));
+    for (const level of [.17, .49, .77]) row(w, f, bays, level * h, h * .17, .48);
+    solid(detail, f, m.base, 0, .28, .04, f.span, .53, .12);
+  }
+  panel(mass, square, m.photo, 0, h * .936, .12, 11.0, .86, samples.coop);
 }
 
 function cityHall(w: Work, faces: Face[]) {
@@ -316,7 +350,26 @@ function chamber(w: Work, [front, ...wings]: Face[]) {
 
 function residence(w: Work, fs: Face[], floors: number, corner: boolean) {
   const { mass, detail, m, h } = w, floor = (h - .72) / floors;
-  for (const f of fs) {
+  for (const [side, f] of fs.entries()) {
+    if (!corner && side > 0) {
+      const end = f.span < 20, bays = end ? 2 : Math.round(f.span / 3.65);
+      const modules = Math.max(1, Math.round(f.span / 24));
+      for (let j = 0; j < floors; j++) {
+        for (let i = 0; i < bays; i++) {
+          const u = ((i + .5) / bays - .5) * f.span;
+          const stair = !end && Math.floor(i * modules / bays) !== Math.floor((i - 1) * modules / bays);
+          if (stair && j === 0) {
+            panel(mass, f, m.steel, u, 1.12, .08, 1.28, 2.2);
+            solid(detail, f, m.trim, u, 2.36, .57, 1.92, .14, 1.28);
+          } else {
+            window(w, f, u, (j + (stair ? .20 : .53)) * floor, stair ? .88 : 1.54,
+              floor * (stair ? .47 : .55));
+          }
+        }
+      }
+      solid(mass, f, m.trim, 0, h - .28, .14, f.span, .26, .40);
+      continue;
+    }
     const count = Math.max(3, Math.round(f.span / 3.65)), pitch = f.span / count;
     row(w, f, count, floor * .53, floor * .73, .79);
     solid(mass, f, m.trim, 0, floor + .12, .18, f.span, .27, .52);
@@ -373,7 +426,81 @@ function leninaWall(w: Work, fs: Face[]) {
   }
 }
 
+function bulgarianHouse(w: Work, fs: Face[], tower: boolean) {
+  const sage = paint(0x8f9d83), green = paint(0x4b6158), stone = paint(0xa5ada9);
+  const { mass, detail, m, h } = w;
+  for (const f of fs) {
+    const bays = tower ? 3 : Math.max(1, Math.round(f.span / 3.6));
+    const pitch = f.span / bays, floors = Math.round(h / 3.2);
+    solid(mass, f, stone, 0, 2, .07, f.span, 4, .18);
+    for (let i = 0; i < bays; i++) {
+      const u = (i + .5) * pitch - f.span / 2;
+      if (tower) solid(mass, f, sage, u, (h+4)/2, .10, pitch * .74, h-4, .24);
+      const width = Math.min(pitch*.62, 2.35), arch = new T.Shape();
+      arch.moveTo(-width/2,0); arch.lineTo(width/2,0); arch.lineTo(width/2,2.15);
+      arch.absarc(0,2.15,width/2,0,Math.PI,false); arch.closePath();
+      mass.add(m.glass,new T.ShapeGeometry(arch),f.at(u,.15,.19),f.yaw);
+      solid(detail,f,m.frame,u,1.60,.24,.065,2.84,.06);
+      solid(detail,f,m.frame,u,2.25,.24,width,.07,.06);
+      if (!tower && f.span > 35) {
+        const top = new T.Shape();
+        top.moveTo(-.54,0); top.lineTo(.54,0); top.lineTo(.54,.59);
+        top.absarc(0,.59,.54,0,Math.PI,false); top.closePath();
+        mass.add(sage,new T.ShapeGeometry(top),f.at(u,h-1.54,.14),f.yaw);
+        if (i % 7 === 3) {
+          const pediment = new T.Shape();
+          pediment.moveTo(-2.65,0); pediment.lineTo(2.65,0); pediment.lineTo(0,1.68); pediment.closePath();
+          mass.add(m.trim,new T.ExtrudeGeometry(pediment,{depth:.48,bevelEnabled:false}),
+            f.at(u,h+.05,-.8),f.yaw);
+          for (const offset of [-.68,.68]) window(w,f,u+offset,h+.56,.60,.67,-.26);
+        }
+      }
+      for (let j = 1; j < floors; j++) {
+        const y = 4 + (j-.5)*(h-4)/(floors-1);
+        window(w, f, u, y, Math.min(1.8, pitch*.61), 1.68, .26);
+        if ((tower && i === 1) || (!tower && f.span > 35 && i % 7 === 3 && j < floors-1)) {
+          solid(mass, f, m.trim, u, y-.72, .54, pitch*.76, .86, .8);
+          solid(detail, f, sage, u, y-.23, .92, pitch*.76, .09, .10);
+        }
+      }
+    }
+    solid(mass, f, m.trim, 0, h-.19, .27, f.span+.35, .38, .72);
+  }
+  if (!tower) return;
+  const f = fs[0], depth = 15.68;
+  solid(mass, f, m.trim, 0,h+.18,-depth/2,f.span+.95,.42,depth+.85);
+  const roof = new T.CylinderGeometry(4.7, 9.25, 2.8, 4).rotateY(Math.PI/4);
+  mass.add(green,roof,f.at(0,h+1.75,-depth/2),f.yaw);
+  for (const face of fs) {
+    solid(mass,face,m.trim,0,h+1.17,-1.42,4.7,1.98,.45);
+    const arch = new T.Shape();
+    arch.moveTo(-1.35,0); arch.absarc(0,0,1.35,Math.PI,0,true); arch.lineTo(-1.35,0);
+    mass.add(green,new T.ShapeGeometry(arch),face.at(0,h+.82,-1.15),face.yaw);
+  }
+  // The low arcade connects the tower to the co-operative alongside the pedestrian terrace.
+  // Align a bay centre to the mapped footway 138363307 crossing of this frontage.
+  const start: Point = [-97.84,-230.11], finish: Point = [-60.05,-216.68];
+  const dx = finish[0]-start[0], dz = finish[1]-start[1], length = Math.hypot(dx,dz);
+  const angle = Math.atan2(-dz,dx);
+  const breaks = [0, 3.30, 9.98, 16.67, 23.36, 30.05, 36.74, length];
+  for (let i=1;i<breaks.length;i++) {
+    const bay = breaks[i]-breaks[i-1];
+    const wall = new T.Shape(), half = bay/2, clear = half-.47, spring = 2.20;
+    wall.moveTo(-half,0); wall.lineTo(-clear,0); wall.lineTo(-clear,spring);
+    wall.bezierCurveTo(-clear,spring+1.42,-clear*.48,3.64,0,3.65);
+    wall.bezierCurveTo(clear*.48,3.64,clear,spring+1.42,clear,spring);
+    wall.lineTo(clear,0); wall.lineTo(half,0); wall.lineTo(half,4.24); wall.lineTo(-half,4.24); wall.closePath();
+    const t=(breaks[i]+breaks[i-1])/(2*length);
+    mass.add(stone,new T.ExtrudeGeometry(wall,{depth:.56,curveSegments:8,bevelEnabled:false}),
+      [start[0]+dx*t,f.at(0,0,0)[1],start[1]+dz*t],angle);
+  }
+  const mid: [number,number,number]=[(start[0]+finish[0])/2,f.at(0,4.35,0)[1],(start[1]+finish[1])/2];
+  mass.box(m.trim,mid,[length+.18,.22,.92],angle);
+}
+
 const renderers: Record<Key, (w: Work, fs: Face[]) => void> = {
+  bulgarianTower:(w,fs)=>bulgarianHouse(w,fs,true), bulgarianWing:(w,fs)=>bulgarianHouse(w,fs,false),
+  bulgarianCourt:(w,fs)=>bulgarianHouse(w,fs,false),
   bank, business, cooperative, university: (w, fs) => classical(w, fs, true), cityHall, chamber,
   northResidence: (w, fs) => residence(w, fs, 9, false), northLink: (w, fs) => residence(w, fs, 9, true),
   southResidence: (w, fs) => residence(w, fs, 7, false), telecom,
@@ -418,9 +545,13 @@ export function makeSquarePerimeter(world: Square, loader: T.TextureLoader) {
     const warmRoof = ['bank','bankWing','textile','sovetskaya'].includes(key);
     mass.add(warmRoof ? redRoof : m.roof, shell(building.rings, .12), [0, building.baseHeight + mainHeight, 0]);
     const streetFaces = faces(building, spec);
-    if (streetFaces.length === spec.mainEdges.length) {
+    const minimumFaces = key === 'cooperative' ? 2 : ['northResidence','southResidence','bulgarianWing'].includes(key) ? 1 : spec.mainEdges.length;
+    if (streetFaces.length >= minimumFaces) {
       renderers[key]({ mass, detail, m, h: spec.height }, streetFaces);
       const f=streetFaces[0];
+      if(key==='bulgarianWing' || key==='bulgarianCourt') {
+        addHipRoof(mass,paint(0x506359),building,f,roofBounds(building,f),spec.height+.10,2.1);
+      }
       if(key==='bank') addBankRoofs(building,f,mass,m.wall,spec.height);
       if(key==='business') addBusinessRoof(building,f,mass,steelRoof,spec.height);
       if(['bankWing','leninaFour','textile','sovetskaya'].includes(key)) {
