@@ -225,7 +225,7 @@ function routeKey(id: string) {
 
 export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, roads: readonly Way[],
   existingRelations: readonly number[], signals?: MappedSignalSites,
-  localRoads?: (x: number, z: number) => readonly Way[] | undefined, detailedRoads: readonly Way[] = []): ScheduledBusRoute[] {
+  localRoads?: (x: number, z: number) => readonly Way[] | undefined, detailedRoads: readonly Way[] = [], detailedPaths: readonly Way[] = []): ScheduledBusRoute[] {
   if (network?.schemaVersion !== 1 || network.crs !== 'EPSG:32644' ||
       network.origin?.easting !== 622720 || network.origin?.northing !== 6099712 ||
       !Array.isArray(network.routes) || !Array.isArray(network.stops)) return [];
@@ -242,7 +242,7 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
     path.slice(1).map((point, index) => edgeKey(path[index], point))));
   const preferredLane = roadLaneLookup(roads);
   const corridorLane = corridorLaneLookup(detailedRoads);
-  const planDetailedBerth = detailedRoads.length ? makeBusBerthPlanner(detailedRoads) : undefined;
+  const planDetailedBerth = detailedRoads.length ? makeBusBerthPlanner(detailedRoads, detailedPaths) : undefined;
   return busRoutes.flatMap(route => {
     const relation = routeKey(route.id);
     const registry = route.id.startsWith('nsk-registry/54AV34-0116/');
@@ -294,10 +294,12 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
       };
       if (signals) mapBusCrossings(path, signals);
       const section = stations.slice(first, last + 1);
+      const startsRoute = first === 0;
+      const endsRoute = last === stations.length - 1;
       const berthOptions = (index: number) => ({
         linkedPlatform: registry,
-        endpoint: registry && first === 0 && index === 0 ? 'origin' as const :
-          registry && last === stations.length - 1 && index === section.length - 1 ? 'terminal' as const : undefined,
+        endpoint: registry && startsRoute && index === 0 ? 'origin' as const :
+          registry && endsRoute && index === section.length - 1 ? 'terminal' as const : undefined,
       });
       const berths = section.map((stop, index) => stop.platform?.kind === 'platform' && isPoint(stop.platform.position)
         ? planBerth(path, stop.at - start, stop.roadStop, [stop.platform], berthOptions(index)) ??
@@ -318,7 +320,7 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
           const loaded = localRoads(...stop.roadStop);
           if (!loaded?.length || loaded === roads) return;
           let plan = localPlanners.get(loaded);
-          if (!plan) { plan = makeBusBerthPlanner(loaded); localPlanners.set(loaded, plan); }
+          if (!plan) { plan = makeBusBerthPlanner(loaded, detailedPaths); localPlanners.set(loaded, plan); }
           return plan(path, stop.at - start, stop.roadStop, [platform], berthOptions(index));
         } } : {}),
       });

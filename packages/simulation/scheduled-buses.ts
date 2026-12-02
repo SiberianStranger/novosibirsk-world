@@ -249,7 +249,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         }
         continue;
       }
-      if (!agent.berth && !agent.pendingBerth && agent.route.resolveBerth && stations[agent.stop] - agent.distance < 68 &&
+      if (!agent.berth && !agent.pendingBerth && agent.route.resolveBerth && stations[agent.stop] - agent.distance < 108 &&
           clock - agent.berthCheckedAt >= .75) {
         agent.berthCheckedAt = clock;
         agent.pendingBerth = agent.route.resolveBerth(agent.stop);
