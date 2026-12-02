@@ -44,3 +44,40 @@ jobs:
           path: ${{ runner.temp }}/*frame-profile.json
           if-no-files-found: error
           retention-days: 7
+  geometry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Compare fixed-camera views
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/game-baseline" 7915bc8
+          (
+            cd "$RUNNER_TEMP/game-baseline"
+            npm ci
+            npm run build
+            NSK_PROFILE_VISUAL_OUTPUT="$RUNNER_TEMP/geometry/baseline" node "$GITHUB_WORKSPACE/tools/lab/ci-browser.cjs" docs/play survey
+          )
+          npm ci
+          npm run build
+          NSK_PROFILE_VISUAL_OUTPUT="$RUNNER_TEMP/geometry/candidate" node tools/lab/ci-browser.cjs docs/play survey
+          (
+            cd "$RUNNER_TEMP/geometry"
+            for i in 1 2 3; do
+              cmp "baseline/view-$i.png" "candidate/view-$i.png"
+            done
+          )
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: frame-profile-geometry-${{ github.sha }}
+          path: ${{ runner.temp }}/geometry
+          if-no-files-found: ignore
+          retention-days: 3
