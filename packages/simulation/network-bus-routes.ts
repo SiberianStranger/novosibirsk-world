@@ -1,6 +1,7 @@
 import type { Point, Way } from '../world/area';
 import type { ScheduledBusRoute } from './city-traffic';
-import type { DrivePoint, TrafficPath } from './driving';
+import { occupiedTrafficZones, type DrivePoint, type TrafficPath } from './driving';
+import { mapBusCrossings, type MappedSignalSites } from './network-traffic-signals';
 
 interface NetworkStop {
   id: string;
@@ -123,13 +124,13 @@ function dispatchNear(path: TrafficPath, seed: number) {
     for (const behind of [155 + seed % 45, 220, 280]) {
       const along = Math.max(0, nearest.along - behind);
       const start = path.at(along), gap = Math.hypot(start.x - x, start.z - z);
-      if (gap >= 100 && gap <= 290 && path.length - along > 140) return along;
+      if (gap >= 135 && gap <= 290 && path.length - along > 140 && !occupiedTrafficZones(path, along).length) return along;
     }
   };
 }
 
 export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, roads: readonly Way[],
-  existingRelations: readonly number[]): ScheduledBusRoute[] {
+  existingRelations: readonly number[], signals: MappedSignalSites = new Map()): ScheduledBusRoute[] {
   if (network?.schemaVersion !== 1 || network.crs !== 'EPSG:32644' ||
       network.origin?.easting !== 622720 || network.origin?.northing !== 6099712 ||
       !Array.isArray(network.routes) || !Array.isArray(network.stops)) return [];
@@ -189,8 +190,9 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
         at: at => mapped.path.at(clamp(at, 0, end - start) + start),
         speedLimitAt: at => mapped.path.speedLimitAt(clamp(at, 0, end - start) + start),
       };
+      mapBusCrossings(path, signals);
       const section = stations.slice(first, last + 1);
-      if (path.length >= 170) output.push({
+      if (path.length >= 170 && !path.crossings.some(crossing => crossing.clear === path.length)) output.push({
         relation, routeNumber: route.ref, destination: (route.to || section.at(-1)!.name).slice(0, 80),
         stations: section.map(stop => stop.at - start), stopNames: section.map(stop => stop.name),
         initial: [0], path, dispatch: dispatchNear(path, relation + first),

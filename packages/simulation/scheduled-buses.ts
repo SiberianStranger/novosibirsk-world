@@ -93,6 +93,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
     if (!Number.isFinite(dt) || dt <= 0) return;
     dt = Math.min(dt, 0.125);
     clock += dt;
+    const walkways = new Set(external.flatMap(body => body.crossing ? [body.crossing] : []));
     let extraActive = agents.filter(agent => agent.route.dispatch && agent.live).length;
     for (const [index, agent] of agents.entries()) {
       const id = busId(index);
@@ -178,6 +179,8 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
           wait = { reason: 'signal' };
         } else if (occupant) {
           wait = { reason: 'junction', blocker: occupant.trafficId };
+        } else if (crossing.walkLinks?.some(link => walkways.has(link))) {
+          wait = { reason: 'pedestrian', blocker: crossing.walkLinks.find(link => walkways.has(link)) };
         } else if (crossing.clear !== undefined) {
           const stationary = obstacles.filter(body => !body.body ||
             Math.hypot(body.body.velocityX, body.body.velocityZ) < .15);

@@ -3,9 +3,10 @@ import type { DistrictZone, loadStreamedSquare } from '../world/streamed-square'
 import { createDriving, type DriveInput, type DrivingObstacle, type DrivingSnapshot, type DrivingSurface } from './driving';
 import { createPassenger, type PassengerNetwork, type PassengerPoint, type PassengerSnapshot } from './passenger';
 import { makeNetworkBusRoutes, type PublicTransitNetwork } from './network-bus-routes';
+import { mappedSignalSites } from './network-traffic-signals';
 import { metroCabinPoint, metroCabinRotation, metroTrackSide } from '../world/metro-layout';
 import type { BusSignal } from './bus-driving';
-import { makeScheduledBusRoutes } from './city-traffic';
+import { makeCityTraffic, makeScheduledBusRoutes } from './city-traffic';
 import { createScheduledBusTraffic } from './scheduled-buses';
 import { fallTiming, pedestrianMass, type PedestrianFall } from './pedestrian-contact';
 import type { SaveSnapshot } from './save';
@@ -87,7 +88,9 @@ export function createCitySession(
   const physics = createPhysics?.(drivingGround), starterId = `owned/${starter.id}`;
   const zeroDrive = { throttle: 0, steer: 0, brake: 0 };
   const coreBusRoutes = makeScheduledBusRoutes(district.world.roads, district.world.playableCells);
-  const localBusNetwork = makeNetworkBusRoutes(publicTransit, district.world.roads, coreBusRoutes.map(route => route.relation ?? 0));
+  const { roads: mappedRoads, paths, playableCells } = district.world;
+  const sites = publicTransit ? mappedSignalSites(makeCityTraffic(mappedRoads, paths, playableCells).seeds.map(seed => seed.path)) : undefined;
+  const localBusNetwork = makeNetworkBusRoutes(publicTransit, mappedRoads, coreBusRoutes.map(route => route.relation ?? 0), sites);
   const scheduledBuses = createScheduledBusTraffic([...coreBusRoutes, ...localBusNetwork],
     (x, z, radius) => !surface.ambientDrivingOpen(x, z, radius), physics);
   const startPose = {

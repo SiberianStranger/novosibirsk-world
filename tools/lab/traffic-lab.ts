@@ -1,9 +1,11 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { createStreetTraffic } from '../../packages/render/street-props';
 import { createDrivingGround } from '../../packages/simulation/city-session';
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import { makeScheduledBusRoutes } from '../../packages/simulation/city-traffic';
 import { createJunctionTraffic, vehicleFootprint, type DrivePose, type TrafficWait } from '../../packages/simulation/driving';
+import { makeNetworkBusRoutes, type PublicTransitNetwork } from '../../packages/simulation/network-bus-routes';
+import { mappedSignalSites } from '../../packages/simulation/network-traffic-signals';
 import { createPedestrianContact } from '../../packages/simulation/pedestrian-contact';
 import { initRigidPhysics } from '../../packages/simulation/rigid-world';
 import { createScheduledBusTraffic } from '../../packages/simulation/scheduled-buses';
@@ -18,12 +20,12 @@ const seconds = Number(args.get('--seconds') ?? 480);
 const seed = Number(args.get('--seed') ?? 0);
 const native = args.has('--native');
 const scenario = args.get('--scenario') ?? 'normal';
-const allowed = ['--seconds', '--seed', '--native', '--scenario', '--output', '--site', '--assert-flow'];
+const allowed = ['--seconds', '--seed', '--native', '--scenario', '--output', '--site', '--assert-flow', '--network', '--trace'];
 if (!Number.isSafeInteger(seconds) || seconds <= 0 || !Number.isSafeInteger(seed) || seed < 0 ||
   !['normal', 'dense', 'obstruction'].includes(scenario) ||
   [...args.keys()].some(key => !allowed.includes(key)) ||
   !['plaza', 'chapel'].includes(args.get('--site') ?? 'plaza')) {
-  throw new Error('Use --seconds=N --seed=N --scenario=normal|dense|obstruction --site=plaza|chapel [--native] [--assert-flow] [--output=FILE]');
+  throw new Error('Use --seconds=N --seed=N --scenario=normal|dense|obstruction --site=plaza|chapel [--native] [--network] [--assert-flow] [--output=FILE] [--trace=FILE]');
 }
 const dt = native ? 1 / 30 : 1 / 8;
 const base = new URL('file:///siberian-kino/world/');
@@ -58,8 +60,18 @@ if (scenario === 'dense') {
   for (const route of routes) route.initial.push(route.path.length * (.42 + .11 * uniform()));
 }
 const cars = createJunctionTraffic(seeds, parked, blocked, physics);
-const buses = createScheduledBusTraffic(routes, blocked, physics);
 const paths = [...new Set(seeds.map(car => car.path))];
+const catalog: PublicTransitNetwork | undefined = args.has('--network')
+  ? JSON.parse(readFileSync('apps/web/public/world/transit/network.json', 'utf8')) : undefined;
+const extra = makeNetworkBusRoutes(catalog, world.roads, routes.map(route => route.relation ?? 0), mappedSignalSites(paths));
+const eligible = extra.filter(route => route.dispatch?.(center) !== undefined);
+const dispatched = new Set<string>();
+const openDoors = new Set<number>();
+const stopsServed = new Map<number, number>();
+let peakExtra = 0;
+const fleet = [...routes, ...extra];
+const busSlots = fleet.flatMap(route => route.initial.map(() => route));
+const buses = createScheduledBusTraffic(fleet, blocked, physics);
 const observations = new Map<string, { pose: DrivePose; anchor: number; since: number; distance: number; inactive: number;
   active: boolean; wait?: TrafficWait; routeDistance: number; speed: number }>();
 const pendingCycles = new Map<string, { since: number; last: number }>();
@@ -68,6 +80,8 @@ const violations: { time: number; id: string; type: string }[] = [];
 const release = { time: 90, blocking: new Set<string>(), cleared: new Set<string>() };
 const obstructionId = 'player';
 const events: unknown[] = [];
+const trace = args.get('--trace');
+if (trace) writeFileSync(trace, '');
 const plaza = paths.flatMap(path => path.crossings.map(crossing => ({ path, crossing })))
   .filter(({ crossing }) => crossing.phase === 1)
   .sort((a, b) => Math.hypot(a.path.at(a.crossing.distance).x - center.x, a.path.at(a.crossing.distance).z - center.z) -
@@ -92,7 +106,9 @@ function observe({ id, wait, distance: routeDistance, speed }: ReturnType<typeof
   const last = observations.get(id);
   const step = last ? Math.hypot(last.pose.x - pose.x, last.pose.z - pose.z) : 0;
   const advanced = !last || !active || !last.active || routeDistance - last.anchor > 1;
-  if (last && last.active !== active && streetMap.covered(pose.x, pose.z))
+  const route = id.startsWith('scheduled/') ? busSlots[Number(id.slice('scheduled/'.length))] : undefined;
+  if (route?.dispatch && active) dispatched.add(id);
+  if (last && last.active !== active && !route?.dispatch && streetMap.covered(pose.x, pose.z))
     violations.push({ time: elapsed, id, type: 'in-map circulation change' });
   if (last?.active && active && step > 17)
     violations.push({ time: elapsed, id, type: 'discontinuous motion' });
@@ -177,8 +193,21 @@ for (let tick = 0; tick < seconds / dt; tick++) {
   const elapsed = Math.round(time + dt);
   const carStatuses = cars.inspect(), busStatuses = buses.inspect();
   cars.states().forEach((state, index) => observe(carStatuses[index], state, state.active, elapsed));
-  buses.frames().forEach((state, index) => observe(busStatuses[index], state.pose, state.active, elapsed));
+  const busFrames = buses.frames();
+  peakExtra = Math.max(peakExtra, busFrames.filter((state, index) => state.active && busSlots[index].dispatch).length);
+  busFrames.forEach((state, index) => {
+    if (state.open && !openDoors.has(index)) {
+      stopsServed.set(index, (stopsServed.get(index) ?? 0) + 1);
+      openDoors.add(index);
+    } else if (!state.open) openDoors.delete(index);
+    if (busSlots[index].dispatch && !state.active && !observations.has(busStatuses[index].id)) return;
+    observe(busStatuses[index], state.pose, state.active, elapsed);
+  });
   waitGraph(elapsed);
+  if (trace) appendFileSync(trace, JSON.stringify({ time: elapsed, vehicles: [...observations].map(([id, state]) => ({
+    id, active: state.active, x: state.pose.x, z: state.pose.z, station: state.routeDistance,
+    speed: state.speed, secondsStopped: elapsed - state.since, wait: state.wait,
+  })) }) + '\n');
   if (elapsed % 30 === 0) console.error(JSON.stringify({ elapsed, events: events.length }));
 }
 for (const [key, { since, last }] of pendingCycles)
@@ -186,7 +215,13 @@ for (const [key, { since, last }] of pendingCycles)
 const gridlock = [...observations].flatMap(([id, state]) => state.active && state.wait?.reason !== 'terminal' && seconds - state.since >= 64
   ? [{ id, secondsStopped: seconds - state.since, pose: state.pose, wait: state.wait }]
   : []);
-const result = { scenario, site, seed, native, seconds, paths: paths.map(path => path.crossings.map(crossing => ({
+const result = { scenario, site, seed, native, seconds, fleet: { cars: seeds.length, baseBuses: routes.reduce((sum, route) => sum + route.initial.length, 0),
+  stopsServed: Object.fromEntries(stopsServed),
+  network: catalog ? { sections: extra.length, signalSections: extra.filter(route => route.path.crossings.length).length,
+    eligible: eligible.map(route => ({ route: route.routeNumber, relation: route.relation, signalGates: route.path.crossings.length,
+      terminal: route.path.at(route.path.length) })),
+    dispatched: dispatched.size, peakExtra } : undefined,
+}, paths: paths.map(path => path.crossings.map(crossing => ({
   ...crossing, pose: path.at(crossing.distance),
 }))), buses: routes.map(route => ({ route: route.routeNumber, junctions: route.path.crossings.map(c => ({ ...c, pose: route.path.at(c.distance) })), stations: route.stations.map(distance => route.path.at(distance)) })),
   crosswalks: walkers.map(walker => ({ id: walker.id, legs: walker.legs, pose: walker.contact.position })), physics: physics?.report(), vehicles: Object.fromEntries(observations), events, cycles, gridlock, violations,
@@ -195,6 +230,7 @@ const output = args.get('--output');
 if (output) writeFileSync(output, JSON.stringify(result, null, 2) + '\n');
 else console.log(JSON.stringify(result));
 if (args.has('--assert-flow') && (cycles.length || gridlock.length || violations.length ||
+  (catalog && !dispatched.size) ||
   (isObstruction && (!release.blocking.size || release.cleared.size !== release.blocking.size)))) {
   console.error(JSON.stringify({ gridlock: gridlock.length, cycles: cycles.length, violations: violations.length,
     blocked: release.blocking.size, cleared: release.cleared.size }));

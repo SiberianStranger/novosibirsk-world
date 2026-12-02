@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Mesh, Raycaster, Vector3 } from 'three';
+import { mapBusCrossings, mappedSignalSites } from '../../packages/simulation/network-traffic-signals.ts';
 import { makeCityTraffic } from '../../packages/simulation/city-traffic.ts';
 import { createDrivingGround } from '../../packages/simulation/city-session.ts';
 import { sampleCarGround, sedan } from '../../packages/simulation/car-ground.ts';
-import { createDriving, createJunctionTraffic, junctionGreen, junctionSignal, junctionWalkGreen, vehicleFootprint, type DrivingObstacle, type DrivingOptions, type DriveInput } from '../../packages/simulation/driving.ts';
+import { createDriving, createJunctionTraffic, junctionGreen, junctionSignal, junctionWalkGreen, vehicleFootprint, type DrivingObstacle, type DrivingOptions, type DriveInput, type TrafficPath } from '../../packages/simulation/driving.ts';
 import { advanceWalkLink, confirmedCrossings, crossingClear, makeCrossingPaint, walkLine } from '../../packages/world/pedestrian-crossings.ts';
 import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save.ts';
 import { createChaseCamera } from '../../packages/render/chase-camera.ts';
@@ -523,6 +524,27 @@ test('an ambient driver reacts and brakes over distance, and can still make cont
   for (let i = 0; i < 22; i++) late.step(tick, [close]);
   assert.ok(incoming > 10, 'a late incursion produces real relative contact before braking can avoid it');
   assert.ok(!late.obstacles().some((disc) => discsOverlap(disc, close)));
+});
+
+test('published bus geometry adopts the existing road phases and reserves the full junction', () => {
+  const north = { length: 100, at: (z: number) => ({ x: 0, z, yaw: 0 }),
+    crossings: [{ distance: 50, phase: 1 as const, junction: 4, walkLinks: ['square'] }] };
+  const west = { length: 100, at: (d: number) => ({ x: 50 - d, z: 50, yaw: -Math.PI / 2 }),
+    crossings: [{ distance: 50, phase: 0 as const, junction: 4 }] };
+  const sites = mappedSignalSites([north, west]);
+  const straight: TrafficPath = { ...north, crossings: [] };
+  mapBusCrossings(straight, sites);
+  assert.equal(straight.crossings.length, 1);
+  assert.equal(straight.crossings[0].phase, 1);
+  assert.equal(straight.crossings[0].exclusive, false);
+  const turn: TrafficPath = { length: 100, crossings: [], at: station => station < 50
+    ? north.at(station) : { x: 50 - station, z: 50, yaw: -Math.PI / 2 } };
+  mapBusCrossings(turn, sites);
+  assert.deepEqual(turn.crossings[0].junctions, [4]);
+  assert.deepEqual(turn.crossings[0].walkLinks, ['square']);
+  assert.equal(turn.crossings[0].phase, 0);
+  assert.equal(turn.crossings[0].exclusive, true);
+  assert.ok(turn.crossings[0].stop! < 40 && turn.crossings[0].clear! > 60);
 });
 
 test('a committed long turn takes priority beyond the local obstacle sensing range', () => {
