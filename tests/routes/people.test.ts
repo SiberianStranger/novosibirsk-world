@@ -83,4 +83,3 @@ test('a metro traveller walks through surveyed vestibules, reserves a moving coa
   assert.equal(people.stats().exitedMetro,2,JSON.stringify({last,stats:people.stats()}));
   assert.ok(last.every(p=>p.space==='street' && p.z<-1200));
 });
-

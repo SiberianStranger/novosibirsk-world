@@ -10,7 +10,7 @@ const { browserAudio, installAudioProbe } = require('./browser-audio.cjs');
 const basename = '/novosibirsk-world/play/';
 const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
-assert.ok(['walking', 'seating', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['walking', 'seating', 'people-bus', 'people-metro', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -461,6 +461,7 @@ async function main() {
       else if (scenario === 'car-takeover-natural') await checkNaturalTakeover(session);
       else if (scenario === 'p3') await checkPassenger(session);
       else if (scenario === 'seating') await checkSeating(session);
+      else if (scenario.startsWith('people-')) await checkPeople(session,scenario.slice(7));
       else if (scenario === 'region') await checkRegion(session);
       else if (scenario === 'oblast') await checkOblast(session,memory);
       else await checkMetro(session);
@@ -1450,6 +1451,62 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
     console.log(`Passed P2 driving seam ${firstCell} → ${crossed.center}`);
     await pause();
   }
+}
+
+async function checkPeople({ probe, begin, pause, save, writeSave, importFile, capture, holdKey }, mode) {
+  await begin();
+  await pause();
+  const opening = (await save()).snapshot;
+  const { rigidWalker: _rigidWalker, ...standing } = opening;
+  const observe = async (label, predicate, time=120000) => waitFor(label,async()=>{
+    const state = await probe();
+    assert.ok(state.people.people <= 24 && state.people.rigs <= state.people.budget);
+    assert.ok(state.people.rigs + state.people.crossingAndAmbient <= 16);
+    return predicate(state) ? state : false;
+  },time).catch(async error => {
+    const { people,peopleTrace,passenger,x,z,phase } = await probe();
+    throw new Error(error.message+' '+JSON.stringify({people,peopleTrace,passenger,x,z,phase}),{cause:error});
+  });
+  if (mode === 'bus') {
+    const initial = await probe();
+    const shelter = initial.stopShelters.find(shelter=>shelter.id==='node/633566911');
+    assert.ok(shelter,'Mapped Lenin Square shelter is in view');
+    const view = {
+      x:shelter.benchX+2.2*Math.sin(shelter.yaw)+.7*Math.cos(shelter.yaw),
+      z:shelter.benchZ+2.2*Math.cos(shelter.yaw)-.7*Math.sin(shelter.yaw),
+      yaw:Math.atan2(-Math.sin(shelter.yaw),-Math.cos(shelter.yaw)),
+    };
+    await importFile(await writeSave('observer-at-mapped-bus-stop',{
+      ...standing,...view,cameraYaw:view.yaw,cameraPitch:.17,velocityX:0,velocityZ:0,
+    }));
+    const id = 'commuter/stop/'+shelter.id+'/0';
+    const passenger = state=>state.peopleTrace.find(person=>person.id===id);
+    await observe('NPC resting on the mapped stop bench',state=>state.people.drawn>0 && passenger(state)?.seat?.motion==='seatedIdle');
+    await capture('people-stop-bench');
+    await observe('same NPC walks through a live bus door',state=>passenger(state)?.action==='board',420000);
+    await capture('people-bus-door');
+    const board = await observe('same NPC occupies a seat aboard',state=>{
+      const p=passenger(state);
+      return p?.space.startsWith('bus/') && p.seat?.motion==='seatedIdle';
+    },130000);
+    await capture('people-bus-rider');
+    await observe('same NPC alights at a different public stop',state=>{
+      const p=passenger(state);
+      return state.people.leftBus>0 && p?.space==='street' && Math.hypot(p.x-board.x,p.z-board.z)>40;
+    },440000);
+    console.log('Completed live bus commute '+id);
+    return;
+  }
+  // Enter the public vestibule only after the street-to-underground handoff.
+  await observe('pedestrian approaches the public metro stairs',state=>
+    state.peopleTrace.some(person=>person.id.startsWith('commuter/metro/0/') && person.space==='street' && person.speed>.7));
+  await capture('people-metro-street');
+  await observe('pedestrian walks inside the live vestibule',state=>state.people.enteredMetro>0,350000);
+  await observe('pedestrian boards a metro coach',state=>state.people.boardedMetro>0,420000);
+  await observe('same pedestrian alights from the train',state=>state.people.leftMetro>0,500000);
+  const arrived = await observe('metro commuter reaches destination street',state=>state.people.exitedMetro>0,465000);
+  assert.ok(arrived.peopleTrace.some(person=>person.id.startsWith('commuter/metro/0/') && person.space==='street' && person.z<-1200));
+  console.log('Completed live metro commute, including both portal seams',JSON.stringify(arrived.people));
 }
 
 async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave, importFile, evaluate, capture }) {
