@@ -62,22 +62,31 @@ export function makeKalininaLandmarks(world:Square,loader:T.TextureLoader) {
     footprint(b,id===book?concrete:id===mall?ochre:stone,steel,mass);
     const edge=(a:Point,e:Point)=>facade(a,e,square);
     if(id===book){
-      const westWing=edge([-548.66,-3475.06],[-522.69,-3477.55]);
-      const eastWing=edge([-517.52,-3476.71],[-504.30,-3456.46]);
-      const end=edge([-504.30,-3456.46],[-484.46,-3471.50]);
       const wings=[
-        {f:westWing,photo:photograph(loader,'kalinina-book-west.jpg')},
-        {f:eastWing,photo:photograph(loader,'kalinina-book-east.jpg')},
+        {faces:[edge([-548.66,-3475.06],[-522.69,-3477.55])],photo:photograph(loader,'kalinina-book-west.jpg')},
+        {faces:[edge([-517.52,-3476.71],[-507.18,-3460.65]),edge([-507.18,-3460.65],[-504.30,-3456.46])],
+          photo:photograph(loader,'kalinina-book-east.jpg')},
       ];
-      for(const {f,photo} of wings){
-        for(let floor=0;floor<10;floor++){
-          const y=4.9+floor*3.01;
-          skin(mass,f,photo,0,y,.095,f.width-.35,(f.width-.35)/12);
-          box(detail,f,crown,0,y-1.01,.13,f.width,.12,.27);
+      const end=edge([-504.30,-3456.46],[-484.46,-3471.50]);
+      for(const {faces,photo} of wings){
+        const totalWidth=faces.reduce((sum,f)=>sum+f.width,0), glassWidth=totalWidth-.35;
+        let passed=0;
+        for(const [index,f] of faces.entries()){
+          const left=index===0 ? .175 : 0, right=index===faces.length-1 ? .175 : 0;
+          const width=f.width-left-right, centre=(left-right)/2;
+          const u0=passed/glassWidth,u1=(passed+width)/glassWidth;
+          // Each mapped face has its own outward normal. Only the horizontal
+          // crop changes across the bend; the rectified image needs no skew.
+          for(let floor=0;floor<10;floor++){
+            const y=4.9+floor*3.01;
+            skin(mass,f,photo,centre,y,.075,width,glassWidth/12,[u0,1,u1,1,u0,0,u1,0]);
+            box(detail,f,crown,0,y-glassWidth/24-.04,.13,f.width,.12,.27);
+          }
+          box(mass,f,crown,0,34.86,.13,f.width,.5,.32);
+          const count=Math.max(1,Math.floor(f.width/2));
+          for(let i=0;i<count;i++)skin(detail,f,glass,(i+.5-count/2)*(f.width/count),1.5,.09,Math.min(1.82,f.width/count-.1),2.65);
+          passed+=width;
         }
-        box(mass,f,crown,0,34.86,.13,f.width,.5,.32);
-        const count=Math.floor(f.width/2);
-        for(let i=0;i<count;i++)skin(detail,f,glass,(i+.5-count/2)*2,1.5,.09,1.82,2.65);
       }
       const seam=edge([-522.69,-3477.55],[-517.52,-3476.71]);
       skin(mass,seam,steel,0,17.1,.09,seam.width-.14,33.7);
