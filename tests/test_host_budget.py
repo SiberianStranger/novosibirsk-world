@@ -1,6 +1,7 @@
 """Small Windows-only probes. Workloads here are sleeping stdlib children."""
 import ctypes
 import importlib.util
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -38,7 +39,6 @@ class BudgetTests(unittest.TestCase):
 
     def test_small_job_below_heavy_thresholds_enforces_real_commit_cap(self):
         state = {**HIGH, 'available_mib': 700, 'commit_free_mib': 1700}
-        import json
         # Inspect the OS job limit without allocating the corresponding memory.
         probe = """import ctypes as C
 from ctypes import wintypes as W
@@ -60,15 +60,24 @@ assert e.b.flags & 0x200 and e.job == 128*1024*1024,(e.b.flags,e.job)
         with patch.object(guard, 'sample', return_value=HIGH):
             self.assertEqual(guard.supervise('noop', [sys.executable,'-I','-S','-c','raise SystemExit(7)']), 7)
 
-    def test_mutex_rejects_second_workload(self):
+    def test_heavy_mutex_blocks_heavy_tasks_but_allows_capped_map_viewports(self):
         kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         create = guard.function(kernel,'CreateMutexW',guard.wt.HANDLE,guard.wt.LPVOID,guard.wt.BOOL,guard.wt.LPCWSTR)
         close = guard.function(kernel,'CloseHandle',guard.wt.BOOL,guard.wt.HANDLE)
         handle = create(None, False, guard.MUTEX)
         self.assertTrue(handle)
         try:
-            with patch.object(guard,'sample',return_value=HIGH):
-                self.assertEqual(guard.supervise('busy', ['missing.exe']), 75)
+            state = {**HIGH, "available_mib": 1400, "commit_free_mib": 3000}
+            self.assertFalse(guard.enough(state, guard.HEAVY.start))
+            with patch.object(guard, "sample", return_value=state):
+                self.assertEqual(guard.supervise("busy", ["missing.exe"]), 75)
+                for label in ("satellite-browser", "panorama-viewport"):
+                    with self.subTest(label=label):
+                        command = [sys.executable, "-I", "-S", "-c", "pass"]
+                        self.assertEqual(guard.supervise(label, command), 0)
+                        event = json.loads(guard.LOG.read_text().splitlines()[-1])
+                        self.assertEqual(event["label"], label)
+                        self.assertEqual(event["cap_mib"], 1024)
         finally:
             close(handle)
 

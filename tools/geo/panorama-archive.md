@@ -6,7 +6,7 @@ Run `start-panorama-archive.bat` to open the Russian-language Windows app. The a
 2. Set the center, radius, point limit and storage budget. The defaults are Lenin Square, a 1,500 m radius, five points and 512 MiB.
 3. Choose **Начать / продолжить**. Each completed image is indexed before the next one starts. **Остановить** preserves completed frames. Resume with the same starting URL and archive folder.
 
-The archive defaults to `local/screenshots/panorama-archive`. Chrome's profile lives separately at `local/qa/panorama-archive-chrome`. The program opens the foreground window only for the login and reference buttons. Collection uses that profile in a headless Chrome window. The development laptop applies the shared browser memory policy.
+The archive defaults to `local/screenshots/panorama-archive`. Chrome's profile lives separately at `local/qa/panorama-archive-chrome`. The program opens the foreground window only for the login and reference buttons. Collection uses that profile in a headless Chrome window. The manual Yandex viewer uses a separate temporary Chrome profile. On the development laptop its process tree has a 1 GiB commit cap and runs independently of the heavy-task slot.
 
 | Source | Result |
 | --- | --- |

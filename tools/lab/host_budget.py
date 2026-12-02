@@ -32,6 +32,8 @@ class Budget(NamedTuple):
 
 # Explicit task profiles. Unknown jobs use the conservative GPU/package profile.
 HEAVY = Budget(START, RUN, 2048)
+MAP_VIEWPORT = Budget((1280, 2560), (512, 1280), 1024)
+MAP_VIEWPORT_LABELS = {"satellite-browser", "panorama-viewport"}
 PROFILES = {
     'small': Budget((512, 1280), (320, 1024), 128),
     'metadata-write': Budget((256, 768), (160, 576), 48),
@@ -42,8 +44,9 @@ PROFILES = {
     'asset-convert': Budget((896, 2560), (512, 1536), 384),
     # Measured 205 MiB for this specific single-process wardrobe rebuild.
     'wardrobe-fit': Budget((640, 1600), (352, 1100), 272),
-    # One panorama viewport in an isolated Chrome profile, with no crawl.
-    'panorama-viewport': Budget((1536, 3072), (768, 1536), 1024),
+    # One reused desktop map or panorama tab. Keep a separate per-tree cap.
+    'satellite-browser': MAP_VIEWPORT,
+    'panorama-viewport': MAP_VIEWPORT,
     'web-build': Budget((1024, 3072), (512, 1536), 768),
 }
 
@@ -142,20 +145,22 @@ def supervise(label, argv):
     budget = PROFILES.get(label, HEAVY)
     k = ct.WinDLL('kernel32', use_last_error=True)
     close = function(k, 'CloseHandle', wt.BOOL, wt.HANDLE)
-    mutex = function(k, 'CreateMutexW', wt.HANDLE, wt.LPVOID, wt.BOOL, wt.LPCWSTR)(None, True, MUTEX)
-    code = ct.get_last_error()
-    if not mutex:
-        raise ct.WinError(code)
-    if code == 183:  # ERROR_ALREADY_EXISTS
-        close(mutex)
-        record('busy', label, sample())
-        return 75
+    mutex = None
+    if label not in MAP_VIEWPORT_LABELS:
+        mutex = function(k, 'CreateMutexW', wt.HANDLE, wt.LPVOID, wt.BOOL, wt.LPCWSTR)(None, True, MUTEX)
+        code = ct.get_last_error()
+        if not mutex:
+            raise ct.WinError(code)
+        if code == 183:  # ERROR_ALREADY_EXISTS
+            close(mutex)
+            record('busy', label, sample())
+            return 75
     job = process = thread = None
     owners = []
     try:
         state = sample()
         if not enough(state, budget.start):
-            record('refused', label, state)
+            record('refused', label, state, required_available_mib=budget.start[0], required_commit_free_mib=budget.start[1])
             return 75
         owners = owner_handles(k, close)
         exe = shutil.which(argv[0])
@@ -214,8 +219,9 @@ def supervise(label, argv):
         for h in owners: close(h)
         if thread: close(thread)
         if process: close(process)
-        function(k, 'ReleaseMutex', wt.BOOL, wt.HANDLE)(mutex)
-        close(mutex)
+        if mutex:
+            function(k, 'ReleaseMutex', wt.BOOL, wt.HANDLE)(mutex)
+            close(mutex)
 
 def main():
     if os.name != 'nt':

@@ -84,6 +84,13 @@ class SatelliteSurveyTests(unittest.TestCase):
         memory = survey.chrome_startup_error(json.dumps({**record, "action": "refused"}), 75)
         self.assertIn("другой защищённой", busy)
         self.assertIn("1320 МиБ ОЗУ", memory)
+        panorama_record = {**record, "label": "panorama-viewport", "action": "refused",
+                           "required_available_mib": 1280, "required_commit_free_mib": 2560}
+        panorama_memory = survey.chrome_startup_error(json.dumps(panorama_record), 75, "panorama-viewport")
+        self.assertIn("1280 МиБ свободной ОЗУ и 2560 МиБ резерва", panorama_memory)
+        self.assertIn("Откройте кадр снова", survey.chrome_startup_error(json.dumps({
+            **panorama_record, "action": "stopped_at_reserve",
+        }), 75, "panorama-viewport"))
         self.assertIn("код завершения 17", survey.chrome_startup_error("", 17).lower())
         self.assertIn("25 секунд", survey.chrome_startup_error("", None))
 

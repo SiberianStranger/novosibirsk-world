@@ -514,26 +514,30 @@ def chrome_executable():
     raise ValueError("Google Chrome не найден в стандартных папках установки.")
 
 
-def chrome_startup_error(output, returncode):
+def chrome_startup_error(output, returncode, label="satellite-browser"):
     records = []
     for line in output.splitlines():
         try:
             record = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if isinstance(record, dict) and record.get("label") == "satellite-browser":
+        if isinstance(record, dict) and record.get("label") == label:
             records.append(record)
     record = records[-1] if records else {}
     action = record.get("action")
     if action == "busy":
         return "Chrome пока не открыт. Дождитесь завершения другой защищённой задачи и повторите."
     if action == "refused":
-        return (
-            "Chrome пока не открыт. Для запуска нужно 3 ГиБ свободной ОЗУ и 6 ГиБ резерва выделяемой памяти. "
-            f"Сейчас доступно {record['available_mib']} МиБ ОЗУ и {record['commit_free_mib']} МиБ резерва."
+        required_ram = record.get("required_available_mib")
+        required_commit = record.get("required_commit_free_mib")
+        requirements = (
+            f" Для запуска нужно {required_ram} МиБ свободной ОЗУ и {required_commit} МиБ резерва."
+            if required_ram and required_commit else ""
         )
+        return (f"Chrome пока не открыт из-за нехватки памяти.{requirements} "
+                f"Сейчас доступно {record['available_mib']} МиБ ОЗУ и {record['commit_free_mib']} МиБ резерва.")
     if action == "stopped_at_reserve":
-        return "Chrome остановлен после запуска, чтобы сохранить резерв памяти."
+        return "Отдельное окно Chrome остановлено из-за нехватки памяти. Откройте кадр снова."
     if action == "owner_exited":
         return "Chrome остановлен после завершения процесса, который его открыл."
     if returncode is None:
@@ -610,6 +614,10 @@ class SurveyChrome:
     def local_url(self, target_id=None):
         if not self.profile:
             raise ValueError("Сначала откройте кадр в отдельном окне Chrome.")
+        if target_id is not None and self.process and (code := self.process.poll()) is not None:
+            report = Path(self.profile.name) / "startup.log"
+            detail = report.read_text(encoding="utf-8", errors="replace") if report.is_file() else ""
+            raise ValueError(chrome_startup_error(detail, code, self.label))
         fields = (Path(self.profile.name) / "DevToolsActivePort").read_text(encoding="ascii").splitlines()
         if len(fields) < 2:
             raise ValueError("Chrome ещё не закончил запуск.")
@@ -646,7 +654,7 @@ class SurveyChrome:
                     code = self.process.poll()
                     if code is not None or time.monotonic() >= deadline:
                         detail = report.read_text(encoding="utf-8", errors="replace")
-                        raise ValueError(chrome_startup_error(detail, code))
+                        raise ValueError(chrome_startup_error(detail, code, self.label))
                     try:
                         self.local_url()
                         break
