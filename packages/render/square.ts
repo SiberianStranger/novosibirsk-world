@@ -91,32 +91,43 @@ function photo(loader: T.TextureLoader, name: string, repeat = false) {
   }
   return tex;
 }
+const batchCellSize = 512;
+
 class Batch {
-  positions: number[] = [];
-  uv: number[] = [];
+  private readonly cells = new Map<string, { positions: number[]; uv: number[] }>();
   cutouts: {ring:Point[];bounds:ReturnType<typeof polyBounds>}[] = [];
   constructor(public material: T.Material) {}
   tri(a: number[], b: number[], c: number[], u: number[], v: number[], w: number[]) {
-    this.positions.push(...a, ...b, ...c);
-    this.uv.push(...u, ...v, ...w);
+    // Assign the whole triangle to one spatial batch. Its complete bounds are
+    // retained, even when an edge extends across the nominal cell boundary.
+    const x = Math.floor((a[0] + b[0] + c[0]) / (3 * batchCellSize));
+    const z = Math.floor((a[2] + b[2] + c[2]) / (3 * batchCellSize));
+    const id = x + '/' + z;
+    let cell = this.cells.get(id);
+    if (!cell) this.cells.set(id, cell = { positions: [], uv: [] });
+    cell.positions.push(...a, ...b, ...c);
+    cell.uv.push(...u, ...v, ...w);
   }
   quad(a: number[], b: number[], c: number[], d: number[], width: number, height: number) {
     this.tri(a, b, c, [0, 0], [width, 0], [width, height]);
     this.tri(a, c, d, [0, 0], [width, height], [0, height]);
   }
-  finish(group: T.Group, shadow = false) {
-    if (!this.positions.length) return;
-    const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.Float32BufferAttribute(this.positions, 3));
-    g.setAttribute('uv', new T.Float32BufferAttribute(this.uv, 2));
-    g.computeVertexNormals();
-    g.computeBoundingSphere();
-    const mesh = new T.Mesh(g, this.material);
-    mesh.receiveShadow = true;
-    mesh.castShadow = shadow;
-    group.add(mesh);
-    this.positions = [];
-    this.uv = [];
+  async finish(group: T.Group, name: string, yieldIfBusy: YieldIfBusy, shadow = false) {
+    for (const { positions, uv } of this.cells.values()) {
+      const pause = yieldIfBusy();
+      if (pause) await pause;
+      const geometry = new T.BufferGeometry();
+      geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+      geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+      geometry.computeVertexNormals();
+      geometry.computeBoundingSphere();
+      const mesh = new T.Mesh(geometry, this.material);
+      mesh.name = name;
+      mesh.receiveShadow = true;
+      mesh.castShadow = shadow;
+      group.add(mesh);
+    }
+    this.cells.clear();
   }
 }
 function flat(batch: Batch, rings: Point[][], y: number, scale: number) {
@@ -268,11 +279,8 @@ async function addBuildings(group: T.Group, world: Square, loader: T.TextureLoad
     if (pause) await pause;
     flat(roofs, roof.rings, roof.height, 4);
   }
-  for (const batch of [...walls, roofs, trim, brick]) {
-    const pause = yieldIfBusy();
-    if (pause) await pause;
-    batch.finish(group, true);
-  }
+  for (const batch of [...walls, roofs, trim, brick])
+    await batch.finish(group, 'Generic buildings', yieldIfBusy, true);
 }
 async function addGround(group: T.Group, world: Square, loader: T.TextureLoader, yieldIfBusy: YieldIfBusy) {
   const mat = (color: number, map?: T.Texture) =>
@@ -363,11 +371,8 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   const lenina = leninaStreet(world.roads);
   for (const apron of lenina.aprons) flat(street, [apron], streetLevels.road, 3);
   for (const [a,b] of lenina.lines) stripe(paint, a, b, .085, .066);
-  for (const bucket of [core, river, garden, woodland, yard, parked, street, curb, walk, paint]) {
-    const pause = yieldIfBusy();
-    if (pause) await pause;
-    bucket.finish(group);
-  }
+  for (const bucket of [core, river, garden, woodland, yard, parked, street, curb, walk, paint])
+    await bucket.finish(group, 'Ground and roads', yieldIfBusy);
 }
 function shadeTexture() {
   const c = document.createElement('canvas');
@@ -788,6 +793,8 @@ export async function createSquare(
   const target = new T.Vector3();
   const outdoorFog = scene.fog;
   const underground = new T.Color(0x202728);
+  const trafficFrustum = new T.Frustum();
+  const projectionView = new T.Matrix4();
   let gpuTimer: ReturnType<typeof createGpuTimer> | null | undefined;
   let lastW = 0,
     lastH = 0;
@@ -957,7 +964,22 @@ export async function createSquare(
       const y = person.seat?.floor ?? person.y ?? map.elevation(person.x,person.z);
       return { position:new T.Vector3(person.x,y+.006,person.z),yaw:person.yaw };
     });
-    if (root.visible) props.present(activity?.acquiredCars ?? []);
+    const activeCamera = survey?.span && surveyOrtho ? surveyOrtho : camera;
+    if (survey?.span && surveyOrtho) {
+      surveyOrtho.left = -survey.span / 2;
+      surveyOrtho.right = survey.span / 2;
+      surveyOrtho.top = survey.span / (2 * camera.aspect);
+      surveyOrtho.bottom = -surveyOrtho.top;
+      surveyOrtho.position.copy(camera.position);
+      surveyOrtho.quaternion.copy(camera.quaternion);
+      surveyOrtho.updateProjectionMatrix();
+    }
+    if (root.visible) {
+      activeCamera.updateMatrixWorld();
+      projectionView.multiplyMatrices(activeCamera.projectionMatrix, activeCamera.matrixWorldInverse);
+      trafficFrustum.setFromProjectionMatrix(projectionView);
+      props.present(trafficFrustum, activity?.acquiredCars ?? []);
+    }
     regional?.drawn.clear();
     const profile = frameProfile.current();
     if (profile) {
@@ -966,13 +988,7 @@ export async function createSquare(
     }
     const endCensus = observeDrawCalls(scene);
     const submitAt = frameProfile.stamp();
-    if (survey?.span && surveyOrtho) {
-      surveyOrtho.left=-survey.span/2;surveyOrtho.right=survey.span/2;
-      surveyOrtho.top=survey.span/(2*camera.aspect);surveyOrtho.bottom=-surveyOrtho.top;
-      surveyOrtho.position.copy(camera.position);surveyOrtho.quaternion.copy(camera.quaternion);
-      surveyOrtho.updateProjectionMatrix();
-      renderer.render(scene,surveyOrtho);
-    } else renderer.render(scene, camera);
+    renderer.render(scene, activeCamera);
     frameProfile.record('renderSubmit', submitAt);
     endCensus?.();
     if (profile) {

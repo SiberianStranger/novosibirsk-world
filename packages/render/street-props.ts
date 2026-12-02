@@ -172,8 +172,8 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
   const count = seeds.length + parked.length;
   const controls = { getObstacles: simulation.obstacles, cars: simulation.states,
     claimTraffic: simulation.claim, restoreTrafficClaims: simulation.restoreClaims, isGreen: simulation.isGreen, isWalkGreen: simulation.isWalkGreen };
-  if (!count) return { ...controls, step, reseat: simulation.reseat,
-    syncPhysical: simulation.syncPhysical, present: (_cars: readonly { index: number; frame: DrivingFrame }[]) => {} };
+  if (!count) return { ...controls, step: simulation.step, reseat: simulation.reseat,
+    syncPhysical: simulation.syncPhysical, present: (_frustum: THREE.Frustum, _cars: readonly { index: number; frame: DrivingFrame }[]) => {} };
   const signals = addSignals(root, locateSignalPoles(world, signalSites, map), map);
 
   const lowerShell = sedanShell(trafficBodyShell, trafficShellHalfWidth, 0.37,
@@ -193,8 +193,17 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
     box(0, .72, 2.265, .13, .105, .055), box(0, .71, -2.28, .13, .105, .055),
   ]), new THREE.MeshStandardMaterial({ color: 0xffc540, emissive: 0xff9200, emissiveIntensity: 1.1 }), seeds.length);
   const pieces = [...body, tireMesh, indicators];
-  let indicatorCount = 0, time = 0;
-  const palette = [0x343d43, 0xa7a8a4, 0x842e32, 0xe3ded1, 0x4d6171, 0xa38b69];
+  let time = 0;
+  const palette = [0x343d43, 0xa7a8a4, 0x842e32, 0xe3ded1, 0x4d6171, 0xa38b69]
+    .map(color => new THREE.Color(color));
+  const sphere = new THREE.Sphere();
+  function radiusFromOrigin(geometry: THREE.BufferGeometry) {
+    geometry.computeBoundingSphere();
+    const bounds = geometry.boundingSphere!;
+    return bounds.center.length() + bounds.radius;
+  }
+  const bodyRadius = Math.max(...body.map(piece => radiusFromOrigin(piece.geometry))) + 1.06;
+  const tireRadius = radiusFromOrigin(tires);
   pieces.forEach((piece) => {
     piece.name = 'Traffic cars';
     piece.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -202,26 +211,30 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
     piece.frustumCulled = false;
     root.add(piece);
   });
-  for (let i = 0; i < count; i++) paint.setColorAt(i, new THREE.Color(palette[i % palette.length]));
   const frame = new THREE.Object3D();
   const tire = new THREE.Object3D();
   const wheelPosition = new THREE.Vector3();
   const pivot = new THREE.Vector3();
   const nominalWheels = [trafficAxles[0], trafficAxles[1]].flatMap(z => [trafficHalfTrack, -trafficHalfTrack]
     .map(x => ({ x, y: trafficWheelRadius, z, roll: 0, steering: 0 })));
-  function place(pose: Pose & { pitch?: number; roll?: number; groundHeight?: number; physical?: CityRigidFrame }, i: number, active = true) {
+  function place(frustum: THREE.Frustum, slot: number,
+    pose: Pose & { pitch?: number; roll?: number; groundHeight?: number; physical?: CityRigidFrame }, index: number) {
     frame.position.set(pose.x, pose.groundHeight ?? trafficBodyBase, pose.z);
     frame.rotation.set(0, pose.yaw, 0, 'YXZ');
     // Modest body dimension changes give hatchback, sedan and wagon proportions.
-    frame.scale.set(...trafficBodyScale(i));
-    if (!active) frame.scale.setScalar(0);
+    frame.scale.set(...trafficBodyScale(index));
     if (pose.physical) {
       const { position, rotation } = pose.physical;
-      frame.scale.setScalar(active ? 1 : 0);
+      frame.scale.setScalar(1);
       frame.position.set(position.x, position.y, position.z);
       frame.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
     }
-    (pose.physical?.wheels ?? nominalWheels).forEach((wheel, slot) => {
+    const wheels = pose.physical?.wheels ?? nominalWheels;
+    const wheelRadius = wheels.reduce((largest, wheel) => Math.max(largest, Math.hypot(wheel.x, wheel.y, wheel.z)), 0);
+    sphere.set(frame.position, Math.max(bodyRadius, wheelRadius + tireRadius) *
+      Math.max(frame.scale.x, frame.scale.y, frame.scale.z));
+    if (!frustum.intersectsSphere(sphere)) return false;
+    wheels.forEach((wheel, wheelIndex) => {
       wheelPosition.set(wheel.x, wheel.y, wheel.z).multiply(frame.scale).applyQuaternion(frame.quaternion);
       tire.position.copy(frame.position).add(wheelPosition);
       tire.quaternion.copy(frame.quaternion);
@@ -229,7 +242,7 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
       tire.rotateX(wheel.roll);
       tire.scale.copy(frame.scale);
       tire.updateMatrix();
-      tireMesh.setMatrixAt(i * 4 + slot, tire.matrix);
+      tireMesh.setMatrixAt(slot * 4 + wheelIndex, tire.matrix);
     });
     if (!pose.physical) {
       frame.rotation.set(pose.pitch ?? 0, pose.yaw, pose.roll ?? 0, 'YXZ');
@@ -238,31 +251,39 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
     pivot.set(0, 0.53 * frame.scale.y, 0);
     frame.position.sub(pivot.applyQuaternion(frame.quaternion));
     frame.updateMatrix();
-    body.forEach((piece) => piece.setMatrixAt(i, frame.matrix));
+    body.forEach(piece => piece.setMatrixAt(slot, frame.matrix));
+    paint.setColorAt(slot, palette[index % palette.length]);
+    return true;
   }
 
-  function present(cars: readonly { index: number; frame: DrivingFrame }[]) {
+  function present(frustum: THREE.Frustum, cars: readonly { index: number; frame: DrivingFrame }[]) {
     const acquired = new Map(cars.map(car => [car.index, car.frame]));
-    indicatorCount = 0;
+    let slot = 0, indicatorCount = 0;
     const blink = Math.floor(time / .42) % 2 === 0;
-    simulation.states().forEach((pose, i) => {
-      const live = acquired.get(i);
+    simulation.states().forEach((pose, index) => {
+      const live = acquired.get(index);
       if (live) {
         const { telemetry } = live;
-        place({ ...live, pitch: telemetry.bodyPitch, roll: telemetry.bodyRoll,
-          groundHeight: telemetry.groundHeight + telemetry.bodyHeave }, i);
+        if (place(frustum, slot, { ...live, pitch: telemetry.bodyPitch, roll: telemetry.bodyRoll,
+          groundHeight: telemetry.groundHeight + telemetry.bodyHeave }, index)) slot++;
         return;
       }
-      place(pose, i, pose.active);
-      if (!blink || !pose.active || !pose.signal) return;
+      if (!pose.active || !place(frustum, slot, pose, index)) return;
+      slot++;
+      if (!blink || !pose.signal) return;
       wheelPosition.set(.77 * pose.signal, 0, 0).multiply(frame.scale).applyQuaternion(frame.quaternion);
       frame.position.add(wheelPosition);
       frame.updateMatrix();
       indicators.setMatrixAt(indicatorCount++, frame.matrix);
     });
+    simulation.parkedStates().forEach((pose, index) => {
+      if (place(frustum, slot, pose, seeds.length + index)) slot++;
+    });
     indicators.count = indicatorCount;
-    simulation.parkedStates().forEach((pose, i) => place(pose, seeds.length + i));
+    for (const mesh of body) mesh.count = slot;
+    tireMesh.count = slot * 4;
     pieces.forEach(piece => { piece.instanceMatrix.needsUpdate = true; });
+    if (paint.instanceColor) paint.instanceColor.needsUpdate = true;
     signals(simulation.aspect);
   }
   function step(dt: number, externalObstacles?: readonly DrivingObstacle[]) {
