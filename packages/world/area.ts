@@ -138,7 +138,11 @@ function streetElevation(world: Square) {
     for (const { surface, height } of cells.get(`${Math.floor(x / collisionBin)},${Math.floor(z / collisionBin)}`) ?? []) {
       if (height > floor && insideSurface(x, z, surface)) floor = height;
     }
-    return hasKalinina && Math.abs(x-kalininaIsland.x) < kalininaIsland.outer ? Math.max(floor,kalininaMoundHeight(x,z)) : floor;
+    if(hasKalinina && Math.abs(x-kalininaIsland.x)<kalininaIsland.outer){
+      const mound=kalininaMoundHeight(x,z);
+      if(mound>0)return Math.max(floor,mound);
+    }
+    return floor;
   };
 }
 

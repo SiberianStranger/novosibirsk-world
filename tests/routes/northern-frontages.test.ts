@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,existsSync} from 'node:fs';
 import * as T from 'three';
+import {StreetMap} from '../../packages/world/area';
 import {makeKalininaIsland,makeKalininaLandmarks} from '../../packages/render/kalinina-landmarks';
 import {northStreetFurniture} from '../../packages/render/north-street-furniture';
 import {kalininaIsland,kalininaMoundHeight} from '../../packages/world/kalinina-island';
@@ -14,6 +15,9 @@ test('Kalinina source footprints render five landmarks and licensed crop files',
   assert.equal(buildings.length,5);
   assert.equal(new Set(paths).size,4);
   for(const p of paths)assert.ok(existsSync('apps/web/public/'+p.replace(/^\.\//,'')),p);
+  const map=new StreetMap({...world,bounds:{minX:-800,minZ:-3700,maxX:-200,maxZ:-3100}});
+  const before=new StreetMap({...map.data,surfaces:world.surfaces.filter((s:{id:string})=>s.id!=='way/220039302')});
+  assert.equal(map.elevation(-583.13,-3320.18),before.elevation(-583.13,-3320.18));
   const model=makeKalininaIsland(world)!;
   assert.equal(new T.Box3().setFromObject(model).max.y,34.5);
   assert.equal(kalininaMoundHeight(kalininaIsland.x,kalininaIsland.z),4);
