@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { localPeoplePath } from '../../packages/simulation/people-path';
+import { StreetMap } from '../../packages/world/area';
 import { createCityPeople } from '../../packages/simulation/people-city';
 import { createPeopleResources } from '../../packages/simulation/people';
 import type { PassengerNetwork, PassengerPresentation } from '../../packages/simulation/passenger';
@@ -65,8 +66,14 @@ test('two distinct street travellers wait on the bench, board one bus in order, 
   assert.equal(people.doorOccupancy().size,0);
 });
 
-test('a metro traveller walks through surveyed vestibules, reserves a moving coach seat and exits onto the destination street',()=>{
-  const people=createCityPeople(network,level);
+test('a metro traveller walks through surveyed paving and vestibules, reserves a moving coach seat and exits onto the destination street',()=>{
+  const lenin=new StreetMap(JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8')));
+  const krasny=new StreetMap(JSON.parse(readFileSync('apps/web/public/world/p3/metro-krasnyi-6.json','utf8')));
+  const surface=(z:number)=>z<-900 ? krasny : lenin;
+  const people=createCityPeople(network,{
+    open:(x,z)=>surface(z).walkingOpen(x,z,surface(z).elevation(x,z),.16),
+    elevation:(x,z)=>surface(z).elevation(x,z),
+  });
   const clock={value:1};
   people.seed([],{x:52,z:-146},{ ...street,state:{...street.state,clock:1} });
   let seated=false;
@@ -92,4 +99,16 @@ test('local courses take a bounded detour around a solid obstacle',()=>{
   assert.deepEqual(path.at(-1),{x:4,z:0});
   assert.ok(path.some(point=>Math.abs(point.z)>1.05));
   assert.equal(localPeoplePath({x:0,z:0},{x:4,z:0},()=>false),undefined);
+});
+
+test('an expired curb path releases the door and does not reserve the same visit again',()=>{
+  const people=createCityPeople(network,{...level,open:x=>x<1.5});
+  const clock={value:0};
+  people.seed([stop],{x:0,z:0},street);
+  advance(clock,7,people,[]);
+  advance(clock,5,people,[at(6,true,0,1)]);
+  assert.equal(people.doorOccupancy().size,1);
+  advance(clock,24,people,[at(6,true,0,1)]);
+  assert.equal(people.doorOccupancy().size,0);
+  assert.equal(people.stats().boardedBus,0);
 });

@@ -24,7 +24,7 @@ type FleetVisit = ScheduledBusFrame & {
 type Stage = 'seek' | 'bench' | 'queue' | 'door' | 'enter' | 'cabin' | 'ride' | 'exit' | 'away' | 'done';
 type BusPlan = {
   mode: 'bus'; stage: Stage; stop: PeopleStop; queue: string; ready: PersonPoint; seat?: string; place?: Seat;
-  slot?: number; origin?: number; visit?: number; deadline?: number;
+  slot?: number; origin?: number; visit?: number; deadline?: number; blockedVisit?: {slot:number;visit:number|undefined};
 };
 type MetroPlan = {
   mode: 'metro'; stage: Stage; station: 0 | 1; wake: number; boarded?: number; seat?: string; place?: Seat;
@@ -34,6 +34,7 @@ interface Inputs {
   passenger: PassengerPresentation;
   buses: readonly FleetVisit[];
   observer?: PersonPoint;
+  alighting?: ReadonlySet<number>;
 }
 type Agent = Person<Plan>;
 const peopleBudget = 24;
@@ -126,9 +127,10 @@ export function createCityPeople(network: PassengerNetwork, ground: {
   function busDecision(person: Agent, plan: BusPlan, inputs: Inputs, seconds: number) {
     const { buses } = inputs;
     const rank = resources.rank(plan.queue,person.id);
-    const visit = buses.findIndex(bus => bus.active && bus.open && bus.currentStop !== undefined &&
-      (bus.platformId === plan.stop.id ||
-        gap(bus.platform ?? busPoint(bus.pose,-2.2,busDoorZ),point(plan.stop.benchX,plan.stop.benchZ)) < 18));
+    const visit = buses.findIndex((bus,slot) => bus.active && bus.open && bus.currentStop !== undefined &&
+      !inputs.alighting?.has(slot) && !(plan.blockedVisit?.slot===slot && plan.blockedVisit.visit===bus.visit) &&
+      (bus.platformId ? bus.platformId === plan.stop.id :
+        gap(bus.platform ?? busPoint(bus.pose,-2.2,busDoorZ),point(plan.stop.benchX,plan.stop.benchZ)) < 15));
     const active = plan.slot === undefined ? undefined : buses[plan.slot];
     switch (plan.stage) {
       case 'seek': {
@@ -158,6 +160,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
       case 'door': {
         if (!active?.open || seconds >= (plan.deadline ?? Infinity)) {
           endBusDoor(person,plan.slot!);
+          plan.blockedVisit={slot:plan.slot!,visit:plan.visit};
           plan.stage = 'queue';
           walkStreet(person,'walk',[plan.ready],1.22,true);
           return;
@@ -219,7 +222,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     const mouth = streetMetroMouths.find(mouth => mouth.id === portal.id);
     if (!gate || !mouth) return;
     const paths = mouth.line.slice(0,-1).map(([x,z]) => point(x,z));
-    const street = [...paths,point(gate.x,gate.z,gate.height)];
+    const street = [...paths,point(gate.x,gate.z)];
     if (station === 0) street.unshift(...plazaEntranceWalk.slice(0,2).map(([x,z])=>point(x,z)));
     if (station === 1 && portal.streetSpawn) street.unshift(point(...portal.streetSpawn));
     const corridor = portal.corridor.map(([x,z])=>point(x,z));
@@ -397,7 +400,13 @@ export function createCityPeople(network: PassengerNetwork, ground: {
         if (stop !== prior?.stop) legacyVisits.set(slot,{stop,pose:bus.pose});
         return { ...bus,currentStop:stop,visit:stop };
       });
-      people.step(dt,{ ...inputs,buses });
+      const alighting = new Set<number>();
+      for (const {plan} of people.entries()) if (plan.mode==='bus' && plan.slot!==undefined &&
+        (plan.stage==='ride' || plan.stage==='exit' || plan.stage==='away' && busyBusDoors.has(plan.slot))) {
+        const next=buses[plan.slot];
+        if (next?.open && next.currentStop!==undefined && next.currentStop!==plan.origin) alighting.add(plan.slot);
+      }
+      people.step(dt,{ ...inputs,buses,alighting });
     },
     frames:people.frames,
     setPlayerSeat(passenger: PassengerPresentation, pose?: SeatedPose) {
