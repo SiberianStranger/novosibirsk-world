@@ -1106,7 +1106,18 @@ test('at a published public stop, a naturally arriving fleet bus accepts a nativ
   for (let i = 0; i < 1200 && city.passenger().zone !== 'arrived'; i++) {
     city.tick(actor, idle, controls, .08, traffic);
     const ride = city.activity(actor).passenger;
-    if (!ride.doorsOpen && (ride.passengerBusPhysical?.speed ?? 0) > 2) doorsClosedInMotion = true;
+    if (!doorsClosedInMotion && !ride.doorsOpen && (ride.passengerBusPhysical?.speed ?? 0) > 2) {
+      doorsClosedInMotion = true;
+      city.tick(actor, { ...idle, squat: true }, controls, .05, traffic);
+      const crouch = city.passenger();
+      assert.equal(crouch.squatting, true);
+      assert.equal(actor.squatting, true);
+      for (let step = 0; step < 6; step++) city.tick(actor, { ...idle, forward: 1 }, controls, .05, traffic);
+      assert.deepEqual([city.passenger().x, city.passenger().z], [crouch.x, crouch.z]);
+      assert.ok(city.passenger().elapsed > crouch.elapsed);
+      city.tick(actor, { ...idle, squat: true }, controls, .05, traffic);
+      assert.equal(actor.squatting, false);
+    }
   }
   const arrived = city.activity(actor).passenger;
   assert.equal(arrived.state.zone, 'arrived', JSON.stringify({ state: arrived.state, carrier: arrived.vehiclePose }));
