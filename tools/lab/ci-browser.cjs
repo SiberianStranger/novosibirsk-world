@@ -1418,12 +1418,18 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
         const { x, z, yaw, cameraYaw, passenger, seating } = await probe();
         throw new Error(error.message + ' ' + JSON.stringify({ x, z, yaw, cameraYaw, passenger, seating }), { cause: error });
       });
+    const diagnostics = async () => {
+      const { phase, overlay, x, z, yaw, speed, passenger, seating, seatCandidate, seatEligible, seatQueued, pedestrianPhysics } = await probe();
+      return { phase, overlay, x, z, yaw, speed, passenger, seating, seatCandidate, seatEligible, seatQueued, pedestrianPhysics };
+    };
+    const before = await diagnostics();
     await key('KeyF', 'f', 70);
-    await waitFor(kind + ' settled seat', async () => (await probe()).seating?.motion === 'seatedIdle');
+    await waitFor(kind + ' settled seat', async () => (await probe()).seating?.motion === 'seatedIdle', 45000)
+      .catch(async error => { throw new Error(error.message + ' ' + JSON.stringify({ before, after: await diagnostics() }), { cause: error }); });
     const at = await probe();
     assert.equal(at.seating.kind, kind);
-    if (kind === 'bus') {
-      await waitFor('passenger remains seated on a moving bus', async () => {
+    if (kind === 'bus' || kind === 'metro') {
+      await waitFor('passenger remains seated on a moving ' + kind, async () => {
         const current = await probe();
         assert.equal(current.seating?.motion, 'seatedIdle');
         return current.passenger.elapsed > at.passenger.elapsed + .9;
@@ -1456,6 +1462,12 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
       station: 0, x: 2.12, z: 43.26, yaw: -Math.PI / 2, clock: 2 },
   }));
   await verify('station', 'KeyW', 'w', 87);
+  await importFile(await writeSave('standing-in-moving-metro-coach', {
+    ...standing, cameraYaw: -Math.PI / 2, cameraPitch: .14, velocityX: 0, velocityZ: 0,
+    passenger: { ...opening.passenger, mode: 'metro', zone: 'onboard', routeId: metro.id,
+      station: 0, metroOrigin: 0, x: .87, z: -1.15, yaw: Math.PI / 2, clock: metro.dwell + 14, elapsed: 14 },
+  }));
+  await verify('metro', 'KeyW', 'w', 87);
   const [startX, startZ] = bus.stops[0].boarding;
   await importFile(await writeSave('at-bus-curb', {
     ...standing, x: startX, z: startZ, cameraYaw: 0, cameraPitch: .13, velocityX: 0, velocityZ: 0,

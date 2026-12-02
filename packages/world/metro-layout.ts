@@ -28,6 +28,14 @@ export const metroLayout = {
   transferHalfWidth: 1.07,
 } as const;
 
+export const metroSeatTop = .575;
+export const metroSeatSections = Array.from({ length: metroLayout.doorOffsets.length + 1 }, (_, i) => {
+  const half = metroLayout.carLength / 2;
+  const lo = i === 0 ? -half + .12 : metroLayout.doorOffsets[i - 1] + metroLayout.clearDoorWidth / 2;
+  const hi = i === metroLayout.doorOffsets.length ? half - .12 : metroLayout.doorOffsets[i] - metroLayout.clearDoorWidth / 2;
+  return { z: (lo + hi) / 2, span: hi - lo, length: hi - lo - .42 };
+});
+
 export const metroBenchPositions = [[43, 69, 94], [43, 94]] as const;
 
 export type MetroTrackSide = -1 | 1;

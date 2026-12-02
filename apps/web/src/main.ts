@@ -1302,6 +1302,9 @@ async function boot() {
           }) : undefined;
           return {
             seating: seating.pose(),
+            seatCandidate: seatCandidate(city.activity(actor)),
+            seatEligible: eligibleForSeat(city.activity(actor)),
+            seatQueued,
             streetSeats: view?.streetSeats,
             transitAction: city.activity(actor).passenger.action,
             takeover,
