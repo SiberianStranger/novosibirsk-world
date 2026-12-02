@@ -1428,8 +1428,8 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
       .catch(async error => { throw new Error(error.message + ' ' + JSON.stringify({ before, after: await diagnostics() }), { cause: error }); });
     const at = await probe();
     assert.equal(at.seating.kind, kind);
-    if (kind === 'street') {
-      await holdKey('ArrowRight', 'ArrowRight', 39, () => waitFor('camera rotates clear of the tree', async () => {
+    if (kind === 'street' || kind === 'station') {
+      await holdKey('ArrowRight', 'ArrowRight', 39, () => waitFor('camera shows seat in profile', async () => {
         const delta = (await probe()).cameraYaw - at.cameraYaw;
         return Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))) > .43;
       }));

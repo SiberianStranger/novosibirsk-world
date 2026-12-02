@@ -377,10 +377,10 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
     const depth = seatedCameraDepth(seat);
     const pivotZ = state.z - depth * .29;
     const shot = passengerCamera(state.x, 0, pivotZ, state.yaw, orbit, 0, clear, 1.51 - depth * .35);
-    if (seat && shot.distance < .68) {
+    if (seat && (shot.distance < .68 || depth > .01 && Math.sign(state.x) * shot.position.x > .53)) {
       const side = Math.sign(state.x);
-      shot.position.set(-side * .31, 1.44, Math.min(4.1, pivotZ + .68));
-      shot.target.set(state.x, 1.19, pivotZ);
+      shot.position.set(-side * .36, 1.44, Math.min(4.1, pivotZ + .88));
+      shot.target.set(state.x, 1.00, pivotZ);
       shot.distance = shot.position.distanceTo(shot.target);
     }
     shot.actor.z = state.z;

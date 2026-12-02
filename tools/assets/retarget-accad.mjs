@@ -639,10 +639,12 @@ function makeSeatClips(source) {
           const toe = new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
           solveLeg(leg, foot, toe, new Vector3(.10 * leg.sign, 0, 1),
             { knee: 115, down: 45, up: 35, yaw: 14, swing: 18 });
-          const upperPitch = rad(5 + 27 * depth + 2 * breath);
-          const elbow = rad(15 + 43 * depth);
-          orientArm(leg, upperPitch, rad(kind === 'bus' ? 3 : 8), elbow,
-            armDirection(upperPitch + elbow - rad(6), 0), 24 + 6 * depth, .4 + depth);
+          // Elbows stay beside the torso and the palms settle against the thighs.
+          const upperPitch = rad(5 + 4 * depth + 1.1 * breath);
+          const elbow = rad(15 + (kind === 'station' || kind === 'metro' ? 29 : 33) * depth);
+          const spread = rad(MathUtils.lerp(kind === 'bus' ? 3 : 8, -4.5, depth));
+          orientArm(leg, upperPitch, spread, elbow,
+            armDirection(upperPitch + elbow - rad(6), 0), 24 + 4 * depth, .4 + 1.44 * depth);
         }
         groundPose(hips, 0);
         times.push(phase * duration);
