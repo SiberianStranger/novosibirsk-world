@@ -1160,8 +1160,8 @@ async function checkFrameProfile({ probe, begin, key, holdKey, pause, save, writ
       p50: quantile(.5), p95: quantile(.95), p99: quantile(.99), max: sorted.at(-1) };
   };
   const snapshot = async () => {
-    const { x, z, speed, phase, overlay, cameraYaw, cameraPosition, cityPhysics, regional, buses, passenger, people } = await probe();
-    return { x, z, speed, phase, overlay, cameraYaw, cameraPosition, cityPhysics, regional, people,
+    const { x, z, speed, phase, overlay, cameraYaw, cameraPosition, cityPhysics, regional, buses, passenger, people, northFurniture } = await probe();
+    return { x, z, speed, phase, overlay, cameraYaw, cameraPosition, cityPhysics, regional, people, northFurniture,
       activeBuses: buses.length, passenger: { mode: passenger.mode, zone: passenger.zone, clock: passenger.clock } };
   };
   const capture = async name => {
@@ -1257,6 +1257,18 @@ async function checkFrameProfile({ probe, begin, key, holdKey, pause, save, writ
   console.log('PROFILE_REGION_READY ' + JSON.stringify({ importToRenderedMs: Date.now() - loadStart,
     regional: (await snapshot()).regional }));
   await holdKey('KeyW', 'w', 87, () => capture('region-seam'));
+  if (process.env.NSK_PROFILE_NORTH === '1') {
+    await pause();
+    const { destinations } = await readAsset('world/p2/manifest.json');
+    const [northX, northZ] = destinations.find(destination => destination.id === 'kalinina').position;
+    // Face the raised central island from the atlas's eastern sidewalk marker.
+    const northYaw = Math.atan2(-567.84 - northX, -3364.23 - northZ);
+    const pose = { ...street, x: northX, z: northZ, yaw: northYaw, cameraYaw: northYaw, cameraPitch: .13 };
+    await importFile(await writeSave('profile-kalinina-east-sidewalk', pose));
+    assert.ok(separation(await probe(), pose) < 1, 'Profile did not reach Kalinina Square');
+    await delay(1500);
+    await capture('kalinina');
+  }
 }
 
 async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, mouse, capture }) {

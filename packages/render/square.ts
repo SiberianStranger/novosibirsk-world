@@ -854,8 +854,11 @@ export async function createSquare(
       frameProfile.record('regionRenderSync', syncAt);
       const shelterFocus = survey ?? (ride?.scene === 'bus' ? ride.vehiclePose : undefined) ?? p;
       syncShelters(shelterFocus.x, shelterFocus.z);
+      const northAt = frameProfile.stamp();
       syncNorthFurniture(shelterFocus.x,shelterFocus.z);
+      frameProfile.record('northSceneSync', northAt);
     }
+    const residentSimulationAt = frameProfile.stamp();
     if (activity && !survey && !title && !pocket) {
       const focus = ride?.scene === 'bus' ? ride.vehiclePose ?? p : p;
       managedPeople.setPlayerSeat(activity.passenger,seat);
@@ -864,6 +867,7 @@ export async function createSquare(
         managedPeople.step(dt,{ passenger:activity.passenger,buses:activity.scheduledBuses,observer:focus });
       }
     }
+    frameProfile.record('residentSimulation', residentSimulationAt);
     pocketRoot.visible = !belowStreet && pocket;
     if(activity){
       const starter = activity.starterCar ?? activity.car;
@@ -979,6 +983,7 @@ export async function createSquare(
     );
     foliage.forEach((fn) => fn(survey ? -T.MathUtils.degToRad(survey.heading) : yaw));
     actor.setDistance(camera.position.distanceTo(actor.root.position));
+    const residentPresentationAt = frameProfile.stamp();
     peopleRoot.visible = !survey && !title && !pocket;
     if (peopleRoot.visible) peopleRenderer.draw(managedPeople.frames(),camera.position,dt,person => {
       if (person.space !== 'street') return transport.peoplePose(person);
@@ -986,6 +991,7 @@ export async function createSquare(
       const y = person.seat?.floor ?? person.y ?? map.elevation(person.x,person.z);
       return { position:new T.Vector3(person.x,y+.006,person.z),yaw:person.yaw };
     });
+    frameProfile.record('residentPresentation', residentPresentationAt);
     const activeCamera = survey?.span && surveyOrtho ? surveyOrtho : camera;
     if (survey?.span && surveyOrtho) {
       surveyOrtho.left = -survey.span / 2;

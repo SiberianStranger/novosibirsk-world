@@ -24,6 +24,7 @@ jobs:
         working-directory: ${{ runner.temp }}
         env:
           NSK_PROFILE_MS: 24000
+          NSK_PROFILE_NORTH: ${{ github.ref_name == 'work/054-profile-integrated' && '1' || '0' }}
           NSK_PROFILE_OUTPUT: ${{ runner.temp }}/baseline-frame-profile.json
         run: |
           git -C "$GITHUB_WORKSPACE" worktree add --detach "$RUNNER_TEMP/game-baseline" 7915bc8
@@ -36,6 +37,7 @@ jobs:
       - run: node tools/lab/ci-browser.cjs docs/play profile
         env:
           NSK_PROFILE_MS: 24000
+          NSK_PROFILE_NORTH: ${{ github.ref_name == 'work/054-profile-integrated' && '1' || '0' }}
           NSK_PROFILE_OUTPUT: ${{ runner.temp }}/frame-profile.json
       - uses: actions/upload-artifact@v6
         if: always()
