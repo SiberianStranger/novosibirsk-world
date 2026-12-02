@@ -65,8 +65,8 @@ export function createCivilianSeatFit(root: Object3D, model: Object3D) {
       leg.shoe.getWorldPosition(leg.ankle);
       leg.shin.copy(leg.ankle).sub(leg.knee).applyQuaternion(leg.lower.getWorldQuaternion(world).invert());
     }
-    const clearance = seat.height - support + .006;
-    delta.set(0,clearance*depth,-.076*depth).applyQuaternion(root.getWorldQuaternion(world));
+    const clearance = seat.height - support + .012;
+    delta.set(0,clearance*depth,-(seat.kind === 'station' ? .115 : .076)*depth).applyQuaternion(root.getWorldQuaternion(world));
     inverse.setFromMatrix4(body.parent.matrixWorld).invert();
     body.position.add(delta.applyMatrix3(inverse));
     body.updateWorldMatrix(false,true);

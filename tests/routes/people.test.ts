@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { AnimationMixer, Box3, Group, LoopOnce, SkinnedMesh, Vector3 } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { civilianSeatSample, createCivilianSeatFit, type CivilianSeatPose } from '../../packages/render/civilian-seat';
 import { localPeoplePath } from '../../packages/simulation/people-path';
 import { metroDepartureRun } from '../../packages/world/metro-layout';
 import { StreetMap } from '../../packages/world/area';
@@ -137,4 +140,53 @@ test('the key interaction holds the actual player seat while the actor is still 
   assert.ok(people.playerSeatTaken(street,free));
   people.reset();
   assert.ok(!people.playerSeatTaken(street,reserved));
+});
+
+test('the 1,846-triangle stock civilian fits native seating with planted shoes',async()=>{
+  const bytes=readFileSync('apps/web/public/people/civilian.glb');
+  const { scene,animations }=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'');
+  const root=new Group().add(scene);
+  const mixer=new AnimationMixer(scene);
+  mixer.clipAction(animations.find(clip=>clip.name==='Idle')!).play();
+  mixer.update(0);
+  const bounds=new Box3().setFromObject(scene,true);
+  scene.scale.setScalar(1.72/(bounds.max.y-bounds.min.y));
+  scene.position.y=-bounds.min.y*scene.scale.y;
+  let triangles=0;
+  let trousers: SkinnedMesh|undefined;
+  scene.traverse(object=>{
+    if (!(object instanceof SkinnedMesh)) return;
+    triangles+=(object.geometry.index?.count??object.geometry.attributes.position.count)/3;
+    if (!Array.isArray(object.material)&&object.material.name==='Pants') trousers=object;
+  });
+  assert.equal(triangles,1846);
+  assert.ok(trousers);
+  mixer.stopAllAction();
+  const clip=animations.find(clip=>clip.name==='Sitting')!;
+  const action=mixer.clipAction(clip).setLoop(LoopOnce,1).play();
+  action.paused=true;
+  const fit=createCivilianSeatFit(root,scene);
+  const foot=scene.getObjectByName('FootL_3')!;
+  const p=new Vector3();
+  const mesh=trousers as SkinnedMesh;
+  const surfaces=[['street',.4775,-.232],['station',.59,-.375],['metro',.575,-.343],['bus',.4925,-.255]] as const;
+  for (const [kind,height,edge] of surfaces) {
+    for (let tick=0;tick<=20;tick++){
+      const pose:CivilianSeatPose={kind,height,x:0,z:0,yaw:0,motion:'seatedIdle',time:tick*.16,speed:0,weight:1};
+      fit.reset();
+      action.time=civilianSeatSample(pose,clip.duration);
+      mixer.update(0);
+      root.updateMatrixWorld(true);
+      const before=foot.getWorldPosition(new Vector3());
+      fit.apply(pose,action.time);
+      root.updateMatrixWorld(true);
+      assert.ok(before.distanceTo(foot.getWorldPosition(p))<.001);
+      let contact=Infinity;
+      for(let vertex=0;vertex<mesh.geometry.attributes.position.count;vertex++){
+        mesh.getVertexPosition(vertex,p).applyMatrix4(mesh.matrixWorld);
+        if(p.z<edge && p.z>-.70) contact=Math.min(contact,p.y);
+      }
+      assert.ok(Math.abs(contact-height)<.014,`${kind} native seated garment height ${contact}`);
+    }
+  }
 });
