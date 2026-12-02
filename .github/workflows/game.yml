@@ -2,7 +2,7 @@ name: Game build and checks
 
 on:
   push:
-    branches: [main, ci/game-update, fix/0.5.2-integration]
+    branches: [main, ci/game-update, fix/0.5.2-integration, work/0.5.3-integration]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -101,7 +101,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [walking, p2, p3, metro, survey, loading, region, oblast, city-physics, car-takeover, car-takeover-natural]
+        scenario: [walking, seating, p2, p3, metro, survey, loading, region, oblast, city-physics, car-takeover, car-takeover-natural]
     steps:
       - uses: actions/checkout@v6
         with:
