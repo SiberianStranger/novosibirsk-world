@@ -1570,6 +1570,17 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
         return kind === 'metro' || motion && Math.hypot(motion.x, motion.z) > .5;
       }, 100000);
     }
+    if (kind === 'bus') {
+      const seated = await probe();
+      await key('KeyC', 'c', 67);
+      await waitFor('C does not replace the occupied bus seat with a squat', async () => {
+        const frame = await probe();
+        if (frame.tick <= seated.tick) return false;
+        assert.equal(frame.seating?.motion, 'seatedIdle');
+        assert.ok(!frame.squatting && !frame.passenger.squatting);
+        return true;
+      });
+    }
     await capture(label + '-seated');
     await key('KeyF', 'f', 70);
     await waitFor(kind + ' rising', async () => {
@@ -1688,6 +1699,18 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
     passenger: { ...opening.passenger, clock: 0 },
   }));
   await capture('passenger-bus-street-approach');
+  await holdKey('ShiftLeft', 'Shift', 16, () => holdKey('KeyW', 'w', 87, () =>
+    waitFor('standing near the bus passenger door', async () => {
+      const frame = await probe();
+      if (frame.passenger.zone !== 'street') throw new Error('Passed this approach before inspecting the prompt');
+      return Math.hypot(frame.x - curb.x, frame.z - curb.z) > 1.65;
+    })));
+  await waitFor('street bus shows no legacy board button', () => evaluate(`(() => {
+    const prompt = document.querySelector('#interact-hint');
+    const action = document.querySelector('#interact');
+    const board = /Войти в (салон|автобус)|Board/i;
+    return ![prompt, action].some(element => element?.checkVisibility() && board.test(element.textContent));
+  })()`));
   await walkIntoServiceBus(bus, probe, holdKey);
   const boarded = await probe();
   await waitFor('ride underway', async () => {
@@ -1699,6 +1722,22 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
     }
     return false;
   }, 240000);
+  await key('KeyC', 'c', 67);
+  const crouched = await waitFor('standing passenger crouches inside the moving bus', async () => {
+    const frame = await probe();
+    return frame.squatting && frame.passenger.squatting && frame;
+  });
+  await holdKey('KeyW', 'w', 87, () => waitFor('moving bus continues while crouched passenger stays planted', async () => {
+    const frame = await probe();
+    assert.deepEqual([frame.passenger.x, frame.passenger.z], [crouched.passenger.x, crouched.passenger.z]);
+    return frame.passenger.elapsed > crouched.passenger.elapsed + .15;
+  }));
+  await capture('passenger-bus-crouch');
+  await key('KeyC', 'c', 67);
+  await waitFor('C stands inside the moving bus', async () => !(await probe()).passenger.squatting);
+  await turnBusCamera(probe, key, passenger => Math.atan2(.58 - passenger.x, 3.78 - passenger.z),
+    'face the seated bus driver');
+  await capture('passenger-bus-driver');
   await holdKey('ArrowRight','ArrowRight',39,()=>waitFor('passenger turns to bus window',async()=>Math.abs((await probe()).cameraYaw)>.95));
   await capture('passenger-bus-street-window');
   await waitFor('bus HUD shows next stop and arrival', () => evaluate(

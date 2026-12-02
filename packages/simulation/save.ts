@@ -165,7 +165,7 @@ function passengerSnapshot(value: unknown): PassengerSnapshot | null {
   if ((mode !== null && mode !== "bus" && mode !== "metro") || (station !== 0 && station !== 1) ||
       typeof stopRequested !== "boolean")
     throw new SaveError("data", "Invalid passenger mode, station or request.");
-  if (squatting !== undefined && (typeof squatting !== "boolean" || mode !== "metro"))
+  if (squatting !== undefined && (typeof squatting !== "boolean" || mode === null || zone === "street"))
     throw new Error("Invalid passenger stance");
   if (metroOrigin !== undefined && ((metroOrigin !== 0 && metroOrigin !== 1) ||
       mode !== "metro" || (zone !== "onboard" && zone !== "arrived")))

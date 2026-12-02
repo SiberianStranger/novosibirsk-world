@@ -95,6 +95,7 @@ export interface PassengerPresentation {
   busSignal: BusSignal;
   driverExit: (PassengerPose & { height: number }) | null;
   driverHandover: number;
+  busPlayerDriving?: boolean;
   busSpeed: number;
   busPhysical?: NonNullable<CityRigidFrame>;
   passengerBusPhysical?: CityRigidFrame;
@@ -717,7 +718,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       if (state.zone === 'onboard' && !cabinDoorsOpen() && state.x > metro.cabinWalkHalfWidth)
         state.x = metro.cabinWalkHalfWidth;
     }
-    if (motion?.squat && state.mode === 'metro') state.squatting = !state.squatting;
+    if (motion?.squat && state.mode && state.zone !== 'street') state.squatting = !state.squatting;
     if (!motion || state.zone === 'street' || state.squatting) return snapshot();
     const side = limit(motion.side, -1, 1), forward = limit(motion.forward, -1, 1);
     const norm = Math.max(1, Math.hypot(side, forward));
@@ -786,7 +787,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     const savedService = value.serviceBus === undefined ? undefined : readRigidVehicle(value.serviceBus);
     const fleetBus = value.ambientBus === undefined ? undefined : readAmbientBus(value.ambientBus);
     const clock = value.busClock ?? value.clock;
-    if (value.squatting !== undefined && (typeof value.squatting !== 'boolean' || value.mode !== 'metro')) return false;
+    if (value.squatting !== undefined && (typeof value.squatting !== 'boolean' || !value.mode || value.zone === 'street')) return false;
     const ride = value.zone === 'onboard' || value.zone === 'arrived';
     if (value.metroOrigin !== undefined && (value.mode !== 'metro' || !ride ||
         (value.metroOrigin !== 0 && value.metroOrigin !== 1))) return false;
@@ -890,6 +891,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       doorsOpen, progress, travelSeconds: fleetTrip ? 0 : selected.travelSeconds, vehiclePose, busPose,
       busDoorsOpen: streetBusStopped(), busSignal: bus?.signal ?? 0, driverExit: manual?.driverPosition() ?? null,
       driverHandover: bus?.handover ?? 1,
+      busPlayerDriving: bus?.occupied && bus.handover >= 1,
       busSpeed: manual || offCourse(busPoseAt(busPhase())) ? busSpeed() : 0,
       busPhysical: physics?.frame(physicalId),
       passengerBusPhysical: scene === 'bus' ? fleetTrip?.frame.physical ?? (!fleetTrip ? physics?.frame(physicalId) : undefined) : undefined,

@@ -24,6 +24,8 @@ export const busFloor = urbanBus.floorHeight;
 export const busPassengerDoorWidth = urbanBus.doorWidth;
 export const busSeatRows = [-4.26, -3.13, -2.04, 1.19, 2.27, 3.5] as const;
 export const busSeatX = .89;
+export const busDriverSeatSide = 1;
+export const hasBusPassengerSeat = (side: number, z: number) => side !== busDriverSeatSide || z < 3.5;
 export const busSeatHeight = (z: number) =>
   Math.abs(Math.abs(z) - urbanBus.wheelbase / 2) < .75 ? 1.22 : 1.03;
 
@@ -55,6 +57,7 @@ export const metroSeats = Array.from({ length: metroLayout.carCount }, (_, index
 }).flat();
 
 export const busSeats = [-1, 1].flatMap(side => busSeatRows.flatMap(z => {
+  if (!hasBusPassengerSeat(side, z)) return [];
   // Seats above wheel housings need a separate raised foot support.
   if (busSeatHeight(z) > 1.03 || z < -3.6 || z > 2.9) return [];
   const door = side < 0 ? urbanBus.passengerDoor : urbanBus.driverDoor;

@@ -6,6 +6,7 @@ import type { Pedestrian } from './pedestrian';
 import { createMatureLocomotion, decodeMatureLocomotion } from './mature-locomotion';
 import type { PedestrianFall } from '../simulation/pedestrian-contact';
 import { createPedestrianFallPose } from './pedestrian-fall';
+import { bakeSteeringPose } from './bus-driver';
 import { fitSolesToTerrain, soleSamples } from './sole-support';
 
 const directory = `${import.meta.env.BASE_URL}people/mature/`;
@@ -58,6 +59,7 @@ export interface MaturePedestrian extends Pedestrian {
   /** Camera distance in world metres. Can be called less frequently than update(). */
   setDistance(distance: number): void;
   reachForDoor(target?: THREE.Vector3, weight?: number, side?: 'left' | 'right'): void;
+  bakeDrivingPose(grips: readonly [THREE.Vector3, THREE.Vector3]): THREE.Mesh;
   fitSoles(ground: (x: number, z: number) => number, support: number): void;
   update(dt: number, speed: number, jumpElapsed?: number, yaw?: number, squatting?: boolean, seat?: SeatedPose): void;
 }
@@ -123,6 +125,18 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
       reaching = { shoulder, elbow };
       aim(shoulder, hand, target, weight * 0.86);
       aim(elbow, hand, target, weight * 0.68);
+    },
+    bakeDrivingPose(grips) {
+      resetReach();
+      body.geometry = geometry[2];
+      locomotion.update(0, 0, 0, 0, false, {
+        x: 0, z: 0, yaw: 0, kind: 'bus', motion: 'seatedIdle', time: .13, weight: 1, speed: 0,
+      });
+      root.updateMatrixWorld(true);
+      const driver = bakeSteeringPose(model, body, grips);
+      body.geometry = geometry[level];
+      locomotion.update(0, 0, 0);
+      return driver;
     },
     setDistance(distance) {
       if (!Number.isFinite(distance)) return;

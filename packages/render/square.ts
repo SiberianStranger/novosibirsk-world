@@ -22,7 +22,7 @@ import { createPeopleRenderer } from './city-people';
 import { createMaturePedestrian } from './mature-pedestrian';
 import { createChaseCamera } from './chase-camera';
 import { createDrivableCar } from './drivable-car';
-import { createPassengerScene } from './passenger-scene';
+import { bakeBusDriver, createPassengerScene } from './passenger-scene';
 import { driverDoorReach, planTrafficDriverExit, type presentDriverExit } from '../simulation/car-takeover';
 import { vehicleFootprint, type DrivePose, type DrivingFrame, type DrivingObstacle } from '../simulation/driving';
 import type { PassengerPresentation, PassengerNetwork } from '../simulation/passenger';
@@ -659,11 +659,13 @@ export async function createSquare(
     return value;
   });
   const [actor, firPack, busDriver, carDriver] = await Promise.all([
-    model(createMaturePedestrian()), model(preloadFir()), model(createPedestrian(2)), model(createPedestrian(4)), texturesReady,
+    model(createMaturePedestrian()), model(preloadFir()), model(createMaturePedestrian()), model(createPedestrian(4)), texturesReady,
   ]);
   options.signal?.throwIfAborted();
   const transitStarted = performance.now();
-  const transport = createPassengerScene(options.network, busDriver.root, (dt, speed) => busDriver.update(dt, speed));
+  busDriver.root.name = 'Bus driver outside the cab';
+  const transport = createPassengerScene(options.network, busDriver.root,
+    (dt, speed) => busDriver.update(dt, speed), bakeBusDriver(busDriver));
   performance.measure('nsk:assembly:passenger-geometry', { start: transitStarted, end: performance.now() });
   await yieldToBrowser();
   scene.add(transport.root);

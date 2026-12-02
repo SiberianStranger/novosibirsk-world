@@ -471,8 +471,9 @@ function refreshMovement() {
   }
   const labels = l.passengerActions;
   const carAction = passenger.scene === 'street' ? city.carAction(actor, view) : undefined;
+  const streetBusBoarding = passenger.scene === 'street' && passenger.action === 'board';
   const action = driving.occupied ? (passenger.action === 'exit-bus' ? labels['exit-bus'] : l.exitCar)
-    : passenger.action !== 'none' ? labels[passenger.action]
+    : passenger.action !== 'none' && !streetBusBoarding ? labels[passenger.action]
     : carAction === 'handover' ? l.waitCarDriver : carAction === 'takeover' ? l.takeCar
     : carAction === 'enter' ? l.enterCar : '';
   const waiting = passenger.action === 'wait' ? `${action} ${passenger.waitSeconds} ${l.second}` : action;
