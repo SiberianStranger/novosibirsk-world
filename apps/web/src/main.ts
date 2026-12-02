@@ -1,5 +1,5 @@
 import './style.css';
-import { frameProfile } from '../../../packages/render/frame-profile';
+import { frameProfile } from '../../../packages/diagnostics/frame-profile';
 import { loadRegionalWorld, type RegionalWorld } from '../../../packages/world/regional-world';
 import { StreetLabel, leninSquare } from './driving-street';
 import { readSurvey } from '../../../packages/world/survey';

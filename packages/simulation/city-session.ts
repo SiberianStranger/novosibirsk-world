@@ -1,4 +1,4 @@
-import { frameProfile } from '../render/frame-profile';
+import { frameProfile } from '../diagnostics/frame-profile';
 import { insideSurface, polyBounds, roadLookup, StreetMap, type Point, type Surface } from '../world/area';
 import type { DistrictZone, loadStreamedSquare } from '../world/streamed-square';
 import { createDriving, type DriveInput, type DrivingObstacle, type DrivingSnapshot, type DrivingSurface } from './driving';

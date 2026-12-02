@@ -1,4 +1,4 @@
-import { frameProfile, createGpuTimer, observeDrawCalls } from './frame-profile';
+import { frameProfile, createGpuTimer, observeDrawCalls } from '../diagnostics/frame-profile';
 import * as T from 'three';
 import { northStreetFurniture, type NorthCorridor } from './north-street-furniture';
 import { plazaEntranceWalk } from '../world/metro-entrances';

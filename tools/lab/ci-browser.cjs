@@ -105,7 +105,9 @@ function connect(socket, events) {
 }
 
 async function main() {
-  const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'siberian-kino-ci-'));
+  const temporaryRoot = process.platform === 'win32' && scenario === 'profile' ? path.resolve('local/qa') : os.tmpdir();
+  await fs.mkdir(temporaryRoot, { recursive: true });
+  const temporary = await fs.mkdtemp(path.join(temporaryRoot, 'siberian-kino-ci-'));
   const downloads = path.join(temporary, 'downloads');
   await fs.mkdir(downloads);
   const profile = path.join(temporary, 'profile');
@@ -489,6 +491,7 @@ async function main() {
       return;
     }
     assert.equal(await evaluate('typeof window.nskProbe'), 'undefined');
+    assert.equal(await evaluate('typeof window.nskFrameProfile'), 'undefined');
     await mouse('credits-button');
     await waitFor('credits request', () => loaded.has('licenses/credits.html'));
     await mouse('credits-close');
@@ -1157,8 +1160,8 @@ async function checkFrameProfile({ probe, begin, key, holdKey, pause, save, writ
       p50: quantile(.5), p95: quantile(.95), p99: quantile(.99), max: sorted.at(-1) };
   };
   const snapshot = async () => {
-    const { x, z, speed, phase, overlay, cameraYaw, cameraPosition, cityPhysics, regional, buses, passenger } = await probe();
-    return { x, z, speed, phase, overlay, cameraYaw, cameraPosition, cityPhysics, regional,
+    const { x, z, speed, phase, overlay, cameraYaw, cameraPosition, cityPhysics, regional, buses, passenger, people } = await probe();
+    return { x, z, speed, phase, overlay, cameraYaw, cameraPosition, cityPhysics, regional, people,
       activeBuses: buses.length, passenger: { mode: passenger.mode, zone: passenger.zone, clock: passenger.clock } };
   };
   const capture = async name => {
@@ -1196,7 +1199,8 @@ async function checkFrameProfile({ probe, begin, key, holdKey, pause, save, writ
     }
     results[name] = { summary, frames, geometry };
     if (process.env.NSK_PROFILE_OUTPUT) await fs.writeFile(process.env.NSK_PROFILE_OUTPUT,
-      JSON.stringify({ renderer, webgl, duration, results }, null, 2));
+      JSON.stringify({ renderer, webgl, machine: { cpu: os.cpus()[0]?.model, platform: os.platform(), release: os.release() },
+        duration, results }, null, 2));
     console.log('FRAME_PROFILE ' + JSON.stringify({ name, ...summary }));
   };
   const webgl = await evaluate(`(() => {

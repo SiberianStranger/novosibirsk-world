@@ -2,7 +2,7 @@ name: Frame profiling
 
 on:
   push:
-    branches: [work/054-profile]
+    branches: [work/054-profile, work/054-profile-integrated]
 
 permissions:
   contents: read
@@ -45,6 +45,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   geometry:
+    if: github.ref_name == 'work/054-profile'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
