@@ -4,6 +4,7 @@ import type { Point, Way } from '../world/area';
 type Road = Way & {tags?:Record<string,string>;osmId?:string};
 export interface NorthCorridor {
   roads:Road[];
+  rail?:Road[];
   points:{kind:string;position:Point;tags?:Record<string,string>}[];
   utilities:{id:string;points:Point[];tags?:Record<string,string>}[];
 }
@@ -80,6 +81,18 @@ export function northStreetFurniture(data:NorthCorridor){
       }
       add('cable',[x,6.02,z],[x,5.75,z],.034);
     });
+  }
+  for(const way of data.rail??[]){
+    if(way.kind!=='tram' || Number(way.tags?.layer??0)<0)continue;
+    for(let i=1;i<way.points.length;i++){
+      const [x,z]=way.points[i-1],[bx,bz]=way.points[i];
+      if(Math.hypot((x+bx)/2+565,(z+bz)/2+3365)>305)continue;
+      const length=Math.hypot(bx-x,bz-z);
+      if(length<.05)continue;
+      const nx=(bz-z)/length,nz=(x-bx)/length;
+      for(const offset of [-.762,.762])add('pole',[x+nx*offset,.087,z+nz*offset],[bx+nx*offset,.087,bz+nz*offset],.069);
+      if(way.tags?.electrified==='contact_line')add('cable',[x,5.76,z],[bx,5.76,bz],.043);
+    }
   }
   for(const p of data.points){
     const [x,z]=p.position;

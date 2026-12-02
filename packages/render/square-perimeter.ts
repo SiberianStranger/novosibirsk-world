@@ -187,7 +187,7 @@ function cooperative(w: Work, [avenue, square, north, ...court]: Face[]) {
         }
       } else window(w, f, u, h * .165, pitch * .72, h * .276, offset + .075);
       for (const yy of [.473, .748]) {
-        const width=pitch*(oriel?.57:.61), depth=offset+(oriel?.89:.09);
+        const width=pitch * (oriel ? .57 : .61), depth = offset + (oriel ? .89 : .09);
         if (f===square && w.cooperativePhotos) panel(mass,f,w.cooperativePhotos.light,u,h*yy,depth,width,h*.238);
         else window(w,f,u,h*yy,width,h*.238,depth);
       }
