@@ -579,6 +579,20 @@ test('a public bus waits with its entire body clear of an upstream crosswalk', (
   assert.ok(path.crossings[0].clear! - 6.3 > 43, 'the rear clears the crossing line');
 });
 
+test('a newly arrived approach yields to a longer waiting bus on the same green', () => {
+  const crossing = { distance: 28, stop: 20, clear: 39, phase: 1 as const, junction: 6 };
+  const path: TrafficPath = { length: 100, at: z => ({ x: 0, z, yaw: 0 }), crossings: [crossing] };
+  const car = createJunctionTraffic([{ path, distance: 20, cruise: 5 }]);
+  const longerWait = { x: -30, z: 35, radius: 1, trafficId: 'scheduled/0',
+    trafficRequest: { since: -5, crossing: { ...crossing, exclusive: true } } };
+  for (let i = 0; i < 3 * 8; i++) car.step(.125, [longerWait]);
+  assert.equal(car.states()[0].z, 20);
+  assert.equal(car.inspect()[0].wait?.reason, 'priority');
+  assert.equal(car.inspect()[0].wait?.blocker, longerWait.trafficId);
+  for (let i = 0; i < 4 * 8; i++) car.step(.125);
+  assert.ok(car.states()[0].z > 30, 'the through approach proceeds once the older request has passed');
+});
+
 test('a vehicle can reserve the junction while it is still rolling out of its braking buffer', () => {
   const movement = { distance: 28, stop: 20, clear: 39, phase: 1 as const, junction: 6, exclusive: true };
   const path: TrafficPath = { length: 100, at: z => ({ x: 0, z, yaw: 0 }), crossings: [movement] };
