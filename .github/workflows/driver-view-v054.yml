@@ -1,0 +1,37 @@
+name: Default bus driver camera proof
+on:
+  push:
+    branches: [qa/stock-driver-054-proof]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  stock-driver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: web-320643ba7ab817a67318aa45dfeb22cbbb2249a6
+          run-id: 46973657150
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/tested-web
+      - run: GITHUB_SHA=320643ba7ab817a67318aa45dfeb22cbbb2249a6 node tools/lab/ci-web-files.cjs verify "$RUNNER_TEMP/tested-web/play" "$RUNNER_TEMP/tested-web/web-manifest.json"
+      - run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" p3
+        env:
+          NSK_DRIVER_CAPTURE_ONLY: '1'
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/driver-views
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: stock-driver-views
+          path: ${{ runner.temp }}/driver-views/*.png
+          if-no-files-found: error
+          retention-days: 7

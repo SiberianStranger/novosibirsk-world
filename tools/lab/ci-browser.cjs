@@ -1955,6 +1955,16 @@ async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSa
   await turnBusCamera(probe, key, passenger => Math.atan2(.58 - passenger.x, 3.82 - passenger.z),
     'face the civilian driver and wheel from the aisle');
   await capture('passenger-bus-driver');
+  if (process.env.NSK_DRIVER_CAPTURE_ONLY) {
+    const driverBearing = passenger => Math.atan2(.58 - passenger.x, 3.82 - passenger.z);
+    await turnBusCamera(probe, key, passenger => driverBearing(passenger) - .42, 'frame the driver across the aisle');
+    await capture('passenger-driver-lateral');
+    await key('KeyC', 'c', 67);
+    await waitFor('player crouches below the wheel view', async () => (await probe()).passenger.squatting);
+    await turnBusCamera(probe, key, passenger => driverBearing(passenger) + .40, 'frame the stock driver above the player');
+    await capture('passenger-driver-crouch-lateral');
+    return;
+  }
   await turnBusCamera(probe, key, passenger => Math.atan2(aisleStart.x - passenger.x, aisleStart.z - passenger.z),
     'face the passenger doorway again');
   await holdKey('KeyW', 'w', 87, () => waitFor('walk back toward the middle doors', async () =>
