@@ -1,5 +1,6 @@
 import { kalininaIsland as island } from '../world/kalinina-island';
 import * as T from 'three';
+import { aperture } from './frontage-glazing';
 import { DetailBatch } from './district-batch';
 import type { Building, Point, Square } from '../world/area';
 
@@ -19,6 +20,16 @@ function facade(a:Point,b:Point,outer:Point) {
   return {width,yaw:Math.atan2(nx,nz),at:(u:number,y:number,d:number):[number,number,number]=>[x+nz*u+nx*d,y,z-nx*u+nz*d]};
 }
 type Face=ReturnType<typeof facade>;
+function envelope(b:Building) {
+  const ring=b.rings[0];
+  const sign=Math.sign(ring.slice(1).reduce((area,p,i)=>area+ring[i][0]*p[1]-p[0]*ring[i][1],0));
+  return ring.slice(1).flatMap((e,i)=>{
+    const a=ring[i],dx=e[0]-a[0],dz=e[1]-a[1];
+    if(Math.hypot(dx,dz)<2.3)return [];
+    const x=(a[0]+e[0])/2,z=(a[1]+e[1])/2;
+    return [facade(a,e,[x+sign*dz,z-sign*dx])];
+  });
+}
 function box(batch:DetailBatch,f:Face,m:T.Material,u:number,y:number,d:number,w:number,h:number,t:number){
   batch.box(m,f.at(u,y,d),[w,h,t],f.yaw);
 }
@@ -43,6 +54,7 @@ const square:Point=[-565,-3367];
 export function makeKalininaLandmarks(world:Square,loader:T.TextureLoader) {
   const concrete=material(0xcac6b9),crown=material(0xe0dbcf),steel=material(0x4a5353),glass=material(0x526c73);
   const stone=material(0xb7ae99),ochre=material(0xa86f4f),shop=material(0x657d80),sill=material(0xd7cbb5);
+  const sash=aperture('Kalinina paired residential sash',1);
   return kalininaCoverage.flatMap(({id})=>{
     const b=world.buildings.find(building=>building.id===id);
     if(!b)return [];
@@ -79,6 +91,16 @@ export function makeKalininaLandmarks(world:Square,loader:T.TextureLoader) {
       const sign=photograph(loader,'kalinina-cafe-sign.jpg');
       const finish=f.at(0,0,0);
       const shopU=(-683.78-finish[0])*Math.cos(f.yaw)-(-3328.77-finish[2])*Math.sin(f.yaw);
+      for(const side of envelope(b)){
+        const bays=Math.max(1,Math.round(side.width/3.25));
+        for(let i=0;i<bays;i++){
+          const u=(i+.5-bays/2)*side.width/bays;
+          const [px,,pz]=side.at(u,0,0);
+          if(Math.hypot(px+683.78,pz+3328.77)<6.0)continue;
+          skin(detail,side,sash,u,1.46,.07,side.width/bays*.79,2.21);
+        }
+        box(detail,side,concrete,0,2.88,.13,side.width,.35,.38);
+      }
       for(let i=0;i<10;i++){
         skin(mass,f,slats,shopU+(i-4.5)*1.1,1.46,.095,1.1,2.82);
       }
@@ -100,16 +122,15 @@ export function makeKalininaLandmarks(world:Square,loader:T.TextureLoader) {
       }
       for(const u of [-.36,-.17,.20])box(detail,f,crown,u*f.width,12.2,.16,3.65,1.55,.30);
     }else{
-      const panels:[Point,Point][]=id===west
-        ? [[[-618.89,-3510.84],[-610.87,-3460.84]],[[-610.87,-3460.84],[-656.35,-3418.24]],[[-656.35,-3418.24],[-707.57,-3433.21]]]
-        : [[[-579.74,-3195.60],[-588.63,-3247.16]],[[-588.63,-3247.16],[-633.56,-3267.81]],[[-633.56,-3267.81],[-674.81,-3238.10]]];
-      for(const [a,e] of panels){
-        const f=edge(a,e),bays=Math.round(f.width/3.42),pitch=f.width/bays;
+      for(const f of envelope(b)){
+        const bays=Math.max(1,Math.round(f.width/3.42)),pitch=f.width/bays;
+        const [fx,,fz]=f.at(0,0,0);
+        const facesSquare=(square[0]-fx)*Math.sin(f.yaw)+(square[1]-fz)*Math.cos(f.yaw)>0;
         for(let j=0;j<6;j++)for(let i=0;i<bays;i++){
           const u=(i+.5)*pitch-f.width/2,y=4.85+j*2.73;
-          skin(detail,f,glass,u,y,.095,1.43,1.57);
-          box(detail,f,sill,u,y-.83,.17,1.63,.12,.28);
-          if(j>0 && j<5 && i%6===2){
+          skin(detail,f,sash,u,y,.095,1.48,1.67);
+          if(facesSquare && j%2===0)box(detail,f,sill,u,y-.89,.16,1.65,.11,.28);
+          if(facesSquare && j>0 && j<5 && i%6===2){
             box(detail,f,sill,u,y-.54,.44,pitch*.78,.83,.78);
           }
         }

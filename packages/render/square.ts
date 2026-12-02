@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { kalininaIsland } from '../world/kalinina-island';
 import { northStreetFurniture, type NorthCorridor } from './north-street-furniture';
 import { plazaEntranceWalk } from '../world/metro-entrances';
 import polygonClipping from 'polygon-clipping';
@@ -409,6 +410,7 @@ async function trees(group: T.Group, world: Square, map: StreetMap, loader: T.Te
     minZ: Math.min(a[1], b[1]) - gap, maxZ: Math.max(a[1], b[1]) + gap,
   }));
   const noTrees = (x: number, z: number) =>
+    Math.hypot(x-kalininaIsland.x,z-kalininaIsland.z)<53 ||
     hardscape(x, z).some(s => insideSurface(x, z, s)) ||
     nearbyWays(x, z).some(({ a, b, gap }) => distanceTo(x, z, a, b) < gap);
   for (const s of wood) {

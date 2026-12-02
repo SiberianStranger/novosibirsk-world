@@ -1,7 +1,7 @@
 import * as T from 'three';
 
 /** A complete aperture on one plane. Frame, reflection and transoms share its mip chain. */
-function aperture(name: string, verticals: number, shop = false) {
+export function aperture(name: string, verticals: number, shop = false) {
   const size = shop ? 256 : 128;
   const pixels = new Uint8Array(size * size * 4);
   const frame = [192, 193, 185], glass = [88, 102, 106];
