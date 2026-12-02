@@ -14,6 +14,7 @@ import { makeCrownCaps, parkIds, parkPlanting } from './park-canopy';
 import { makePlazaPaving } from './plaza-paving';
 import { leninaStreet } from './lenina-street';
 import { preloadFir, makeFir } from './conifers';
+import { seatedCameraDepth, type SeatedPose } from '../simulation/seating';
 import { createMaturePedestrian } from './mature-pedestrian';
 import { createChaseCamera } from './chase-camera';
 import { createDrivableCar } from './drivable-car';
@@ -746,6 +747,7 @@ export async function createSquare(
     dt: number,
     title: boolean,
     activity?: Activity,
+    seat?: SeatedPose,
   ) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
@@ -808,14 +810,18 @@ export async function createSquare(
     }
     const fall = activity?.pedestrianFall;
     actor.setFall(!physical || (fall && 'bodyDriven' in fall && fall.bodyDriven === true) ? fall : undefined);
-    actor.update(dt, speed, animationTime, p.yaw, 'squatting' in p && p.squatting === true);
+    if (seat?.kind === 'street') {
+      actor.root.position.set(seat.x, seat.motion ? (seat.floor ?? elevation) + .002 : activeMap.elevation(seat.x, seat.z) + .01, seat.z);
+      actor.root.rotation.set(0, seat.yaw, 0);
+    }
+    actor.update(dt, seat?.speed ?? speed, animationTime, seat?.yaw ?? p.yaw, p.squatting && !seat, seat);
     const exitingDriver = activity?.departingDriver;
     if (exitingDriver?.reach && !interior && !physical?.airborne && !p.squatting && !fall) {
       actor.root.rotation.set(0, exitingDriver.reachYaw, 0);
       grip.set(exitingDriver.x, map.elevation(exitingDriver.x, exitingDriver.z) + exitingDriver.height + 1.12, exitingDriver.z);
       actor.reachForDoor(grip, exitingDriver.reach, exitingDriver.reachArm);
     }
-    if (!title && !interior && !isDriving && (!physical || physical.mode === 'standing')) {
+    if (!seat && !title && !interior && !isDriving && (!physical || physical.mode === 'standing')) {
       const deck = p.vehicleRide;
       if (deck?.vehicleId === activity?.car.vehicleId && activity)
         actor.fitSoles((x, z) => starterDeck(activity.car, x, z)?.height ?? activeMap.elevation(x, z), feet);
@@ -827,7 +833,7 @@ export async function createSquare(
         actor.fitSoles(ground, elevation);
       }
     }
-    blob.position.set(p.x, 0.012 + elevation, p.z);
+    blob.position.set(seat?.kind === 'street' ? seat.x : p.x, 0.012 + elevation, seat?.kind === 'street' ? seat.z : p.z);
     for (const npc of pedestrians) {
       const { x, z } = npc.contact.position;
       npc.actor.root.position.set(x, 0.01 + map.elevation(x, z), z);
@@ -836,7 +842,8 @@ export async function createSquare(
       const { x: vx, z: vz } = npc.contact.velocity;
       npc.actor.update(dt, Math.hypot(vx, vz));
     }
-    const passengerView=interior && ride ? transport.getView(ride,p) : null;
+    const passengerView = interior && ride ? transport.getView(seat ? { ...ride, state: { ...ride.state,
+      x: seat.x, z: seat.z, yaw: seat.yaw } } : ride, p, seat) : null;
     if (survey) {
       chase.reset();
       const heading = T.MathUtils.degToRad(survey.heading),
@@ -860,9 +867,11 @@ export async function createSquare(
       camera.lookAt(173, 9.7, -169);
     } else {
       const busAtWheel = activity?.driving.occupied && activity.driving.vehicleId === options.network.bus.id;
-      const pose = busAtWheel ? { ...p, cameraDistance: p.cameraDistance + 3.2 } : p;
+      const pose = seat?.kind === 'street'
+        ? { ...p, x: seat.x, z: seat.z, yaw: seat.yaw }
+        : busAtWheel ? { ...p, cameraDistance: p.cameraDistance + 3.2 } : p;
       const eyeGround = activity?.car.occupied ? activity.car.telemetry.groundHeight : elevation + (busAtWheel ? 0.9 : 0);
-      const shot = chase.step({ pose, elevation: eyeGround, airborne, driving: activity?.driving }, dt,
+      const shot = chase.step({ pose, elevation: eyeGround - seatedCameraDepth(seat) * .26, airborne, driving: activity?.driving }, dt,
         (x, z, radius) => activeMap.walkingOpen(x, z, Infinity, radius));
       camera.position.set(...shot.eye);
       target.set(...shot.target);
@@ -884,6 +893,7 @@ export async function createSquare(
     } else renderer.render(scene, camera);
   }
   return {
+    streetSeats: props.seats,
     syncPhysicalTraffic: props.syncPhysical,
     draw,
     resetCamera: chase.reset,

@@ -4,6 +4,7 @@ import { metroCabinPoint, metroCabinRotation, metroLayout as L, metroTrackSide, 
 import { createMetroStation } from './metro-station';
 import { createMetroTrain } from './metro-train';
 import { finish, MetroMesh } from './metro-mesh';
+import { seatedCameraDepth, type SeatedPose } from '../simulation/seating';
 import { passengerCamera, type PassengerOrbit } from './passenger-camera';
 
 export function createMetroInterior(network:PassengerNetwork) {
@@ -83,13 +84,14 @@ export function createMetroInterior(network:PassengerNetwork) {
     }
   }
 
-  function view(p:PassengerPresentation,offset:number,orbit:PassengerOrbit) {
+  function view(p:PassengerPresentation,offset:number,orbit:PassengerOrbit,seat?:SeatedPose) {
     const st=p.state,inside=p.scene==='metro';
     const {x,z}=inside?metroCabinPoint(st.x,st.z,1):st;
     const yaw=inside?st.yaw+metroCabinRotation(1):st.yaw;
     const portals=network.metro.stops[st.station].portals;
     const y=offset+(inside?railFloor:stationFloor(st.z,st.x,portals,st.station));
     const car=L.firstCarZ+Math.round((z-L.firstCarZ)/L.carPitch)*L.carPitch;
+    const depth = seatedCameraDepth(seat);
     return passengerCamera(x,y,z,yaw,orbit,inside?Math.PI:0,(cx,cy,cz)=>{
       if(inside)return Math.abs(cx-L.trackX)<1.17&&Math.abs(cz-car)<L.carLength/2-.20&&cy>y+.18&&cy<y+2.22;
       if(!stationOpen(cx,cz,portals,st.station))return false;
@@ -98,7 +100,7 @@ export function createMetroInterior(network:PassengerNetwork) {
       const headroom=cz<L.hallStart||cz>L.hallEnd?3.39:st.station===0?(flatEnd?5.93:
         2.14+(L.leninCrown-2.14)*Math.sqrt(1-(cx/8.35)**2)-.65):L.krasnyCeiling-.70;
       return cy>floor+.18&&cy<floor+headroom;
-    });
+    },1.51-depth*.26);
   }
   function survey(index:0|1,open:boolean){
     root.visible=true;

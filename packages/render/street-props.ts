@@ -1,5 +1,6 @@
 import type { DrivePose, DrivingFrame, TrafficSeed } from '../simulation/driving';
 import * as THREE from 'three';
+import { streetBenchSeats } from '../simulation/seating';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeCityTraffic } from '../simulation/city-traffic';
 import { createJunctionTraffic, type DrivingObstacle, type SignalAspect } from '../simulation/driving';
@@ -82,7 +83,7 @@ function streetClearance(world: World) {
     nearby(...point).every(({ a, b, halfWidth }) => segmentDistance(point, a, b) >= halfWidth + clearance);
 }
 
-function furniture(root: THREE.Group, isClear: ReturnType<typeof streetClearance>) {
+function furniture(root: THREE.Group, isClear: ReturnType<typeof streetClearance>, map?: StreetMap) {
   // Offsets are illustrative placements. These strips flank the central pedestrian route.
   const preferredBenches: Point[] = [[115, -114], [137, -116], [160, -119], [108, -164], [136, -173], [157, -182]];
   const preferredLights: Point[] = [[58, -196], [65, -178], [70, -159], [98, -154], [122, -154], [148, -156],
@@ -94,11 +95,11 @@ function furniture(root: THREE.Group, isClear: ReturnType<typeof streetClearance
   const glass = surface(0xe5dfcb, 0.47);
   const frame = new THREE.Object3D();
 
-  function place(geometry: THREE.BufferGeometry, material: THREE.Material, points: Point[], yaw = 0) {
+  function place(geometry: THREE.BufferGeometry, material: THREE.Material, points: Point[], yaw = 0, followGround = false) {
     if (!points.length) { geometry.dispose(); return; }
     const meshes = new THREE.InstancedMesh(geometry, material, points.length);
     points.forEach(([x, z], i) => {
-      frame.position.set(x, 0, z);
+      frame.position.set(x, followGround ? map?.elevation(x, z) ?? 0 : 0, z);
       frame.rotation.set(0, yaw, 0);
       frame.updateMatrix();
       meshes.setMatrixAt(i, frame.matrix);
@@ -109,16 +110,17 @@ function furniture(root: THREE.Group, isClear: ReturnType<typeof streetClearance
 
   place(joined([-0.68, 0.68].flatMap((x) => [
     box(x, 0.22, 0, 0.065, 0.44, 0.39), box(x, 0.67, -0.19, 0.058, 0.46, 0.058),
-  ])), metal, benches, 0.15);
+  ])), metal, benches, 0.15, true);
   place(joined([
     ...[-0.149, -0.046, 0.057, 0.16].map((z) => box(0, 0.45, z, 1.79, 0.055, 0.088)),
     ...[0.62, 0.74, 0.86].map((y) => box(0, y, -0.2, 1.79, 0.091, 0.045)),
-  ]), wood, benches, 0.15);
+  ]), wood, benches, 0.15, true);
   place(joined([
     cylinder(0, 0.14, 0, 0.105, 0.17, 0.28), cylinder(0, 2.07, 0, 0.046, 0.071, 3.95),
     box(0, 3.93, 0.25, 0.067, 0.06, 0.57), box(0, 3.98, 0.57, 0.23, 0.09, 0.44),
   ]), metal, lights, 0.2);
   place(box(0, 3.912, 0.57, 0.19, 0.043, 0.35), glass, lights, 0.2);
+  return benches.flatMap(([x, z]) => streetBenchSeats(x, z, .15, map?.elevation(x, z)));
 }
 
 function parkedCars(world: World, isClear: ReturnType<typeof streetClearance>): Pose[] {
@@ -378,7 +380,7 @@ export async function makeStreetProps(world: World, afterFurniture: () => Promis
   const root = new THREE.Group();
   root.name = 'Lenin Square street props';
   const isClear = streetClearance(world);
-  furniture(root, isClear);
+  const seats = furniture(root, isClear, map);
   await afterFurniture();
-  return { root, ...traffic(root, world, createStreetTraffic(world, terrainBlocked, physics, isClear, takeoverFixture), physics, map) };
+  return { root, seats, ...traffic(root, world, createStreetTraffic(world, terrainBlocked, physics, isClear, takeoverFixture), physics, map) };
 }

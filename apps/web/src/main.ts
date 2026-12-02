@@ -8,7 +8,8 @@ import { CAMERA_DISTANCE, spawnWalker, angle, jumpHeight, walkerFeetHeight, type
 import { canTakeTrafficCar, driverSide } from '../../../packages/simulation/car-takeover';
 import { fromTrafficLocal } from '../../../packages/simulation/traffic-car-body';
 import { createCitySession, type DrivingRoad } from '../../../packages/simulation/city-session';
-import type { PassengerNetwork } from '../../../packages/simulation/passenger';
+import { busSeats, createSeating, nearbySeat, stationSeats } from '../../../packages/simulation/seating';
+import { stationOpen, type PassengerNetwork } from '../../../packages/simulation/passenger';
 import {
   createSnapshot,
   exportSave,
@@ -101,8 +102,10 @@ let lastSpeed = 0,
   sprintQueued = false,
   squatQueued = false,
   interactQueued = false,
+  seatQueued = false,
   downPointer: number | null = null,
   stickPointer: number | null = null;
+const seating = createSeating();
 let noticeTimer = 0,
   lastSoundGround: 'grass' | 'paving' | 'asphalt' = 'paving',
   groundAt = -1;
@@ -137,7 +140,7 @@ function clearInput() {
   stickX = stickY = 0;
   walkHeld = false;
   jumpQueued = sprintQueued = squatQueued = false;
-  interactQueued = false;
+  interactQueued = seatQueued = false;
   downPointer = null;
   stickPointer = null;
   $('stick').firstElementChild?.removeAttribute('style');
@@ -392,6 +395,33 @@ function refreshMap(paint = true) {
   }
 }
 const streetLabel = new StreetLabel();
+function seatContext({ passenger, pocket }: CityActivity) {
+  const { state } = passenger;
+  return [passenger.scene, state.station, state.routeId, passenger.ambientBusSlot, !!pocket].join('/');
+}
+
+function eligibleForSeat(activity: CityActivity) {
+  return !activity.driving.occupied && !activity.pocket && !activity.departingDriver &&
+    !activity.pedestrianFall && !actor.squatting &&
+    !actor.vehicleRide && !actor.dropping && actor.jumpElapsed === 0 && !activity.pedestrianPhysics?.airborne;
+}
+
+function seatCandidate(activity: CityActivity) {
+  if (!view || !eligibleForSeat(activity)) return;
+  const { passenger } = activity;
+  if (passenger.scene === 'street') {
+    const ground = city.surfaceAt(actor);
+    const obstacles = view.pedestrianObstacles();
+    return nearbySeat(view.streetSeats, actor, (x, z) =>
+      !ground.open(x, z, .22) || obstacles.some(npc =>
+        Math.hypot(npc.x - x, npc.z - z) < npc.radius + .30));
+  }
+  if (passenger.scene === 'station' && passenger.state.zone === 'platform')
+    return nearbySeat(stationSeats[passenger.state.station], passenger.state, (x, z) =>
+      !stationOpen(x, z, city.network.metro.stops[passenger.state.station].portals, passenger.state.station));
+  if (passenger.scene === 'bus') return nearbySeat(busSeats, passenger.state, x => Math.abs(x) > .61);
+}
+
 function refreshMovement() {
   const l = t(), activity = city.activity(actor);
   const { driving, passenger } = activity;
@@ -436,9 +466,15 @@ function refreshMovement() {
     : carAction === 'enter' ? l.enterCar : '';
   const waiting = passenger.action === 'wait' ? `${action} ${passenger.waitSeconds} ${l.second}` : action;
   const readyToInteract = !!action && passenger.action !== 'wait' && carAction !== 'handover';
-  show('interact-hint', !!action);
+  const seatLabel = seating.hint ? (locale === 'ru' ? 'Встать' : 'Stand up') :
+    !seating.occupied && seatCandidate(activity) ? (locale === 'ru' ? 'Сесть' : 'Sit') : '';
+  show('seat-hint', !!seatLabel && !coarse);
+  label('seat-hint', seatLabel ? 'F  ' + seatLabel : '');
+  show('seat-action', !!seatLabel && coarse);
+  label('seat-action', seatLabel);
+  show('interact-hint', !!action && !seating.occupied);
   label('interact-hint', readyToInteract && !coarse ? 'E  ' + action : waiting);
-  show('interact', readyToInteract);
+  show('interact', readyToInteract && !seating.occupied);
   label('interact', action);
   const journey = !driving.occupied && journeyHud(passenger, city.network, locale, [actor.x, actor.z]);
   show('journey', Boolean(journey));
@@ -594,6 +630,7 @@ async function prepareSave(s: SaveSnapshot) {
   return city.prepare(s, view);
 }
 function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.prepare>>) {
+  seating.clear();
   actor = {
     x: s.x,
     z: s.z,
@@ -833,6 +870,11 @@ document.addEventListener('keydown', (e) => {
   if (phase === 'walk' && !e.repeat && (e.code === 'KeyZ' || e.code === 'KeyX')) {
     city.setBusSignal(e.code === 'KeyZ' ? -1 : 1);
   }
+  if (phase === 'walk' && !overlay && e.code === 'KeyF') {
+    e.preventDefault();
+    if (!e.repeat) seatQueued = true;
+    return;
+  }
   if (phase === 'walk' && !overlay && e.code === 'KeyC') {
     e.preventDefault();
     if (!e.repeat) squatQueued = true;
@@ -1001,6 +1043,7 @@ $('walk-slow').onpointerdown = (e) => {
 };
 $('walk-slow').onlostpointercapture = () => (walkHeld = false);
 $('interact').onclick = () => (interactQueued = true);
+$('seat-action').onclick = () => (seatQueued = true);
 for (const [id, key] of [['accelerate', 'KeyW'], ['reverse', 'KeyS'], ['brake', 'Space']] as const) {
   const button = $(id);
   button.onpointerdown = (e) => {
@@ -1022,7 +1065,15 @@ function frame(time: number) {
     region.update(actor.x, actor.z);
     accumulator += dt;
     while (accumulator >= tickLength) {
-      if (interactQueued) {
+      if (seatQueued || seating.occupied) {
+        const activity = city.activity(actor);
+        const context = seatContext(activity);
+        seating.step(tickLength, context, !eligibleForSeat(activity));
+        if (seatQueued) seating.toggle(seatCandidate(activity),
+          activity.passenger.scene === 'street' ? actor : activity.passenger.state, context);
+        seatQueued = false;
+      }
+      if (interactQueued && !seating.occupied) {
         interactQueued = false;
         const outcome = city.interact(actor, view);
         if (outcome === 'cannot-exit-bus') feedback(t().passengerActions['cannot-exit-bus']);
@@ -1047,8 +1098,10 @@ function frame(time: number) {
         sprint: sprintQueued,
         squat: squatQueued,
       };
-      jumpQueued = sprintQueued = squatQueued = false;
-      speed = city.tick(actor, input, {
+      jumpQueued = sprintQueued = squatQueued = interactQueued = false;
+      const movement = seating.occupied
+        ? { side: 0, forward: 0, turn: input.turn, run: false, squat: false, jump: false, sprint: false } : input;
+      speed = city.tick(actor, movement, {
         throttle: +keys.has('KeyW') - +keys.has('KeyS') + (+keys.has('ArrowUp') - +keys.has('ArrowDown')),
         steer: Math.max(-1, Math.min(1, input.side)),
         brake: Number(keys.has('Space')),
@@ -1092,7 +1145,8 @@ function frame(time: number) {
       audio.update(dt, actor.jumpElapsed > 0 || inVehicle ? 0 : speed, lastSoundGround,
         inVehicle || passenger.scene === 'station', streetTrafficProximity, vehicleSound, vehicleImpact, passenger);
     }
-    view.draw(actor, speed, playing ? dt : 0, phase === 'title', activity);
+    const seat = eligibleForSeat(activity) ? seating.pose() : undefined;
+    view.draw(actor, speed, playing ? dt : 0, phase === 'title', activity, seat);
     if (overlay === 'atlas' && time - lastAtlasFrame >= 32) {
       lastAtlasFrame = time;
       drawMap(activity, atlasMarkers);
@@ -1233,6 +1287,8 @@ async function boot() {
             driver: city.activity(actor).departingDriver,
             starter: city.starterDriving(),
             action: city.carAction(actor, view),
+            seating: seating.pose(),
+            streetSeats: view?.streetSeats,
             transitAction: city.activity(actor).passenger.action,
           } : undefined;
           const naturalTraffic = labMode === 'takeover-natural' && view ? view.trafficCars().flatMap((car, index) => {

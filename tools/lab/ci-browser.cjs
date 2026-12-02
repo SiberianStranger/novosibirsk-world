@@ -10,7 +10,7 @@ const { browserAudio, installAudioProbe } = require('./browser-audio.cjs');
 const basename = '/novosibirsk-world/play/';
 const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
-assert.ok(['walking', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['walking', 'seating', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -460,6 +460,7 @@ async function main() {
       else if (scenario === 'car-takeover') await checkCarTakeover(session);
       else if (scenario === 'car-takeover-natural') await checkNaturalTakeover(session);
       else if (scenario === 'p3') await checkPassenger(session);
+      else if (scenario === 'seating') await checkSeating(session);
       else if (scenario === 'region') await checkRegion(session);
       else if (scenario === 'oblast') await checkOblast(session,memory);
       else await checkMetro(session);
@@ -1401,6 +1402,61 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
     console.log(`Passed P2 driving seam ${firstCell} → ${crossed.center}`);
     await pause();
   }
+}
+
+async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave, importFile, evaluate, capture }) {
+  const { bus, metro } = await readAsset('world/p3/transit.json');
+  await begin();
+  await pause();
+  const opening = (await save()).snapshot;
+  const { rigidWalker: _rigidWalker, ...standing } = opening;
+  const seatHint = () => evaluate("document.querySelector('#seat-hint')?.checkVisibility()");
+  async function verify(kind, code, char, virtualKey) {
+    assert.ok(!await seatHint(), 'Player begins beyond interaction range');
+    await holdKey('ShiftLeft', 'Shift', 16, () => holdKey(code, char, virtualKey, () =>
+      waitFor(kind + ' hint after walking up', seatHint, 35000))).catch(async error => {
+        throw new Error(error.message + ' ' + JSON.stringify(await probe()), {cause:error});
+      });
+    await key('KeyF', 'f', 70);
+    await waitFor(kind + ' settled seat', async () => (await probe()).seating?.motion === 'seatedIdle');
+    const at = await probe();
+    assert.equal(at.seating.kind, kind);
+    await capture(kind + '-seated');
+    await key('KeyF', 'f', 70);
+    await waitFor(kind + ' rising', async () => {
+      const pose = (await probe()).seating;
+      return pose?.motion === 'standUp' && pose.time >= .16 && pose.time < .94;
+    });
+    await capture(kind + '-rising');
+    await waitFor(kind + ' standing', async () => !(await probe()).seating);
+    await capture(kind + '-standing');
+    console.log('Completed public seating controls ' + kind + ' ' + JSON.stringify(at.seating));
+    await pause();
+  }
+  const site = (await probe()).streetSeats[0];
+  assert.ok(site, 'At least one interactable street bench is present');
+  const sx = site.approach.x + 1.02 * Math.sin(site.yaw);
+  const sz = site.approach.z + 1.02 * Math.cos(site.yaw);
+  const faceBench = site.yaw + Math.PI;
+  await importFile(await writeSave('near-street-bench', {
+    ...standing, x: sx, z: sz, yaw: faceBench, cameraYaw: faceBench, cameraPitch: .26, velocityX: 0, velocityZ: 0,
+  }));
+  await verify('street', 'KeyW', 'w', 87);
+  await importFile(await writeSave('near-platform-bench', {
+    ...standing, cameraYaw: -Math.PI / 2, cameraPitch: .21, velocityX: 0, velocityZ: 0,
+    passenger: { ...opening.passenger, mode: 'metro', zone: 'platform', routeId: metro.id,
+      station: 0, x: 2.12, z: 43.26, yaw: -Math.PI / 2, clock: 2 },
+  }));
+  await verify('station', 'KeyW', 'w', 87);
+  const [startX, startZ] = bus.stops[0].boarding;
+  await importFile(await writeSave('at-bus-curb', {
+    ...standing, x: startX, z: startZ, cameraYaw: 0, cameraPitch: .13, velocityX: 0, velocityZ: 0,
+    passenger: { ...opening.passenger, clock: 0 },
+  }));
+  await waitFor('bus permits ordinary boarding', async () => (await probe()).transitAction === 'board', 60000);
+  await key('KeyE', 'e', 69);
+  await waitFor('inside bus', async () => (await probe()).passenger.mode === 'bus' && (await probe()).passenger.zone === 'onboard');
+  await verify('bus', 'KeyW', 'w', 87);
 }
 
 async function checkPassenger({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, capture }) {
