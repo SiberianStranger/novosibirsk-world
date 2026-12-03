@@ -8,7 +8,7 @@ import { OblastStream, type OblastCatalog } from '../../packages/world/oblast-st
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
-import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
+import { aerialTileBudget, RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
 import { StreetMap, type Point } from '../../packages/world/area';
 import { entranceRuns, streetMetroMouths } from '../../packages/world/metro-entrances';
 import { landmarkLocal, landmarkWorld, operaDoorWallX, operaPlacement } from '../../packages/world/street-levels';
@@ -429,6 +429,73 @@ const ranges:typeof fetch=async(input,init)=>{
 };
 type OblastControl={tileId:string;position:Point;yaw:number;fromKargatM:number|null;samples:Point[]};
 const oblastControls=()=>JSON.parse(readFileSync('tests/fixtures/oblast-routes.json','utf8')) as Record<string,OblastControl>;
+
+test('turning away cancels speculative detail while the actual touchdown patch remains prepared', {timeout:12000}, async t=>{
+  let sawPrefetch!:()=>void;
+  const started=new Promise<void>(resolve=>{sawPrefetch=resolve;});
+  let cancelled=false;
+  const {region,map}=create(async(input,init)=>{
+    if (String(input).includes('/geometry/r1_-3.')) {
+      sawPrefetch();
+      return new Promise<Response>((_,reject)=>init!.signal!.addEventListener('abort',()=>{
+        cancelled=true; reject(init!.signal!.reason);
+      },{once:true}));
+    }
+    return files(input,init);
+  });
+  const x=500,z=-5120;
+  const flight={y:75,velocityX:100,velocityY:0,velocityZ:0};
+  region.update(x,z,flight);
+  await started;
+  region.update(x,z,{...flight,velocityX:-100,velocityY:-8});
+  await region.settled();
+  await region.overview.settled();
+  assert.ok(cancelled && region.metrics.cancellations>0);
+  assert.ok(!region.resident.has('r1_-3'));
+  assert.ok(map.covered(x,z,12),'real terrain and obstacle data below the aircraft');
+  assert.ok(map.covered(x-600,z,12),'descending approach prepared across the tile line');
+  assert.ok(region.metrics.peakResident<=aerialTileBudget);
+  assert.equal(region.metrics.failures,0);
+  assert.ok(region.overview.resident.size>0);
+  region.update(x,z);
+  assert.ok(map.covered(x,z,12));
+  assert.equal(region.overview.resident.size,0);
+  t.diagnostic(JSON.stringify({detail:region.metrics,overview:region.overview.metrics}));
+});
+
+test('aerial waypoints across the oblast cap visual and collision data independently', async t=>{
+  const {region,map}=province(ranges);
+  const controls=Object.values(oblastControls());
+  const [first,...waypoints]=controls;
+  const air={y:700,velocityX:-55,velocityY:0,velocityZ:24};
+  region.update(...first.position,air);
+  await Promise.all([region.settled(),region.overview.settled()]);
+  const distanceHigh=region.flightView!.range;
+  assert.ok(distanceHigh>=20000);
+  assert.ok(region.overview.resident.size>1);
+  const [x,z]=first.position;
+  assert.ok(!map.covered(x-15000,z,12),'overview pages provide visual coverage only');
+  for (const control of waypoints) {
+    region.update(...control.position,air);
+    await Promise.all([region.settled(),region.overview.settled()]);
+    assert.ok(map.covered(...control.position,12));
+    assert.ok(region.resident.size<=aerialTileBudget);
+  }
+  const touchdown=waypoints.at(-1)!.position;
+  region.update(...touchdown,{...air,y:map.elevation(...touchdown)+45,velocityY:-4});
+  await region.settled();
+  assert.ok(region.flightView!.range<distanceHigh/2);
+  assert.ok(map.covered(...touchdown,12));
+  region.update(...touchdown);
+  await Promise.all([region.settled(),region.overview.settled()]);
+  assert.equal(region.overview.resident.size,0);
+  assert.ok(map.drivingOpen(...touchdown,.9));
+  assert.ok(region.metrics.peakInFlight<=2 && region.metrics.peakResident<=aerialTileBudget);
+  assert.ok(region.overview.metrics.peakInFlight<=2 && region.overview.metrics.peakResident<=9);
+  assert.ok(region.metrics.evictions>=waypoints.length && region.overview.metrics.evictions>=waypoints.length);
+  assert.equal(region.metrics.failures+region.overview.metrics.failures,0);
+  t.diagnostic(JSON.stringify({waypoints:controls.length,detail:region.metrics,overview:region.overview.metrics}));
+});
 
 test('directed province road traces remain covered, seven settlements load safe walking and vehicle surfaces',async t=>{
   const {region,stream,map}=province(ranges);
