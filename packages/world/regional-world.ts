@@ -7,7 +7,7 @@ type TileRef = { id: string; ix: number; iz: number; url: string; sha256: string
 export type RegionalManifest = { schemaVersion: number; tileSize: number; crs: string; origin: {easting:number;northing:number};
   bounds: Bounds; referenceHeightM: number; anchors: {id:string;name:string;ru?:string;position:Point;tileId:string}[]; tiles: TileRef[] };
 export type RegionDiagnostic = {
-  action: 'request' | 'loaded' | 'evicted' | 'retry' | 'failed' | 'cancelled';
+  action: 'request' | 'loaded' | 'evicted' | 'retry' | 'failed' | 'cancelled' | 'retry-history-trimmed';
   tile: string;
   bytes?: number;
   reason?: 'timeout' | 'load-error' | 'save-preparation';
@@ -58,6 +58,7 @@ export class RegionalWorld {
   private refs=new Map<string,TileRef>();
   private jobs=new Map<string,Job>();
   private failed=new Map<string,number>();
+  private awaitingRetry=new Set<string>();
   private wanted=new Set<string>();
   private pins=new Set<string>();
   private pinGeneration=0;
@@ -173,12 +174,21 @@ export class RegionalWorld {
     for (const id of [...this.pins,...this.wanted]) {
       if (this.jobs.size>=2) return;
       if (this.resident.has(id) || this.jobs.has(id) || (this.failed.get(id) ?? 0)>Date.now()) continue;
-      this.onDiagnostic?.({action:this.failed.has(id) ? 'retry' : 'request',tile:id});
+      const retry = this.awaitingRetry.delete(id);
+      this.onDiagnostic?.({action:retry ? 'retry' : 'request',tile:id,
+        ...(retry && this.pins.has(id) ? {reason:'save-preparation' as const} : {})});
       const controller=new AbortController();
       const requestSignal=AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]);
       const result=this.load(id,requestSignal).catch(error=>{
         if (!controller.signal.aborted) {
           this.failed.set(id,Date.now()+2000); this.metrics.failures++;
+          // A failed file import releases its pins before the same tile is requested again.
+          this.awaitingRetry.add(id);
+          if (this.awaitingRetry.size > 64) {
+            const oldest = this.awaitingRetry.values().next().value!;
+            this.awaitingRetry.delete(oldest);
+            this.onDiagnostic?.({action:'retry-history-trimmed',tile:oldest});
+          }
           this.metrics.lastFailure=id+': '+(error instanceof Error ? error.message : String(error));
           this.onDiagnostic?.({action:'failed',tile:id,reason:requestSignal.aborted ? 'timeout' : 'load-error'});
           controller.abort();
@@ -212,7 +222,7 @@ export class RegionalWorld {
     const generation=++this.pinGeneration;
     const ids=new Set(points.filter(p=>!this.legacy.legacyCovered(p.x,p.z,4)).flatMap(p=>this.nearby(p.x,p.z,4)));
     this.pins=ids;
-    for (const id of ids) if (this.failed.delete(id)) this.onDiagnostic?.({action:'retry',tile:id,reason:'save-preparation'});
+    for (const id of ids) this.failed.delete(id);
     this.trim(); this.pump();
     while ([...ids].some(id=>!this.resident.has(id))) {
       if (generation!==this.pinGeneration) throw new Error('Regional save preparation superseded');
