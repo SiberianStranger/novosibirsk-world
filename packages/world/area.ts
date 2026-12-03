@@ -1,3 +1,4 @@
+import {touchesPodorozhnik} from './centre-kiosk';
 import { metroStreetLevel, touchesMetroParapet } from './metro-entrances';
 import { theatreGardenPaths } from './theatre-paths';
 import { containsGroundBox, curbExtraWidth, landmarkLocal, memorialApron, memorialApronHeight, memorialDais,
@@ -251,6 +252,7 @@ export class StreetMap {
   }
   private openAt(x: number, z: number, r: number, mode: 'planar' | 'car' | 'walker', requireCoverage = true, feetLimit = Infinity, bodyHeight = 1.64): boolean {
     if(touchesMetroParapet(x,z,r))return false;
+    if (this.hasOpera && touchesPodorozhnik(x,z,r)) return false;
     if(mode==='car' && metroStreetLevel(x,z)!==undefined)return false;
     if (!Number.isFinite(x) || !Number.isFinite(z) || (requireCoverage && !this.covered(x, z, r))) return false;
     if (requireCoverage && this.regional && !this.legacyCovered(x, z, r)) {

@@ -1,0 +1,17 @@
+{
+ "width":1024,"height":640,
+ "poses":[
+ {"id":"bank-front","x":-7,"z":-149,"height":1.68,"heading":259.6,"pitch":9,"hfov":77,"grounded":true},
+ {"id":"bank-connector","x":-54,"z":-203,"height":1.68,"heading":224,"pitch":9,"hfov":82,"grounded":true},
+ {"id":"blue-front","x":-167,"z":-222,"height":1.68,"heading":172,"pitch":15,"hfov":87,"grounded":true},
+ {"id":"blue-oblique","x":-88,"z":-206,"height":1.68,"heading":241,"pitch":12,"hfov":80,"grounded":true},
+ {"id":"cooperative-square","x":-42,"z":-183,"height":1.68,"heading":2,"pitch":8,"hfov":71,"grounded":true},
+ {"id":"cooperative-avenue","x":17,"z":-267,"height":1.68,"heading":258,"pitch":6,"hfov":89,"grounded":true},
+ {"id":"cooperative-corner","x":7,"z":-196,"height":1.68,"heading":319,"pitch":7,"hfov":76,"grounded":true},
+ {"id":"university-narrow","x":53,"z":-199,"height":1.68,"heading":357,"pitch":12,"hfov":72,"grounded":true},
+ {"id":"university-avenue","x":-18,"z":-263,"height":1.68,"heading":84,"pitch":10,"hfov":88,"grounded":true},
+ {"id":"cityhall-front","x":27,"z":52,"height":1.68,"heading":80.5,"pitch":10,"hfov":77,"grounded":true},
+ {"id":"cityhall-side","x":88,"z":-38,"height":1.68,"heading":165,"pitch":15,"hfov":69,"grounded":true},
+ {"id":"kiosk","x":-99,"z":-209,"height":1.68,"heading":343,"pitch":3,"hfov":61,"grounded":true},
+ {"id":"arcade-tower","x":-83,"z":-190,"height":1.68,"heading":334,"pitch":13,"hfov":80,"grounded":true}]
+}

@@ -89,10 +89,12 @@ export function addBusinessRoof(building: Building, front: Frame, batch: DetailB
   }
 }
 
+export const bankConnectorEave = 10.35;
+
 export function addBankRoofs(b: Building, f: Frame, shell: DetailBatch, wall: T.Material, total: number) {
   const metal = new T.MeshStandardMaterial({ color: bankRoofMaterials.burgundy, roughness: .72 });
   const wing = new T.MeshStandardMaterial({ color: bankRoofMaterials.weathered, roughness: .75 });
-  const half = f.span / 2, depth = 22.27, low = 13.0, eave = total - .82;
+  const half = f.span / 2, depth = 22.27, low = bankConnectorEave, eave = total - .82;
   // The recorded 56 × 22 m banking hall is taller than either return.
   shell.box(wall, f.at(0, (low + eave) / 2, -depth / 2), [f.span, eave - low, depth], f.yaw);
   addHipRoof(shell, metal, b, f, [-half-.08, half+.08, -depth-.08, .08], eave, 1.04);

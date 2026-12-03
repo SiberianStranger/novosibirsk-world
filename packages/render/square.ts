@@ -1,3 +1,4 @@
+import {podorozhnikKiosk,kioskCollisionBoxes} from '../world/centre-kiosk';
 import { frameProfile, createGpuTimer, observeDrawCalls } from '../diagnostics/frame-profile';
 import * as T from 'three';
 import { kalininaIsland } from '../world/kalinina-island';
@@ -680,7 +681,9 @@ export async function createSquare(
     if (!shelters.update(x, z, localMap.roads, shelterGround, blocksShelter)) return;
     streetSeats = [...props.seats, ...shelters.placements.flatMap(shelter =>
       streetBenchSeats(shelter.benchX, shelter.benchZ, shelter.yaw, shelter.groundY))];
-    options.physics?.syncStreetFurniture(shelters.placements.flatMap(placement => placement.obstacles));
+    const streetBoxes=shelters.placements.flatMap(placement=>placement.obstacles);
+    if(Math.hypot(x-podorozhnikKiosk.x,z-podorozhnikKiosk.z)<180)streetBoxes.push(...kioskCollisionBoxes);
+    options.physics?.syncStreetFurniture(streetBoxes);
   };
   await assembledStep('street-traffic');
   registered = true;
