@@ -1,0 +1,44 @@
+name: Pedestrian spawn regression
+on:
+  push:
+    branches: ['work/055-people']
+permissions:
+  contents: read
+jobs:
+  spawn:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        implementation: [published, corrected]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - if: matrix.implementation == 'published'
+        run: git restore --source cca3f07 -- packages/render/square.ts packages/simulation/people.ts packages/simulation/people-city.ts
+      - run: npm ci
+      - run: npm run build
+      - if: matrix.implementation == 'corrected'
+        run: node tools/lab/ci-browser.cjs docs/play people-spawn
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/spawn-proof
+      - if: matrix.implementation == 'published'
+        shell: bash
+        run: |
+          set +e
+          node tools/lab/ci-browser.cjs docs/play people-spawn 2>&1 | tee "$RUNNER_TEMP/spawn-before.log"
+          result=${PIPESTATUS[0]}
+          set -e
+          test "$result" -ne 0
+          grep -F 'first ordinary start minimum street separation' "$RUNNER_TEMP/spawn-before.log"
+      - if: always() && matrix.implementation == 'corrected'
+        uses: actions/upload-artifact@v7
+        with:
+          name: corrected-people-spawn
+          path: ${{ runner.temp }}/spawn-proof
