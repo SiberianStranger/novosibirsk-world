@@ -63,7 +63,9 @@ export function insideRing(x: number, z: number, ring: Point[]): boolean {
   return inside;
 }
 export function insideSurface(x: number, z: number, s: Surface) {
-  return insideRing(x, z, s.rings[0]) && !s.rings.slice(1).some((r) => insideRing(x, z, r));
+  if (!insideRing(x, z, s.rings[0])) return false;
+  for (let i = 1; i < s.rings.length; i++) if (insideRing(x, z, s.rings[i])) return false;
+  return true;
 }
 export function segmentDistance(x: number, z: number, a: Point, b: Point): number {
   const dx = b[0] - a[0],
@@ -71,6 +73,16 @@ export function segmentDistance(x: number, z: number, a: Point, b: Point): numbe
     len = dx * dx + dz * dz;
   const t = len ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / len)) : 0;
   return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t);
+}
+function nearSurfaceEdge(x: number, z: number, radius: number, surface: Surface) {
+  const minX = x - radius, maxX = x + radius, minZ = z - radius, maxZ = z + radius;
+  for (const ring of surface.rings) for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    if (a[0] < minX && b[0] < minX || a[0] > maxX && b[0] > maxX ||
+        a[1] < minZ && b[1] < minZ || a[1] > maxZ && b[1] > maxZ) continue;
+    if (segmentDistance(x, z, a, b) < radius) return true;
+  }
+  return false;
 }
 export function goal(s: Square, id: PlaceId): Point {
   const place = s.landmarks[id];
@@ -253,8 +265,7 @@ export class StreetMap {
     }
     const inRiver = this.rivers.some(({ surface, box }) =>
       x >= box.minX - r && x <= box.maxX + r && z >= box.minZ - r && z <= box.maxZ + r &&
-      (insideSurface(x, z, surface) || r > 0 && surface.rings.some(ring =>
-        ring.some((point, i) => segmentDistance(x, z, point, ring[(i + 1) % ring.length]) < r))));
+      (insideSurface(x, z, surface) || r > 0 && nearSurfaceEdge(x, z, r, surface)));
     if (inRiver && !this.bridges.some(way => way.points.slice(1).some((point, i) =>
       segmentDistance(x, z, way.points[i], point) <= Math.max(0, way.width / 2 - r)))) return false;
     // Inner granite dais. The OSM outline also contains low walkable paving.
@@ -288,8 +299,7 @@ export class StreetMap {
             if (Math.abs(local.z - operaLanding.z) + r <= operaLanding.depth / 2 && local.x + r < operaDoorWallX) continue;
           }
           if (insideSurface(x, z, surface)) return false;
-          if (r > 0 && surface.rings.some(ring =>
-            ring.some((p, i) => segmentDistance(x, z, p, ring[(i + 1) % ring.length]) < r))) return false;
+          if (r > 0 && nearSurfaceEdge(x, z, r, surface)) return false;
         }
       }
     }
