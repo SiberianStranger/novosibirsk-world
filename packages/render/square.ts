@@ -94,7 +94,7 @@ function photo(loader: T.TextureLoader, name: string, repeat = false) {
   }
   return tex;
 }
-const batchCellSize = 1024;
+const batchCellSize = 512;
 
 class Batch {
   private readonly cells = new Map<string, { positions: number[]; uv: number[] }>();
