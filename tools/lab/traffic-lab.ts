@@ -2,7 +2,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { createStreetTraffic } from '../../packages/render/street-props';
 import { createDrivingGround } from '../../packages/simulation/city-session';
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
-import { makeScheduledBusRoutes } from '../../packages/simulation/city-traffic';
+import { kalininaWestMerge, makeScheduledBusRoutes } from '../../packages/simulation/city-traffic';
 import { createJunctionTraffic, trafficGates, vehicleFootprint, type DrivePose, type TrafficWait } from '../../packages/simulation/driving';
 import { makeNetworkBusRoutes, type PublicTransitNetwork } from '../../packages/simulation/network-bus-routes';
 import { mappedSignalSites } from '../../packages/simulation/network-traffic-signals';
@@ -117,12 +117,14 @@ const events: unknown[] = [];
 const replayProgress = { car: 0, bus: 0 };
 const trace = args.get('--trace');
 if (trace) writeFileSync(trace, '');
-const plaza = paths.flatMap(path => path.crossings.map(crossing => ({ path, crossing })))
-  .filter(({ crossing }) => crossing.phase === 1)
+const obstructionApproaches = paths.flatMap(path => (site === 'kalinina' ? trafficGates(path) : path.crossings)
+  .map(crossing => ({ path, crossing })));
+const obstructionApproach = obstructionApproaches
+  .filter(({ crossing }) => site === 'kalinina' ? crossing.junction === kalininaWestMerge : crossing.phase === 1)
   .sort((a, b) => Math.hypot(a.path.at(a.crossing.distance).x - center.x, a.path.at(a.crossing.distance).z - center.z) -
     Math.hypot(b.path.at(b.crossing.distance).x - center.x, b.path.at(b.crossing.distance).z - center.z))[0];
-const obstructionStart = plaza.crossing.distance + 7;
-const obstructionPose = plaza.path.at(obstructionStart);
+const obstructionStart = obstructionApproach.crossing.distance + 7;
+const obstructionPose = obstructionApproach.path.at(obstructionStart);
 let obstructionStation = obstructionStart;
 const isObstruction = scenario === 'obstruction';
 const walkers = confirmedCrossings(world).map(({ path, phase }) => {
@@ -190,15 +192,15 @@ for (let tick = 0; tick < seconds / dt; tick++) {
   if (isObstruction) {
     const move = time >= release.time;
     const actual = physics?.frame(obstructionId);
-    if (actual) obstructionStation = projectingDistance(plaza.path, obstructionStation, actual.position);
-    else if (move && !physics) obstructionStation = Math.min(plaza.path.length, obstructionStation + dt * 7);
+    if (actual) obstructionStation = projectingDistance(obstructionApproach.path, obstructionStation, actual.position);
+    else if (move && !physics) obstructionStation = Math.min(obstructionApproach.path.length, obstructionStation + dt * 7);
     if (move) {
-      const goal = plaza.path.at(Math.min(plaza.path.length, obstructionStation + 9));
+      const goal = obstructionApproach.path.at(Math.min(obstructionApproach.path.length, obstructionStation + 9));
       physics?.guide(obstructionId, { ...obstructionPose, speed: 0 }, { ...goal, speed: 7 });
     } else {
       physics?.drive(obstructionId, { ...obstructionPose, speed: 0 }, { throttle: 0, steer: 0, brake: 1 });
     }
-    const pose = actual ? { ...actual.position, yaw: actual.yaw } : plaza.path.at(obstructionStation);
+    const pose = actual ? { ...actual.position, yaw: actual.yaw } : obstructionApproach.path.at(obstructionStation);
     external.push(...vehicleFootprint(pose).map(disc => ({ ...disc, trafficId: obstructionId })));
   }
   const obstruction = external.filter(disc => !disc.pedestrian);
