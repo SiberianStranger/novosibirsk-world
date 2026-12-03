@@ -1,0 +1,1037 @@
+{
+  "base": "cca3f07f4b958a8b70eaeec9d522076357553e00",
+  "artSource": "b660eb3e742bee0823d6711e9919a9665a888651",
+  "workflow": 47015078994,
+  "artifact": 15675844475,
+  "meshBudget": {
+    "baseline": {
+      "way/77790917": {
+        "triangles": 363,
+        "batches": 10
+      },
+      "way/29110441": {
+        "triangles": 1120,
+        "batches": 15
+      },
+      "way/29110443": {
+        "triangles": 2626,
+        "batches": 10
+      },
+      "way/29160127": {
+        "triangles": 1984,
+        "batches": 9
+      },
+      "way/164581843": {
+        "triangles": 1646,
+        "batches": 10
+      },
+      "way/61733444": {
+        "triangles": 976,
+        "batches": 9
+      }
+    },
+    "current": {
+      "way/77790917": {
+        "triangles": 671,
+        "batches": 14
+      },
+      "way/29110441": {
+        "triangles": 2262,
+        "batches": 16
+      },
+      "way/29110443": {
+        "triangles": 1406,
+        "batches": 7
+      },
+      "way/29160127": {
+        "triangles": 1124,
+        "batches": 11
+      },
+      "way/164581843": {
+        "triangles": 2920,
+        "batches": 14
+      },
+      "way/61733444": {
+        "triangles": 808,
+        "batches": 10
+      }
+    }
+  },
+  "kiosk": {
+    "batches": 6,
+    "triangles": 198
+  },
+  "planes": [
+    {
+      "id": "bank",
+      "size": [
+        896,
+        336
+      ],
+      "controls": [
+        {
+          "axis": "v",
+          "region": [
+            0.21,
+            0.19,
+            0.43,
+            0.35
+          ],
+          "start": [
+            352,
+            64
+          ],
+          "end": [
+            352,
+            117
+          ],
+          "contrast": 69.87,
+          "degrees": 0,
+          "span": 54
+        },
+        {
+          "axis": "h",
+          "region": [
+            0.29,
+            0.37,
+            0.392,
+            0.47
+          ],
+          "start": [
+            260,
+            135
+          ],
+          "end": [
+            350,
+            135
+          ],
+          "contrast": 37.24,
+          "degrees": 0,
+          "span": 91
+        }
+      ]
+    },
+    {
+      "id": "bank-return",
+      "size": [
+        208,
+        246
+      ],
+      "controls": []
+    },
+    {
+      "id": "kiosk-menu",
+      "size": [
+        136,
+        84
+      ],
+      "controls": []
+    },
+    {
+      "id": "coop-square",
+      "size": [
+        896,
+        366
+      ],
+      "controls": [
+        {
+          "axis": "v",
+          "region": [
+            0.32,
+            0.23,
+            0.45,
+            0.39
+          ],
+          "start": [
+            338,
+            84
+          ],
+          "end": [
+            338,
+            142
+          ],
+          "contrast": 57.38,
+          "degrees": 0,
+          "span": 59
+        },
+        {
+          "axis": "h",
+          "region": [
+            0.39,
+            0.38,
+            0.44,
+            0.46
+          ],
+          "start": [
+            349,
+            166
+          ],
+          "end": [
+            393,
+            166
+          ],
+          "contrast": 62.12,
+          "degrees": 0,
+          "span": 45
+        }
+      ]
+    },
+    {
+      "id": "coop-avenue",
+      "size": [
+        1152,
+        355
+      ],
+      "controls": [
+        {
+          "axis": "v",
+          "region": [
+            0.4,
+            0.19,
+            0.53,
+            0.38
+          ],
+          "start": [
+            487,
+            67
+          ],
+          "end": [
+            487,
+            134
+          ],
+          "contrast": 17.08,
+          "degrees": 0,
+          "span": 68
+        },
+        {
+          "axis": "h",
+          "region": [
+            0.43,
+            0.22,
+            0.48,
+            0.32
+          ],
+          "start": [
+            495,
+            98
+          ],
+          "end": [
+            552,
+            98
+          ],
+          "contrast": 24.13,
+          "degrees": 0,
+          "span": 58
+        }
+      ]
+    },
+    {
+      "id": "university-end",
+      "size": [
+        576,
+        450
+      ],
+      "controls": [
+        {
+          "axis": "v",
+          "region": [
+            0.39,
+            0.31,
+            0.54,
+            0.72
+          ],
+          "start": [
+            276,
+            140
+          ],
+          "end": [
+            276,
+            323
+          ],
+          "contrast": 25.43,
+          "degrees": 0,
+          "span": 184
+        },
+        {
+          "axis": "h",
+          "region": [
+            0.15,
+            0.67,
+            0.38,
+            0.8
+          ],
+          "start": [
+            86,
+            351
+          ],
+          "end": [
+            218,
+            351
+          ],
+          "contrast": 26.59,
+          "degrees": 0,
+          "span": 133
+        }
+      ]
+    },
+    {
+      "id": "university-front",
+      "size": [
+        1024,
+        522
+      ],
+      "controls": [
+        {
+          "axis": "v",
+          "region": [
+            0.06,
+            0.27,
+            0.216,
+            0.64
+          ],
+          "start": [
+            203,
+            141
+          ],
+          "end": [
+            203,
+            333
+          ],
+          "contrast": 11.65,
+          "degrees": 0,
+          "span": 193
+        },
+        {
+          "axis": "v",
+          "region": [
+            0.44,
+            0.28,
+            0.52,
+            0.76
+          ],
+          "start": [
+            462,
+            146
+          ],
+          "end": [
+            462,
+            396
+          ],
+          "contrast": 14.76,
+          "degrees": 0,
+          "span": 251
+        },
+        {
+          "axis": "v",
+          "region": [
+            0.84,
+            0.31,
+            0.95,
+            0.68
+          ],
+          "start": [
+            950.2528,
+            162
+          ],
+          "end": [
+            953.7472,
+            354
+          ],
+          "contrast": 18.1,
+          "degrees": 1.043,
+          "span": 193
+        },
+        {
+          "axis": "h",
+          "region": [
+            0.33,
+            0.7,
+            0.59,
+            0.79
+          ],
+          "start": [
+            338,
+            405
+          ],
+          "end": [
+            603,
+            405
+          ],
+          "contrast": 25.19,
+          "degrees": 0,
+          "span": 266
+        }
+      ]
+    },
+    {
+      "id": "hall-side",
+      "size": [
+        576,
+        443
+      ],
+      "controls": [
+        {
+          "axis": "v",
+          "region": [
+            0.26,
+            0.25,
+            0.45,
+            0.86
+          ],
+          "start": [
+            195,
+            111
+          ],
+          "end": [
+            195,
+            380
+          ],
+          "contrast": 19.32,
+          "degrees": 0,
+          "span": 270
+        },
+        {
+          "axis": "h",
+          "region": [
+            0.12,
+            0.14,
+            0.79,
+            0.25
+          ],
+          "start": [
+            69,
+            72
+          ],
+          "end": [
+            454,
+            72
+          ],
+          "contrast": 43.59,
+          "degrees": 0,
+          "span": 386
+        }
+      ]
+    },
+    {
+      "id": "hall-front",
+      "size": [
+        1024,
+        448
+      ],
+      "controls": [
+        {
+          "axis": "v",
+          "region": [
+            0.29,
+            0.28,
+            0.41,
+            0.7
+          ],
+          "start": [
+            325,
+            125
+          ],
+          "end": [
+            325,
+            313
+          ],
+          "contrast": 23.95,
+          "degrees": 0,
+          "span": 189
+        },
+        {
+          "axis": "h",
+          "region": [
+            0.4,
+            0.1,
+            0.68,
+            0.2
+          ],
+          "start": [
+            410,
+            76
+          ],
+          "end": [
+            695,
+            76
+          ],
+          "contrast": 53.76,
+          "degrees": 0,
+          "span": 286
+        }
+      ]
+    },
+    {
+      "id": "oriel-s-front",
+      "size": [
+        100,
+        225
+      ],
+      "controls": [
+        {
+          "axis": "v",
+          "region": [
+            0.035,
+            0.18,
+            0.965,
+            0.4
+          ],
+          "start": [
+            6,
+            41
+          ],
+          "end": [
+            6,
+            89
+          ],
+          "contrast": 38.4,
+          "degrees": 0,
+          "span": 49
+        },
+        {
+          "axis": "v",
+          "region": [
+            0.035,
+            0.66,
+            0.965,
+            0.91
+          ],
+          "start": [
+            93,
+            149
+          ],
+          "end": [
+            93,
+            204
+          ],
+          "contrast": 36.88,
+          "degrees": 0,
+          "span": 56
+        }
+      ]
+    },
+    {
+      "id": "oriel-s-left",
+      "size": [
+        64,
+        213
+      ],
+      "controls": [
+        {
+          "axis": "v",
+          "region": [
+            0.035,
+            0.18,
+            0.965,
+            0.4
+          ],
+          "start": [
+            58,
+            38
+          ],
+          "end": [
+            58,
+            84
+          ],
+          "contrast": 45.76,
+          "degrees": 0,
+          "span": 47
+        },
+        {
+          "axis": "v",
+          "region": [
+            0.035,
+            0.66,
+            0.965,
+            0.91
+          ],
+          "start": [
+            58,
+            141
+          ],
+          "end": [
+            58,
+            193
+          ],
+          "contrast": 37.93,
+          "degrees": 0,
+          "span": 53
+        }
+      ]
+    },
+    {
+      "id": "oriel-s-right",
+      "size": [
+        64,
+        213
+      ],
+      "controls": [
+        {
+          "axis": "v",
+          "region": [
+            0.035,
+            0.18,
+            0.965,
+            0.4
+          ],
+          "start": [
+            59,
+            38
+          ],
+          "end": [
+            59,
+            84
+          ],
+          "contrast": 40.45,
+          "degrees": 0,
+          "span": 47
+        },
+        {
+          "axis": "v",
+          "region": [
+            0.035,
+            0.66,
+            0.965,
+            0.91
+          ],
+          "start": [
+            58,
+            141
+          ],
+          "end": [
+            58,
+            193
+          ],
+          "contrast": 42.14,
+          "degrees": 0,
+          "span": 53
+        }
+      ]
+    },
+    {
+      "id": "oriel-a-front",
+      "size": [
+        102,
+        226
+      ],
+      "controls": [
+        {
+          "axis": "v",
+          "region": [
+            0.035,
+            0.18,
+            0.965,
+            0.4
+          ],
+          "start": [
+            34,
+            41
+          ],
+          "end": [
+            34,
+            89
+          ],
+          "contrast": 12.44,
+          "degrees": 0,
+          "span": 49
+        },
+        {
+          "axis": "v",
+          "region": [
+            0.035,
+            0.66,
+            0.965,
+            0.91
+          ],
+          "start": [
+            40,
+            149
+          ],
+          "end": [
+            40,
+            205
+          ],
+          "contrast": 11.04,
+          "degrees": 0,
+          "span": 57
+        }
+      ]
+    },
+    {
+      "id": "oriel-a-left",
+      "size": [
+        64,
+        218
+      ],
+      "controls": [
+        {
+          "axis": "v",
+          "region": [
+            0.035,
+            0.18,
+            0.965,
+            0.4
+          ],
+          "start": [
+            5,
+            39
+          ],
+          "end": [
+            5,
+            86
+          ],
+          "contrast": 10.28,
+          "degrees": 0,
+          "span": 48
+        },
+        {
+          "axis": "v",
+          "region": [
+            0.035,
+            0.66,
+            0.965,
+            0.91
+          ],
+          "start": [
+            26,
+            144
+          ],
+          "end": [
+            26,
+            197
+          ],
+          "contrast": 13.74,
+          "degrees": 0,
+          "span": 54
+        }
+      ]
+    },
+    {
+      "id": "oriel-a-centre-right",
+      "size": [
+        72,
+        224
+      ],
+      "controls": [
+        {
+          "axis": "v",
+          "region": [
+            0.035,
+            0.18,
+            0.965,
+            0.4
+          ],
+          "start": [
+            62,
+            40
+          ],
+          "end": [
+            62,
+            89
+          ],
+          "contrast": 9.87,
+          "degrees": 0,
+          "span": 50
+        },
+        {
+          "axis": "v",
+          "region": [
+            0.035,
+            0.66,
+            0.965,
+            0.91
+          ],
+          "start": [
+            7,
+            148
+          ],
+          "end": [
+            7,
+            203
+          ],
+          "contrast": 23.55,
+          "degrees": 0,
+          "span": 56
+        }
+      ]
+    },
+    {
+      "id": "oriel-a-right",
+      "size": [
+        64,
+        218
+      ],
+      "controls": [
+        {
+          "axis": "v",
+          "region": [
+            0.035,
+            0.18,
+            0.965,
+            0.4
+          ],
+          "start": [
+            59,
+            39
+          ],
+          "end": [
+            59,
+            86
+          ],
+          "contrast": 46.18,
+          "degrees": 0,
+          "span": 48
+        },
+        {
+          "axis": "v",
+          "region": [
+            0.035,
+            0.66,
+            0.965,
+            0.91
+          ],
+          "start": [
+            58,
+            144
+          ],
+          "end": [
+            58,
+            197
+          ],
+          "contrast": 31.9,
+          "degrees": 0,
+          "span": 54
+        }
+      ]
+    },
+    {
+      "id": "arcade-sign",
+      "size": [
+        640,
+        54
+      ],
+      "controls": []
+    },
+    {
+      "id": "arcade-kitchen",
+      "size": [
+        600,
+        55
+      ],
+      "controls": []
+    },
+    {
+      "id": "kiosk-roundel",
+      "size": [
+        120,
+        124
+      ],
+      "controls": []
+    },
+    {
+      "id": "telecom",
+      "size": [
+        1024,
+        416
+      ],
+      "controls": []
+    }
+  ],
+  "views": [
+    {
+      "name": "bank-front",
+      "camera": [
+        -7,
+        1.63,
+        -149
+      ],
+      "heading": 259.6,
+      "pitch": 9,
+      "hfov": 77,
+      "callsBefore": 323,
+      "callsAfter": 328
+    },
+    {
+      "name": "bank-connector",
+      "camera": [
+        -54,
+        1.63,
+        -203
+      ],
+      "heading": 224,
+      "pitch": 9,
+      "hfov": 82,
+      "callsBefore": 331,
+      "callsAfter": 337
+    },
+    {
+      "name": "blue-front",
+      "camera": [
+        -167,
+        1.732,
+        -222
+      ],
+      "heading": 172,
+      "pitch": 15,
+      "hfov": 87,
+      "callsBefore": 424,
+      "callsAfter": 430
+    },
+    {
+      "name": "blue-oblique",
+      "camera": [
+        -88,
+        1.732,
+        -206
+      ],
+      "heading": 241,
+      "pitch": 12,
+      "hfov": 80,
+      "callsBefore": 288,
+      "callsAfter": 293
+    },
+    {
+      "name": "cooperative-square",
+      "camera": [
+        -42,
+        1.63,
+        -183
+      ],
+      "heading": 2,
+      "pitch": 8,
+      "hfov": 71,
+      "callsBefore": 321,
+      "callsAfter": 321
+    },
+    {
+      "name": "cooperative-avenue",
+      "camera": [
+        17,
+        1.732,
+        -267
+      ],
+      "heading": 258,
+      "pitch": 6,
+      "hfov": 89,
+      "callsBefore": 414,
+      "callsAfter": 430
+    },
+    {
+      "name": "cooperative-corner",
+      "camera": [
+        7,
+        1.732,
+        -196
+      ],
+      "heading": 319,
+      "pitch": 7,
+      "hfov": 76,
+      "callsBefore": 357,
+      "callsAfter": 368
+    },
+    {
+      "name": "university-narrow",
+      "camera": [
+        53,
+        1.63,
+        -199
+      ],
+      "heading": 357,
+      "pitch": 12,
+      "hfov": 72,
+      "callsBefore": 325,
+      "callsAfter": 319
+    },
+    {
+      "name": "university-avenue",
+      "camera": [
+        -18,
+        1.63,
+        -263
+      ],
+      "heading": 84,
+      "pitch": 10,
+      "hfov": 88,
+      "callsBefore": 358,
+      "callsAfter": 359
+    },
+    {
+      "name": "cityhall-front",
+      "camera": [
+        46,
+        1.732,
+        54
+      ],
+      "heading": 74.89999999999998,
+      "pitch": 12,
+      "hfov": 94,
+      "callsBefore": 360,
+      "callsAfter": 362
+    },
+    {
+      "name": "cityhall-side",
+      "camera": [
+        88,
+        1.72,
+        -38
+      ],
+      "heading": 165,
+      "pitch": 15,
+      "hfov": 69,
+      "callsBefore": 326,
+      "callsAfter": 328
+    },
+    {
+      "name": "kiosk",
+      "camera": [
+        -99,
+        1.732,
+        -209
+      ],
+      "heading": 343,
+      "pitch": 3,
+      "hfov": 61,
+      "callsBefore": 249,
+      "callsAfter": 257
+    },
+    {
+      "name": "arcade-tower",
+      "camera": [
+        -83,
+        1.732,
+        -190
+      ],
+      "heading": 334,
+      "pitch": 13,
+      "hfov": 80,
+      "callsBefore": 325,
+      "callsAfter": 333
+    },
+    {
+      "name": "bank-doors",
+      "camera": [
+        -45,
+        1.7089999999999999,
+        -119
+      ],
+      "heading": 259.9,
+      "pitch": 2.8,
+      "hfov": 43,
+      "callsBefore": 210,
+      "callsAfter": 209
+    },
+    {
+      "name": "arcade-signs",
+      "camera": [
+        -75,
+        1.732,
+        -193
+      ],
+      "heading": 350,
+      "pitch": 5,
+      "hfov": 84,
+      "callsBefore": 325,
+      "callsAfter": 339
+    }
+  ]
+}
