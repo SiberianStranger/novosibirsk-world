@@ -663,6 +663,25 @@ test("city restore preserves transit saves and crosses former district edges", a
   assert.equal(district.metrics.fetchedCells, 259);
   assert.equal(district.metrics.fetchedPackages, 62);
   assert.ok(district.metrics.peakInFlight <= 4);
+  const legacyGround = (x: number, z: number) => {
+    const world = district.streetMap.data;
+    const near = (way: Square["roads"][number]) => way.points.slice(1).some((point, i) =>
+      segmentDistance(x, z, way.points[i], point) < way.width / 2);
+    if (world.roads.some(way => (!way.layer || way.layer === 0) && near(way))) return "asphalt";
+    if (world.paths.some(near) || world.surfaces.some(surface =>
+      ["parking", "paving", "memorial"].includes(surface.kind) && insideSurface(x, z, surface))) return "paving";
+    return world.surfaces.some(surface =>
+      ["park", "grass", "wood"].includes(surface.kind) && insideSurface(x, z, surface)) ? "grass" : "paving";
+  };
+  for (const [x, z] of [[110, -160], [-470, -3340], [2270, -5280]]) {
+    for (let dx = -16; dx <= 16; dx += 4) for (let dz = -16; dz <= 16; dz += 4)
+      assert.equal(district.streetMap.ground(x + dx, z + dz), legacyGround(x + dx, z + dz));
+  }
+  const testGround = new StreetMap({ ...world, roads: [{ id: "boundary", kind: "residential", points: [[0, 0], [30, 0]], width: 8 }],
+    paths: [], surfaces: [{ id: "grass", kind: "grass", rings: [[[-5, -5], [35, -5], [35, 5], [-5, 5]]] }] });
+  assert.equal(testGround.ground(12, 3.99999), "asphalt");
+  assert.equal(testGround.ground(12, 4), "grass");
+
   const street = new StreetLabel(), avenue = "Красный проспект";
   const atlasStart = spawnWalker(district.streetMap);
   assert.equal(street.update(district.world, atlasStart.x, atlasStart.z, 0), leninSquare);
