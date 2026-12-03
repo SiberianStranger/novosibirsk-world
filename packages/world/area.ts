@@ -1,3 +1,4 @@
+import {touchesPodorozhnik} from './centre-kiosk';
 import { kalininaIsland, kalininaMoundHeight } from './kalinina-island';
 import { metroStreetLevel, touchesMetroParapet } from './metro-entrances';
 import { theatreGardenPaths } from './theatre-paths';
@@ -237,6 +238,7 @@ export class StreetMap {
   }
   private openAt(x: number, z: number, r: number, mode: 'planar' | 'car' | 'walker', requireCoverage = true, feetLimit = Infinity): boolean {
     if(touchesMetroParapet(x,z,r))return false;
+    if (this.hasOpera && touchesPodorozhnik(x,z,r)) return false;
     if (this.hasKalinina && Math.abs(x-kalininaIsland.x)<kalininaIsland.baseRadius+r && Math.hypot(x-kalininaIsland.x,z-kalininaIsland.z)<kalininaIsland.baseRadius+r) return false;
     if(mode==='car' && metroStreetLevel(x,z)!==undefined)return false;
     if (!Number.isFinite(x) || !Number.isFinite(z) || (requireCoverage && !this.covered(x, z, r))) return false;

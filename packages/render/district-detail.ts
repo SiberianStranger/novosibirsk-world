@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {makePodorozhnik} from './podorozhnik-kiosk';
 import { DetailBatch } from './district-batch';
 import { kalininaCoverage, makeKalininaIsland, makeKalininaLandmarks } from './kalinina-landmarks';
 import { makeTradeHouse } from './trade-house';
@@ -124,6 +125,7 @@ export function makeDistrictDetail(world: Square, loader: THREE.TextureLoader) {
     detailGroups.set(id, { layer: 'buildings', group: detail });
     replacedIds.add(id);
   }
+  if(world.buildings.some(b=>b.id==='way/164581843'))root.add(makePodorozhnik(loader));
   const chapel = world.buildings.find(b => b.id === IDs.chapel);
   if (chapel) {
     root.add(chapelModel(chapel));

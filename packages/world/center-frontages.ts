@@ -16,7 +16,7 @@ export interface CenterFrontage {
 export const centerFrontages = {
   bank: {
     id: 'way/77790917', address: 'Krasny Prospekt 27', height: 22.5, stories: 3, atticHeight: 2.4,
-    wall: 0xa44938, trim: 0xb35b49, mainEdges: [[-63.54, -138.73], [-69.04, -108.58]],
+    wall: 0xa44938, trim: 0xb35b49, mainEdges: [[-63.54, -138.73], [-69.04, -108.58], [-102.53,-166.42], [-81.24,-164.39]],
     source: 'https://archportal.nso.ru/upload/iblock/321/kj33xy999egn2kl92ou5m69ft8gg6xhl.pdf',
   },
   business: {
@@ -63,7 +63,7 @@ export const centerFrontages = {
   },
   telecom: {
     id: 'way/61733444', address: 'Ordzhonikidze 18', height: 35, stories: 7, atticHeight: 0.8,
-    wall: 0x326f9b, trim: 0xa7bbca, mainEdges: [[-120.63, -170.65], [-153.69, -155.50]],
+    wall: 0x326f9b, trim: 0xa7bbca, mainEdges: [[-159.825,-170.525],[-120.63,-170.65],[-153.69,-155.50]],
     source: 'https://www.kraspan.ru/company/news/Proekty/Obekty-zavershennogo-stroitelstva-provedena-fotosessiya-administrativno-tekhnicheskogo-zdaniya-OAO-R/',
   },
 } as const satisfies Record<string, CenterFrontage>;
