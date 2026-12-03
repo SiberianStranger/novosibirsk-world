@@ -85,7 +85,7 @@ export class CityPhysicalTerrain {
   private walls(mesh: Mesh, houses: Iterable<PhysicalBuilding>, elevation: (x: number, z: number) => number, spacing?:number) {
     for (const house of houses) {
       const [x, z] = house.rings[0][0];
-      const base = spacing ? buildingDatum(house.rings[0],elevation,spacing) : elevation(x,z), top = base + Math.max(house.height, house.baseHeight + 0.10);
+      const base = spacing ? buildingDatum(house.rings[0],elevation,spacing,house.id) : elevation(x,z), top = base + Math.max(house.height, house.baseHeight + 0.10);
       for (const original of house.rings) {
         const ring = house.id === OPERA_ID ? original.map(point => {
           const local = landmarkLocal(operaPlacement, ...point);

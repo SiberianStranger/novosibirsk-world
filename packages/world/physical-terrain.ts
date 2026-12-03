@@ -61,11 +61,13 @@ export function foundationEdge(a:Point,b:Point,spacing:number):Point[]{
 }
 
 /** Horizontal floor at the uphill wall, with foundations extending to the local ground. */
-export function buildingDatum(ring:readonly Point[],elevation:(x:number,z:number)=>number,spacing:number){
+export function buildingDatum(ring:readonly Point[],elevation:(x:number,z:number)=>number,spacing:number,buildingId?:string){
   let base=-Infinity;
   for(let i=0;i<ring.length;i++)for(const p of foundationEdge(ring[i],ring[(i+1)%ring.length],spacing))
     base=Math.max(base,elevation(...p));
-  return base;
+  // The palace entrance sits on the forecourt side of a sloping parcel.
+  // Keep its datum at the entrance rather than the uphill rear wall.
+  return buildingId === 'way/48119768' ? Math.min(base,elevation(1963.65,-5124.95)) : base;
 }
 
 type Position3 = [number,number,number];
