@@ -1,0 +1,36 @@
+name: Integrated frontal collision receipt
+on:
+  push:
+    branches: [qa/055-integrated-frontal]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  frontal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: web-4979854034b719e9f886660d164f8abaacea8c03
+          run-id: 47023414811
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/tested-web
+      - run: GITHUB_SHA=4979854034b719e9f886660d164f8abaacea8c03 node tools/lab/ci-web-files.cjs verify "$RUNNER_TEMP/tested-web/play" "$RUNNER_TEMP/tested-web/web-manifest.json"
+      - run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" city-physics
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/frontal
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: frontal-055
+          path: ${{ runner.temp }}/frontal
+          if-no-files-found: ignore
+          retention-days: 7
