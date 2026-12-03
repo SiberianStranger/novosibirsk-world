@@ -104,6 +104,16 @@ export function cooperativeElevation(w:CentreWork,f:CentreFace,avenue:boolean){
     const at=(i:number,t:number)=>f.at((a+(b-a)*widths[i]-.5)*f.span,(1-t)*w.h,depth[i]);
     for(let i=0;i<files.length;i++){
       quad(w.mass,w.centre(files[i]),[at(i,y0),at(i+1,y0),at(i,y1),at(i+1,y1)]);
+      if(i===0 || i===files.length-1){
+        const run=(b-a)*f.span*(widths[i+1]-widths[i]),rise=depth[i+1]-depth[i];
+        const angle=-Math.atan2(rise,run),width=Math.hypot(run,rise),start=(a+(b-a)*widths[i]-.5)*f.span;
+        const bar=(s:number,t:number,bw:number,bh:number)=>{
+          const centre=f.at(start+s*run+.025*Math.sin(angle),(1-(y0+t*(y1-y0)))*w.h,depth[i]+s*rise+.025*Math.cos(angle));
+          w.detail.box(w.m.frame,centre,[bw,bh,.045],f.yaw+angle);
+        };
+        for(const s of [.09,.92])bar(s,.5,.045,(y1-y0)*w.h*.96);
+        for(const t of (avenue?[.135,.188,.485,.64]:[.395,.555]))bar(.505,t,width*.83,.065);
+      }
       quad(w.detail,w.m.trim,[f.at((a+(b-a)*widths[i]-.5)*f.span,(1-y0)*w.h,.05),f.at((a+(b-a)*widths[i+1]-.5)*f.span,(1-y0)*w.h,.05),at(i,y0),at(i+1,y0)]);
     }
     const u=((a+b)/2-.5)*f.span;
