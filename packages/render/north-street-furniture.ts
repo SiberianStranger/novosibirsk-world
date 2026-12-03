@@ -1,19 +1,26 @@
 import * as T from 'three';
-import type { Point, Way } from '../world/area';
+import { insideSurface, polyBounds, segmentDistance, type Building, type Point, type Surface, type Way } from '../world/area';
 
 type Road = Way & {tags?:Record<string,string>;osmId?:string};
 export interface NorthCorridor {
   roads:Road[];
   paths?:Way[];
+  surfaces?:Surface[];
+  buildings?:Building[];
   rail?:Road[];
   points:{kind:string;position:Point;tags?:Record<string,string>}[];
   utilities:{id:string;points:Point[];tags?:Record<string,string>}[];
 }
-type Piece='paint'|'pole'|'cable'|'lamp'|'trunk'|'foliage';
+type Piece='paint'|'pole'|'cable'|'lamp'|'trunk'|'foliage'|'pine'|'fence'|'rail';
 type V3=[number,number,number];
 type Part={kind:Piece;a:V3;b:V3;w:number;d:number};
 const cell=120;
 const ringIds=new Set(['23337115','97949090','97949094','97949095','157849285','157868757','157868758','309970150']);
+const woodedParks = new Set(['way/51871592','way/51871600','way/53145463','way/1563869702','way/207538552']);
+const parksWithFence = new Set(['way/51871592','way/51871600']);
+const railJunction = { minX: 2110, maxX: 3290, minZ: -6190, maxZ: -5340 };
+const district = (x: number, z: number) => x >= railJunction.minX && x <= railJunction.maxX &&
+  z >= railJunction.minZ && z <= railJunction.maxZ;
 const axisY=new T.Vector3(0,1,0);
 
 function sample(points:Point[],step:number,visit:(x:number,z:number,dx:number,dz:number)=>void){
@@ -83,16 +90,101 @@ export function northStreetFurniture(data:NorthCorridor){
       add('cable',[x,6.02,z],[x,5.75,z],.034);
     });
   }
-  for(const way of data.rail??[]){
-    if(way.kind!=='tram' || Number(way.tags?.layer??0)<0)continue;
+  const trackedWays = (data.rail ?? []).filter(way => way.kind === 'tram' && Number(way.tags?.layer ?? 0) >= 0);
+  const occupied = [...data.roads, ...(data.paths ?? []), ...trackedWays];
+  const walkways = data.paths ?? [];
+  const buildings = (data.buildings ?? []).map(site => ({ site, bounds: polyBounds(site.rings[0]) }));
+  const mappedTrees = data.points.filter(point => point.kind === 'tree');
+  const localWays = (bounds: ReturnType<typeof polyBounds>) => occupied.filter(way => {
+    const b = polyBounds(way.points);
+    return b.minX <= bounds.maxX + 8 && b.maxX >= bounds.minX - 8 &&
+      b.minZ <= bounds.maxZ + 8 && b.maxZ >= bounds.minZ - 8;
+  });
+  const clear = (ways: readonly Way[], x: number, z: number, radius: number) =>
+    !ways.some(way => way.points.slice(1).some((end, i) =>
+      segmentDistance(x, z, way.points[i], end) < way.width / 2 + radius)) &&
+    !buildings.some(({site,bounds:b}) => x >= b.minX && x <= b.maxX &&
+      z >= b.minZ && z <= b.maxZ && insideSurface(x,z,site));
+  const plant = (x: number, z: number, height: number, pine: boolean, crown: number) => {
+    add('trunk', [x, .02, z], [x, height * .75, z], height * .031);
+    if (pine) {
+      add('pine', [x, height * .41, z], [x, height * .87, z], crown);
+      add('pine', [x, height * .58, z], [x, height, z], crown * .74);
+    } else {
+      add('foliage', [x, height * .32, z], [x, height, z], crown);
+    }
+  };
+  const streetTrees: Point[] = [];
+  for (const road of data.roads) {
+    if (!['primary','secondary'].includes(road.kind) || !road.points.some(([x,z]) =>
+      x > -390 && x < 690 && z < -3460 && z > -4350)) continue;
+    const nearby = localWays(polyBounds(road.points));
+    sample(road.points, 15, (x,z,dx,dz) => {
+      if (x <= -390 || x >= 690 || z >= -3460 || z <= -4350) return;
+      for (const side of [-1,1]) {
+        const gap = road.width / 2 + 3.6;
+        const tx = x + side * dz * gap, tz = z - side * dx * gap;
+        if (!clear(nearby,tx,tz,1.35) || streetTrees.some(([a,b]) => Math.hypot(a-tx,b-tz) < 9) ||
+          mappedTrees.some(p => Math.hypot(tx-p.position[0],tz-p.position[1]) < 6)) continue;
+        streetTrees.push([tx,tz]);
+        const variance = Math.abs(Math.sin(tx * 1.7 + tz));
+        plant(tx,tz,13 + variance * 5.5,false,5.1 + variance * 1.65);
+      }
+    });
+  }
+  for (const surface of data.surfaces ?? []) {
+    const id = surface.id.split('@')[0];
+    if (!woodedParks.has(id)) continue;
+    const bounds = polyBounds(surface.rings[0]), nearby = localWays(bounds);
+    const forest = !parksWithFence.has(id), stride = forest ? 16 : 11;
+    for (let ix = Math.ceil(bounds.minX / stride); ix * stride < bounds.maxX; ix++) {
+      for (let iz = Math.ceil(bounds.minZ / stride); iz * stride < bounds.maxZ; iz++) {
+        const seed = Math.abs(Math.sin(ix * 5.817 + iz * 2.444));
+        const x = (ix + .42 * Math.sin(iz)) * stride, z = (iz + .41 * Math.cos(ix)) * stride;
+        if (!insideSurface(x,z,surface) || !clear(nearby,x,z,1.5) ||
+          mappedTrees.some(p => Math.hypot(x-p.position[0],z-p.position[1]) < 5)) continue;
+        plant(x,z, forest ? 13 + seed * 10 : 12 + seed * 7, forest ? seed > .27 : seed > .87,
+          forest ? 4.2 + seed * 1.9 : 4.8 + seed * 2.4);
+      }
+    }
+    if (!forest) sample(surface.rings[0],3.25,(x,z,dx,dz) => {
+      const a: Point = [x-dx*1.5,z-dz*1.5], b: Point = [x+dx*1.5,z+dz*1.5];
+      if (![a,b].every(([px,pz]) => clear(nearby,px,pz,.5)) ||
+        !walkways.some(way => way.points.slice(1).some((end,i) =>
+          segmentDistance(x,z,way.points[i],end) < 10))) return;
+      add('fence',[a[0],.14,a[1]],[a[0],1.10,a[1]],.075);
+      for (const h of [.24,.95]) add('fence',[a[0],h,a[1]],[b[0],h,b[1]],.055);
+      for (const t of [.25,.50,.75]) {
+        const px=a[0]+(b[0]-a[0])*t,pz=a[1]+(b[1]-a[1])*t;
+        add('fence',[px,.23,pz],[px,.96,pz],.038);
+      }
+    });
+  }
+  const railMasts: Point[] = [];
+  for(const way of trackedWays){
     for(let i=1;i<way.points.length;i++){
       const [x,z]=way.points[i-1],[bx,bz]=way.points[i];
-      if(Math.hypot((x+bx)/2+565,(z+bz)/2+3365)>305)continue;
+      const mx=(x+bx)/2,mz=(z+bz)/2, separated=district(mx,mz);
+      if(Math.hypot(mx+565,mz+3365)>305 && !separated)continue;
       const length=Math.hypot(bx-x,bz-z);
       if(length<.05)continue;
       const nx=(bz-z)/length,nz=(x-bx)/length;
-      for(const offset of [-.762,.762])add('pole',[x+nx*offset,.087,z+nz*offset],[bx+nx*offset,.087,bz+nz*offset],.069);
+      for(const offset of [-.762,.762])add(separated?'rail':'pole',[x+nx*offset,.087,z+nz*offset],[bx+nx*offset,.087,bz+nz*offset],.069);
       if(way.tags?.electrified==='contact_line')add('cable',[x,5.76,z],[bx,5.76,bz],.043);
+    }
+    if (way.tags?.electrified === 'contact_line' && way.points.some(([x,z]) => district(x,z))) {
+      const nearby = localWays(polyBounds(way.points));
+      sample(way.points,46,(x,z,dx,dz) => {
+        if (!district(x,z) || railMasts.some(([px,pz]) => Math.hypot(px-x,pz-z) < 33)) return;
+        for (const side of [-1,1]) {
+          const px=x+dz*2.85*side,pz=z-dx*2.85*side;
+          if (!clear(nearby,px,pz,.32)) continue;
+          railMasts.push([px,pz]);
+          add('pole',[px,.03,pz],[px,7.0,pz],.19);
+          add('cable',[px,6.6,pz],[x,5.76,z],.04);
+          break;
+        }
+      });
     }
   }
   for(const p of data.points){
@@ -129,8 +221,9 @@ export function northStreetFurniture(data:NorthCorridor){
   group.name='Northern corridor markings, lights, overhead and vegetation';
   const geo={paint:new T.BoxGeometry(1,1,1),pole:new T.CylinderGeometry(.5,.55,1,6),
     cable:new T.CylinderGeometry(.5,.5,1,4),lamp:new T.BoxGeometry(1,1,1),
-    trunk:new T.CylinderGeometry(.4,.55,1,6),foliage:new T.IcosahedronGeometry(.5,1)};
-  const color={paint:0xe1ddd0,pole:0x707373,cable:0x383c3c,lamp:0xe2dbc4,trunk:0x796954,foliage:0x688259};
+    trunk:new T.CylinderGeometry(.4,.55,1,6),foliage:new T.IcosahedronGeometry(.5,1),
+    pine:new T.CylinderGeometry(.025,.50,1,7),fence:new T.BoxGeometry(1,1,1),rail:new T.BoxGeometry(1,1,1)};
+  const color={paint:0xe1ddd0,pole:0x707373,cable:0x383c3c,lamp:0xe2dbc4,trunk:0x796954,foliage:0x688259,pine:0x465d3f,fence:0x5a6160,rail:0x75675b};
   const materials=new Map(Object.entries(color).map(([key,c])=>[key,new T.MeshStandardMaterial({color:c,roughness:.9})]));
   const meshes=new Map<Piece,T.InstancedMesh>();
   const ground=new Map<string,number>();

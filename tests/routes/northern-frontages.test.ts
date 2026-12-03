@@ -4,8 +4,9 @@ import {readFileSync,existsSync} from 'node:fs';
 import * as T from 'three';
 import {StreetMap} from '../../packages/world/area';
 import {makeKalininaIsland,makeKalininaLandmarks} from '../../packages/render/kalinina-landmarks';
+import {northArchitecture} from '../../packages/render/north-architecture';
 import {northStreetFurniture} from '../../packages/render/north-street-furniture';
-import {kalininaIsland,kalininaMoundHeight} from '../../packages/world/kalinina-island';
+import {kalininaIsland} from '../../packages/world/kalinina-island';
 
 test('Kalinina source footprints render five landmarks and licensed crop files',()=>{
   const world=JSON.parse(readFileSync('apps/web/public/world/p2/packs/north-kalinina.json','utf8')).features;
@@ -19,9 +20,9 @@ test('Kalinina source footprints render five landmarks and licensed crop files',
   const before=new StreetMap({...map.data,surfaces:world.surfaces.filter((s:{id:string})=>s.id!=='way/220039302')});
   assert.equal(map.elevation(-583.13,-3320.18),before.elevation(-583.13,-3320.18));
   const model=makeKalininaIsland(world)!;
-  assert.equal(new T.Box3().setFromObject(model).max.y,34.5);
-  assert.equal(kalininaMoundHeight(kalininaIsland.x,kalininaIsland.z),4);
-  assert.equal(kalininaMoundHeight(kalininaIsland.x+25,kalininaIsland.z),0);
+  assert.ok(new T.Box3().setFromObject(model).max.y < .3);
+  assert.ok(map.elevation(kalininaIsland.x,kalininaIsland.z) < .3);
+  assert.ok(map.walkingOpen(kalininaIsland.x,kalininaIsland.z,Infinity,.25));
 });
 test('mapped tram track emits twin rail heads and single contact and excludes subway',()=>{
   const points:[number,number][]=[[-566,-3364],[-526,-3364]];
@@ -49,4 +50,32 @@ test('the Book east glazing stays in front of masonry at both sides of the mappe
       assert.equal(material?.name,'kalinina-book-east.jpg');
     }
   }
+});
+
+test('northern landmarks are grounded to published footprint data with bounded geometry', () => {
+  const survey = JSON.parse(readFileSync('apps/web/public/world/transit/north-corridor.json', 'utf8'));
+  const required = ['way/52498754', 'way/48119781', 'way/53145573', 'way/48119768', 'way/53454472'];
+  for (const id of required) {
+    const site = survey.buildings.find((building: { id: string }) => building.id === id);
+    assert.ok(site, id);
+    const model = northArchitecture(site, 150, [2048, -8192], () => 150);
+    assert.ok(model, id);
+    const bounds = new T.Box3().setFromObject(model);
+    const first = site.rings[0][0];
+    assert.ok(bounds.containsPoint(new T.Vector3(first[0] - 2048 + .001, 150.01, first[1] + 8192 - .001)), id);
+    assert.ok(bounds.max.y > 150 + site.height, id);
+    const triangles = model.children.reduce((total, object) => total +
+      (object instanceof T.Mesh ? (object.geometry.index?.count ?? 0) / 3 : 0), 0);
+    assert.ok(triangles > 500 && triangles < 16_000, id + ': ' + triangles);
+  }
+  const furniture = northStreetFurniture(survey);
+  furniture.update(2257, -5535, () => 0);
+  assert.ok(furniture.stats().instances < 2300);
+  assert.ok(furniture.group.children.some(object => object.visible && object.name === 'fence'));
+  furniture.update(2630, -5980, () => 0);
+  for (const kind of ['pine', 'rail', 'cable']) {
+    assert.ok(furniture.group.children.some(object => object.visible && object.name === kind), kind);
+  }
+  furniture.update(4900, -8400, () => 0);
+  assert.deepEqual(furniture.stats(), { instances: 0, draws: 0 });
 });

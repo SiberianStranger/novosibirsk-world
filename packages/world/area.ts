@@ -1,4 +1,3 @@
-import { kalininaIsland, kalininaMoundHeight } from './kalinina-island';
 import { metroStreetLevel, touchesMetroParapet } from './metro-entrances';
 import { theatreGardenPaths } from './theatre-paths';
 import { containsGroundBox, curbExtraWidth, landmarkLocal, memorialApron, memorialApronHeight, memorialDais,
@@ -130,7 +129,6 @@ export function roadLookup(edges: readonly Pick<Way, 'points' | 'width'>[], marg
 
 function streetElevation(world: Square) {
   const road = world.roads.filter(way => (way.layer ?? 0) >= 0);
-  const hasKalinina = world.surfaces.some(surface => surface.id === 'way/220039302');
   const onRoad = roadLookup(road), onCurb = roadLookup(road, curbExtraWidth / 2);
   const onPath = roadLookup(world.paths.filter(way => (way.layer ?? 0) >= 0));
   const cells = new Map<string, { surface: Surface; height: number }[]>();
@@ -152,10 +150,6 @@ function streetElevation(world: Square) {
     let floor: number = onRoad(x, z) ? streetLevels.road : onCurb(x, z) ? streetLevels.curb : onPath(x, z) ? streetLevels.path : streetLevels.base;
     for (const { surface, height } of cells.get(`${Math.floor(x / collisionBin)},${Math.floor(z / collisionBin)}`) ?? []) {
       if (height > floor && insideSurface(x, z, surface)) floor = height;
-    }
-    if(hasKalinina && Math.abs(x-kalininaIsland.x)<kalininaIsland.outer){
-      const mound=kalininaMoundHeight(x,z);
-      if(mound>0)return Math.max(floor,mound);
     }
     return floor;
   };
@@ -183,7 +177,6 @@ export class StreetMap {
   private bridges: Way[];
   private memorial?: Surface;
   private hasOpera: boolean;
-  private hasKalinina: boolean;
   private levelAt?: ReturnType<typeof streetElevation>;
   constructor(public data: Square) {
     const alleys=theatreGardenPaths(data);
@@ -204,7 +197,6 @@ export class StreetMap {
     this.groundRoad = roadLookup(data.roads.filter(w => !w.layer || w.layer === 0), 0, 'open');
     this.groundPath = roadLookup(this.data.paths, 0, 'open');
     this.memorial = data.surfaces.find((s) => s.kind === 'memorial');
-    this.hasKalinina = data.surfaces.some(s => s.id === 'way/220039302');
     this.hasOpera = data.buildings.some(building => building.id === OPERA_ID);
     this.hardscape = data.surfaces.filter(s => ['parking', 'paving', 'memorial'].includes(s.kind))
       .map(surface => ({ surface, box: polyBounds(surface.rings[0]) }));
@@ -259,7 +251,6 @@ export class StreetMap {
   }
   private openAt(x: number, z: number, r: number, mode: 'planar' | 'car' | 'walker', requireCoverage = true, feetLimit = Infinity, bodyHeight = 1.64): boolean {
     if(touchesMetroParapet(x,z,r))return false;
-    if (this.hasKalinina && Math.abs(x-kalininaIsland.x)<kalininaIsland.baseRadius+r && Math.hypot(x-kalininaIsland.x,z-kalininaIsland.z)<kalininaIsland.baseRadius+r) return false;
     if(mode==='car' && metroStreetLevel(x,z)!==undefined)return false;
     if (!Number.isFinite(x) || !Number.isFinite(z) || (requireCoverage && !this.covered(x, z, r))) return false;
     if (requireCoverage && this.regional && !this.legacyCovered(x, z, r)) {

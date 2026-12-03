@@ -152,26 +152,29 @@ export function makeKalininaLandmarks(world:Square,loader:T.TextureLoader) {
   });
 }
 
-export function makeKalininaIsland(world:Square) {
-  if(!world.surfaces.some(s=>s.id==='way/220039302'))return;
-  const batch=new DetailBatch(), granite=material(0x6e6060), paving=material(0xbab6a9), lawn=material(0x819457);
-  const stainless=material(0x8c9597),opal=material(0xdadbd0);
-  const radial=(m:T.Material,top:number,bottom:number,low:number,high:number,n=64)=>{
-    batch.add(m,new T.CylinderGeometry(top,bottom,high-low,n),[island.x,(low+high)/2,island.z]);
-  };
-  radial(paving,25.5,25.8,.04,.18);
-  radial(lawn,island.platform,island.outer,.18,4);
-  radial(paving,12.1,12.5,3.99,4.12);
-  radial(granite,island.baseRadius,island.baseRadius,4.11,8.50,12);
-  radial(stainless,island.baseRadius+.08,island.baseRadius+.08,8.36,8.55,12);
-  // Four triangular blade faces rise from the civic pedestal to the offset chisel tip.
-  const corners=[[-1.55,-1.55],[1.55,-1.55],[1.55,1.55],[-1.55,1.55]];
-  for(let i=0;i<4;i++){
-    const a=corners[i],b=corners[(i+1)%4];
-    const geom=new T.BufferGeometry();
-    geom.setAttribute('position',new T.Float32BufferAttribute([a[0],8.50,a[1],-.45,34.5,-.55,b[0],8.50,b[1]],3));
-    geom.setAttribute('uv',new T.Float32BufferAttribute([0,0,.5,1,1,0],2));geom.computeVertexNormals();
-    batch.add(i%2?opal:stainless,geom,[island.x,0,island.z]);
+export function makeKalininaIsland(world: Square) {
+  if (!world.surfaces.some(surface => surface.id === 'way/220039302')) return;
+  const batch = new DetailBatch();
+  const paving = material(0xb2aa97), lawn = material(0x778847);
+  const petals = [material(0xa72739), material(0xbc3b46), material(0x8c293e)];
+  const bed = material(0x614637);
+  batch.add(paving, new T.CylinderGeometry(island.outer, island.outer, .12, 64), [island.x, .12, island.z]);
+  batch.add(lawn, new T.CylinderGeometry(22.8, 22.8, .035, 64), [island.x, .18, island.z]);
+
+  // Two straight paving strips frame the narrow flower border photographed in 2020.
+  for (const x of [-2.3, 2.3]) batch.box(paving, [island.x + x, .205, island.z], [2.5, .025, 42.6]);
+  for (const side of [-1, 1]) {
+    const x = island.x + side * 12.4;
+    batch.add(bed, new T.CylinderGeometry(1, 1, .027, 28).scale(4.65, 1, 3.4), [x, .21, island.z]);
+    for (let row = -7; row <= 7; row++) for (let col = -10; col <= 10; col++) {
+      if ((row / 7) ** 2 + (col / 10) ** 2 > 1) continue;
+      const jitter = Math.sin(17.8 * col + 34.3 * row + side) * .09;
+      const m = petals[Math.abs(col + 2 * row) % petals.length];
+      batch.box(m, [x + col * .43 + jitter, .236, island.z + row * .44 - jitter], [.31, .034, .30]);
+    }
   }
-  return batch.finish('Kalinina Square labour valour stela');
+  for (const x of [-.86, .86]) for (let row = -42; row <= 42; row++) {
+    batch.box(petals[Math.abs(row) % petals.length], [island.x + x, .231, island.z + row * .49], [.18, .035, .29]);
+  }
+  return batch.finish('Kalinina Square historic lawn and flowerbeds');
 }
