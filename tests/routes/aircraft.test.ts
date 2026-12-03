@@ -9,8 +9,8 @@ import { RegionalWorld, type RegionalManifest } from '../../packages/world/regio
 import { aircraftDoor, clearAircraft, helicopter, mi2, neutralFlight, operaApron, parkedMi2, type FlightInput } from '../../packages/simulation/aircraft';
 import { createSnapshot, parseSave } from '../../packages/simulation/save';
 import { spawnWalker } from '../../packages/simulation/walk';
-import { makeMi2 } from '../../packages/render/mi2';
-import { Box3 } from 'three';
+import { makeMi2, shortenParkedMi2Orbit } from '../../packages/render/mi2';
+import { Box3, Vector3 } from 'three';
 
 const map = new StreetMap(JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8')) as Square);
 const space = cityAirspace(map);
@@ -55,6 +55,10 @@ test('aircraft component geometry uses the documented rotor diameter and three d
   assert.ok(Math.abs(radius-mi2.rotorRadius)<.004);
   const s=parkedMi2(floor);s.rpm=1;model.update(s,1/60);
   assert.ok(rotor.rotation.y>0 && tail.rotation.x>rotor.rotation.y);
+  Object.assign(s,{x:0,y:0,z:0,yaw:0});
+  const walkerTarget=new Vector3(2,1.6,1.5),orbitEye=new Vector3(-3,2,1.5);
+  shortenParkedMi2Orbit(orbitEye,walkerTarget,s);
+  assert.ok(orbitEye.x>=1.3 && orbitEye.x<2);
 });
 
 test('touchdown waits for collision data across the rotor footprint', () => {

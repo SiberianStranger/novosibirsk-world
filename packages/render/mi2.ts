@@ -15,6 +15,26 @@ const hull: Station[] = [
 const paint = 0xe9b341, cream = 0xf6e8ce, blue = 0x245779, glass = 0x345364,
   frame = 0x293b43, metal = 0x788489, rubber = 0x353838, red = 0xb74638;
 const vec = (x:number,y:number,z:number) => new T.Vector3(x,y,z);
+/** Keep a walking orbit out of the parked cabin and tail boom. The line
+ * starts at the walker's clear eye target, including directly beside a door. */
+export function shortenParkedMi2Orbit(eye:T.Vector3,target:T.Vector3,s:AircraftState) {
+  if (!s.grounded || s.occupied || Math.hypot(s.x-target.x,s.z-target.z)>24) return;
+  const dx=eye.x-target.x,dy=eye.y-target.y,dz=eye.z-target.z;
+  const length=Math.hypot(dx,dy,dz),cs=Math.cos(s.yaw),sn=Math.sin(s.yaw);
+  if (length<.4) return;
+  const steps=Math.ceil(length/.2);
+  for(let i=1;i<=steps;i++) {
+    const f=i/steps,x=target.x+dx*f-s.x,y=target.y+dy*f-s.y,z=target.z+dz*f-s.z;
+    const lateral=x*cs-z*sn,along=x*sn+z*cs;
+    const cabin=along>-2.7 && along<3.8 && Math.abs(lateral)<1.30 && y>.42 && y<3.46;
+    const boom=along>=-8.25 && along<=-2.7 && Math.abs(lateral)<.46 && y>1.72 && y<2.72;
+    if (cabin || boom) {
+      const safe=(i-1)/steps;
+      eye.set(target.x+dx*safe,target.y+dy*safe,target.z+dz*safe);
+      return;
+    }
+  }
+}
 function point(stations:Station[],z:number,t:number, offset=0) {
   let i=1;
   while (i<stations.length-1 && stations[i][0]<z) i++;
