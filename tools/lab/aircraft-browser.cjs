@@ -81,6 +81,7 @@ module.exports = async function checkAircraft({probe,begin,key,holdKey,pause,sav
   assert.ok(crossed.regional.resident.includes('r-1_1'));
   assert.ok(crossed.regional.peakInFlight<=2 && crossed.regional.peakResident<=8);
   assert.ok(crossed.regional.overview.peakInFlight<=2 && crossed.regional.overview.peakResident<=9);
+  assert.ok(crossed.regional.overview.silhouettes>0);
   assert.equal(crossed.regional.failures+crossed.regional.overview.failures,0);
   await capture('06-regional-tile-crossing');
 };
