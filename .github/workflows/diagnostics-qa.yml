@@ -1,0 +1,34 @@
+name: Isolated diagnostics and atlas checks
+on:
+  push:
+    branches: [work/055-diagnostics]
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [diagnostics, walking]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - run: node tools/lab/ci-browser.cjs docs/play ${{ matrix.scenario }}
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/diagnostics-views
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: diagnostics-${{ matrix.scenario }}-${{ github.sha }}
+          path: ${{ runner.temp }}/diagnostics-views
+          if-no-files-found: ignore
+          retention-days: 7
