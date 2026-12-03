@@ -12,7 +12,7 @@ export interface PersonFrame extends PersonPose {
   seat?: SeatedPose & { height: number };
 }
 
-type Course = { points: readonly PersonPoint[]; cursor: number; pace: number };
+type Course = { points: readonly PersonPoint[]; cursor: number; pace: number; blocked: number };
 type SeatUse = { place: Seat; phase: 'sitDown' | 'seatedIdle' | 'standUp'; time: number };
 export interface Person<Plan> {
   id: string;
@@ -26,9 +26,27 @@ export interface Person<Plan> {
 
 const distance = (a: PersonPoint, b: PersonPoint) => Math.hypot(a.x - b.x, a.z - b.z);
 
+export function personClear(point: PersonPoint, crowd: readonly PersonPoint[], clearance: number, from?: PersonPoint) {
+  return crowd.every(other => {
+    const next = (point.x-other.x)**2+(point.z-other.z)**2;
+    return next >= clearance**2 || (from !== undefined &&
+      next > (from.x-other.x)**2+(from.z-other.z)**2+1e-6);
+  });
+}
+
+/** Try walkable points on successively wider rings; defer when a neighborhood is full. */
+export function peopleSpawnPoint(preferred:PersonPoint, clear:(p:PersonPoint)=>boolean):PersonPoint|undefined {
+  if (clear(preferred)) return preferred;
+  for (const radius of [.8,1.4,2.1,2.8]) for (let octant=0;octant<8;octant++){
+    const heading=octant*Math.PI/4;
+    const point={x:preferred.x+Math.sin(heading)*radius,z:preferred.z+Math.cos(heading)*radius};
+    if (clear(point)) return point;
+  }
+}
+
 export function personWalk<Plan>(person: Person<Plan>, action: PersonAction, points: readonly PersonPoint[], pace = 1.26) {
   person.action = action;
-  person.course = points.length ? { points, cursor: 0, pace } : undefined;
+  person.course = points.length ? { points, cursor: 0, pace, blocked: 0 } : undefined;
 }
 
 export function personWait<Plan>(person: Person<Plan>, action: PersonAction) {
@@ -57,7 +75,8 @@ export function personRise<Plan>(person: Person<Plan>) {
   return !seat;
 }
 
-function integrate<Plan>(person: Person<Plan>, dt: number, canWalk: (person: Person<Plan>, point: PersonPoint) => boolean) {
+function integrate<Plan>(person: Person<Plan>, dt: number, canWalk: (person: Person<Plan>, point: PersonPoint) => boolean,
+  reroute?: (person: Person<Plan>) => void) {
   const { pose, course, seated } = person;
   person.speed = 0;
   if (course) {
@@ -72,7 +91,14 @@ function integrate<Plan>(person: Person<Plan>, dt: number, canWalk: (person: Per
         z: pose.z + (target.z - pose.z) * blend,
         y: target.y === undefined ? undefined : (pose.y ?? 0) + (target.y - (pose.y ?? 0)) * blend,
       };
-      if (!canWalk(person, next)) break;
+      if (!canWalk(person, next)) {
+        if ((course.blocked += dt) >= .65) {
+          course.blocked = 0;
+          reroute?.(person);
+        }
+        break;
+      }
+      course.blocked = 0;
       if (span > 1e-5) {
         const yaw = Math.atan2(target.x - pose.x, target.z - pose.z);
         pose.yaw = angle(pose.yaw + Math.max(-dt * 7, Math.min(dt * 7, angle(yaw - pose.yaw))));
@@ -138,6 +164,7 @@ export function createPeople<Plan, Inputs>(options: {
   canWalk(person: Person<Plan>, point: PersonPoint, inputs: Inputs): boolean;
   decide(person: Person<Plan>, inputs: Inputs, seconds: number): void;
   coarse?(person: Person<Plan>, inputs: Inputs): boolean;
+  reroute?(person: Person<Plan>): void;
 }) {
   const people = new Map<string, Person<Plan>>();
   let debt = 0;
@@ -163,12 +190,13 @@ export function createPeople<Plan, Inputs>(options: {
           if (far) farSteps++;
           else nearSteps++;
           options.decide(person, inputs, seconds);
-          integrate(person, far ? step * 3 : step, (actor, point) => options.canWalk(actor, point, inputs));
+          integrate(person, far ? step * 3 : step, (actor, point) => options.canWalk(actor, point, inputs),options.reroute);
         }
       }
     },
     frames: () => Array.from(people.values(), personFrame),
     entries: () => people.values(),
+    has: (id:string) => people.has(id),
     stats: () => ({ people: people.size, ticks, nearSteps, farSteps }),
   };
 }

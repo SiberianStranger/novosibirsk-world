@@ -190,3 +190,36 @@ test('the 1,846-triangle stock civilian fits native seating with planted shoes',
     }
   }
 });
+
+test('new sessions and restored player positions reserve space before spawning people',()=>{
+  const people=createCityPeople(network,level);
+  const player={x:51.65,z:-146.35};
+  const state={...street,state:{...street.state,clock:1}};
+  for(let load=0;load<3;load++){
+    const observer=load===0 ? player : people.frames()[0];
+    people.reset();
+    people.seed([],observer,state);
+    for(let tick=0;tick<500;tick++){
+      people.step(1/30,{passenger:state,buses:[],observer});
+      const [a,b]=people.frames();
+      assert.ok(a && b);
+      assert.ok(Math.hypot(a.x-observer.x,a.z-observer.z)>=.639);
+      assert.ok(Math.hypot(b.x-observer.x,b.z-observer.z)>=.639);
+      assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>=.569);
+    }
+    assert.ok(people.frames().some(p=>Math.hypot(p.x-observer.x,p.z-observer.z)>5));
+  }
+});
+
+test('a fully obstructed spawning neighborhood is retried instead of duplicating actors',()=>{
+  let blocked=true;
+  const people=createCityPeople(network,{...level,open:()=>!blocked});
+  const observer={x:51.65,z:-146.35};
+  people.seed([],observer,{...street,state:{...street.state,clock:1}});
+  assert.equal(people.frames().length,0);
+  blocked=false;
+  people.seed([],observer,{...street,state:{...street.state,clock:2}});
+  people.seed([],observer,{...street,state:{...street.state,clock:3}});
+  assert.equal(people.frames().length,2);
+  assert.ok(people.frames().every(p=>Math.hypot(p.x-observer.x,p.z-observer.z)>=.78));
+});
