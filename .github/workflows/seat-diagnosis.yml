@@ -1,0 +1,27 @@
+name: Integrated occupied and free shelter seats
+on:
+  push:
+    branches: ['work/055-shelter-seating']
+permissions:
+  contents: read
+jobs:
+  seating:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run build
+      - run: node tools/lab/ci-browser.cjs docs/play seating
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/seat-diagnosis
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: seat-diagnosis
+          path: ${{ runner.temp }}/seat-diagnosis
