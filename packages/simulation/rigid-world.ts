@@ -65,7 +65,7 @@ export const rigidBus: VehicleProfile = {
 export type RigidVehicle = {
   id: string; body: RigidBody; profile: VehicleProfile; input: DriveInput;
   controller: DynamicRayCastVehicleController; steering: number; rotation: Quaternion;
-  impactRecovery: number; autonomous?: boolean; righting?: {axis:Vector3; remaining:number};
+  impactRecovery: number; sideImpact?: boolean; autonomous?: boolean; righting?: {axis:Vector3; remaining:number};
   suspensionSolved: boolean; wheelRoll: number[];
   wheelMounts: Vector3[]; impactImpulse: number; contactImpulse: number; propulsion?: number; route?: Route;
 };
@@ -328,6 +328,7 @@ export class RigidWorld {
       }
     }
     car.impactRecovery=Math.max(0,car.impactRecovery-rigidStep);
+    if (!car.impactRecovery) car.sideImpact=false;
     const yielding=car.impactRecovery>0 && (car.autonomous || !!car.route);
     if (car.route && !yielding) this.guide(car, car.route);
     const throttle = yielding ? 0 : finite(car.input.throttle, 0), steer = yielding ? 0 : finite(car.input.steer, 0);
@@ -364,7 +365,7 @@ export class RigidWorld {
       controller.setWheelBrake(index, (coasting / 4 + profile.brakeForce * (pedal / 4 + (front ? 0 : handbrake * 0.4))) * rigidStep);
       // A sliding tyre has less available force than one still gripping the road.
       let skid=0;
-      if (!profile.driveFront && car.autonomous && car.impactRecovery && point) {
+      if (!profile.driveFront && car.sideImpact && point) {
         const lateral=rotate(car.rotation,{x:Math.cos(steering),y:0,z:-Math.sin(steering)});
         skid=clamp((Math.abs(dot(body.velocityAtPoint(point),lateral))-.65)/3,0,1);
       }
@@ -574,8 +575,12 @@ export class RigidWorld {
         const severity = impulse / Math.min(a.profile.mass,b.profile.mass);
         if (severity>1.7) {
           const reaction=clamp(.32+.085*severity,.45,1.35);
-          a.impactRecovery=Math.max(a.impactRecovery,reaction);
-          b.impactRecovery=Math.max(b.impactRecovery,reaction);
+          const direction=event.maxForceDirection();
+          for (const car of [a,b]) {
+            car.impactRecovery=Math.max(car.impactRecovery,reaction);
+            const lateral=rotate(car.body.rotation(),{x:1,y:0,z:0});
+            if (Math.abs(dot(lateral,direction))>.55) car.sideImpact=true;
+          }
         }
       }
       for (const actor of [a, b]) {
