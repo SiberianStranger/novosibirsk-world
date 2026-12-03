@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {DetailBatch} from './district-batch';
-import {bankConnectorEave} from './bank-roofs';
+import {bankConnectorEave} from '../world/bank-structure';
 
 type Vec=[number,number,number];
 export interface CentreFace {span:number;cx:number;cz:number;yaw:number;at(u:number,y:number,d:number):Vec}

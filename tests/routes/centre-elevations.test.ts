@@ -5,7 +5,11 @@ import * as T from 'three';
 import {makeSquarePerimeter} from '../../packages/render/square-perimeter';
 import {makePodorozhnik} from '../../packages/render/podorozhnik-kiosk';
 import {podorozhnikKiosk,kioskCollisionBoxes,touchesPodorozhnik} from '../../packages/world/centre-kiosk';
-import {bankConnectorEave} from '../../packages/render/bank-roofs';
+import Rapier from 'rapier-rigid';
+import {StreetMap} from '../../packages/world/area';
+import {CityRigidPhysics} from '../../packages/simulation/city-rigid-physics';
+import {initRigidPhysics} from '../../packages/simulation/rigid-world';
+import {bankConnectorEave} from '../../packages/world/bank-structure';
 
 test('centre elevations occupy the surveyed buildings and eight individual oak leaves occupy the bank entrances',()=>{
  const world=JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8'));
@@ -36,4 +40,26 @@ test('the kiosk fits the northern platform and native obstacles follow its chamf
  assert.ok(bounds.max.y>3 && bounds.max.y<4);
  assert.ok(touchesPodorozhnik(x,z,0));assert.ok(!touchesPodorozhnik(-108.25,-225.82,.35));
  for(const box of kioskCollisionBoxes)assert.ok(touchesPodorozhnik(box.x,box.z,0));
+});
+
+test('native terrain and the visual roof agree on the bank hall, low connector and open yard',async()=>{
+  await initRigidPhysics();
+  const square=JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8'));
+  const map=new StreetMap(square);
+  const model=makeSquarePerimeter(square,{load:()=>new T.Texture()} as T.TextureLoader).find(m=>m.id==='way/77790917')!;
+  model.mass.updateMatrixWorld(true);
+  const physics=new CityRigidPhysics(map,()=>true);
+  try{
+    physics.begin({x:-99,y:0,z:-157});physics.step(1/60);
+    const o=physics.report().origin;
+    for(const [x,z,expected] of [[-75,-137,22.679],[-99,-157,11.291],[-102,-133,0]]){
+      const visual=new T.Raycaster(new T.Vector3(x,60,z),new T.Vector3(0,-1,0)).intersectObject(model.mass,true)[0]?.point.y;
+      const ray=new Rapier.Ray({x:x-o.x,y:60-o.y,z:z-o.z},{x:0,y:-1,z:0});
+      const hit=physics.engine.world.castRay(ray,70,true,Rapier.QueryFilterFlags.EXCLUDE_DYNAMIC);
+      assert.ok(hit);
+      const physical=60-hit.timeOfImpact;
+      if(expected===0){assert.equal(visual,undefined);assert.ok(Math.abs(physical)<.30);}
+      else{assert.ok(visual!==undefined && Math.abs(visual-expected)<.025);assert.ok(Math.abs(physical-visual)<.01);}
+    }
+  }finally{physics.engine.dispose();}
 });
