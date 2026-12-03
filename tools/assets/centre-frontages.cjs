@@ -60,6 +60,30 @@ function universityPlanes(name){return name==='university-front'?[
      {a:.218,b:.779,project:projection([[331,24],[1051,23],[1050,689],[334,693]])},
      {a:.779,b:1,project:projection([[1066,24],[1346,26],[1342,692],[1063,690]])},
    ]:null;}
+function rebuildNarrowSash(out,w,h,name){
+ // The original oblique side lights are 10–30 pixels wide. Keep their specific glass,
+ // excluding shared stone reveals and independently sloping edges of the next storey.
+ if(!/^oriel-[as]-(left|right)$/.test(name))return;
+ const old=Buffer.from(out), avenue=name.startsWith('oriel-a');
+ const apertures=avenue?[[.025,.135,.035,.105],[.188,.485,.22,.35],[.640,.976,.68,.80]]:
+   [[.027,.395,.04,.19],[.555,.976,.64,.77]];
+ const stone=avenue?[157,160,159]:[169,165,151];
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const u=(x+.5)/w,v=(y+.5)/h,opening=apertures.find(a=>v>=a[0]&&v<=a[1]);
+   const dst=3*(y*w+x);
+   if(!opening || u<.09||u>.92){
+     const shade=1+.018*Math.sin(.21*x+.02*y);
+     for(let k=0;k<3;k++)out[dst+k]=stone[k]*shade;
+     continue;
+   }
+   const [top,bottom,sourceTop,sourceBottom]=opening;
+   const fx=(u-.09)/.83,fy=(v-top)/(bottom-top);
+   const sx=Math.min(w-1,Math.floor((.25+.50*fx)*w)),sy=Math.min(h-1,Math.floor((sourceTop+(sourceBottom-sourceTop)*fy)*h));
+   for(let k=0;k<3;k++)out[dst+k]=old[3*(sy*w+sx)+k];
+   if((v-top)*h<1.2||(bottom-v)*h<1.1||Math.abs(fy-.64)<.013)
+     for(let k=0;k<3;k++)out[dst+k]=stone[k]*.83;
+ }
+}
 function bake(manifest,destination,privateDir){
  const records=JSON.parse(fs.readFileSync(manifest,'utf8').replace(/^\uFEFF/,'')).records;
  fs.mkdirSync(destination,{recursive:true});fs.mkdirSync(privateDir,{recursive:true});
@@ -85,6 +109,7 @@ function bake(manifest,destination,privateDir){
       }
    }
    harmonizeMasonry(out,w,h,name);
+   rebuildNarrowSash(out,w,h,name);
    const dest=name==='telecom-observation'?privateDir:destination;
    ff(['-f','rawvideo','-pix_fmt','rgb24','-s',w+'x'+h,'-i','pipe:0','-frames:v','1','-q:v','3',path.join(dest,name+'.jpg')],out);
  }

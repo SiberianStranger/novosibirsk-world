@@ -39,9 +39,18 @@ function centrePatches(){
    const file=id+'.jpg',source=path.join(data,file),input=regions[id]??(id.startsWith('oriel-')?[['v',[.035,.18,.965,.40]],['v',[.035,.66,.965,.91]]]:[]);
    const controls=[];
    if(input.length){
-     const r=spawnSync('ffmpeg',['-v','error','-threads','1','-i',source,'-frames:v','1','-f','rawvideo','-pix_fmt','gray','pipe:1'],{maxBuffer:2*1024*1024});
-     if(r.status!==0||r.stdout.length!==spec.w*spec.h)throw Error('Cannot decode proof plane '+id);
-     input.forEach(([axis,region])=>controls.push(edge(r.stdout,spec.w,spec.h,axis,region)));
+     let gray;
+     if(process.env.FACADE_JPEG_DECODER){
+       const decoded=require(process.env.FACADE_JPEG_DECODER).decode(fs.readFileSync(source),{useTArray:true});
+       if(decoded.width!==spec.w || decoded.height!==spec.h)throw Error('JPEG dimensions differ from recipe for '+id);
+       gray=new Uint8Array(decoded.width*decoded.height);
+       for(let i=0;i<gray.length;i++)gray[i]=Math.round(.299*decoded.data[4*i]+.587*decoded.data[4*i+1]+.114*decoded.data[4*i+2]);
+     }else{
+       const r=spawnSync('ffmpeg',['-v','error','-threads','1','-i',source,'-frames:v','1','-threads','1','-f','rawvideo','-pix_fmt','gray','pipe:1'],{maxBuffer:2*1024*1024});
+       if(r.error||r.status!==0||r.stdout.length!==spec.w*spec.h)throw Error('Cannot decode '+id+': '+(r.error?.message??r.stderr.toString()));
+       gray=r.stdout;
+     }
+     input.forEach(([axis,region])=>controls.push(edge(gray,spec.w,spec.h,axis,region)));
    }
    return {id,file,source:'Owner reference '+spec.num,corners:spec.quad,size:[spec.w,spec.h],controls,uv:[0,0,1,1],
      image:'data:image/jpeg;base64,'+fs.readFileSync(source).toString('base64')};
