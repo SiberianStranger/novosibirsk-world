@@ -1,0 +1,30 @@
+name: Historic north grounded survey
+on:
+  push:
+    branches: [verify/055-north-survey]
+permissions:
+  contents: read
+jobs:
+  survey:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - run: |
+          npm install --prefix local/qa/playwright playwright
+          node local/qa/playwright/node_modules/playwright/cli.js install chromium
+      - run: node tools/lab/survey-capture.cjs --site docs/play --plan tools/lab/northern-historic-survey-poses.json --out local/screenshots/north055
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: north055-game-views
+          path: local/screenshots/north055
+          retention-days: 1
