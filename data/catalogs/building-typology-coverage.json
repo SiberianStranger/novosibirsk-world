@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "buildingObjects": 187884,
+  "gameFootprintIds": 188068,
+  "objectsWithLocatedLinkedFootprints": 49518,
+  "private2gisFootprintMatches": 133,
+  "regionalProgram": {
+    "houseIds": 13843,
+    "cityHouseIds": 7782,
+    "linkedHouseIds": 7141
+  },
+  "sources": {
+    "repair": {
+      "url": "https://www.fondgkh-nso.ru/category/general/reg-prog/reg-programma-na-2014-2043-gody/",
+      "records": 14108,
+      "distinctReferences": 13843,
+      "linkedRecords": 7142,
+      "ambiguousRecords": 260
+    },
+    "osm": {
+      "url": "https://www.openstreetmap.org/copyright",
+      "records": 36340,
+      "distinctReferences": 27994,
+      "linkedRecords": 36340,
+      "ambiguousRecords": 0
+    },
+    "domavnsk": {
+      "url": "https://domavnsk.ru/",
+      "records": 54,
+      "distinctReferences": 54,
+      "linkedRecords": 43,
+      "ambiguousRecords": 8
+    },
+    "buildingclients": {
+      "url": "https://buildingclients.ru/katalog/tipy-domov/serii",
+      "records": 574,
+      "distinctReferences": 574,
+      "linkedRecords": 540,
+      "ambiguousRecords": 21
+    },
+    "twogis": {
+      "url": "https://info.2gis.ru/novosibirsk/products/download",
+      "records": 25748,
+      "distinctReferences": 25748,
+      "linkedRecords": 25748,
+      "ambiguousRecords": 0
+    },
+    "gar": {
+      "url": "https://its.1c.ru/download/gar",
+      "records": 50079,
+      "distinctReferences": 50079,
+      "linkedRecords": 49434,
+      "ambiguousRecords": 645
+    },
+    "openaddress": {
+      "url": "https://openaddress.ru/houses",
+      "records": 35,
+      "distinctReferences": 35,
+      "linkedRecords": 35,
+      "ambiguousRecords": 0
+    }
+  },
+  "fields": {
+    "architectureStyle": {
+      "recorded": 1,
+      "conflicting": 0
+    },
+    "basementAreaM2": {
+      "recorded": 41,
+      "conflicting": 0
+    },
+    "bearingWallMaterial": {
+      "recorded": 75,
+      "conflicting": 0
+    },
+    "buildingType": {
+      "recorded": 7142,
+      "conflicting": 0
+    },
+    "cadastralId": {
+      "recorded": 31,
+      "conflicting": 0
+    },
+    "directoryUse": {
+      "recorded": 25748,
+      "conflicting": 0
+    },
+    "entrances": {
+      "recorded": 75,
+      "conflicting": 0
+    },
+    "flats": {
+      "recorded": 1770,
+      "conflicting": 0
+    },
+    "floorStructure": {
+      "recorded": 75,
+      "conflicting": 0
+    },
+    "foundationType": {
+      "recorded": 75,
+      "conflicting": 0
+    },
+    "garId": {
+      "recorded": 49428,
+      "conflicting": 3
+    },
+    "heightM": {
+      "recorded": 1903,
+      "conflicting": 0
+    },
+    "lifts": {
+      "recorded": 60,
+      "conflicting": 0
+    },
+    "mapWallMaterial": {
+      "recorded": 490,
+      "conflicting": 0
+    },
+    "minStorey": {
+      "recorded": 144,
+      "conflicting": 0
+    },
+    "minimumHeightM": {
+      "recorded": 318,
+      "conflicting": 0
+    },
+    "osmStartDate": {
+      "recorded": 5210,
+      "conflicting": 0
+    },
+    "projectRaw": {
+      "recorded": 59,
+      "conflicting": 2
+    },
+    "reportedMaterial": {
+      "recorded": 540,
+      "conflicting": 0
+    },
+    "roofHeightM": {
+      "recorded": 110,
+      "conflicting": 0
+    },
+    "roofMaterial": {
+      "recorded": 891,
+      "conflicting": 0
+    },
+    "roofShape": {
+      "recorded": 3063,
+      "conflicting": 0
+    },
+    "roofStoreys": {
+      "recorded": 601,
+      "conflicting": 0
+    },
+    "seriesCode": {
+      "recorded": 37,
+      "conflicting": 0
+    },
+    "seriesGroup": {
+      "recorded": 540,
+      "conflicting": 0
+    },
+    "storeysMax": {
+      "recorded": 26927,
+      "conflicting": 430
+    },
+    "storeysMin": {
+      "recorded": 42,
+      "conflicting": 0
+    },
+    "use": {
+      "recorded": 361,
+      "conflicting": 0
+    },
+    "yearBuilt": {
+      "recorded": 567,
+      "conflicting": 3
+    },
+    "yearCommissioned": {
+      "recorded": 7039,
+      "conflicting": 103
+    }
+  },
+  "gameCityBuildingObjects": 85384,
+  "garIdentitiesByScope": {
+    "city": 49427,
+    "elsewhere_in_delivered_tiles": 1
+  },
+  "seriesCodeCoverage": {
+    "objectsWithExplicitUnconflictedCode": 37,
+    "objectsWithRecordedConflictingCodes": 0,
+    "objectsWithoutExplicitCode": 187847
+  },
+  "modelCandidateFeatureIds": 37
+}
