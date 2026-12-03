@@ -42,3 +42,27 @@ jobs:
         with:
           name: corrected-people-spawn
           path: ${{ runner.temp }}/spawn-proof
+  commute:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 36
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [people-bus, people-metro]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run build
+      - run: node tools/lab/ci-browser.cjs docs/play ${{ matrix.scenario }}
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/commute-proof
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.scenario }}-regression
+          path: ${{ runner.temp }}/commute-proof
