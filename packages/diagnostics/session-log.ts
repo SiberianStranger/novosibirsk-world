@@ -41,7 +41,7 @@ function distribution() {
 export function createSessionLog(build: Fields, device: Fields, now = () => performance.now()) {
   const startedAt = new Date().toISOString(), began = now();
   const time = () => Math.round(now() - began);
-  const ticks = { total: 0, restarts: 0 };
+  const ticks = { total: 0, restores: 0 };
   const intervals = distribution(), gameplayIntervals = distribution(), frameCpu = distribution(), gpu = distribution();
   const phases = new Map<string, ReturnType<typeof distribution>>();
   let untrackedPhases = 0, renderedSamples = 0, phaseFrames = 0;
@@ -87,7 +87,7 @@ export function createSessionLog(build: Fields, device: Fields, now = () => perf
     },
     fps,
     tick() { ticks.total++; },
-    restored() { ticks.restarts++; },
+    restored() { ticks.restores++; },
     profile(sample: FrameSample) {
       frameCpu.add(sample.cpu);
       phaseFrames++;

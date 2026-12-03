@@ -978,7 +978,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.target instanceof HTMLInputElement) return;
-  if (diagnosticsEnabled && phase === 'walk' && !overlay && e.code === 'KeyP') {
+  if (diagnosticsEnabled && phase === 'walk' && !overlay && e.code === 'KeyP' && !e.altKey && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
     if (!e.repeat) {
       const accepted = rightingAction()?.(actor) ?? false;
