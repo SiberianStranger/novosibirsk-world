@@ -12,7 +12,7 @@ const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
 if (scenario === 'profile') require('./local-admission.cjs')('browser-smoke');
 const profileHardware = scenario === 'profile' && process.env.NSK_PROFILE_GL === 'hardware';
-assert.ok(['aircraft', 'walking', 'seating', 'people-bus', 'people-metro', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'profile'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['aircraft', 'walking', 'seating', 'people-bus', 'people-metro', 'p2', 'p3', 'metro', 'survey', 'streaming-survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'profile'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -105,7 +105,7 @@ function connect(socket, events) {
 }
 
 async function main() {
-  const temporaryRoot = process.platform === 'win32' && scenario === 'profile' ? path.resolve('local/qa') : os.tmpdir();
+  const temporaryRoot = process.platform === 'win32' ? path.resolve('local/qa') : os.tmpdir();
   await fs.mkdir(temporaryRoot, { recursive: true });
   const temporary = await fs.mkdtemp(path.join(temporaryRoot, 'siberian-kino-ci-'));
   const downloads = path.join(temporary, 'downloads');
@@ -423,6 +423,26 @@ async function main() {
     if (scenario === 'survey') {
       await checkSurvey(send, evaluate, url);
       assert.deepEqual(issues, []);
+      return;
+    }
+    if (scenario === 'streaming-survey') {
+      const poses=[
+        ['district-street-transition', { x:-1570.1, z:767, height:2.35, heading:219, pitch:-4, hfov:86, grounded:'1' }],
+        ['north-neighbourhood', { x:2717.1, z:-4346.36, height:2.3, heading:18, pitch:-2, hfov:86, grounded:'1' }],
+      ];
+      await send('Page.navigate',{url:url+'?'+new URLSearchParams({survey:1,...poses[0][1]})});
+      await waitFor('streaming survey',()=>evaluate("document.documentElement?.dataset.survey === 'ready'",120000),120000);
+      const output=process.env.NSK_BROWSER_CAPTURES;
+      if (output) await fs.mkdir(output,{recursive:true});
+      for (const [name,pose] of poses) {
+        const result=await evaluate('window.nskSetSurveyPose('+JSON.stringify(pose)+')',120000);
+        assert.ok(result.stats.drawnRegionalTiles.length>0, `${name} had no regional geometry`);
+        const frame=await send('Page.captureScreenshot',{format:'png'},60000);
+        assert.ok(frame.data.length>5000, `${name} was blank`);
+        if (output) await fs.writeFile(path.join(output,name+'.png'),frame.data,'base64');
+        console.log(name,JSON.stringify(result));
+      }
+      assert.deepEqual(issues,[]);
       return;
     }
     const labMode = scenario === 'car-takeover' ? 'takeover' : scenario === 'car-takeover-natural' ? 'takeover-natural' : scenario === 'profile' ? 'profile' : '1';

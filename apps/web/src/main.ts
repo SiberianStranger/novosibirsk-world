@@ -1,7 +1,7 @@
 import { flightLabels, flightReadout } from './flight-hud';
 import './style.css';
 import { frameProfile } from '../../../packages/diagnostics/frame-profile';
-import { loadRegionalWorld, type RegionalFlight, type RegionalWorld } from '../../../packages/world/regional-world';
+import { loadRegionalWorld, type RegionalWorld } from '../../../packages/world/regional-world';
 import { StreetLabel, leninSquare } from './driving-street';
 import { readSurvey } from '../../../packages/world/survey';
 import { StreetMap, WORLD_RELEASE, goal, type Square, type Point } from '../../../packages/world/area';
@@ -1112,8 +1112,8 @@ for (const [id, key] of [['air-up','Space'],['air-down','ShiftLeft'],['air-left'
   button.onlostpointercapture = () => keys.delete(key);
 }
 function streamRegion(focus:{x:number;z:number}) {
-  const aircraft=(city as typeof city & {aircraft?:()=>RegionalFlight & {x:number;z:number;occupied:boolean;grounded:boolean}}).aircraft?.();
-  if (aircraft?.occupied && !aircraft.grounded) region.update(aircraft.x,aircraft.z,aircraft);
+  const aircraft=city.aircraft();
+  if (aircraft.occupied && !aircraft.grounded) region.update(aircraft.x,aircraft.z,aircraft);
   else region.update(focus.x,focus.z);
 }
 function frame(time: number) {

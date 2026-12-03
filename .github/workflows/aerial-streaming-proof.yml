@@ -1,0 +1,36 @@
+name: Aerial streaming and district transition proof
+on:
+  push:
+    branches: [verify/055-aerial-streaming]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [baseline, candidate, aircraft]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+        if: matrix.check != 'baseline'
+      - name: Exercise the scene and capture frames
+        run: node tools/lab/ci-browser.cjs docs/play ${{ matrix.check == 'aircraft' && 'aircraft' || 'streaming-survey' }}
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/streaming-proof
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: streaming-${{ matrix.check }}
+          path: ${{ runner.temp }}/streaming-proof
+          retention-days: 7
