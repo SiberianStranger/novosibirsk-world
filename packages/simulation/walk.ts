@@ -41,6 +41,7 @@ export interface Motion {
   run: boolean;
   // Actions are requests for one simulation tick, even when the key stays held.
   sprint?: boolean;
+  unlimitedSprint?: boolean;
   jump?: boolean;
   squat?: boolean;
 }
@@ -109,6 +110,11 @@ export function advanceWalker(p: Walker, input: Motion, dt: number) {
   if (p.jumpElapsed > 0 || input.jump) {
     p.jumpElapsed += dt;
     if (p.flightBase === undefined && p.jumpElapsed >= jumpLimit(p.jumpOrigin, p.dropping)) clearFlight(p);
+  }
+  if (input.unlimitedSprint) {
+    p.sprintRemaining = SPRINT_DURATION;
+    p.sprintRecovery = 0;
+    return;
   }
   if (input.sprint && p.sprintRemaining === 0 && p.sprintRecovery === 0)
     p.sprintRemaining = SPRINT_DURATION;

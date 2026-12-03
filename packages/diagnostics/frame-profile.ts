@@ -1,23 +1,30 @@
 import type { InstancedMesh, Mesh, Object3D } from 'three';
 
-interface Sample {
+export interface FrameSample {
   interval: number;
   cpu: number;
   phases: Record<string, number>;
   ticks: number;
   render?: { calls: number; triangles: number; textures: number; geometries: number; tiles: number };
   gpu?: number;
+  sessionSample?: true;
 }
 
 let census: Map<string, { calls: number; triangles: number }> | undefined;
 let censusRequested = false;
 
-let samples: Sample[] | undefined;
-let frame: Sample | undefined;
+let samples: FrameSample[] | undefined;
+let frame: FrameSample | undefined;
+let sessionSink: { profile(sample: FrameSample): void; gpu?(milliseconds: number): void } | undefined;
+let sessionSampleAt = -Infinity;
 let began = 0;
 let lastTimestamp: number | undefined;
 
 export const frameProfile = {
+  setSessionSink(sink?: typeof sessionSink) {
+    sessionSink = sink;
+    sessionSampleAt = -Infinity;
+  },
   start() {
     frame = undefined;
     lastTimestamp = undefined;
@@ -29,15 +36,19 @@ export const frameProfile = {
     return result;
   },
   begin(timestamp: number) {
-    if (!samples || samples.length >= 18000) return;
+    const sessionSample = Boolean(sessionSink && timestamp - sessionSampleAt >= 500);
+    if (!sessionSample && (!samples || samples.length >= 18000)) return;
+    if (sessionSample) sessionSampleAt = timestamp;
     began = performance.now();
     frame = { interval: lastTimestamp === undefined ? 0 : timestamp - lastTimestamp, cpu: 0, phases: {}, ticks: 0 };
+    if (sessionSample) frame.sessionSample = true;
     lastTimestamp = timestamp;
   },
   end() {
     if (!frame) return;
     frame.cpu = performance.now() - began;
-    samples?.push(frame);
+    if (samples && samples.length < 18000) samples.push(frame);
+    if (frame.sessionSample) sessionSink?.profile(frame);
     frame = undefined;
   },
   stamp: () => frame ? performance.now() : undefined,
@@ -94,10 +105,10 @@ export function createGpuTimer(gl: WebGLRenderingContext | WebGL2RenderingContex
   if (!('beginQuery' in gl)) return undefined;
   const extension = gl.getExtension('EXT_disjoint_timer_query_webgl2');
   if (!extension) return undefined;
-  const pending: { frame: Sample; query: WebGLQuery }[] = [];
+  const pending: { frame: FrameSample; query: WebGLQuery }[] = [];
   let active: typeof pending[number] | undefined;
   return {
-    begin(sample: Sample) {
+    begin(sample: FrameSample) {
       if (gl.getParameter(extension.GPU_DISJOINT_EXT)) {
         for (const { query } of pending) gl.deleteQuery(query);
         pending.length = 0;
@@ -106,6 +117,7 @@ export function createGpuTimer(gl: WebGLRenderingContext | WebGL2RenderingContex
       while (pending.length && gl.getQueryParameter(pending[0].query, gl.QUERY_RESULT_AVAILABLE)) {
         const { frame: measured, query } = pending.shift()!;
         measured.gpu = gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6;
+        if (measured.sessionSample) sessionSink?.gpu?.(measured.gpu);
         gl.deleteQuery(query);
       }
       if (pending.length >= 4) return;
