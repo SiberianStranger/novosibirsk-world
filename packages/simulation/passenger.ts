@@ -645,7 +645,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       appliedControls = stopControls;
       const stateBus = manual.snapshot();
       if (stateBus.occupied || physics.near(stateBus) || (physics.hasVehicle(physicalId) && !physics.hibernateParked(physicalId)))
-        physics.drive(physicalId, stateBus, appliedControls, 'bus');
+        physics.drive(physicalId, stateBus, appliedControls, 'bus',undefined,!stateBus.occupied);
     }
     let busDelta = 0;
     if (!manual) {
@@ -655,7 +655,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       const difference = target.yaw - base.yaw;
       if (physics && (physics.hasVehicle(physicalId) || physics.near(serviceBody ?? base))) {
         const end = network.bus.travelSeconds;
-        if (currentPhase > end + 5 && !aboardService()) {
+        if (currentPhase > end + 5 && !aboardService() && !(physics.frame(physicalId)?.impactRecovery)) {
           physics.remove(physicalId);
           scheduledBus.reset(target);
           busDistance = busPhysicalElapsed = undefined;
@@ -666,7 +666,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
           busDistance ??= distanceAtPhase(currentPhase);
           const remaining = busLength - busDistance;
           if (currentPhase < 0 || currentPhase >= end || remaining < 0.65) {
-            physics.drive(physicalId, registration, stopControls, 'bus');
+            physics.drive(physicalId, registration, stopControls, 'bus',undefined,true);
             if (currentPhase >= end && !aboardService()) busPhysicalElapsed = currentPhase + dt;
           } else {
             const lookAhead = 4.5 + 0.52 * busSpeed();
@@ -921,7 +921,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     if (physics && manual) {
       const stateBus = manual.snapshot();
       appliedControls = stateBus.handover >= 1 ? controls : stopControls;
-      physics.drive(physicalId, stateBus, appliedControls, 'bus');
+      physics.drive(physicalId, stateBus, appliedControls, 'bus',undefined,!stateBus.occupied);
       return manual.frame();
     }
     const driver = manual?.driverPosition();

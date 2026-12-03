@@ -110,6 +110,25 @@ export class CityRigidPhysics {
     return true;
   }
 
+  clearVehicleExit(id: string, landing: {x:number;z:number}, door: {x:number;z:number}) {
+    const car=this.vehicles.get(id);
+    if (!car) return true;
+    const point=(p:typeof landing)=>this.local(vector(p.x,this.map.elevation(p.x,p.z),p.z));
+    return this.engine.clearVehicleExit(car,point(landing),point(door));
+  }
+
+  rightOverturnedCar(point: {x:number;z:number}) {
+    const person=this.person;
+    if (!person || person.mode!=='standing' || !person.grounded) return false;
+    const position=person.body.translation(), worldPosition=this.absolute(position);
+    if (Math.hypot(worldPosition.x-point.x,worldPosition.z-point.z)>.65) return false;
+    const candidates=[...this.vehicles.values()].filter(c=>c.profile.driveFront &&
+      Math.hypot(c.body.translation().x-position.x,c.body.translation().z-position.z)<4.4);
+    candidates.sort((a,b)=>Math.hypot(a.body.translation().x-position.x,a.body.translation().z-position.z)-
+      Math.hypot(b.body.translation().x-position.x,b.body.translation().z-position.z));
+    return candidates.some(c=>this.engine.pushOverturnedCar(c,position));
+  }
+
   hibernateParked(id: string) {
     const car = this.vehicles.get(id), focus = this.focus;
     if (!car || !focus) return false;
@@ -154,12 +173,13 @@ export class CityRigidPhysics {
     return car;
   }
 
-  drive(id: string, state: Registration, input: DriveInput, kind: 'sedan' | 'bus' = 'sedan', force?: number) {
+  drive(id: string, state: Registration, input: DriveInput, kind: 'sedan' | 'bus' = 'sedan', force?: number, autonomous=false) {
     this.present.add(id);
     const car = this.ready(id, state, kind);
     if (car) {
       car.input = input;
       car.propulsion = force;
+      car.autonomous = autonomous;
     }
     return car;
   }
@@ -167,10 +187,11 @@ export class CityRigidPhysics {
   guide(id: string, state: Registration, goal: TrafficGoal | undefined, kind: 'sedan' | 'bus' = 'sedan') {
     const body = this.vehicles.get(id);
     if (!body && !this.near(state)) return;
-    if (!goal) return this.drive(id, state, zeroDrive, kind);
+    if (!goal) return this.drive(id, state, zeroDrive, kind,undefined,true);
     this.present.add(id);
     const car = this.ready(id, state, kind);
     if (!car) return;
+    car.autonomous=true;
     const pose = this.absolute(car.body.translation()), forward = rotate(car.body.rotation(), vector(0, 0, 1));
     const yaw = Math.atan2(forward.x, forward.z), dx = goal.x - pose.x, dz = goal.z - pose.z;
     const direction = Math.atan2(dx, dz) - yaw;
@@ -284,7 +305,7 @@ export class CityRigidPhysics {
     const physical = rigidVehicleFrame(car), position = this.absolute(physical.position);
     const forward = rotate(physical.rotation, vector(0, 0, 1));
     const sideways = rotate(physical.rotation, vector(1, 0, 0));
-    return { id, ...physical, position, steering: car.steering, impact: car.contactImpulse / car.profile.mass,
+    return { id, ...physical, impactRecovery:car.impactRecovery, position, steering: car.steering, impact: car.contactImpulse / car.profile.mass,
       yaw: Math.atan2(forward.x, forward.z),
       speed: forward.x * physical.velocity.x + forward.y * physical.velocity.y + forward.z * physical.velocity.z,
       lateralSpeed: sideways.x * physical.velocity.x + sideways.y * physical.velocity.y + sideways.z * physical.velocity.z };

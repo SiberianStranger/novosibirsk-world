@@ -53,6 +53,7 @@ export interface DriveInput { throttle: number; steer: number; brake: number; ha
 export interface DrivingOptions {
   vehicle: DrivePose & { vehicleId: string };
   isBlocked(x: number, z: number, radius: number): boolean;
+  exitClear?(vehicleId: string, landing: DrivePoint, door: DrivePoint): boolean;
   isAccessBlocked?(x: number, z: number, radius: number): boolean;
   isRoad?(x: number, z: number): boolean;
   surfaceAt?(x: number, z: number): DrivingSurface;
@@ -194,14 +195,28 @@ export function createDriving(options: DrivingOptions) {
   }
 
   function exit(obstacles: readonly DrivingObstacle[] = []): DrivePoint | null {
-    if (physical && (physical.upright < 0.65 || physical.wheels.filter(wheel => wheel.planted).length < 2)) return null;
+    const overturned = physical && physical.upright < .65;
+    if (physical && (Math.hypot(physical.velocity.x,physical.velocity.y,physical.velocity.z) > .48 ||
+      Math.hypot(physical.spin.x,physical.spin.y,physical.spin.z) > .26 ||
+      !overturned && physical.wheels.filter(wheel => wheel.planted).length < 2)) return null;
     if (!state.occupied || Math.hypot(state.speed, state.dynamics.lateralSpeed) > 0.45 ||
         Math.abs(state.dynamics.yawRate) > 0.22) return null;
-    for (const side of options.steeringSide ? [driverSide(options.steeringSide)] : [-1, 1]) {
-      const dx = Math.cos(state.yaw) * side, dz = -Math.sin(state.yaw) * side;
-      const landing = { x: state.x + dx * 1.49, z: state.z + dz * 1.49, radius: 0.3 };
-      const door = { x: state.x + dx * 1.12, z: state.z + dz * 1.12, radius: 0.26 };
-      if (!open(door, obstacles, isAccessBlocked) || !open(landing, obstacles, isAccessBlocked)) continue;
+    const driver = options.steeringSide ? driverSide(options.steeringSide) : -1;
+    const sides = overturned || !options.steeringSide ? [driver,-driver] : [driver];
+    const exits = sides.map(side => ({x:side*1.49,z:0}));
+    if (overturned) {
+      // A roof or door can lie against a wall. Rear and front openings remain useful.
+      for (const end of [-1,1]) for (const side of [0,driver,-driver])
+        exits.push({x:side*1.03,z:end*2.85});
+      for (const side of sides) exits.push({x:side*2.12,z:0});
+    }
+    const cos=Math.cos(state.yaw),sin=Math.sin(state.yaw);
+    for (const offset of exits) {
+      const dx=cos*offset.x+sin*offset.z,dz=-sin*offset.x+cos*offset.z;
+      const landing={x:state.x+dx,z:state.z+dz,radius:.3};
+      const door={x:state.x+.75*dx,z:state.z+.75*dz,radius:.26};
+      if (!open(door,obstacles,isAccessBlocked) || !open(landing,obstacles,isAccessBlocked) ||
+          options.exitClear && !options.exitClear(state.vehicleId,landing,door)) continue;
       state.occupied = false;
       state.speed = 0;
       state.dynamics = initialDynamics();
