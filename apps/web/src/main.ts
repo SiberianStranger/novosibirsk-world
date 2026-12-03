@@ -361,6 +361,7 @@ function mapMarkers(): MapMarker[] {
     ...places.filter((id) => id !== 'metro' || !network.metro.stops[0].portals?.length)
       .map((id) => ({ id, label: names[locale][id], point: goal(city.surface.data, id) })),
     { id: 'car', label: l.car, point: [car.x, car.z] },
+    { id: 'opera-mi2', label: locale === 'ru' ? 'Ми-2' : 'Mi-2', point: [city.aircraft().x, city.aircraft().z] },
     { id: 'bus', label: l.busStop, point: network.bus.stops[0].boarding ?? network.bus.stops[0].position },
     { id: 'bus-destination', label: l.transitStops['Кинотеатр Маяковского'],
       point: network.bus.stops[1].boarding ?? network.bus.stops[1].position },

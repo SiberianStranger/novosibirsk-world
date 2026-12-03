@@ -305,6 +305,14 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
     curb = new Batch(mat(0xcfc6ad)),
     walk = new Batch(mat(0xf0ede4, paving)),
     paint = new Batch(mat(0xd8d4c0));
+  if (world.buildings.some(b => b.id === OPERA_ID)) {
+    const {x,z,yaw,width,depth} = operaApron;
+    const corners: Point[] = [[-1,-1],[-1,1],[1,1],[1,-1]].map(([i,j]) => [
+      x + i*width/2*Math.cos(yaw) + j*depth/2*Math.sin(yaw),
+      z - i*width/2*Math.sin(yaw) + j*depth/2*Math.cos(yaw),
+    ]);
+    flat(parked,[corners],streetLevels.base+.014,4);
+  }
   const cellGrid = world.playableCells;
   const mouths=streetMetroMouths.filter(site=>{const [x,z]=site.line[0],b=world.bounds;return x>=b.minX&&x<=b.maxX&&z>=b.minZ&&z<=b.maxZ;});
   const cutouts=mouths.flatMap(site=>mouthRings(site).map(ring=>({ring,bounds:polyBounds(ring)})));
@@ -596,12 +604,7 @@ export async function createSquare(
   scene.add(pocketRoot);
   const airframe = makeMi2();
   const apronFloor = map.elevation(operaApron.x,operaApron.z);
-  const apron = new T.Mesh(new T.BoxGeometry(operaApron.width,.025,operaApron.depth),
-    new T.MeshStandardMaterial({color:0x777978,roughness:.96}));
-  apron.name = 'Opera service yard asphalt';
-  apron.rotation.y = operaApron.yaw;
-  apron.position.set(operaApron.x,apronFloor+.001,operaApron.z);
-  root.add(apron,airframe.root);
+  root.add(airframe.root);
   airframe.update(parkedMi2(apronFloor),0);
   const cameraAirspace = cityAirspace(map);
   const car = createDrivableCar();
@@ -993,8 +996,8 @@ export async function createSquare(
       camera.rotation.set(pitch, -heading, 0, 'YXZ');
     } else if (aircraft?.occupied && !title) {
       chase.reset();
-      const arm = 6 + p.cameraDistance * 2;
-      const pitch = T.MathUtils.clamp(p.cameraPitch+.17,-.23,1.35);
+      const arm = 10 + p.cameraDistance * 2;
+      const pitch = T.MathUtils.clamp(p.cameraPitch+.25,-.23,1.35);
       target.set(aircraft.x,aircraft.y+2.25,aircraft.z);
       const dx=-Math.sin(p.cameraYaw)*Math.cos(pitch), dz=-Math.cos(p.cameraYaw)*Math.cos(pitch), dy=Math.sin(pitch);
       let distance=1.5;

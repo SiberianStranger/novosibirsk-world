@@ -720,7 +720,7 @@ body.survey > :not(#world) { display: none !important; }
 .map-actions { flex-wrap: wrap; justify-content: end; }
 
 #flight-hud {
-  position:absolute; bottom:5.6rem; left:50%; transform:translateX(-50%); max-width:80vw;
+  position:absolute; bottom:1.35rem; left:50%; transform:translateX(-50%); max-width:80vw;
   padding:.5rem .85rem; border-radius:.35rem; background:#16212be0; color:white;
   text-align:center; pointer-events:none; font-size:.9rem;
 }
