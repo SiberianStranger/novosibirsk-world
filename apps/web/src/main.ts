@@ -462,7 +462,7 @@ function refreshMovement() {
   show('flight-hud',air.occupied);
   if (air.occupied) {
     label('flight-values',flightReadout(air,city.surface.elevation(air.x,air.z),locale));
-    label('flight-keys',coarse ? '' : fl.keys);
+    label('flight-keys',activity.aircraftLandingBlocked ? fl.blocked : coarse ? '' : fl.keys);
     label('air-engine',air.running ? fl.stop : fl.start);
     label('air-up',fl.up); label('air-down',fl.down); label('air-left',fl.left); label('air-right',fl.right);
   }

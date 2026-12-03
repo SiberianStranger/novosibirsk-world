@@ -9,7 +9,10 @@ module.exports = async function checkAircraft({probe,begin,key,holdKey,pause,sav
     console.log('Mi-2',label,JSON.stringify(trace.at(-1)));
     return p;
   };
-  const until=(label,expression)=>waitFor(label,()=>evaluate(expression),150000);
+  const until=async(label,expression)=>{
+    try {return await waitFor(label,()=>evaluate(expression),150000);}
+    catch(error){await record('failed '+label);await capture('failure');throw error;}
+  };
   const hold=(code,k,v,label,expression)=>holdKey(code,k,v,()=>until(label,expression));
   await begin();await pause();
   const seed=(await save()).snapshot;
@@ -45,6 +48,7 @@ module.exports = async function checkAircraft({probe,begin,key,holdKey,pause,sav
   await hold('KeyS','s',83,'return leg',`(()=>{const h=window.nskProbe().aircraft;return h.z+h.velocityZ*.69 <= ${a.z}})()`);
   await until('settled over courtyard','Math.hypot(window.nskProbe().aircraft.velocityX,window.nskProbe().aircraft.velocityZ)<.12');
   await hold('KeyQ','q',81,'pedal turn','window.nskProbe().aircraft.yaw > .7');
+  await record('final approach');
   await hold('ShiftLeft','Shift',16,'land on the apron','window.nskProbe().aircraft.grounded');
   const landed=await record('touchdown');
   assert.ok(Math.hypot(landed.x-a.x,landed.z-a.z)<9);
