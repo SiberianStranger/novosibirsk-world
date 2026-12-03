@@ -282,6 +282,7 @@
       <div class="target" id="target" hidden>
         <span class="diamond"></span><span id="target-name"></span><b id="distance"></b>
       </div>
+      <div id="flight-hud" hidden><strong id="flight-values"></strong><span id="flight-keys"></span></div>
       <div id="interaction">
         <span id="interact-hint" hidden></span>
         <button id="interact" hidden></button>
@@ -295,6 +296,10 @@
           <button id="walk-slow"></button>
           <button id="sprint"></button>
           <button id="squat" aria-pressed="false"></button>
+        </div>
+        <div class="touch-actions" id="air-controls" hidden>
+          <button id="air-engine"></button><button id="air-up"></button><button id="air-down"></button>
+          <button id="air-left"></button><button id="air-right"></button>
         </div>
         <div class="touch-actions" id="drive-controls" hidden>
           <button id="accelerate"></button>
