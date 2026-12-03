@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {jubileeShopFront} from './jubilee-shop';
+import { northArchitecture } from './north-architecture';
 import type { Point, StreetMap } from '../world/area';
 import type { RegionalTile, RegionWay } from '../world/regional-tile';
 import type { RegionalWorld } from '../world/regional-world';
@@ -99,6 +100,8 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
     const ring=house.rings[0];
     const base=buildingDatum(ring,(x,z)=>tile.footprintHeight(x,z),Math.min(32,tile.spacing)), top=base+Math.max(house.height,house.baseHeight+.1);
     if(house.id==='way/51916603')group.add(jubileeShopFront(base,top-base,origin));
+    const landmark=northArchitecture(house,base,origin,(x,z)=>tile.footprintHeight(x,z));
+    if(landmark)group.add(landmark);
     const loops=house.rings.map(loop=>{
       const pts=loop.map(([x,z])=>new T.Vector2(x,z));
       if (pts.length>2 && pts[0].equals(pts[pts.length-1])) pts.pop();
@@ -116,9 +119,10 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
             plinths.vertex(qx,firstFloor,qz,0,0),plinths.vertex(px,firstFloor,pz,0,0));
         }
       }
-      walls.quad(walls.vertex(a.x,firstFloor,a.y,0,0),walls.vertex(c.x,firstFloor,c.y,u,0),
+      if(!landmark) walls.quad(walls.vertex(a.x,firstFloor,a.y,0,0),walls.vertex(c.x,firstFloor,c.y,u,0),
         walls.vertex(c.x,top,c.y,u,floors/2),walls.vertex(a.x,top,a.y,0,floors/2));
     }
+    if(landmark)continue;
     const triangles=T.ShapeUtils.triangulateShape(loops[0],loops.slice(1));
     const points=loops.flat().map(p=>roofs.vertex(p.x,top,p.y,p.x/8,p.y/8));
     for (const [i,j,k] of triangles) roofs.triangle(points[k],points[j],points[i]);
