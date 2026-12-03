@@ -57,3 +57,11 @@ The pose uses the shipped skinned character and analytic two-bone chains. World-
 [Eight measured poses of the shipped character](memorial-mantle.jpg) come from a native city simulation of the south plinth and the gameplay skeleton solver. The image was rasterized on the CPU using the street mesh, clothing atlas and a section of the support. At 0.41, 0.63 and 0.84 s both wrist pivots were 0.025 m above the stone. At 0.84 s the leading ankle was 0.083 m above the surface while the trailing ankle was still below it. The final frame shows the upright character. This is an offline pose capture.
 
 The native tests exercise all twelve plinth corners, all four outside corners of the dais and seven exposed apron corners. The eighth apron corner is inside the central stonework. They also exercise ordinary city movement input, a single jump press, a standing grab, a running grab, release on reversed input and rejection under a low ceiling.
+
+### Recovery and camera regressions after 0.5.4
+
+The city interaction test starts with the occupied starter on its roof. With exits enclosed it keeps the driver in the car. Opening the rear path allows the normal interaction to place the walker on supported ground. The debug push applies impulses to the original body and the native suspension regains all four tyre contacts.
+
+At the stock urban service stop a side strike at 100 km/h moved the 11,200 kg bus 0.76 m across the road. Its peak sideways speed was 3.16 m/s and the sedan recoiled at 1.73 m/s. At 120 km/h these measurements were 1.10 m, 3.80 m/s and 2.06 m/s. On the streamed P2 network a moving route 8 vehicle shifted 0.94 m in the 110 km/h fixture. Its street presentation followed the simulated pose throughout the collision and recovery. These figures describe the specified game fixtures.
+
+[The player standing and crouching on the south plinth](memorial-squat-camera.jpg) uses the normal city jump and crouch inputs, the shipped skinned mesh, the monument mesh and the game's 56-degree perspective camera. The pair is an offline depth-buffer rasterization with simplified lighting. In each 640 × 360 view the visible character occupied 116 pixels vertically while standing and 78 pixels while crouched. The browser city-physics scenario also captures the ordinary C, E and debug P interactions.
