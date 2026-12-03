@@ -1,0 +1,46 @@
+name: Central square facade survey
+on:
+  push:
+    branches: [qa/055-centre-facades]
+permissions:
+  contents: read
+jobs:
+  grounded:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: cca3f07f4b958a8b70eaeec9d522076357553e00
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install shared dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          ln -s "$GITHUB_WORKSPACE/node_modules" baseline/node_modules
+          npm install --prefix "$RUNNER_TEMP/facade-browser" --no-fund --no-audit playwright@1.57.0
+      - name: Build baseline and candidate games
+        run: |
+          (cd baseline && npm run build)
+          npm run build
+      - name: Compare game material planes and thirteen street camera positions
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/facade-browser/node_modules/playwright"
+          node tools/lab/frontage-planarity-proof.cjs local/screenshots/centre055/flat --centre
+          node tools/lab/compare-northern-survey.cjs --plan tools/lab/centre-facades-055-poses.json --before baseline/docs/play --after docs/play --out local/screenshots/centre055
+      - name: Save derived material proof, game PNGs and camera positions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: centre055-facade-survey
+          path: local/screenshots/centre055
+          if-no-files-found: warn
+          retention-days: 14
