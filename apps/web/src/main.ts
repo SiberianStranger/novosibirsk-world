@@ -119,6 +119,7 @@ let noticeTimer = 0,
 let streetTrafficProximity = 0;
 let minimapZoom = 1, minimapAutoScale = 1, lastMinimapFrame = 0;
 let regionalAtlas: RegionalAtlas | undefined;
+let atlasFollowPlayer = false, atlasResetCity = false;
 let atlasTransit: PublicTransitNetwork | undefined;
 const bigMap = $<HTMLCanvasElement>('bigmap');
 let atlasMarkers: MapMarker[] = [];
@@ -376,6 +377,13 @@ function drawMap(activity: CityActivity, markers: readonly MapMarker[]) {
       regionalAtlas = new RegionalAtlas(bigMap, region, atlasTransit);
       $<HTMLButtonElement>('atlas-bus-routes').disabled = !regionalAtlas.hasBusRoutes;
     }
+    if (atlasResetCity) {
+      regionalAtlas.view.reset();
+      regionalAtlas.view.zoomAt(.52 / regionalAtlas.view.scale);
+      atlasResetCity = false;
+    }
+    if (atlasFollowPlayer && (regionalAtlas.view.center[0] !== pose.x || regionalAtlas.view.center[1] !== pose.z))
+      regionalAtlas.view.center = [pose.x, pose.z];
     regionalAtlas.paint(pose, selected, markers, locale, activity.pocket ? city.pocket.data : undefined);
     return;
   }
@@ -553,7 +561,10 @@ function changeZoom(value: number, factor: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value * factor));
 }
 function zoomMap(wide: boolean, factor: number, cursor?: Point) {
-  if (wide) regionalAtlas?.view.zoomAt(factor, cursor);
+  if (wide) {
+    atlasFollowPlayer = false;
+    regionalAtlas?.view.zoomAt(factor, cursor);
+  }
   else minimapZoom = changeZoom(minimapZoom, factor, 0.5, 3);
   refreshMap();
 }
@@ -631,7 +642,10 @@ function pause() {
 function openOverlay(id: 'atlas' | 'credits') {
   if (overlay || phase === 'loading' || (id === 'atlas' && phase !== 'walk')) return;
   overlay = id;
-  if (id === 'atlas') regionalAtlas?.invalidate();
+  if (id === 'atlas') {
+    atlasFollowPlayer = atlasResetCity = true;
+    regionalAtlas?.invalidate();
+  }
   if (id === 'credits') audio.setPaused(true);
   if (document.pointerLockElement === canvas) unlockingMap = id === 'atlas';
   downPointer = null;
@@ -995,6 +1009,7 @@ bigMap.onpointerdown = (event) => {
 bigMap.onpointermove = (event) => {
   if (mapDrag?.pointer !== event.pointerId || overlay !== 'atlas') return;
   const point = mapPointer(event);
+  if (point[0] !== mapDrag.point[0] || point[1] !== mapDrag.point[1]) atlasFollowPlayer = false;
   regionalAtlas?.view.pan(point[0] - mapDrag.point[0], point[1] - mapDrag.point[1]);
   mapDrag.point = point;
 };
@@ -1007,18 +1022,16 @@ bigMap.onkeydown = (event) => {
   if (!step) return;
   event.preventDefault();
   event.stopPropagation();
+  atlasFollowPlayer = false;
   regionalAtlas?.view.pan(...step);
 };
 $('map-overview').onclick = () => {
+  atlasFollowPlayer = atlasResetCity = false;
   regionalAtlas?.view.reset();
   refreshMap();
 };
 $('map-player').onclick = () => {
-  if (!regionalAtlas) return;
-  const pose = city.activity(actor).passenger.vehiclePose ?? actor;
-  regionalAtlas.view.reset();
-  regionalAtlas.view.center = [pose.x, pose.z];
-  regionalAtlas.view.zoomAt(0.52 / regionalAtlas.view.scale);
+  atlasFollowPlayer = atlasResetCity = true;
   refreshMap();
 };
 $('atlas-bus-routes').onclick = () => {
@@ -1399,6 +1412,7 @@ async function boot() {
             phase, overlay, locale, ...actor, ...view?.stats(), selected,
             jumpHeight: jumpHeight(actor), walkingGround, walkingFeet: walkerFeetHeight(actor, walkingGround),
             speed: lastSpeed, atlasZoom: regionalAtlas?.view.zoom ?? 1, atlasCenter: regionalAtlas?.view.center,
+            atlasFollowPlayer,
             minimapZoom, minimapAutoScale, mapTransparency, diagnosticsEnabled,
             cameraPosition: view?.camera.position.toArray(),
             driving: city.driving(), vehicleTelemetry: city.drivingTelemetry(),
