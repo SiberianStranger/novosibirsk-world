@@ -48,6 +48,11 @@ export function createSessionLog(build: Fields, device: Fields, now = () => perf
   const recentFrameTimes = new Float64Array(60);
   let recentFrameCount = 0, recentFrameIndex = 0, recentFrameTotal = 0, previousFrame: number | undefined;
   let previousPlaying = false;
+  const resetFps = () => {
+    recentFrameTimes.fill(0);
+    recentFrameCount = recentFrameIndex = recentFrameTotal = 0;
+  };
+  const fps = () => recentFrameTotal > 0 ? 1000 * recentFrameCount / recentFrameTotal : null;
   const events: { atMs: number; kind: EventKind; data: Fields }[] = [];
   const counts: Partial<Record<EventKind, number>> = {};
   const operations = new Map<string, number>();
@@ -60,14 +65,17 @@ export function createSessionLog(build: Fields, device: Fields, now = () => perf
   const renderWork = { calls: 0, triangles: 0, textures: 0, geometries: 0, tiles: 0 };
   return {
     frame(timestamp: number, playing: boolean) {
+      if (playing && !previousPlaying) resetFps();
       if (previousFrame !== undefined && timestamp > previousFrame) {
         const elapsed = timestamp - previousFrame;
         intervals.add(elapsed);
-        if (playing && previousPlaying) gameplayIntervals.add(elapsed);
-        recentFrameTotal += elapsed - recentFrameTimes[recentFrameIndex];
-        recentFrameTimes[recentFrameIndex] = elapsed;
-        recentFrameIndex = (recentFrameIndex + 1) % recentFrameTimes.length;
-        recentFrameCount = Math.min(recentFrameTimes.length, recentFrameCount + 1);
+        if (playing && previousPlaying) {
+          gameplayIntervals.add(elapsed);
+          recentFrameTotal += elapsed - recentFrameTimes[recentFrameIndex];
+          recentFrameTimes[recentFrameIndex] = elapsed;
+          recentFrameIndex = (recentFrameIndex + 1) % recentFrameTimes.length;
+          recentFrameCount = Math.min(recentFrameTimes.length, recentFrameCount + 1);
+        }
       }
       previousFrame = timestamp;
       previousPlaying = playing;
@@ -75,10 +83,9 @@ export function createSessionLog(build: Fields, device: Fields, now = () => perf
     breakFrames() {
       previousFrame = undefined;
       previousPlaying = false;
-      recentFrameTimes.fill(0);
-      recentFrameCount = recentFrameIndex = recentFrameTotal = 0;
+      resetFps();
     },
-    fps: () => recentFrameTotal > 0 ? 1000 * recentFrameCount / recentFrameTotal : null,
+    fps,
     tick() { ticks.total++; },
     restored() { ticks.restarts++; },
     profile(sample: FrameSample) {
@@ -132,9 +139,12 @@ export function createSessionLog(build: Fields, device: Fields, now = () => perf
       states.push({ atMs, data });
     },
     report(settings: Fields, current: Fields = finalState) {
+      const gameplayFrames = gameplayIntervals.report();
+      const framesPerSecond = (interval: number | null) => interval ? 1000 / interval : null;
       return { schemaVersion: 1, startedAt, durationMs: time(), build, device, renderer, settings, current, ticks: { ...ticks },
         timing: { unit: 'ms', histogramUpperBounds: frameLimits, foregroundFrames: intervals.report(),
-          gameplayFrames: gameplayIntervals.report(),
+          gameplayFrames, fps: { recent: fps(), throughput: framesPerSecond(gameplayFrames.mean),
+            medianLower: framesPerSecond(gameplayFrames.p50Upper), firstPercentileLower: framesPerSecond(gameplayFrames.p99Upper) },
           cpu: frameCpu.report(), gpu: gpu.report(), phaseFrames, renderedSamples, untrackedPhases,
           phases: Object.fromEntries([...phases].map(([name, timing]) => [name, timing.report()])), renderWork: { ...renderWork } },
         states: { kept: states.length, discardedWhenCoarsened: stateDrops, sampleIntervalMs: stateInterval, entries: [...states] },

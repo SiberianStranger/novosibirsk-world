@@ -562,6 +562,8 @@ function refreshMovement() {
   show('mobility-status', !!display);
   label('mobility-status', display);
 }
+let lastColliderRead = -Infinity;
+let lastColliderDescription: string | undefined;
 function refreshDiagnostics({ driving, passenger, pocket }: CityActivity) {
   const ru = locale === 'ru', meters = ru ? 'м' : 'm';
   const vehicle = driving.occupied;
@@ -578,8 +580,10 @@ function refreshDiagnostics({ driving, passenger, pocket }: CityActivity) {
     ? `c${Math.floor(x / localCells.size)}_${Math.floor(z / localCells.size)}`
     : `r${Math.floor(x / size)}_${Math.floor(z / size)}`;
   const physics = city.physics;
-  let collider: string | undefined;
-  if (physics && y !== undefined) {
+  const now = performance.now();
+  if (physics && y !== undefined && now - lastColliderRead >= 600) {
+    lastColliderRead = now;
+    lastColliderDescription = undefined;
     const engine = physics.engine;
     const origin = physics.report().origin;
     const self = vehicle ? engine.vehicles.find(({ id }) => id === driving.vehicleId)?.body : engine.pedestrians[0]?.body;
@@ -590,7 +594,7 @@ function refreshDiagnostics({ driving, passenger, pocket }: CityActivity) {
       const distance = Math.hypot(point.x - nearest.point.x, point.y - nearest.point.y, point.z - nearest.point.z);
       const handle = new DataView(new ArrayBuffer(8));
       handle.setFloat64(0, nearest.collider.handle, true);
-      collider = `#${handle.getUint32(0, true)}.${handle.getUint32(4, true)} · ${distance.toFixed(2)} ${meters}`;
+      lastColliderDescription = `#${handle.getUint32(0, true)}.${handle.getUint32(4, true)} · ${distance.toFixed(2)} ${meters}`;
     }
   }
   label('diagnostics', [
@@ -598,7 +602,8 @@ function refreshDiagnostics({ driving, passenger, pocket }: CityActivity) {
     `v${gameVersion}  ·  ${tile}  ·  ${(Math.abs(speed) * 3.6).toFixed(1)} ${t().kmh}`,
     `X ${x.toFixed(2)}   Z ${z.toFixed(2)}${y === undefined ? '' : `   Y ${y.toFixed(2)}`}`,
     y === undefined ? '' : `${ru ? 'Рельеф' : 'Ground'} ${ground.toFixed(2)} ${meters}  ·  ΔY ${(y - ground).toFixed(2)} ${meters}`,
-    collider ? `${ru ? 'Ближайший коллайдер' : 'Nearest collider'} ${collider}` : '',
+    physics && y !== undefined && lastColliderDescription
+      ? `${ru ? 'Ближайший коллайдер' : 'Nearest collider'} ${lastColliderDescription}` : '',
   ].filter(Boolean).join('\n'));
 }
 function changeZoom(value: number, factor: number, min: number, max: number) {
@@ -829,6 +834,7 @@ $('lang').onclick = () => {
 };
 $('sound').onclick = () => {
   enabled = !enabled;
+  sessionLog.event('settings', { action: 'sound', enabled });
   audio.setEnabled(enabled);
   audio.setPaused(phase !== 'walk' || document.hidden);
   if (enabled) audio.activate();
@@ -1108,10 +1114,12 @@ bigMap.onkeydown = (event) => {
 $('map-overview').onclick = () => {
   atlasFollowPlayer = atlasResetCity = false;
   regionalAtlas?.view.reset();
+  sessionLog.event('atlas', { action: 'open-oblast' });
   refreshMap();
 };
 $('map-player').onclick = () => {
   atlasFollowPlayer = atlasResetCity = true;
+  sessionLog.event('atlas', { action: 'find-player' });
   refreshMap();
 };
 $('atlas-bus-routes').onclick = () => {
