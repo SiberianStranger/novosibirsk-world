@@ -1,6 +1,6 @@
 # Siberian Kino roadmap
 
-Version 0.5.4 extends the detailed city through Kalinina Square to the north corridor and adds continuous passenger service on municipal route 34. Managed pedestrians retain their identities on bus and metro trips. Verified curb approaches, bus crouching and ledge climbing use the regular movement controls. The game retains the regional terrain and the 01К-02 approach to Kamen-na-Obi. [Version milestones and playable quality](knowledge/decisions/0005-release-milestones.md).
+Version 0.5.5 adds Mi-2 flight, historic street frontages, a session journal and city atlas centring. Version 0.5.4 extends the detailed city through Kalinina Square to the north corridor and adds continuous passenger service on municipal route 34. Managed pedestrians retain their identities on bus and metro trips. Verified curb approaches, bus crouching and ledge climbing use the regular movement controls. The game retains the regional terrain and the 01К-02 approach to Kamen-na-Obi. [Version milestones and playable quality](knowledge/decisions/0005-release-milestones.md).
 
 | Stage | Available today | Further work and verification |
 | --- | --- | --- |
@@ -12,18 +12,18 @@ Version 0.5.4 extends the detailed city through Kalinina Square to the north cor
 | P5. Region | 43,443 terrain addresses cover the pinned oblast boundary and the Kamen access road. Six directed journeys from Kargat are verified | Add local landmarks, rail passenger services, broader seasonal and land-cover detail; evaluate neighboring regions separately |
 | P6. Full release | Planned | Complete final journeys on both platforms and target laptops. Verify offline installation, updates, migrations, and rollback |
 
-## Acceptance plan for 0.5.5
+## Acceptance for 0.5.5
 
-| Area | Candidate coverage and verification |
+| Area | Verified coverage |
 | --- | --- |
-| Ground play | Check stopped overturned exits, debug recovery by impulse, reciprocal bus impacts, the crouched memorial camera, spawn clearance and continuous bus and metro journeys with ordinary controls. |
-| Traffic | Replay the obstruction at the Kalinina approaches and run sustained native traffic with ordinary and dense schedules. Check for circular waits, persistent blockages and discontinuities. |
-| Centre and north | Inspect matched frontal and oblique cameras across each changed centre façade. Inspect the period reconstruction around Kalinina and the northern landmarks and parks. Check terrain and detail transitions across the old city edge. |
-| Flight | Board from the Opera apron, spool up, fly by ordinary controls, restore in flight, land and exit. Verify prefetch and eviction across a regional boundary and restrict touchdown to loaded collision terrain. |
-| Diagnostics and performance | Verify a browser download with a journal longer than the memory ring, storage failure fallback, FPS, replay, errors and mode changes. Compare matched browser scenes with 0.5.4, including debug off and on. A software-renderer result does not establish FPS on the owner's graphics adapter. |
-| Building catalogue | The current local catalogue links records to game footprint IDs with source and field provenance. Expand confident series and address evidence before mass model replacements. [Current catalogue coverage](docs/research/building-typology-catalogue.md). |
+| Ground play | Chromium verified stopped overturned exits, debug recovery by impulse, reciprocal bus impacts, the crouched memorial camera, spawn clearance and continuous bus and metro journeys with ordinary controls. |
+| Traffic | The normal, dense and temporary obstruction runs cleared without local circular waits, persistent blockages or motion violations. The audit preserves transitions at authored outer route portals separately from local discontinuities. |
+| Centre and north | Matched frontal and oblique views and the integrated 25-camera survey cover updated facades and northern landmarks. Reference-derived proportions and some street details are geometric estimates. |
+| Flight | Chromium verified boarding, ordinary flight, portable save restoration, touchdown, foot exit and a regional tile crossing. Touchdown requires loaded collision terrain. |
+| Diagnostics and performance | The downloaded journal retained all 659 events in the test; unit checks cover local storage failure. Matched debug-off and debug-on measurements show mixed complete frame times on SwiftShader. FPS on the owner's Intel graphics is unmeasured. |
+| Building catalogue | The local catalogue lists 540 evidence groups and 37 exact residential-series matches against game footprints. Expand confidently matched series and address evidence before mass model replacements. [Current catalogue coverage](docs/research/building-typology-catalogue.md). |
 
-Windows and browser packaging and public verification follow acceptance of the exact integrated game source.
+The exact game source passed 217 unit tests and 25 hosted jobs. [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47027805446) · [Matched software profile](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47027805503) · [Windows packaging](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47030857067) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.5).
 
 ## Acceptance for 0.5.4
 

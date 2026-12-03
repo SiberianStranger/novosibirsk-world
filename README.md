@@ -1,6 +1,6 @@
 # Novosibirsk 1:1 — Siberian Kino
 
-[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Download 0.5.4 for Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/download/v0.5.4/Siberian-Kino-v0.5.4-windows-x64.zip)
+[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Download 0.5.5 for Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/download/v0.5.5/Siberian-Kino-v0.5.5-windows-x64.zip)
 
 Siberian Kino is a third-person 1:1 game set in Novosibirsk Oblast. Start beside the monument on Lenin Square and explore the detailed original city centre. Beyond it, 43,443 independently addressed terrain tiles cover the oblast, the Ob Reservoir shore and the mapped approach to Kamen-na-Obi. The regional roads and buildings use OpenStreetMap geometry with general-purpose facades and Copernicus relief.
 
@@ -25,11 +25,11 @@ Version 0.5.4 extends the detailed city north from Lenin Square through Kalinina
 
 From the repository root, run `npm ci` and then `npm run dev`. Run `npm run build` to write the browser build to `docs/play`. Run `npm test` to check saves, walking, driving, and passenger states.
 
-## 0.5.5 candidate
+## 0.5.5
 
-The development build expands the reconstructed 2021 to early-2022 centre and northern corridor. It adds an original Mi-2 on the Opera service apron, wider regional street detail, and an altitude-aware terrain overview. The candidate also contains changes to overturned-car exits, vehicle impacts, the Kalinina traffic merge, the memorial camera and pedestrian spawning. The download at the top is the published 0.5.4 release. [Candidate verification and remaining work](ROADMAP.md).
+Version 0.5.5 expands the reconstructed 2021 to early-2022 centre and northern corridor. It adds an original Mi-2 on the Opera service apron, wider regional street detail, and an altitude-aware terrain overview. This release also contains changes to overturned-car exits, vehicle impacts, the Kalinina traffic merge, the memorial camera and pedestrian spawning. [Verification and remaining work](ROADMAP.md).
 
-| Control | Action in the candidate |
+| Control | Action in 0.5.5 |
 | --- | --- |
 | M | Open the local atlas at the player. Use Entire region for the province view |
 | E | Enter the Mi-2 beside its left cockpit door, exit after touchdown or leave a stationary overturned car from a safe side |
