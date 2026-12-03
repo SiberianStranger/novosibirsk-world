@@ -1,6 +1,17 @@
 import { angle } from './walk';
 
-export const mi2 = { id: 'opera-mi2', rotorRadius: 7.28, length: 11.94, hubHeight: 3.75, maxSpeed: 55.5 };
+export interface HelicopterType {
+  id: string;
+  length: number;
+  rotorRadius: number;
+  hubHeight: number;
+  tailOffset: number;
+  tailRadius: number;
+  bodyRadius: number;
+  maxSpeed: number;
+}
+export const mi2: HelicopterType = { id: 'opera-mi2', rotorRadius: 7.28, length: 11.94, hubHeight: 3.75,
+  tailOffset:7.15,tailRadius:1.45,bodyRadius:2.2,maxSpeed:55.5 };
 export const operaApron = { x: 357.82, z: -126.80, yaw: -0.16, width: 21, depth: 23 };
 
 export interface FlightInput {
@@ -35,16 +46,17 @@ export function aircraftDoor(s: AircraftState, side = 1) {
   const dx = 2 * side, dz = 1.5, c = Math.cos(s.yaw), a = Math.sin(s.yaw);
   return { x: s.x + c * dx + a * dz, z: s.z - a * dx + c * dz };
 }
-export function clearAircraft(space: Airspace, s: AircraftState, x: number, y: number, z: number, yaw = s.yaw) {
-  const tailX = x - 7.15 * Math.sin(yaw), tailZ = z - 7.15 * Math.cos(yaw);
-  return !space.blocked(x, z, y + .65, 2.2) &&
-    !space.blocked(x, z, y + mi2.hubHeight - .2, mi2.rotorRadius) &&
-    !space.blocked(tailX, tailZ, y + 2.8, 1.45);
+export function clearAircraft(space: Airspace, s: AircraftState, x: number, y: number, z: number,
+    yaw = s.yaw, type: HelicopterType = mi2) {
+  const tailX = x - type.tailOffset * Math.sin(yaw), tailZ = z - type.tailOffset * Math.cos(yaw);
+  return !space.blocked(x, z, y + .65, type.bodyRadius) &&
+    !space.blocked(x, z, y + type.hubHeight - .2, type.rotorRadius) &&
+    !space.blocked(tailX, tailZ, y + 2.8, type.tailRadius);
 }
 
 /** Assisted cyclic and collective: centred controls arrest drift and hold a hover.
  * The fixed city tick integrates tilt, rotor spin-up, acceleration and velocity. */
-export function helicopter(s: AircraftState, space: Airspace) {
+export function helicopter(s: AircraftState, space: Airspace, type: HelicopterType = mi2) {
   const nearDoor = (x: number, z: number) => {
     const door = aircraftDoor(s);
     return s.grounded && Math.hypot(x - door.x, z - door.z) <= 2;
@@ -79,19 +91,20 @@ export function helicopter(s: AircraftState, space: Airspace) {
     const decay = Math.exp(-drag * dt);
     s.velocityX = decay * s.velocityX + (a * forward - c * right) * dt;
     s.velocityZ = decay * s.velocityZ + (c * forward + a * right) * dt;
-    const scale = Math.min(1, mi2.maxSpeed / Math.max(.01, Math.hypot(s.velocityX, s.velocityZ)));
+    const scale = Math.min(1, type.maxSpeed / Math.max(.01, Math.hypot(s.velocityX, s.velocityZ)));
     s.velocityX *= scale;
     s.velocityZ *= scale;
     s.velocityY += ((lift * (lift < 0 ? 5 : 8) - (1 - power) * 7) - s.velocityY) * (1 - Math.exp(-1.7 * dt));
     const x = s.x + s.velocityX * dt, z = s.z + s.velocityZ * dt;
-    if (space.ready(x, z, 8.6) && clearAircraft(space, s, x, s.y, z, yaw) && space.floor(x,z) <= s.y + .38) {
+    if (space.ready(x, z, Math.max(type.rotorRadius,type.tailOffset+type.tailRadius)) &&
+        clearAircraft(space, s, x, s.y, z, yaw, type) && space.floor(x,z) <= s.y + .38) {
       s.x = x; s.z = z; s.yaw = yaw;
     } else {
       s.velocityX = s.velocityZ = 0;
     }
     const terrain = space.floor(s.x, s.z);
     const y = clamp(s.y + s.velocityY * dt, terrain, 4000);
-    if (clearAircraft(space, s, s.x, y, s.z)) s.y = y;
+    if (clearAircraft(space, s, s.x, y, s.z,s.yaw,type)) s.y = y;
     else s.velocityY = 0;
     // A failed landing holds the machine clear of water or unavailable support.
     if (s.y <= terrain + 1 && !space.landable(s.x,s.z,1.7)) {

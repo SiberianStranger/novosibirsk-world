@@ -4,13 +4,15 @@ import type { Airspace } from '../simulation/aircraft';
 const binSize = 64;
 type Column = { footprint: Surface; bottom: number; top: number };
 type Features = { buildings: Building[]; surfaces: Surface[] };
+// The pilot camera and controller inspect the same geometry. A tile can be
+// collected immediately after eviction even if the aircraft remains airborne.
+const indices = new WeakMap<Features, Map<string,Column[]>>();
 function touches(s: Surface, x: number, z: number, radius: number) {
   return insideSurface(x,z,s) || radius > 0 && s.rings.some(r => r.some((pt,i) =>
     segmentDistance(x,z,pt,r[(i+1)%r.length]) <= radius));
 }
 
 export function cityAirspace(map: StreetMap): Airspace {
-  const indices = new WeakMap<Features, Map<string,Column[]>>();
   function index(data: Features) {
     let bins = indices.get(data);
     if (bins) return bins;

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { StreetMap, type Square } from '../../packages/world/area';
 import { cityAirspace } from '../../packages/world/airspace';
+import { loadStreamedSquare } from '../../packages/world/streamed-square';
+import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
 import { aircraftDoor, clearAircraft, helicopter, mi2, neutralFlight, operaApron, parkedMi2, type FlightInput } from '../../packages/simulation/aircraft';
 import { createSnapshot, parseSave } from '../../packages/simulation/save';
 import { spawnWalker } from '../../packages/simulation/walk';
@@ -52,4 +55,48 @@ test('aircraft component geometry uses the documented rotor diameter and three d
   assert.ok(Math.abs(radius-mi2.rotorRadius)<.004);
   const s=parkedMi2(floor);s.rpm=1;model.update(s,1/60);
   assert.ok(rotor.rotation.y>0 && tail.rotation.x>rotor.rotation.y);
+});
+
+test('Mi-2 flies 3.1 km out of the detailed district and returns to the Opera apron', async () => {
+  const base = new URL('https://game.test/world/');
+  const assets: typeof fetch = async input => {
+    const url=new URL(input instanceof Request ? input.url : input);
+    return new Response(await readFile('apps/web/public'+url.pathname));
+  };
+  const district = await loadStreamedSquare(new URL('p2/manifest.json',base),{fetch:assets});
+  const streets = district.streetMap;
+  const regionUrl = new URL('region/manifest.json',base);
+  const manifest = await (await assets(regionUrl)).json() as RegionalManifest;
+  const region = new RegionalWorld(manifest,regionUrl,streets,assets);
+  streets.regional=region;
+  const space = cityAirspace(streets);
+  const s = parkedMi2(space.floor(operaApron.x,operaApron.z));
+  const air = helicopter(s,space);
+  s.occupied=true;
+  air.toggleEngine();
+  let tick=0, exitedDistrict=false;
+  async function advance(flight:Partial<FlightInput>, stop:()=>boolean, seconds:number) {
+    const end=tick+seconds*60;
+    while(!stop() && tick<end) {
+      if(tick%12===0) {
+        region.update(s.x,s.z);
+        await region.settled();
+      }
+      air.step(1/60,{...neutralFlight,...flight});
+      tick++;
+      exitedDistrict ||= !streets.legacyCovered(s.x,s.z);
+    }
+    assert.ok(stop(),'flight leg exceeded its time limit');
+  }
+  await advance({collective:1},()=>s.y>138,25);
+  await advance({pedals:1},()=>s.yaw<=-Math.PI/2,3);
+  await advance({cyclicForward:1},()=>s.x<operaApron.x-3100,105);
+  assert.ok(exitedDistrict && region.metrics.fetched>0);
+  const hovering = () => Math.hypot(s.velocityX,s.velocityZ)<.04;
+  await advance({},hovering,9);
+  await advance({cyclicForward:-1},()=>s.x+.69*s.velocityX>=operaApron.x,105);
+  await advance({},hovering,9);
+  await advance({collective:-1},()=>s.grounded,38);
+  assert.ok(air.exit(()=>true) && Math.hypot(s.x-operaApron.x,s.z-operaApron.z)<3);
+  assert.equal(region.metrics.failures,0);
 });
