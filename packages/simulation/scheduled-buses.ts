@@ -346,7 +346,10 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
           }
         }
         if (wait) { signal = line; gate = wait; }
-        else if (physics && gap <= nativeEntryClearance) admit = crossing;
+        // A bus already rolling around the ring keeps priority while an
+        // entering vehicle still has room to stop outside the shared lane.
+        else if (physics && (gap <= nativeEntryClearance || agent.speed > .7 && gap <= (crossing.entryReach ?? 0)))
+          admit = crossing;
       }
       const selected = agent.berth ?? proposed;
       const dockingSpeed = selected && Math.abs(selected.offset) > 2 ? 4.6 : 5.8;

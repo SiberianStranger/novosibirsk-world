@@ -11,6 +11,8 @@ import { projectingDistance } from '../../packages/simulation/route-projection';
 import { initRigidPhysics } from '../../packages/simulation/rigid-world';
 import { createScheduledBusTraffic } from '../../packages/simulation/scheduled-buses';
 import { advanceWalkLink, confirmedCrossings, crossingClear, walkLine } from '../../packages/world/pedestrian-crossings';
+import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
+import type { Way } from '../../packages/world/area';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 
 const args = new Map(process.argv.slice(2).map(arg => {
@@ -23,24 +25,40 @@ const native = args.has('--native');
 const scenario = args.get('--scenario') ?? 'normal';
 const allowed = ['--seconds', '--seed', '--native', '--scenario', '--output', '--site', '--assert-flow', '--network', '--trace'];
 if (!Number.isSafeInteger(seconds) || seconds <= 0 || !Number.isSafeInteger(seed) || seed < 0 ||
-  !['normal', 'dense', 'obstruction'].includes(scenario) ||
+  !['normal', 'dense', 'obstruction', 'west-merge-replay', 'south-fork-replay'].includes(scenario) ||
   [...args.keys()].some(key => !allowed.includes(key)) ||
-  !['plaza', 'chapel', 'spawn'].includes(args.get('--site') ?? 'plaza')) {
-  throw new Error('Use --seconds=N --seed=N --scenario=normal|dense|obstruction --site=plaza|chapel|spawn [--native] [--network] [--assert-flow] [--output=FILE] [--trace=FILE]');
+  !['plaza', 'chapel', 'spawn', 'kalinina'].includes(args.get('--site') ?? 'plaza')) {
+  throw new Error('Use --seconds=N --seed=N --scenario=normal|dense|obstruction|west-merge-replay --site=plaza|chapel|spawn|kalinina [--native] [--network] [--assert-flow] [--output=FILE] [--trace=FILE]');
 }
+const ringReplay = scenario === 'west-merge-replay' ? { car: 408, speed: 6, carX: -642, carZ: -3390,
+  bus: 2265, busX: -621, busZ: -3393 }
+  : scenario === 'south-fork-replay' ? { car: 7010, speed: 7, carX: -593, carZ: -3417,
+    bus: 2230, busX: -597, busZ: -3418 } : undefined;
+if (ringReplay && (!native || !args.has('--network') || args.get('--site') !== 'kalinina'))
+  throw new Error('The ring replay requires --native --network --site=kalinina');
 const dt = native ? 1 / 30 : 1 / 8;
 const base = new URL('file:///siberian-kino/world/');
-const { world, streetMap } = await loadStreamedSquare(new URL('p2/manifest.json', base), {
-  fetch: async input => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
-});
+const worldRoot = 'apps/web/public/world/';
+const fetchWorld: typeof fetch = async input =>
+  new Response(readFileSync(worldRoot + new URL(String(input)).pathname.slice(base.pathname.length)));
+const { world, streetMap } = await loadStreamedSquare(new URL('p2/manifest.json', base), { fetch: fetchWorld });
 console.error(JSON.stringify({ loaded: true, roads: world.roads.length }));
 const site = args.get('--site') ?? 'plaza';
 const [spawnX, spawnZ] = world.spawn.position;
-const center = site === 'spawn' ? { x: spawnX, z: spawnZ, yaw: 0 }
+const center = site === 'kalinina' ? { x: -631, z: -3341, yaw: 0 } : site === 'spawn' ? { x: spawnX, z: spawnZ, yaw: 0 }
   : site === 'chapel' ? { x: 94, z: 212, yaw: 0 } : { x: 4, z: -210, yaw: 0 };
+const north = site === 'kalinina' ? JSON.parse(readFileSync(worldRoot + 'transit/north-corridor.json', 'utf8')) as
+  { roads: Way[]; paths: Way[] } : undefined;
+const region = north ? new RegionalWorld(JSON.parse(readFileSync(worldRoot + 'region/manifest.json', 'utf8')) as RegionalManifest,
+  new URL('region/manifest.json', base), streetMap, fetchWorld) : undefined;
+if (region) {
+  streetMap.regional = region;
+  region.update(center.x, center.z);
+  await region.settled();
+}
 const ground = createDrivingGround(streetMap, []);
 if (native) await initRigidPhysics();
-const physics = native ? new CityRigidPhysics(streetMap, (x, z) => streetMap.legacyCovered(x, z), undefined, ground.surfaceAt) : undefined;
+const physics = native ? new CityRigidPhysics(streetMap, (x, z) => streetMap.legacyCovered(x, z), region, ground.surfaceAt) : undefined;
 const { seeds, parked } = createStreetTraffic(world);
 let random = seed >>> 0;
 const uniform = () => {
@@ -65,16 +83,27 @@ if (scenario === 'dense') {
   }
   for (const route of routes) route.initial.push(route.path.length * (.42 + .11 * uniform()));
 }
-const cars = createJunctionTraffic(seeds, parked, blocked, physics);
 const paths = [...new Set(seeds.map(car => car.path))];
-const extra = makeNetworkBusRoutes(catalog, world.roads, routes.map(route => route.relation ?? 0), mappedSignalSites(paths, world.paths));
+const extra = makeNetworkBusRoutes(catalog, world.roads, routes.map(route => route.relation ?? 0), mappedSignalSites(paths, world.paths),
+  region ? (x, z) => region.covered(x, z, 0) ? region.localMap(x, z).roads : undefined : undefined,
+  north?.roads, north?.paths);
 const eligible = extra.filter(route => route.dispatch?.(center) !== undefined);
 const dispatched = new Set<string>();
 const movingLabels = new Set<string>();
 const openDoors = new Set<number>();
 const stopsServed = new Map<number, number>();
 let peakExtra = 0;
-const fleet = [...routes, ...extra];
+// These stations are the upstream initial poses of the measured native
+// cross-lock. The controllers, mapped paths and regional terrain are unchanged.
+const replayBus = ringReplay ? eligible.find(route => route.relation === 18674224 &&
+  Math.hypot(route.path.at(ringReplay.bus).x - ringReplay.busX, route.path.at(ringReplay.bus).z - ringReplay.busZ) < 9) : undefined;
+const replayCar = ringReplay ? paths.find(path =>
+  Math.hypot(path.at(ringReplay.car).x - ringReplay.carX, path.at(ringReplay.car).z - ringReplay.carZ) < 5) : undefined;
+if (ringReplay && (!replayCar || !replayBus)) throw new Error('Ring witness no longer matches the published paths');
+const carRoster = replayCar && ringReplay ? [{ path: replayCar, distance: ringReplay.car, speed: ringReplay.speed, cruise: 12 }] : seeds;
+const cars = createJunctionTraffic(carRoster, ringReplay ? [] : parked, blocked, physics);
+const fleet = replayBus && ringReplay ? [{ ...replayBus, initial: [ringReplay.bus], dispatch: undefined, stations: [], berths: [] }]
+  : [...routes, ...extra];
 const busSlots = fleet.flatMap(route => route.initial.map(() => route));
 const buses = createScheduledBusTraffic(fleet, blocked, physics);
 const observations = new Map<string, { pose: DrivePose; anchor: number; since: number; distance: number; inactive: number;
@@ -85,6 +114,7 @@ const violations: { time: number; id: string; type: string }[] = [];
 const release = { time: 90, blocking: new Set<string>(), cleared: new Set<string>() };
 const obstructionId = 'player';
 const events: unknown[] = [];
+const replayProgress = { car: 0, bus: 0 };
 const trace = args.get('--trace');
 if (trace) writeFileSync(trace, '');
 const plaza = paths.flatMap(path => path.crossings.map(crossing => ({ path, crossing })))
@@ -198,6 +228,10 @@ for (let tick = 0; tick < seconds / dt; tick++) {
   if ((tick + 1) % Math.round(1 / dt) !== 0) continue;
   const elapsed = Math.round(time + dt);
   const carStatuses = cars.inspect(), busStatuses = buses.inspect();
+  if (ringReplay) {
+    replayProgress.car = Math.max(replayProgress.car, carStatuses[0].distance);
+    replayProgress.bus = Math.max(replayProgress.bus, busStatuses[0].distance);
+  }
   cars.states().forEach((state, index) => observe(carStatuses[index], state, state.active, elapsed));
   const busFrames = buses.frames();
   peakExtra = Math.max(peakExtra, busFrames.filter((state, index) => state.active && busSlots[index].dispatch).length);
@@ -223,7 +257,8 @@ for (const [key, { since, last }] of pendingCycles)
 const gridlock = [...observations].flatMap(([id, state]) => state.active && state.wait?.reason !== 'terminal' && seconds - state.since >= 64
   ? [{ id, secondsStopped: seconds - state.since, pose: state.pose, wait: state.wait }]
   : []);
-const result = { scenario, site, center, seed, native, seconds, fleet: { cars: seeds.length, baseBuses: routes.reduce((sum, route) => sum + route.initial.length, 0),
+const result = { scenario, site, center, seed, native, seconds,
+  replayProgress: ringReplay ? replayProgress : undefined, fleet: { cars: carRoster.length, baseBuses: ringReplay ? 1 : routes.reduce((sum, route) => sum + route.initial.length, 0),
   stopsServed: Object.fromEntries(stopsServed),
   network: catalog ? { sections: extra.length, signalSections: extra.filter(route => route.path.crossings.length).length,
     eligible: eligible.map(route => ({ route: route.routeNumber, relation: route.relation, signalGates: route.path.crossings.length,
@@ -237,8 +272,10 @@ const result = { scenario, site, center, seed, native, seconds, fleet: { cars: s
 const output = args.get('--output');
 if (output) writeFileSync(output, JSON.stringify(result, null, 2) + '\n');
 else console.log(JSON.stringify(result));
-if (args.has('--assert-flow') && (cycles.length || gridlock.length || violations.length ||
-  (catalog && !dispatched.size) ||
+const replayCleared = !ringReplay ||
+  (replayProgress.car >= ringReplay.car + 80 && replayProgress.bus >= ringReplay.bus + 75);
+if (args.has('--assert-flow') && (!replayCleared || cycles.length || gridlock.length || violations.length ||
+  (catalog && !ringReplay && !dispatched.size) ||
   (isObstruction && (!release.blocking.size || release.cleared.size !== release.blocking.size)))) {
   console.error(JSON.stringify({ gridlock: gridlock.length, cycles: cycles.length, violations: violations.length,
     blocked: release.blocking.size, cleared: release.cleared.size }));

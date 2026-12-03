@@ -438,6 +438,7 @@ export interface TrafficCrossing {
   junctions?: readonly number[];
   exclusive?: boolean;
   unsignalized?: boolean;
+  entryReach?: number;
   stop?: number;
   clear?: number;
   walkLinks?: string[];

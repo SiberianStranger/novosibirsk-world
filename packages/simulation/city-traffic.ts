@@ -269,6 +269,21 @@ function reserveKrasnyLaneMerge(path: TrafficPath) {
     phase: 1, junction: -1, exclusive: true, unsignalized: true }];
 }
 
+export const kalininaWestMerge = -2;
+export const kalininaSouthFork = -3;
+
+function reserveKalininaCirculation(path: TrafficPath, inbound: boolean) {
+  // Cars from the west join the circulating lane. At the south fork, a
+  // separate circulating movement continues around the ring past the exit.
+  const point: Point = inbound ? [-627.55, -3366.45] : [-611.95, -3405.6];
+  const { station, gap } = stationAlong(path, point);
+  const clearance = inbound ? 35 : 23;
+  if (gap > (inbound ? 2.65 : 4.1) || station < 19 || path.length - station < clearance) return;
+  (path.yields ??= []).push({ distance: station, stop: station - (inbound ? 18 : 15), clear: station + clearance,
+    phase: 1, junction: inbound ? kalininaWestMerge : kalininaSouthFork,
+    exclusive: true, unsignalized: true });
+}
+
 export interface ScheduledBusRoute {
   path: TrafficPath;
   routeNumber?: string;
@@ -439,6 +454,7 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
   // Residential one-way ways 29276716 and 1078422677 share the north portal bend.
   for (const { path, corridor } of lanes) {
     if (corridor > 1) continue;
+    reserveKalininaCirculation(path, corridor === 1);
     const { station, gap } = stationAlong(path, [-657.39, -3402.29]);
     if (gap < 5 && station > 47 && station + 38 < path.length)
       path.merge = { id: 0, stop: station - 47, clear: station + 38 };

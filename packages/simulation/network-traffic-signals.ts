@@ -1,7 +1,7 @@
 import { segmentDistance, type Way } from '../world/area';
 import { confirmedCrossings } from '../world/pedestrian-crossings';
 import { urbanBus } from './bus-driving';
-import { isChapelTrafficJunction } from './city-traffic';
+import { isChapelTrafficJunction, kalininaWestMerge, kalininaSouthFork } from './city-traffic';
 import { crossingJunctions, trafficGates, trafficStopLine, type DrivePose, type TrafficPath } from './driving';
 
 interface Approach extends DrivePose {
@@ -52,7 +52,9 @@ export function mapBusCrossings(path: TrafficPath, sites: MappedSignalSites) {
   const joined: { first: number; last: number; junctions: number[]; approaches: Approach[] }[] = [];
   for (const span of spans.sort((a, b) => a.first - b.first)) {
     const previous = joined.at(-1);
-    if (previous && span.first - previous.last < 26) {
+    const separateRingEntrances = span.junction === kalininaWestMerge && previous?.junctions.includes(kalininaSouthFork) ||
+      span.junction === kalininaSouthFork && previous?.junctions.includes(kalininaWestMerge);
+    if (previous && !separateRingEntrances && span.first - previous.last < 26) {
       previous.last = Math.max(previous.last, span.last);
       previous.junctions.push(span.junction);
       previous.approaches.push(...span.approaches);
@@ -89,7 +91,8 @@ export function mapBusCrossings(path: TrafficPath, sites: MappedSignalSites) {
     // even on through movements. Keep one bus or conflicting movement in its box.
     const exclusive = aligned.unsignalized || turn > .48 || approaches.some(isChapelTrafficJunction);
     const movement = { distance: (first + last) / 2, stop, clear, phase: aligned.phase,
-      junctions: [...new Set(junctions)], exclusive, walkLinks };
+      junctions: [...new Set(junctions)], exclusive, walkLinks,
+      ...(junctions.some(id => id === kalininaWestMerge || id === kalininaSouthFork) ? { entryReach: 14 } : {}) };
     if (aligned.unsignalized) (path.yields ??= []).push({ ...movement, unsignalized: true });
     else path.crossings.push(movement);
   }

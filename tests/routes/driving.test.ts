@@ -4,7 +4,7 @@ import test from 'node:test';
 import { Mesh, Raycaster, Vector3 } from 'three';
 import { makeNetworkBusRoutes } from '../../packages/simulation/network-bus-routes.ts';
 import { mapBusCrossings, mappedSignalSites } from '../../packages/simulation/network-traffic-signals.ts';
-import { makeCityTraffic } from '../../packages/simulation/city-traffic.ts';
+import { kalininaSouthFork, kalininaWestMerge, makeCityTraffic } from '../../packages/simulation/city-traffic.ts';
 import { createDrivingGround } from '../../packages/simulation/city-session.ts';
 import { sampleCarGround, sedan } from '../../packages/simulation/car-ground.ts';
 import { createDriving, createJunctionTraffic, junctionGreen, junctionSignal, junctionWalkGreen, occupiedTrafficZones, vehicleFootprint, type DrivingObstacle, type DrivingOptions, type DriveInput, type TrafficPath } from '../../packages/simulation/driving.ts';
@@ -686,6 +686,12 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
       assert.ok(!streetMap.covered(x, z), `traffic portal lies outside the playable mask at ${x}, ${z}`);
     }
   }
+  const westApproaches = paths.filter(path => path.yields?.some(crossing => crossing.junction === kalininaWestMerge));
+  assert.equal(westApproaches.length, 2, 'both physical entering lanes share the west-ring yield');
+  assert.ok(westApproaches.every(path => path.yields?.some(crossing => crossing.junction === kalininaWestMerge &&
+    crossing.unsignalized && crossing.exclusive && crossing.clear! > path.merge!.clear)));
+  assert.equal(paths.filter(path => path.yields?.some(crossing => crossing.junction === kalininaSouthFork)).length,
+    2, 'both outbound lanes reserve the circulation conflict at the south fork');
   const northbound = paths.filter((path) => path.at(0).z > 450 && path.at(path.length).z < -450);
   assert.equal(northbound.length, 2);
   const [north, neighboringLane] = northbound;
