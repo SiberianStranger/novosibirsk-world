@@ -1,6 +1,6 @@
 # Mi-2 utility helicopter
 
-The playable helicopter starts on the asphalt service apron southeast of the Opera theatre, behind its stage wing. The apron centre is 82.925604° E, 55.030125° N (game X 357.82 m, Z −126.80 m). The yard surface, buildings and east boundary were checked on the January 12, 2022 publication of Esri's World Imagery archive. The acquisition date of the individual image is unknown. The aircraft placement and civilian paint are a gameplay addition. Neither the reference imagery nor the technical drawings are distributed. [Wayback archive at the service yard](https://livingatlas.arcgis.com/wayback/#active=42663&mapCenter=82.925604%2C55.030125%2C19)
+The playable helicopter starts on the asphalt service apron southeast of the Opera theatre, behind its stage wing. The apron centre is 82.925604° E, 55.030073° N (game X 358 m, Z −121 m). The yard surface, buildings and east boundary were checked on the January 12, 2022 publication of Esri's World Imagery archive. The acquisition date of the individual image is unknown. The aircraft placement and civilian paint are a gameplay addition. Neither the reference imagery nor the technical drawings are distributed. [Wayback archive at the service yard](https://livingatlas.arcgis.com/wayback/#active=42663&mapCenter=82.925604%2C55.030073%2C19)
 
 ## Geometry references
 
