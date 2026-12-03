@@ -7,6 +7,7 @@ import polygonClipping from 'polygon-clipping';
 import { metroStreetLevel, mouthRings, streetMetroMouths } from '../world/metro-entrances';
 import { makeMetroMouth } from './metro-entrances';
 import { regionalScene } from './regional-scene';
+import { streetGroundColors, withGroundGrain, type StreetGroundTextures } from './street-ground-material';
 import type { RegionalWorld } from '../world/regional-world';
 import { loadStreamedSquare, type DistrictZone } from '../world/streamed-square';
 import { curbExtraWidth, memorialPlacement, operaApproach, operaApproachRing, operaPlacement, plazaPavingId, streetLevels } from '../world/street-levels';
@@ -285,15 +286,14 @@ async function addBuildings(group: T.Group, world: Square, loader: T.TextureLoad
   for (const batch of [...walls, roofs, trim, brick])
     await batch.finish(group, 'Generic buildings', yieldIfBusy, true);
 }
-async function addGround(group: T.Group, world: Square, loader: T.TextureLoader, yieldIfBusy: YieldIfBusy) {
+async function addGround(group: T.Group, world: Square, loader: T.TextureLoader, yieldIfBusy: YieldIfBusy,
+  textures:StreetGroundTextures) {
   const mat = (color: number, map?: T.Texture) =>
     new T.MeshLambertMaterial({ color, map: map ?? null, side: T.DoubleSide });
-  const grass = photo(loader, 'grass.jpg', true),
-    asphalt = photo(loader, 'asphalt.jpg', true);
-  const paving = photo(loader, 'paving.jpg', true);
-  const core = new Batch(mat(0xe0dbd0, paving)),
-    garden = new Batch(mat(0xb2c68a, grass)),
-    woodland = new Batch(mat(0x94ac76, grass));
+  const {grass,asphalt,paving}=textures;
+  const core = new Batch(withGroundGrain(mat(streetGroundColors.base),grass)),
+    garden = new Batch(withGroundGrain(mat(streetGroundColors.park),grass)),
+    woodland = new Batch(withGroundGrain(mat(streetGroundColors.wood),grass));
   const yard = new Batch(mat(0xf0ede4, paving)),
     river = new Batch(mat(0x527a91)),
     parked = new Batch(mat(0xa6a6a1, asphalt)),
@@ -570,10 +570,11 @@ export async function createSquare(
   sun.shadow.normalBias = 0.08;
   const root = new T.Group();
   scene.add(root);
-  const regional = options.region && regionalScene(options.region, facade(731, "#bdb09c"));
+  const streetTextures={grass:photo(loader,'grass.jpg',true),asphalt:photo(loader,'asphalt.jpg',true),paving:photo(loader,'paving.jpg',true)};
+  const regional = options.region && regionalScene(options.region, facade(731, "#bdb09c"),streetTextures);
   if (regional) root.add(regional.root);
   await assembledStep('renderer');
-  await addGround(root, world, loader, yieldIfBusy);
+  await addGround(root, world, loader, yieldIfBusy,streetTextures);
   await assembledStep('district-ground');
   root.add(makeRoadscape(world));
   await assembledStep('roadscape');
@@ -583,7 +584,7 @@ export async function createSquare(
   await addBuildings(root, world, loader, yieldIfBusy, detail.replacedIds);
   await assembledStep('district-buildings');
   const pocketRoot = new T.Group();
-  await addGround(pocketRoot, options.pocket.data, loader, yieldIfBusy);
+  await addGround(pocketRoot, options.pocket.data, loader, yieldIfBusy,streetTextures);
   await assembledStep('metro-neighborhood-ground');
   await addBuildings(pocketRoot, options.pocket.data, loader, yieldIfBusy);
   await assembledStep('metro-neighborhood-buildings');
@@ -821,6 +822,7 @@ export async function createSquare(
   const surveyOrtho = survey ? new T.OrthographicCamera(-1,1,1,-1,.05,3000) : null;
   const target = new T.Vector3();
   const outdoorFog = scene.fog;
+  const flightFog = new T.FogExp2(outdoorFog.color, outdoorFog.density);
   const underground = new T.Color(0x202728);
   const trafficFrustum = new T.Frustum();
   const projectionView = new T.Matrix4();
@@ -899,7 +901,15 @@ export async function createSquare(
     }
     if(ride)transport.root.visible=true;
     scene.background = belowStreet ? underground : sky;
-    scene.fog = belowStreet || survey?.span ? null : outdoorFog;
+    const airRange=!survey && !belowStreet && !pocket ? options.region?.flightView?.range : undefined;
+    const far=airRange ?? 1400;
+    if (camera.far!==far) {
+      camera.far=far;
+      camera.near=.15*far/1400;
+      camera.updateProjectionMatrix();
+    }
+    flightFog.density=outdoorFog.density*1400/far;
+    scene.fog = belowStreet || survey?.span ? null : airRange ? flightFog : outdoorFog;
     actor.root.visible = !title && !isDriving;
     blob.visible = !title && !isDriving && !interior && !p.vehicleRide;
     const animationAt = frameProfile.stamp();

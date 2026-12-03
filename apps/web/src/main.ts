@@ -1,6 +1,6 @@
 import './style.css';
 import { frameProfile } from '../../../packages/diagnostics/frame-profile';
-import { loadRegionalWorld, type RegionalWorld } from '../../../packages/world/regional-world';
+import { loadRegionalWorld, type RegionalFlight, type RegionalWorld } from '../../../packages/world/regional-world';
 import { StreetLabel, leninSquare } from './driving-street';
 import { readSurvey } from '../../../packages/world/survey';
 import { StreetMap, WORLD_RELEASE, goal, type Square, type Point } from '../../../packages/world/area';
@@ -683,7 +683,7 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
     }
   }
   const focus = city.travelPose(actor);
-  region.update(focus.x, focus.z);
+  streamRegion(focus);
   region.releasePins();
   cached = s;
   groundAt = -1;
@@ -1086,6 +1086,11 @@ for (const [id, key] of [['accelerate', 'KeyW'], ['reverse', 'KeyS'], ['brake', 
   };
   button.onlostpointercapture = () => keys.delete(key);
 }
+function streamRegion(focus:{x:number;z:number}) {
+  const aircraft=(city as typeof city & {aircraft?:()=>RegionalFlight & {x:number;z:number;occupied:boolean;grounded:boolean}}).aircraft?.();
+  if (aircraft?.occupied && !aircraft.grounded) region.update(aircraft.x,aircraft.z,aircraft);
+  else region.update(focus.x,focus.z);
+}
 function frame(time: number) {
   requestAnimationFrame(frame);
   if (!view || document.hidden) return;
@@ -1098,7 +1103,7 @@ function frame(time: number) {
   if (playing) {
     const streamAt = frameProfile.stamp();
     const focus = city.travelPose(actor);
-    region.update(focus.x, focus.z);
+    streamRegion(focus);
     frameProfile.record('regionUpdate', streamAt);
     const simulationAt = frameProfile.stamp();
     accumulator += dt;
@@ -1395,7 +1400,8 @@ async function boot() {
             takeover,
             naturalTraffic,
             naturalDriver: labMode === 'takeover-natural' ? activity.departingDriver : undefined,
-            regional: { ...region.metrics, oblast: region.oblast?.metrics, resident: [...region.resident.keys()] },
+            regional: { ...region.metrics, oblast: region.oblast?.metrics, resident: [...region.resident.keys()],
+              flight: region.flightView, overview: { ...region.overview.metrics, resident: [...region.overview.resident.keys()] } },
             phase, overlay, locale, ...actor, ...view?.stats(), selected,
             jumpHeight: jumpHeight(actor), walkingGround, walkingFeet: walkerFeetHeight(actor, walkingGround),
             speed: lastSpeed, atlasZoom: regionalAtlas?.view.zoom ?? 1, atlasCenter: regionalAtlas?.view.center,

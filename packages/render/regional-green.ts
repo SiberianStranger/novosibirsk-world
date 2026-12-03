@@ -1,0 +1,65 @@
+import * as T from 'three';
+import { insideSurface, polyBounds, type StreetMap } from '../world/area';
+import type { RegionalTile } from '../world/regional-tile';
+
+const authoredPlanting=new Set(['way/51871592','way/51871600','way/53145463','way/1563869702','way/207538552']);
+const palette=[0x687949,0x7c8955,0x5c7447,0x4e6a48].map(color=>new T.Color(color));
+const pitch=14;
+const limit=1080;
+
+function variation(x:number,z:number) {
+  return (Math.imul(x+1487,1597334677) ^ Math.imul(z+3839,455276759)) >>> 0;
+}
+
+export function regionalGreen(tile:RegionalTile,legacy:StreetMap,trunk:T.Material,crown:T.Material) {
+  const group=new T.Group();
+  group.name='Vegetation within mapped parks and woodland';
+  const {bounds,surfaces}=tile.data;
+  const planted=new Set<number>();
+  const locations:{x:number;z:number;h:number;pine:boolean;color:T.Color}[]=[];
+  const patches=surfaces.filter(s=>(s.kind==='wood' || s.kind==='park') && !authoredPlanting.has(s.id.split('@')[0])).map(s=>{
+    const b=polyBounds(s.rings[0]);
+    return {s,x0:Math.floor(Math.max(bounds.minX,b.minX)/pitch),x1:Math.ceil(Math.min(bounds.maxX,b.maxX)/pitch),
+      z0:Math.floor(Math.max(bounds.minZ,b.minZ)/pitch),z1:Math.ceil(Math.min(bounds.maxZ,b.maxZ)/pitch)};
+  });
+  const estimated=patches.reduce((sum,{s,x0,x1,z0,z1})=>sum+(x1-x0)*(z1-z0)*(s.kind==='wood' ? 1 : .4),0);
+  const stride=Math.max(1,Math.ceil(estimated/limit));
+  for (const {s,x0,x1,z0,z1} of patches) {
+    for (let j=z0;j<z1 && locations.length<limit;j++) for (let i=x0;i<x1 && locations.length<limit;i++) {
+      const seed=variation(i,j);
+      if (seed%stride!==0 || s.kind==='park' && (seed>>>8)%5>1) continue;
+      const x=(i+.15+.7*((seed>>>8)&255)/255)*pitch,z=(j+.15+.7*((seed>>>16)&255)/255)*pitch;
+      if (x<bounds.minX || x>=bounds.maxX || z<bounds.minZ || z>=bounds.maxZ || legacy.legacyCovered(x,z) ||
+          planted.has(seed) || !insideSurface(x,z,s) || !tile.covers(x,z) ||
+          !tile.open(x,z,1.6) || tile.ground(x,z)!=='grass') continue;
+      planted.add(seed);
+      const h=(s.kind==='wood' ? 10 : 7)+((seed>>>24)&255)*.028;
+      locations.push({x,z,h,pine:s.kind==='wood' && seed%4===0,color:palette[seed%palette.length]});
+    }
+  }
+  if (!locations.length) return group;
+  const roots=new T.InstancedMesh(new T.CylinderGeometry(.14,.21,1,5),trunk,locations.length);
+  const pines=locations.filter(t=>t.pine).length;
+  const fir=pines ? new T.InstancedMesh(new T.ConeGeometry(1,1,7),crown,pines) : undefined;
+  const rounded=locations.length-pines;
+  const leaves=rounded ? new T.InstancedMesh(new T.IcosahedronGeometry(1,0),crown,rounded) : undefined;
+  const matrix=new T.Matrix4();
+  let conifers=0,deciduous=0;
+  for (let i=0;i<locations.length;i++) {
+    const {x,z,h,pine,color}=locations[i], y=tile.terrain(x,z);
+    const px=x-bounds.minX,pz=z-bounds.minZ;
+    matrix.makeScale(h*.115,h*.65,h*.115).setPosition(px,y+h*.325,pz);
+    roots.setMatrixAt(i,matrix);
+    if (pine && fir) {
+      matrix.makeScale(h*.25,h*.83,h*.25).setPosition(px,y+h*.58,pz);
+      fir.setMatrixAt(conifers,matrix); fir.setColorAt(conifers++,color);
+    } else if (leaves) {
+      matrix.makeScale(h*.29,h*.33,h*.28).setPosition(px,y+h*.68,pz);
+      leaves.setMatrixAt(deciduous,matrix); leaves.setColorAt(deciduous++,color);
+    }
+  }
+  group.add(roots);
+  if (fir) group.add(fir);
+  if (leaves) group.add(leaves);
+  return group;
+}

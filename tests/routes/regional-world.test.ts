@@ -20,6 +20,7 @@ import { createSnapshot, parseSave, exportSave } from '../../packages/simulation
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import { initRigidPhysics, rigidSedan } from '../../packages/simulation/rigid-world';
 import { segmentDistance } from '../../packages/world/area';
+import { aerialTerrainGeometry } from '../../packages/render/aerial-terrain';
 
 const base = new URL('https://regression.test/world/');
 const manifest = JSON.parse(readFileSync('apps/web/public/world/region/manifest.json','utf8')) as RegionalManifest;
@@ -495,6 +496,30 @@ test('aerial waypoints across the oblast cap visual and collision data independe
   assert.ok(region.metrics.evictions>=waypoints.length && region.overview.metrics.evictions>=waypoints.length);
   assert.equal(region.metrics.failures+region.overview.metrics.failures,0);
   t.diagnostic(JSON.stringify({waypoints:controls.length,detail:region.metrics,overview:region.overview.metrics}));
+});
+
+test('overview mesh uses the exact detailed edge height including between its coarse nodes', async t=>{
+  const {region}=create();
+  region.update(500,-5120,{y:450,velocityX:0,velocityY:0,velocityZ:0});
+  await Promise.all([region.settled(),region.overview.settled()]);
+  const tile=region.resident.get('r0_-3')!;
+  const page=region.overview.resident.get('q0_-1')!;
+  assert.ok(tile && page);
+  const mesh=aerialTerrainGeometry(region,page,new Map([[tile.id,tile]]));
+  const vertices=mesh.getAttribute('position');
+  const edge=tile.data.bounds.maxX;
+  const used=new Set(Array.from(mesh.getIndex()!.array));
+  let points=0, residualM=0;
+  for (const i of used) {
+    const x=vertices.getX(i)+page.x,z=vertices.getZ(i)+page.z;
+    if (x!==edge || z<=tile.data.bounds.minZ || z>=tile.data.bounds.maxZ) continue;
+    residualM=Math.max(residualM,Math.abs(vertices.getY(i)-tile.terrain(x,z)));
+    points++;
+  }
+  assert.ok(points>=60,'intermediate 32 m edge vertices represented in the coarse mesh');
+  assert.ok(residualM<.0001,'the joined meshes agree to float32 precision');
+  mesh.dispose();
+  t.diagnostic(JSON.stringify({points,residualM}));
 });
 
 test('directed province road traces remain covered, seven settlements load safe walking and vehicle surfaces',async t=>{
