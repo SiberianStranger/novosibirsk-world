@@ -5,7 +5,7 @@ const {planes,projection} = require('../assets/rectify-northern-frontages.cjs');
 const root=path.resolve(__dirname,'../..');
 const out=path.resolve(process.argv[2]??path.join(root,'local/screenshots/frontage-planarity'));
 fs.mkdirSync(out,{recursive:true});
-const patches=planes.map(p=>{
+const patches=process.argv.includes('--centre') ? require('../assets/check-centre-frontages.cjs').centrePatches() : planes.map(p=>{
   const f=projection(p.corners),[w,h]=p.size;
   const controls=p.checks.map(([axis,a,b])=>{
     const s=f.unit(...a),t=f.unit(...b),dx=(s[0]-t[0])*w,dy=(s[1]-t[1])*h;

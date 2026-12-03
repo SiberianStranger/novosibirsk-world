@@ -79,8 +79,12 @@ export function gosbankElevation(w:CentreWork,[front,south,connector,returnWall]
     box(w,connector,w.m.roof,0,bankConnectorEave-.06,.20,connector.span+.08,.16,.65);
   }
   if(returnWall){
-    for(const y of [3.45,9.8,15.9])for(const u of [-.31,-.02,.28])
-      panel(w,returnWall,w.m.glass,returnWall.span*u,y,.09,1.54,3.3);
+    const centre=returnWall.span*.105, width=returnWall.span*.39;
+    panel(w,returnWall,w.centre('bank-return'),centre,13.65,.20,width,12.65);
+    for(const x of [-1,0,1]){
+      box(w,returnWall,w.m.frame,centre+x*width*.335,3.4,.14,1.32,3.87,.15);
+      panel(w,returnWall,w.m.glass,centre+x*width*.335,3.4,.235,1.15,3.65);
+    }
   }
 }
 
@@ -114,16 +118,19 @@ export function cooperativeElevation(w:CentreWork,f:CentreFace,avenue:boolean){
 }
 
 export function universityElevation(w:CentreWork,faces:CentreFace[]){
-  const [end,right,centre,left,back]=faces;
+  const [end,right,centre,left,back,southStep,northJoin,northStep]=faces;
   const broad=w.centre('university-front'),narrow=w.centre('university-end');
   elevation(w,end,narrow,[...creases([.026,.115,.35,.456,.603,.72,.85,.974],.028,.17,.77,.22),
     {rect:[0,.105,1,.150],depth:.48},{rect:[0,.751,1,.772],depth:.30}]);
   const ornament=creases([.038,.106,.208,.256,.32,.366,.426,.495,.554,.622,.682,.743,.792,.894,.969],.018,.19,.766,.19);
   ornament.push({rect:[0,.12,1,.147],depth:.42},{rect:[0,.766,1,.79],depth:.32});
   // The two end wings stand forward of the recessed avenue section in the mapped footprint.
-  for(const [f,range] of [[left,[0,.218]],[centre,[.218,.779]],[right,[.779,1]]] as const){
+  for(const [f,range] of [[left,[0,.218]],[centre,[northJoin?.span ? .255 : .218,.779]],[right,[.779,1]]] as const){
     elevation(w,f,broad,ornament,[],range);
   }
+  if(northJoin)elevation(w,northJoin,broad,ornament,[],[.218,.255]);
+  if(southStep)elevation(w,southStep,broad,[],[],[.774,.790]);
+  if(northStep)elevation(w,northStep,broad,[],[],[.208,.225]);
   for(const a of [.264,.753])steps(w,centre,((a-.218)/.561-.5)*centre.span,2.55);
   const signMid=-centre.span/2+.9+13.1/2;
   panel(w,centre,w.m.universitySign,signMid,3.76,.65,13.1,.61);
@@ -165,12 +172,17 @@ export function telecomElevation(w:CentreWork,[north,end,rear]:CentreFace[]){
   const aluminium=new T.MeshStandardMaterial({color:0x9ca8af,metalness:.32,roughness:.62});
   const navy=new T.MeshStandardMaterial({color:0x294562,metalness:.15,roughness:.46});
   box(w,end,navy,0,w.h*.55,.16,end.span-.5,w.h*.76,.40);
-  for(let j=0;j<11;j++){
-    box(w,end,aluminium,0,8.35+j*2.0,.46,end.span-.88,.34,.55);
-    for(let k=0;k<3;k++)box(w,end,aluminium,0,8.93+j*2+k*.32,.45,end.span-.94,.10,.31);
+  const endGlass=new T.MeshStandardMaterial({color:0x7f939f,metalness:.22,roughness:.43});
+  for(let j=0;j<9;j++){
+    const y=8.55+j*2.55;
+    box(w,end,endGlass,0,y+.88,.43,end.span-.92,1.75,.18);
+    box(w,end,aluminium,0,y-.04,.46,end.span-.88,.21,.34);
+    for(const u of [-.25,0,.25])box(w,end,w.m.steel,u*end.span,y+.88,.54,.058,1.74,.08);
   }
-  w.mass.box(aluminium,[-114.80,w.h+.92,-160.30],[8.7,1.84,8.7],.18);
-  w.detail.box(navy,[-114.80,w.h+2.12,-160.30],[8.9,.56,8.9],.18);
+  // The secondary tower sits on the narrow east projection of the mapped building.
+  w.mass.box(aluminium,[-114.60,(w.h-3.1)/2+.72,-159.79],[9.19,w.h-3.1,9.16],.18);
+  w.mass.box(navy,[-114.60,w.h-.39,-159.79],[9.27,3.78,9.20],.18);
+  w.detail.box(aluminium,[-114.60,w.h+1.59,-159.79],[9.43,.18,9.37],.18);
   if(rear)for(let j=0;j<5;j++)for(let i=0;i<11;i++)
     panel(w,rear,w.m.glass,(i-5)*rear.span/11,5+j*5.35,.075,2.0,2.7);
 }
@@ -180,8 +192,9 @@ export function decorateArcade(w:CentreWork,f:CentreFace){
   const dx=finish[0]-start[0],dz=finish[1]-start[1],length=Math.hypot(dx,dz),yaw=Math.atan2(-dz,dx);
   for(const [fraction,name,span] of [[.43,'arcade-sign',12.5],[.805,'arcade-kitchen',11.3]] as const){
     const x=start[0]+dx*fraction+Math.sin(yaw)*.69,z=start[1]+dz*fraction+Math.cos(yaw)*.69;
-    w.detail.box(w.m.frame,[x,4.46,z],[span+.12,.72,.12],yaw);
-    w.mass.add(w.centre(name),new T.PlaneGeometry(span,.62),[x+.072*Math.sin(yaw),4.46,z+.072*Math.cos(yaw)],yaw);
+    const height=name==='arcade-sign'?span*54/640:span*55/600;
+    w.detail.box(w.m.frame,[x,4.68,z],[span+.12,height+.08,.12],yaw);
+    w.mass.add(w.centre(name),new T.PlaneGeometry(span,height),[x+.072*Math.sin(yaw),4.68,z+.072*Math.cos(yaw)],yaw);
   }
   // Small semicircular crown and balcony fronts are visible in view 24 above the arcade.
   for(const u of [-f.span*.37,f.span*.37]){
