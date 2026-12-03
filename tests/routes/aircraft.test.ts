@@ -71,6 +71,11 @@ test('Mi-2 flies 3.1 km out of the detailed district and returns to the Opera ap
   streets.regional=region;
   const space = cityAirspace(streets);
   const s = parkedMi2(space.floor(operaApron.x,operaApron.z));
+  // Allow a pilot to miss the centre of the asphalt patch before turning to land.
+  for(const dx of [-4,0,4]) for(const dz of [-4,0,4]) for(let heading=0;heading<8;heading++) {
+    assert.ok(clearAircraft(space,s,s.x+dx,s.y,s.z+dz,heading*Math.PI/4),'rotor clearance around the apron centre');
+    assert.ok(space.landable(s.x+dx,s.z+dz,1.7));
+  }
   const air = helicopter(s,space);
   s.occupied=true;
   air.toggleEngine();
