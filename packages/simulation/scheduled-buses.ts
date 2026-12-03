@@ -382,7 +382,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         const goal = at(agent, Math.min(path.length, agent.distance + lookahead));
         const stoppedAtSignal = Math.min(signal - agent.distance - 1.6, manoeuvreStop - agent.distance) <= .02 &&
           (current || physics.near(pose));
-        const live = stoppedAtSignal ? physics.drive(id, registration, { throttle: 0, steer: 0, brake: 1 }, 'bus')
+        const live = stoppedAtSignal ? physics.drive(id, registration, { throttle: 0, steer: 0, brake: 1 }, 'bus',undefined,true)
           : physics.guide(id, registration, { ...goal, speed: Math.max(0, target) }, 'bus');
         if (live) {
           agent.pending = undefined;
@@ -416,6 +416,9 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       Object.assign(agent.pose, { x: body.position.x, z: body.position.z, yaw: body.yaw });
       agent.contact.restoreMotion(0);
       agent.speed = Math.max(0, body.speed);
+      // A bus sliding across the lane can have zero forward speed. It must
+      // finish the impact before the timetable declares it parked or retired.
+      if (body.impactRecovery>0 || Math.abs(body.lateralSpeed)>.85 || body.upright<.72) continue;
       const station = (agent.berthIndex === agent.stop ? agent.berth?.station : undefined) ?? stations[agent.stop];
       if (station !== undefined && Math.abs(agent.distance - station) < 1.8 && agent.speed < 0.75 && !agent.dwell &&
           (!agent.route.requiresBerth || agent.berthIndex === agent.stop && agent.berth) &&

@@ -65,6 +65,7 @@ export const rigidBus: VehicleProfile = {
 export type RigidVehicle = {
   id: string; body: RigidBody; profile: VehicleProfile; input: DriveInput;
   controller: DynamicRayCastVehicleController; steering: number; rotation: Quaternion;
+  impactRecovery: number; autonomous?: boolean; righting?: {axis:Vector3; remaining:number};
   suspensionSolved: boolean; wheelRoll: number[];
   wheelMounts: Vector3[]; impactImpulse: number; contactImpulse: number; propulsion?: number; route?: Route;
 };
@@ -123,8 +124,8 @@ export class RigidWorld {
     this.world.removeCollider(collider, false);
   }
 
-  private dynamicCollider(desc: ColliderDesc, actor: Movable) {
-    const collider = this.world.createCollider(desc.setMass(0).setFriction('mode' in actor ? 0.32 : 0.72).setRestitution(0.12)
+  private dynamicCollider(desc: ColliderDesc, actor: Movable, restitution = .12) {
+    const collider = this.world.createCollider(desc.setMass(0).setFriction('mode' in actor ? 0.32 : 0.72).setRestitution(restitution)
       .setActiveEvents(Rapier.ActiveEvents.CONTACT_FORCE_EVENTS), actor.body);
     this.owners.set(collider.handle, actor);
   }
@@ -147,7 +148,7 @@ export class RigidWorld {
     const wheelMounts = [profile.wheelbase / 2, -profile.wheelbase / 2]
       .flatMap(z => [profile.track / 2, -profile.track / 2].map(x => ({ x, y: mountY, z })));
     const car: RigidVehicle = { id, body, controller, profile, steering: 0, rotation, wheelMounts, impactImpulse: 0,
-      contactImpulse: 0, input: { ...zeroDrive }, suspensionSolved: false, wheelRoll: [0, 0, 0, 0] };
+      contactImpulse: 0, impactRecovery: 0, input: { ...zeroDrive }, suspensionSolved: false, wheelRoll: [0, 0, 0, 0] };
     this.vehicles.push(car);
     // The sill and bumpers leave open wheel arches below the continuous upper band.
     const lower = profile.driveFront ? 0.36 : 0.32;
@@ -156,8 +157,11 @@ export class RigidWorld {
     const archTop = Math.min(belt - 0.05, 2 * profile.wheelRadius + 0.15), end = (length - 0.10) / 2;
     const shellBox = (wide: number, bottom: number, top: number, start: number, finish: number) => {
       if (finish - start <= 0.02 || top - bottom <= 0.02) return;
+      // The exposed side between the wheel arches takes a side-on bumper strike;
+      // the front and rear chassis ends retain their lower bodywork restitution.
+      const sidePanel=!profile.driveFront && wide===width && bottom===lower && start<0 && finish>0;
       this.dynamicCollider(Rapier.ColliderDesc.cuboid(wide / 2, (top - bottom) / 2, (finish - start) / 2)
-        .setTranslation(0, (bottom + top) / 2 - centerHeight, (start + finish) / 2), car);
+        .setTranslation(0, (bottom + top) / 2 - centerHeight, (start + finish) / 2), car, sidePanel ? .28 : .12);
     };
     const sillEnd = profile.driveFront ? profile.wheelbase / 2 + arch : end;
     shellBox(width, archTop, belt, -sillEnd, sillEnd);
@@ -210,6 +214,46 @@ export class RigidWorld {
     body.recomputeMassPropertiesFromColliders();
     this.pedestrians.push(pedestrian);
     return pedestrian;
+  }
+
+  clearVehicleExit(car: RigidVehicle, landing: Vector3, door: Vector3) {
+    const center=car.body.translation();
+    const floor=this.floor({...landing,y:center.y+1.15},3.20);
+    if (!floor) return false;
+    const base=center.y+1.15-floor.timeOfImpact;
+    if (Math.abs(base-landing.y)>.40 || Math.abs(center.y-base)>1.85) return false;
+    const shape=new Rapier.Capsule(.54,.28);
+    const position={...landing,y:base+.85};
+    if (this.world.intersectionWithShape(position,identity,shape)) return false;
+    const delta={x:landing.x-door.x,y:0,z:landing.z-door.z};
+    return !this.world.castShape({...door,y:position.y},identity,delta,shape,.002,1,true,
+      undefined,undefined,undefined,car.body);
+  }
+
+  pushOverturnedCar(car: RigidVehicle, person: Vector3) {
+    const {body, profile}=car;
+    const normal=rotate(body.rotation(),up), heading=rotate(body.rotation(),forward);
+    if (car.righting || !profile.driveFront || normal.y>.60 || magnitude(body.linvel())>1.1 || magnitude(body.angvel())>.65) return false;
+    const center=body.translation(), separation=subtract(person,center);
+    if (Math.hypot(separation.x,separation.z)>4.4 || Math.abs(separation.y)>2.2) return false;
+    const reach=magnitude(separation);
+    if (reach>.01 && this.world.castRay(new Rapier.Ray(person,scale(separation,-1/reach)),reach,true,
+      Rapier.QueryFilterFlags.ONLY_FIXED)) return false;
+    let axis=cross(normal,up);
+    if (magnitude(axis)<.15) {
+      const sign=dot(separation,rotate(body.rotation(),{x:1,y:0,z:0}))<0 ? -1:1;
+      axis=scale(heading,sign);
+    }
+    axis=scale(axis,1/magnitude(axis));
+    const inv=body.effectiveWorldInvInertia();
+    const response=axis.x*(inv.m11*axis.x+inv.m12*axis.y+inv.m13*axis.z)+
+      axis.y*(inv.m21*axis.x+inv.m22*axis.y+inv.m23*axis.z)+axis.z*(inv.m31*axis.x+inv.m32*axis.y+inv.m33*axis.z);
+    if (response<=0) return false;
+    const rollInertia=1/response;
+    car.righting={axis,remaining:1.7};
+    body.applyImpulse({x:0,y:profile.mass*2.3,z:0},true);
+    body.applyTorqueImpulse(scale(axis,Math.sqrt(2*rollInertia*profile.mass*gravity*profile.width*.55)),true);
+    return true;
   }
 
   jumpPedestrian(p: RigidPedestrian, apex: number) {
@@ -271,9 +315,23 @@ export class RigidWorld {
   private drive(car: RigidVehicle) {
     const { body, controller, profile } = car;
     car.rotation = body.rotation();
-    if (car.route) this.guide(car, car.route);
-    const throttle = finite(car.input.throttle, 0), steer = finite(car.input.steer, 0);
-    const brake = finite(car.input.brake, 0), handbrake = finite(car.input.handbrake, 0);
+    if (car.righting) {
+      const push=car.righting, normal=rotate(car.rotation,up);
+      push.remaining-=rigidStep;
+      if (normal.y > .80 || push.remaining<=0) car.righting=undefined;
+      else {
+        const tilt=cross(normal,up);
+        const axis=magnitude(tilt)>.15 ? scale(tilt,1/magnitude(tilt)) : push.axis;
+        const speed=dot(body.angvel(),axis), demand=Math.min(4.0,Math.acos(clamp(normal.y,-1,1))*3);
+        const torque=clamp((demand-speed)*profile.mass*2.7,-profile.mass*4.5,profile.mass*9.5);
+        body.applyTorqueImpulse(scale(axis,torque*rigidStep),true);
+      }
+    }
+    car.impactRecovery=Math.max(0,car.impactRecovery-rigidStep);
+    const yielding=car.impactRecovery>0 && (car.autonomous || !!car.route);
+    if (car.route && !yielding) this.guide(car, car.route);
+    const throttle = yielding ? 0 : finite(car.input.throttle, 0), steer = yielding ? 0 : finite(car.input.steer, 0);
+    const brake = yielding ? 0 : finite(car.input.brake, 0), handbrake = yielding ? 0 : finite(car.input.handbrake, 0);
     if (body.isSleeping()) {
       // The native controller applies suspension impulses with wake_up=false.
       // Skip them until motion resumes so an idle car cannot bank hidden velocity.
@@ -292,7 +350,7 @@ export class RigidWorld {
     const pedal = Math.max(clamp(brake, 0, 1), opposing ? 0.62 : 0);
     const limiter = throttle < 0 ? profile.reverseLimit : profile.forwardLimit;
     const requested = clamp(throttle, -1, 1) * Math.min(profile.driveForce, profile.power / Math.max(2, Math.abs(speed)));
-    const engineForce = !pedal ? finite(car.propulsion, requested) *
+    const engineForce = !pedal && !yielding ? finite(car.propulsion, requested) *
       clamp((limiter - Math.abs(speed)) / 1.2, 0, 1) : 0;
     const coasting = Math.abs(speed) < 0.2 ? 0 : Math.min(profile.mass * 0.20, Math.abs(speed) * profile.mass / rigidStep);
     for (let index = 0; index < car.wheelMounts.length; index++) {
@@ -304,7 +362,13 @@ export class RigidWorld {
       controller.setWheelSteering(index, steering);
       controller.setWheelEngineForce(index, front === profile.driveFront ? engineForce / 2 : 0);
       controller.setWheelBrake(index, (coasting / 4 + profile.brakeForce * (pedal / 4 + (front ? 0 : handbrake * 0.4))) * rigidStep);
-      controller.setWheelFrictionSlip(index, grip * (front ? 1 : 1 - 0.68 * handbrake));
+      // A sliding tyre has less available force than one still gripping the road.
+      let skid=0;
+      if (!profile.driveFront && car.autonomous && car.impactRecovery && point) {
+        const lateral=rotate(car.rotation,{x:Math.cos(steering),y:0,z:-Math.sin(steering)});
+        skid=clamp((Math.abs(dot(body.velocityAtPoint(point),lateral))-.65)/3,0,1);
+      }
+      controller.setWheelFrictionSlip(index, grip * (1-.32*skid) * (front ? 1 : 1 - 0.68 * handbrake));
     }
     controller.updateVehicle(rigidStep, Rapier.QueryFilterFlags.EXCLUDE_DYNAMIC);
     // Rapier applies side impulses at 10% of the contact patch's vertical lever arm.
@@ -506,6 +570,14 @@ export class RigidWorld {
       const a = this.owners.get(event.collider1()), b = this.owners.get(event.collider2());
       if (a === b) return;
       const impulse = event.totalForceMagnitude() * rigidStep;
+      if (a && b && 'profile' in a && 'profile' in b) {
+        const severity = impulse / Math.min(a.profile.mass,b.profile.mass);
+        if (severity>1.7) {
+          const reaction=clamp(.32+.085*severity,.45,1.35);
+          a.impactRecovery=Math.max(a.impactRecovery,reaction);
+          b.impactRecovery=Math.max(b.impactRecovery,reaction);
+        }
+      }
       for (const actor of [a, b]) {
         if (!actor) continue;
         actor.impactImpulse = Math.max(actor.impactImpulse, impulse);

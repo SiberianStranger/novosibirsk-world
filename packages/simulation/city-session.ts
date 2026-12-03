@@ -106,6 +106,7 @@ export function createCitySession(
   };
   const newDriving = (vehicle = startPose, steeringSide?: SteeringSide) => createDriving({
     vehicle, steeringSide,
+    exitClear: (id,landing,door) => physics?.clearVehicleExit(nativeId(id),landing,door) ?? true,
     isBlocked: (x, z, radius) => !surface.drivingOpen(x, z, radius),
     isAccessBlocked: (x, z, radius) => !surface.open(x, z, radius),
     isLoaded: (x, z) => surface.covered(x, z),
@@ -673,6 +674,8 @@ export function createCitySession(
     },
     passenger: () => passenger.snapshot(),
     pedestrianImpact: () => pedestrianImpact,
+    rightOverturnedCar: (actor: Walker) => !driving.snapshot().occupied && passenger.snapshot().zone === 'street' &&
+      (physics?.rightOverturnedCar(actor) ?? false),
     setBusSignal: (direction: BusSignal) => passenger.setBusSignal(direction),
     activity: (actor: Walker) => {
       const car = driving.frame();
