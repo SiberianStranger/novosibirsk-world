@@ -797,6 +797,15 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
     const v=await overturned();return v && v.upright>.87 && v.wheels.filter(w=>w.planted).length>=3;
   },45000);
   await capture('city-rigid-debug-righted');
+  await pause();
+  const { snapshot: rolloverLog } = await save('save-debug', '.nsk-debug.json');
+  assert.ok(rolloverLog.events.operations['physics/rollover'] > 0);
+  assert.ok(rolloverLog.events.entries.some(event => event.kind === 'debug-action' &&
+    event.data.action === 'right-car' && event.data.accepted));
+  if (process.env.NSK_BROWSER_CAPTURES) {
+    await fs.mkdir(process.env.NSK_BROWSER_CAPTURES, { recursive: true });
+    await fs.writeFile(path.join(process.env.NSK_BROWSER_CAPTURES, 'rollover-debug.nsk-debug.json'), JSON.stringify(rolloverLog, null, 2));
+  }
   if (!debugWasOn) {
     await pause();await mouse('settings');await mouse('diagnostics-setting');await mouse('settings');await mouse('start');
   }

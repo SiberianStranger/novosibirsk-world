@@ -1,7 +1,7 @@
-name: Isolated diagnostics and atlas checks
+name: Physical E and P with session export
 on:
   push:
-    branches: [work/055-diagnostics]
+    branches: [qa/055-diagnostic-physics-proof]
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [diagnostics, walking]
+        scenario: [city-physics]
     steps:
       - uses: actions/checkout@v6
         with:
