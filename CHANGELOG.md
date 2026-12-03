@@ -2,7 +2,7 @@
 
 ## 0.5.5 — Historic streets, Mi-2 flight and diagnostics
 
-Published December 3, 2026 (Moscow time). [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.5) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47027805446) · [Paired frame profile](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47027805503).
+Published December 3, 2026 (Moscow time). [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.5) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47027805446) · [Paired frame profile](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47027805503) · [Public Pages hashes](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47031568370) · [Anonymous Windows download and native dialogs](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47031533665).
 
 - Add the Mi-2 on the Opera service apron, with pilot controls, rotor animation, save and restore support, touchdown checks and a flight terrain overview.
 - Reconstruct selected centre façades and northern landmarks from period references. Extend close street rendering across the old city boundary.
