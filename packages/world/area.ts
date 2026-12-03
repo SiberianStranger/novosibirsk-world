@@ -176,8 +176,8 @@ export class StreetMap {
   private solids = new Map<string, Solid[]>();
   private groundRoad: ReturnType<typeof roadLookup>;
   private groundPath: ReturnType<typeof roadLookup>;
-  private green: Surface[];
-  private hardscape: Surface[];
+  private green: Solid[];
+  private hardscape: Solid[];
   private coverage?: { size: number; ids: Set<string> };
   private rivers: Solid[];
   private bridges: Way[];
@@ -206,8 +206,10 @@ export class StreetMap {
     this.memorial = data.surfaces.find((s) => s.kind === 'memorial');
     this.hasKalinina = data.surfaces.some(s => s.id === 'way/220039302');
     this.hasOpera = data.buildings.some(building => building.id === OPERA_ID);
-    this.hardscape = data.surfaces.filter((s) => ['parking', 'paving', 'memorial'].includes(s.kind));
-    this.green = data.surfaces.filter((s) => ['park', 'grass', 'wood'].includes(s.kind));
+    this.hardscape = data.surfaces.filter(s => ['parking', 'paving', 'memorial'].includes(s.kind))
+      .map(surface => ({ surface, box: polyBounds(surface.rings[0]) }));
+    this.green = data.surfaces.filter(s => ['park', 'grass', 'wood'].includes(s.kind))
+      .map(surface => ({ surface, box: polyBounds(surface.rings[0]) }));
     this.rivers = data.surfaces.filter(surface => surface.kind === 'water' && surface.water === 'river')
       .map(surface => ({ surface, box: polyBounds(surface.rings[0]) }));
     this.bridges = [...data.roads, ...data.paths].filter(way => way.bridge);
@@ -327,8 +329,10 @@ export class StreetMap {
   ground(x: number, z: number): 'grass' | 'paving' | 'asphalt' {
     if (this.regional && !this.legacyCovered(x, z)) return this.regional.ground(x, z);
     if (this.groundRoad(x, z)) return 'asphalt';
-    if (this.groundPath(x, z) || this.hardscape.some((s) => insideSurface(x, z, s)))
+    const covers = ({ surface, box }: Solid) =>
+      x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ && insideSurface(x, z, surface);
+    if (this.groundPath(x, z) || this.hardscape.some(covers))
       return 'paving';
-    return this.green.some((s) => insideSurface(x, z, s)) ? 'grass' : 'paving';
+    return this.green.some(covers) ? 'grass' : 'paving';
   }
 }
