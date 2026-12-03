@@ -29,4 +29,3 @@ Resident simulation including initial path planning at Kalinina went from 79.4 t
 Scheduled bus simulation fell from 5.99 to 4.73 ms per game tick at the square, 4.96 to 3.93 inside the bus, and 4.91 to 3.83 at Kalinina. The native solver cost and road-traffic cost varied. The memorial sample spent 14.83 → 17.83 ms per game tick in road traffic, with the same 21 active buses at the ending snapshot. A single sample per route leaves the cause of that higher road cost open. The square and driving p95 JavaScript times also rose despite lower means.
 
 The geometry and state comparisons support deploying the smaller clearance and rendering costs for further testing. The software frame intervals remain mostly graphics-bound and illustrate why the CPU gains should not be interpreted as an owner FPS result. Protected hardware launch was unavailable on the development laptop, with 2,205 MiB available physical memory and 5,620 MiB commit headroom at the admission check.
-
