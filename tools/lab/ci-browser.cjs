@@ -2019,10 +2019,24 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
   const seatHint = () => evaluate("document.querySelector('#seat-hint')?.checkVisibility()");
   async function verify(kind, code, char, virtualKey, label = kind) {
     assert.ok(!await seatHint(), 'Player begins beyond interaction range');
+    let nearest, nearestDistance=Infinity;
     await holdKey('ShiftLeft', 'Shift', 16, () => holdKey(code, char, virtualKey, () =>
-      waitFor(kind + ' hint after walking up', seatHint, 35000))).catch(async error => {
-        const { x, z, yaw, cameraYaw, passenger, seating } = await probe();
-        throw new Error(error.message + ' ' + JSON.stringify({ x, z, yaw, cameraYaw, passenger, seating }), { cause: error });
+      waitFor(kind + ' hint after walking up', async()=>{
+        if(label==='shelter'){
+          const p=await probe();
+          const distance=Math.min(...p.seatInspection.map(opt=>opt.distance));
+          if(distance<nearestDistance){
+            nearestDistance=distance;
+            nearest={x:p.x,z:p.z,seatInspection:p.seatInspection,people:p.peopleTrace,eligible:p.seatEligible};
+          }
+        }
+        return seatHint();
+      }, 35000))).catch(async error => {
+        const { x, z, yaw, cameraYaw, passenger, seating, seatInspection,peopleTrace,stopShelters,seatEligible } = await probe();
+        await capture(label+'-blocked');
+        const shelter=stopShelters.find(s=>s.id==='node/633566911');
+        throw new Error(error.message + ' ' + JSON.stringify({ x, z, yaw, cameraYaw, passenger, seating,
+          seatInspection, peopleTrace, shelter, seatEligible, nearest }), { cause: error });
       });
     const diagnostics = async () => {
       const { phase, overlay, x, z, yaw, speed, passenger, seating, seatCandidate, seatEligible, seatQueued, pedestrianPhysics } = await probe();

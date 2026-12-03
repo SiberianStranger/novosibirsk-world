@@ -1602,6 +1602,17 @@ async function boot() {
             seating: seating.pose(),
             peopleTrace: view?.peopleTrace(),
             seatCandidate: seatCandidate(activity),
+            seatInspection: view?.streetSeats.filter(place=>Math.hypot(place.x-actor.x,place.z-actor.z)<3).map(place=>{
+              const {x,z}=place.approach;
+              const samples=[.25,.5,.75,1].map(t=>{
+                const sx=actor.x+(x-actor.x)*t,sz=actor.z+(z-actor.z)*t;
+                return {x:sx,z:sz,open:city.surfaceAt(actor).open(sx,sz,.22),
+                  people:view?.pedestrianObstacles().filter(o=>Math.hypot(o.x-sx,o.z-sz)<o.radius+.30),
+                  traffic:view?.trafficObstacles().filter(o=>Math.hypot(o.x-sx,o.z-sz)<o.radius+.30)};
+              });
+              return {place,lease:view?.peopleSeatTaken(activity.passenger,place),
+                distance:Math.hypot(x-actor.x,z-actor.z),samples};
+            }),
             seatEligible: eligibleForSeat(activity),
             seatQueued,
             streetSeats: view?.streetSeats,
