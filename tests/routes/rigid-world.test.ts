@@ -489,8 +489,8 @@ function cityFixture(start?: {position:number[];headingDeg:number}, streamed?: A
   const game=createCitySession(district,map,json('p3/transit.json'),starter,streamed?.runtimeRoads ?? [],()=>physics);
   const traffic={trafficStep(){},trafficObstacles:()=>[],reseatTraffic(){}};
   const still={forward:0,side:0,turn:0,run:false};
-  function tick(count:number, motion: typeof still & {jump?:boolean;squat?:boolean}=still) {
-    for(let i=0;i<count;i++) game.tick(actor,motion,zeroDrive,1/60,traffic);
+  function tick(count:number, motion: typeof still & {jump?:boolean;squat?:boolean}=still, controls=zeroDrive) {
+    for(let i=0;i<count;i++) game.tick(actor,motion,controls,1/60,traffic);
   }
   function enter() {
     const car=game.starterDriving();
@@ -532,21 +532,27 @@ test('city interaction exits the inverted starter and a nearby push settles it o
   } finally { physics.engine.dispose(); }
 });
 
-test('city service bus receives a 100 or 120 km/h impact and preserves the native pose in its street presentation',t=>{
+test('city bus bumpers rebound longitudinally while glancing contacts slide apart',t=>{
   const first=cityFixture();
   const busPose=first.game.activity(first.actor).passenger.busPose!;
   first.physics.engine.dispose();
-  const {yaw}=busPose, x=Math.cos(yaw), z=-Math.sin(yaw);
-  for (const kmh of [100,120]) {
-    const start={position:[busPose.x-x*7+Math.sin(yaw)*.55,busPose.z-z*7+Math.cos(yaw)*.55],
-      headingDeg:180-(yaw+Math.PI/2)*180/Math.PI};
+  const {yaw}=busPose;
+  for (const [label,angle,gap,offset] of [
+    ['front',Math.PI,7,.25],['front-clear',Math.PI,9.6,.25],['rear',0,9.6,.25],
+    ['side',Math.PI/2,7,.55],['oblique',Math.PI*.78,9.6,0],
+  ] as const) for (const kmh of [100,120]) {
+    const heading=yaw+angle, x=Math.sin(heading),z=Math.cos(heading);
+    const ox=label==='side' ? Math.sin(yaw) : Math.cos(yaw),oz=label==='side' ? Math.cos(yaw) : -Math.sin(yaw);
+    const start={position:[busPose.x-x*gap+ox*offset,busPose.z-z*gap+oz*offset],
+      headingDeg:180-heading*180/Math.PI};
     const {actor,game,tick,enter,physics}=cityFixture(start);
     try {
       const car=enter(),bus=physics.engine.vehicles.find(v=>v.id.startsWith('service/'))!;
       assert.equal(bus.body.mass(),11200);
       const initial=bus.body.translation();
       car.body.setLinvel({x:x*kmh/3.6,y:0,z:z*kmh/3.6},true);
-      let slide=0,busSpeed=0,recoil=0,spin=0,hit=false,regained=false;
+      let slide=0,busSpeed=0,recoil=0,spin=0,hit=false,regained=false,normalSeparation=0;
+      const nx=label==='oblique' ? Math.cos(yaw) : x,nz=label==='oblique' ? -Math.sin(yaw) : z;
       for(let i=0;i<130;i++){
         tick(1);
         const displayed=game.activity(actor).passenger.busPhysical!;
@@ -556,12 +562,79 @@ test('city service bus receives a 100 or 120 km/h impact and preserves the nativ
         slide=Math.max(slide,(pos.x-initial.x)*x+(pos.z-initial.z)*z);
         busSpeed=Math.max(busSpeed,displayed.velocity.x*x+displayed.velocity.z*z);
         recoil=Math.max(recoil,-v.x*x-v.z*z);spin=Math.max(spin,Math.abs(displayed.spin.y));
-        hit ||= bus.impactRecovery>0;regained ||= hit && bus.impactRecovery===0;
+        if (bus.impactRecovery>0) {
+          hit=true;
+          normalSeparation=Math.max(normalSeparation,(displayed.velocity.x-v.x)*nx+(displayed.velocity.z-v.z)*nz);
+        }
+        regained ||= hit && bus.impactRecovery===0;
       }
-      assert.ok(slide>(kmh===100?.65:.95) && busSpeed>2.8 && recoil>1.1 && spin>.12 && regained);
-      t.diagnostic(JSON.stringify({kmh,slide,busSpeed,recoil,spin}));
+      const result={label,kmh,slide,busSpeed,recoil,spin,normalSeparation};
+      assert.ok(hit && regained && normalSeparation>1 && normalSeparation<kmh/3.6*.42,JSON.stringify(result));
+      if (label==='side') assert.ok(slide>(kmh===100?.65:.95) && busSpeed>2.8 && recoil>1.1 && spin>.12);
+      else if (label==='oblique') assert.ok(slide>1 && spin>.25);
+      else assert.ok(slide>3.5 && busSpeed>2.7 && recoil>1.25 && recoil<kmh/3.6*.2,JSON.stringify(result));
+      t.diagnostic(JSON.stringify(result));
     } finally {physics.engine.dispose();}
   }
+});
+
+
+test('on the streamed city map throttle carries the starter into route 8 head on and it rebounds',async t=>{
+  const base=new URL('file:///siberian-kino/world/');
+  const district=await loadStreamedSquare(new URL('p2/manifest.json',base),{
+    fetch:async url=>new Response(readFileSync('apps/web/public/world/'+new URL(String(url)).pathname.slice(base.pathname.length))),
+  });
+  const first=cityFixture(undefined,district),stop=first.game.activity(first.actor).passenger.busPose!;
+  first.physics.engine.dispose();
+  const yaw=stop.yaw+Math.PI,x=Math.sin(yaw),z=Math.cos(yaw);
+  const pose={position:[stop.x-23*x+.25*Math.cos(stop.yaw),stop.z-23*z-.25*Math.sin(stop.yaw)],headingDeg:180-yaw*180/Math.PI};
+  const {actor,game,physics,tick,enter}=cityFixture(pose,district);
+  try {
+    const sedan=enter();
+    sedan.body.setLinvel({x:x*110/3.6,y:0,z:z*110/3.6},true);
+    let approach=0,recoil=0,busMotion=0;
+    for(let i=0;i<110;i++){
+      tick(1,undefined,{throttle:1,steer:0,brake:0});
+      const v=sedan.body.linvel(),signed=v.x*x+v.z*z, bus=game.activity(actor).passenger.busPhysical!;
+      approach=Math.max(approach,signed);
+      if(bus.impactRecovery){
+        recoil=Math.max(recoil,-signed);busMotion=Math.max(busMotion,bus.velocity.x*x+bus.velocity.z*z);
+      }
+    }
+    assert.ok(approach>25 && recoil>.65 && busMotion>2,JSON.stringify({approach,recoil,busMotion}));
+    t.diagnostic(JSON.stringify({approach,recoil,busMotion}));
+  } finally {physics.engine.dispose();}
+});
+
+test('the native head-on bus contact conserves momentum and dissipates kinetic energy', t => {
+  const world=new RigidWorld();
+  try {
+    world.world.gravity={x:0,y:0,z:0};
+    const bus=world.addVehicle('bus',{x:0,y:0,z:0,yaw:Math.PI},rigidBus);
+    const car=world.addVehicle('sedan',{x:.25,y:0,z:-10,yaw:0});
+    for (const vehicle of [bus,car]) {
+      vehicle.body.setLinearDamping(0);
+      vehicle.body.setAngularDamping(0);
+    }
+    const incident=120/3.6;
+    car.body.setLinvel({x:0,y:0,z:incident},true);
+    const kinetic=(vehicle:RigidVehicle)=>{
+      const body=vehicle.body, v=body.linvel(), w=body.angvel(), I=body.effectiveAngularInertia();
+      const rotational=w.x*(I.m11*w.x+I.m12*w.y+I.m13*w.z)+w.y*(I.m21*w.x+I.m22*w.y+I.m23*w.z)+
+        w.z*(I.m31*w.x+I.m32*w.y+I.m33*w.z);
+      return .5*(body.mass()*vectorLength(v)**2+rotational);
+    };
+    const initialEnergy=kinetic(car), initialMomentum=car.body.mass()*incident;
+    steps(world,.40);
+    const cv=car.body.linvel(),bv=bus.body.linvel();
+    const px=cv.x*car.body.mass()+bv.x*bus.body.mass(),py=cv.y*car.body.mass()+bv.y*bus.body.mass();
+    const pz=cv.z*car.body.mass()+bv.z*bus.body.mass();
+    const relativeError=Math.hypot(px,py,pz-initialMomentum)/initialMomentum;
+    const retainedEnergy=(kinetic(car)+kinetic(bus))/initialEnergy;
+    assert.ok(relativeError<1e-4 && retainedEnergy>0 && retainedEnergy<.35);
+    assert.ok(cv.z<-.8 && bv.z>2);
+    t.diagnostic(JSON.stringify({relativeError,retainedEnergy,sedanNormalSpeed:cv.z,busNormalSpeed:bv.z}));
+  } finally {world.dispose();}
 });
 
 test('walking camera retains an outside view when the player climbs and squats on the south plinth',()=>{

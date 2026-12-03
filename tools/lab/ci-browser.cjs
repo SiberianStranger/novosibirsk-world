@@ -867,6 +867,45 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   console.log('CITY_ROUTE8_HIGH_SPEED_IMPACT '+JSON.stringify(busHit));
   await capture('city-rigid-service-bus-impact');
   await pause();
+  // Look back at the actual service stop and approach the front of the coach.
+  // Record signed velocities at animation frames so the first recoil is retained.
+  const frontYaw=stop.yaw+Math.PI, fx=Math.sin(frontYaw), fz=Math.cos(frontYaw);
+  const startGap=23;
+  const front={x:stop.x-startGap*fx+.25*Math.cos(stop.yaw),z:stop.z-startGap*fz-.25*Math.sin(stop.yaw),yaw:frontYaw};
+  await evaluate(`(() => {
+    const measure=window.nskFrontImpact={approach:0,recoil:0,busSpeed:0,impulse:0,seen:false};
+    const end=performance.now()+90000;
+    function sample(){
+      const state=window.nskProbe?.(),fleet=state?.cityPhysics?.vehicles;
+      if (state?.phase==='walk' && fleet && state.driving?.occupied) {
+        const sedan=fleet.find(v=>v.id===${JSON.stringify('owned/'+car.vehicleId)});
+        const bus=fleet.find(v=>v.id==='service/bus-8-tsvetnoy');
+        if(sedan && bus && Math.hypot(sedan.position.x-${stop.x},sedan.position.z-${stop.z})<30){
+          const directionSpeed=sedan.velocity.x*${fx}+sedan.velocity.z*${fz};
+          if(directionSpeed>20) measure.seen=true;
+          if(measure.seen){
+            measure.approach=Math.max(measure.approach,directionSpeed);
+            measure.impulse=Math.max(measure.impulse,bus.impulse);
+            if(bus.impulse>10000){
+              measure.recoil=Math.max(measure.recoil,-directionSpeed);
+              measure.busSpeed=Math.max(measure.busSpeed,bus.velocity.x*${fx}+bus.velocity.z*${fz});
+            }
+          }
+        }
+      }
+      if(performance.now()<end && (measure.recoil<.65||measure.busSpeed<2)) requestAnimationFrame(sample);
+    }
+    requestAnimationFrame(sample);
+  })()`);
+  await importFile(await writeSave('city-front-impact-route-8',{...street,...front,cameraYaw:frontYaw,
+    driving:{...car,...front,speed:incoming,occupied:true,rigid:{y:.59,steering:0,
+      orientation:{x:0,y:Math.sin(frontYaw/2),z:0,w:Math.cos(frontYaw/2)},
+      velocity:{x:incoming*fx,y:0,z:incoming*fz},angularVelocity:{x:0,y:0,z:0}}}}));
+  const frontHit=await holdKey('KeyW','w',87,()=>waitFor('W drives into the front of route 8 and the sedan recoils',
+    async()=>{const m=await evaluate('window.nskFrontImpact');return m.approach>25&&m.recoil>.65&&m.busSpeed>2&&m;},45000));
+  console.log('CITY_ROUTE8_FRONTAL_RECOIL '+JSON.stringify(frontHit??await evaluate('window.nskFrontImpact')));
+  await capture('city-rigid-service-bus-frontal-recoil');
+  await pause();
   const low = { y: -0.23, steering: 0,
     orientation: { x: 0, y: Math.sin(car.yaw / 2), z: 0, w: Math.cos(car.yaw / 2) },
     velocity: { x: 0, y: 0, z: 0 }, angularVelocity: { x: 0, y: 0, z: 0 } };

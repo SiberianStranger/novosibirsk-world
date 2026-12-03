@@ -65,3 +65,17 @@ The city interaction test starts with the occupied starter on its roof. With exi
 At the stock urban service stop a side strike at 100 km/h moved the 11,200 kg bus 0.76 m across the road. Its peak sideways speed was 3.16 m/s and the sedan recoiled at 1.73 m/s. At 120 km/h these measurements were 1.10 m, 3.80 m/s and 2.06 m/s. On the streamed P2 network a moving route 8 vehicle shifted 0.94 m in the 110 km/h fixture. Its street presentation followed the simulated pose throughout the collision and recovery. These figures describe the specified game fixtures.
 
 [The player standing and crouching on the south plinth](memorial-squat-camera.jpg) uses the normal city jump and crouch inputs, the shipped skinned mesh, the monument mesh and the game's 56-degree perspective camera. The pair is an offline depth-buffer rasterization with simplified lighting. In each 640 × 360 view the visible character occupied 116 pixels vertically while standing and 78 pixels while crouched. The browser city-physics scenario also captures the ordinary C, E and debug P interactions.
+
+### Contact at the ends of the route 8 bus
+
+The independent head-on city replay initially produced zero opposing sedan speed at both 100 and 120 km/h. Both ends used the same restitution as sheet metal. With a 1,260 kg sedan and an 11,200 kg coach the threshold for the lighter vehicle to reverse in a central one-dimensional impact is the mass ratio, about 0.113. A nominal coefficient of 0.12 leaves little margin for pitch and road contact.
+
+The solver uses restitution of 0.20 for the sedan overhangs and 0.22 for the bus bumper ends, with Rapier's minimum combination rule at those parts. A bumper striking 0.12 bodywork therefore uses 0.12. The existing bus side-strike fixture retains its previous response. Rapier computes and applies the impulses at contact.
+
+| Measured road contact | Sedan recoil at 100 km/h | Sedan recoil at 120 km/h |
+| --- | ---: | ---: |
+| Front of stopped coach, independent replay | 2.14 m/s | 2.57 m/s |
+| Rear of stopped coach, separated start | 2.48 m/s | 3.25 m/s |
+| Side of stopped coach | 1.73 m/s | 2.06 m/s |
+
+The oblique case retains tangential travel and separates along the surface normal at 6.42 and 7.36 m/s. In an isolated 120 km/h head-on contact the relative momentum residual was 2.1e-7 and 17.0% of initial kinetic energy remained, including rotation. The 70 km/h kerb fixture gives 3.56 degrees on level ground and 19.16 degrees at the 18 cm kerb. On the streamed city map a driver holding throttle in a 110 km/h checkpoint reached 30.97 m/s before the strike. The sedan reversed at 2.99 m/s and the service coach reached 3.80 m/s along the approach.

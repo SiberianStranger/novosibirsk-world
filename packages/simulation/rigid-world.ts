@@ -157,11 +157,15 @@ export class RigidWorld {
     const archTop = Math.min(belt - 0.05, 2 * profile.wheelRadius + 0.15), end = (length - 0.10) / 2;
     const shellBox = (wide: number, bottom: number, top: number, start: number, finish: number) => {
       if (finish - start <= 0.02 || top - bottom <= 0.02) return;
-      // The exposed side between the wheel arches takes a side-on bumper strike;
-      // the front and rear chassis ends retain their lower bodywork restitution.
-      const sidePanel=!profile.driveFront && wide===width && bottom===lower && start<0 && finish>0;
-      this.dynamicCollider(Rapier.ColliderDesc.cuboid(wide / 2, (top - bottom) / 2, (finish - start) / 2)
-        .setTranslation(0, (bottom + top) / 2 - centerHeight, (start + finish) / 2), car, sidePanel ? .28 : .12);
+      // The external side rail and the two bumper ends can return more normal
+      // speed than sheet metal. The softer surface limits a bumper contact.
+      const exposedBusSill = !profile.driveFront && wide === width && bottom === lower;
+      const sidePanel = exposedBusSill && start < 0 && finish > 0;
+      const bumper = exposedBusSill && start * finish > 0;
+      const shape = Rapier.ColliderDesc.cuboid(wide / 2, (top - bottom) / 2, (finish - start) / 2)
+        .setTranslation(0, (bottom + top) / 2 - centerHeight, (start + finish) / 2);
+      if (bumper) shape.setRestitutionCombineRule(Rapier.CoefficientCombineRule.Min);
+      this.dynamicCollider(shape, car, bumper ? .22 : sidePanel ? .28 : .12);
     };
     const sillEnd = profile.driveFront ? profile.wheelbase / 2 + arch : end;
     shellBox(width, archTop, belt, -sillEnd, sillEnd);
@@ -177,7 +181,7 @@ export class RigidWorld {
         const vertices = Float32Array.from(outline.flatMap(([z, y]) => [-width / 2, width / 2]
           .flatMap(x => [x, y - centerHeight, z])));
         const hull = Rapier.ColliderDesc.convexHull(vertices);
-        if (hull) this.dynamicCollider(hull, car);
+        if (hull) this.dynamicCollider(hull.setRestitutionCombineRule(Rapier.CoefficientCombineRule.Min), car, .20);
       }
     }
     this.dynamicCollider(Rapier.ColliderDesc.cuboid(width * (profile.driveFront ? 0.40 : 0.49),
