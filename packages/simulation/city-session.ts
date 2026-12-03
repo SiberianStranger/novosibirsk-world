@@ -114,7 +114,18 @@ export function createCitySession(
     isLoaded: (x, z) => surface.covered(x, z),
     ...drivingGround,
   });
-  const airspace = cityAirspace(surface);
+  const terrainAirspace = cityAirspace(surface);
+  let roadContacts: readonly DrivingObstacle[] = [];
+  const airspace = {
+    ...terrainAirspace,
+    blocked(x:number,z:number,y:number,radius:number) {
+      return terrainAirspace.blocked(x,z,y,radius) || roadContacts.length > 0 &&
+        y <= terrainAirspace.floor(x,z)+2.9 && !clearOfVehicles(x,z,radius,roadContacts);
+    },
+    landable(x:number,z:number,radius:number) {
+      return terrainAirspace.landable(x,z,radius) && clearOfVehicles(x,z,radius,roadContacts);
+    },
+  };
   const initialAircraft = () => parkedMi2(surface.elevation(operaApron.x,operaApron.z));
   let air = helicopter(initialAircraft(),airspace);
   const newPassenger = () => createPassenger(network, {
@@ -225,11 +236,11 @@ export function createCitySession(
     if (bus && nextDriving.obstacles().some((disc) =>
       !clearOfVehicles(disc.x, disc.z, disc.radius, nextPassenger.busObstacles()))) return null;
     const aircraft = save.aircraft;
-    if (aircraft && (!airspace.ready(aircraft.x,aircraft.z,8.6) ||
-        !clearAircraft(airspace,aircraft,aircraft.x,aircraft.y,aircraft.z) ||
-        aircraft.y < airspace.floor(aircraft.x,aircraft.z)-.05 ||
-        aircraft.grounded && (!airspace.landable(aircraft.x,aircraft.z,1.7) ||
-          Math.abs(aircraft.y-airspace.floor(aircraft.x,aircraft.z))>.15))) return null;
+    if (aircraft && (!terrainAirspace.ready(aircraft.x,aircraft.z,8.6) ||
+        !clearAircraft(terrainAirspace,aircraft,aircraft.x,aircraft.y,aircraft.z) ||
+        aircraft.y < terrainAirspace.floor(aircraft.x,aircraft.z)-.05 ||
+        aircraft.grounded && (!terrainAirspace.landable(aircraft.x,aircraft.z,1.7) ||
+          Math.abs(aircraft.y-terrainAirspace.floor(aircraft.x,aircraft.z))>.15))) return null;
     const active = aircraft?.occupied ? aircraft : bus?.occupied ? bus : car;
     if (active.occupied) {
       if (ride.zone !== 'street' || save.jumpElapsed > 0 ||
@@ -424,7 +435,7 @@ export function createCitySession(
       air.state.occupied = true;
       removeStreetBody(actor);
       clearFlight(actor);
-      Object.assign(actor,{ x:air.state.x, z:air.state.z, yaw:air.state.yaw, cameraYaw:air.state.yaw, velocityX:0, velocityZ:0 });
+      Object.assign(actor,{ x:air.state.x, z:air.state.z, yaw:air.state.yaw, cameraYaw:angle(air.state.yaw+.51), velocityX:0, velocityZ:0 });
       return 'entered-aircraft';
     }
     const ride = passenger.interact(actor, [...traffic.trafficObstacles(), ...ownedObstacles(),
@@ -480,7 +491,12 @@ export function createCitySession(
 
   function tick(actor: Walker, motion: Motion, controls: DriveInput, dt: number, traffic: Traffic, flight: FlightInput = neutralFlight) {
     const priorYaw = air.state.yaw;
-    if (air.state.occupied || air.state.rpm > 0) air.step(dt,flight);
+    if (air.state.occupied || air.state.rpm > 0) {
+      roadContacts = air.state.occupied && air.state.y < airspace.floor(air.state.x,air.state.z)+5 ?
+        [...traffic.trafficObstacles(),...ownedObstacles(),...passenger.busObstacles(),...scheduledBuses.obstacles(),
+          ...(traffic.pedestrianObstacles?.() ?? [])] : [];
+      air.step(dt,flight);
+    }
     if (air.state.occupied) {
       Object.assign(actor,{ x: air.state.x, z: air.state.z, yaw: air.state.yaw, cameraYaw: angle(actor.cameraYaw + angle(air.state.yaw-priorYaw)) });
       motion = {side:0,forward:0,turn:0,run:false};
