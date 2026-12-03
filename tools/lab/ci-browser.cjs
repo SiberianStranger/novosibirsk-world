@@ -978,7 +978,9 @@ async function checkControls({ evaluate, key, holdKey, mouse, menu, send, initia
   await atlas(true);
   await waitFor('pointer unlock', () => evaluate('!document.pointerLockElement'));
   const initial = await probe();
-  assert.ok(initial.atlasCenter[0] < -100_000, 'initial frame covers the province');
+  assert.ok(initial.atlasFollowPlayer && initial.atlasZoom > 1);
+  assert.ok(Math.hypot(initial.atlasCenter[0] - initial.x, initial.atlasCenter[1] - initial.z) < 2,
+    'the local atlas initially centres on the player');
   await holdKey('KeyW', 'w', 87, () => waitFor('W jogs with the atlas open', async () => {
     const state = await probe();
     return state.overlay === 'atlas' && state.tick > initial.tick && state.speed > 3 &&
@@ -988,7 +990,10 @@ async function checkControls({ evaluate, key, holdKey, mouse, menu, send, initia
   await waitFor('atlas wheel zoom', async () => (await probe()).atlasZoom > initial.atlasZoom);
   await mouse('bigmap');
   await key('ArrowRight', 'ArrowRight', 39);
-  await waitFor('atlas keyboard pan', async () => (await probe()).atlasCenter[0] > initial.atlasCenter[0]);
+  await waitFor('atlas keyboard pan', async () => {
+    const state = await probe();
+    return !state.atlasFollowPlayer && state.atlasCenter[0] > initial.atlasCenter[0];
+  });
   await mouse('map-player');
   await waitFor('atlas finds player', async () => {
     const state = await probe();
@@ -1014,7 +1019,16 @@ async function checkControls({ evaluate, key, holdKey, mouse, menu, send, initia
   await mouse('atlas-bus-routes');
   assert.equal(await evaluate("document.querySelector('#atlas-bus-routes').getAttribute('aria-pressed')"), 'false');
   await mouse('map-overview');
-  await waitFor('atlas overview restores region', async () => (await probe()).atlasZoom === 1);
+  await waitFor('atlas overview shows the province', async () => {
+    const state = await probe();
+    return state.atlasZoom === 1 && !state.atlasFollowPlayer && state.atlasCenter[0] < -100_000;
+  });
+  await atlas(false);
+  await atlas(true);
+  await waitFor('reopened atlas returns to the player', async () => {
+    const state = await probe();
+    return state.atlasFollowPlayer && Math.hypot(state.atlasCenter[0] - state.x, state.atlasCenter[1] - state.z) < 2;
+  });
   await atlas(false);
   assert.equal(await evaluate("document.querySelector('#current-location').checkVisibility()"), true);
   await waitFor('jogging stops', async () => (await probe()).speed === 0);
