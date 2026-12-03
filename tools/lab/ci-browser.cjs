@@ -427,8 +427,8 @@ async function main() {
     }
     if (scenario === 'streaming-survey') {
       const poses=[
-        ['district-street-transition', { x:-1570.1, z:767, height:2.35, heading:219, pitch:-4, hfov:86, grounded:'1' }],
-        ['north-neighbourhood', { x:2717.1, z:-4346.36, height:2.3, heading:18, pitch:-2, hfov:86, grounded:'1' }],
+        ['district-street-transition', { x:448.9, z:-4093.5, height:2.6, heading:54.4, pitch:-9, hfov:95, grounded:'1' }],
+        ['north-neighbourhood', { x:3074.3, z:-4548.8, height:7.5, heading:50, pitch:-5, hfov:86, grounded:'1' }],
       ];
       await send('Page.navigate',{url:url+'?'+new URLSearchParams({survey:1,...poses[0][1]})});
       await waitFor('streaming survey',()=>evaluate("document.documentElement?.dataset.survey === 'ready'",120000),120000);
