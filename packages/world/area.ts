@@ -92,7 +92,7 @@ export function polyBounds(ring: Point[]) {
 type Solid = { surface: Surface; box: ReturnType<typeof polyBounds> };
 const collisionBin = 32;
 
-export function roadLookup(edges: readonly Pick<Way, 'points' | 'width'>[], margin = 0) {
+export function roadLookup(edges: readonly Pick<Way, 'points' | 'width'>[], margin = 0, boundary: 'open' | 'closed' = 'closed') {
   const size = 16;
   const cells = new Map<string, { a: Point; b: Point; radius: number }[]>();
   for (const { points, width } of edges) {
@@ -110,7 +110,10 @@ export function roadLookup(edges: readonly Pick<Way, 'points' | 'width'>[], marg
     }
   }
   return (x: number, z: number) => Boolean(cells.get(`${Math.floor(x / size)},${Math.floor(z / size)}`)?.some(
-    ({ a, b, radius }) => segmentDistance(x, z, a, b) <= radius));
+    ({ a, b, radius }) => {
+      const distance = segmentDistance(x, z, a, b);
+      return boundary === 'closed' ? distance <= radius : distance < radius;
+    }));
 }
 
 function streetElevation(world: Square) {
@@ -159,7 +162,8 @@ export interface RegionalSurface {
 export class StreetMap {
   regional?: RegionalSurface;
   private solids = new Map<string, Solid[]>();
-  private street: Way[];
+  private groundRoad: ReturnType<typeof roadLookup>;
+  private groundPath: ReturnType<typeof roadLookup>;
   private green: Surface[];
   private hardscape: Surface[];
   private coverage?: { size: number; ids: Set<string> };
@@ -185,7 +189,8 @@ export class StreetMap {
         }
       }
     }
-    this.street = data.roads.filter((w) => !w.layer || w.layer === 0);
+    this.groundRoad = roadLookup(data.roads.filter(w => !w.layer || w.layer === 0), 0, 'open');
+    this.groundPath = roadLookup(this.data.paths, 0, 'open');
     this.memorial = data.surfaces.find((s) => s.kind === 'memorial');
     this.hasKalinina = data.surfaces.some(s => s.id === 'way/220039302');
     this.hasOpera = data.buildings.some(building => building.id === OPERA_ID);
@@ -311,10 +316,8 @@ export class StreetMap {
   }
   ground(x: number, z: number): 'grass' | 'paving' | 'asphalt' {
     if (this.regional && !this.legacyCovered(x, z)) return this.regional.ground(x, z);
-    const near = (w: Way) =>
-      w.points.slice(1).some((p, i) => segmentDistance(x, z, w.points[i], p) < w.width / 2);
-    if (this.street.some(near)) return 'asphalt';
-    if (this.data.paths.some(near) || this.hardscape.some((s) => insideSurface(x, z, s)))
+    if (this.groundRoad(x, z)) return 'asphalt';
+    if (this.groundPath(x, z) || this.hardscape.some((s) => insideSurface(x, z, s)))
       return 'paving';
     return this.green.some((s) => insideSurface(x, z, s)) ? 'grass' : 'paving';
   }
