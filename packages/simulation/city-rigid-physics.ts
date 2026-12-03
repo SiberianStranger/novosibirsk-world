@@ -26,6 +26,8 @@ export class CityRigidPhysics {
   private readonly vehicles = new Map<string, RigidVehicle>();
   private origin = vector(0, 0, 0);
   private focus?: Vector3;
+  private aircraftCollider?: ReturnType<RigidWorld['addGround']>;
+  private aircraftPlacement?: {x:number;y:number;z:number;yaw:number};
   private streetFurniture: readonly StreetFurnitureBox[] = [];
   private readonly furnitureColliders = new Map<StreetFurnitureBox, ReturnType<RigidWorld['addGround']>>();
   private person?: RigidPedestrian;
@@ -64,6 +66,7 @@ export class CityRigidPhysics {
         const previous = this.absolute(body.translation());
         body.setTranslation(vector(previous.x - next.x, previous.y - next.y, previous.z - next.z), false);
       }
+      this.setParkedAircraft(undefined);
       this.origin = next;
       this.terrain.clear();
       for (const collider of this.furnitureColliders.values()) this.engine.removeTerrain(collider);
@@ -75,6 +78,21 @@ export class CityRigidPhysics {
     const positions = Array.from(this.vehicles.values(), car => this.absolute(car.body.translation()));
     this.terrain.sync(this.focus, this.origin, positions);
     this.present.clear();
+  }
+
+  setParkedAircraft(pose: {x:number;y:number;z:number;yaw:number} | undefined) {
+    // The aircraft has a single stationary cabin collider only while nearby on the ground.
+    const before=this.aircraftPlacement;
+    if (before && pose && before.x===pose.x && before.y===pose.y && before.z===pose.z && before.yaw===pose.yaw) return;
+    if (this.aircraftCollider) this.engine.removeTerrain(this.aircraftCollider);
+    this.aircraftCollider=undefined;
+    this.aircraftPlacement=undefined;
+    if (!pose) return;
+    this.aircraftPlacement={x:pose.x,y:pose.y,z:pose.z,yaw:pose.yaw};
+    this.aircraftCollider=this.engine.addGround({
+      center:this.local(vector(pose.x,pose.y+1.55,pose.z)),size:vector(2.27,2.1,4.45),
+      rotation:{x:0,y:Math.sin(pose.yaw/2),z:0,w:Math.cos(pose.yaw/2)},
+    });
   }
 
   syncStreetFurniture(boxes: readonly StreetFurnitureBox[]) {
@@ -304,6 +322,7 @@ export class CityRigidPhysics {
   }
 
   reset() {
+    this.setParkedAircraft(undefined);
     for (const id of this.vehicles.keys()) this.remove(id);
     this.removePedestrian();
     this.focus = undefined;
