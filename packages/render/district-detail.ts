@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { DetailBatch } from './district-batch';
 import { kalininaCoverage, makeKalininaIsland, makeKalininaLandmarks } from './kalinina-landmarks';
 import { makeTradeHouse } from './trade-house';
+import { northArchitecture, northUniversity } from './north-architecture';
 import { makeSquarePerimeter, perimeterCoverage } from './square-perimeter';
 import { insideSurface, polyBounds, segmentDistance, type Building, type Point, type Square } from '../world/area';
 import type { DistrictZone, FeatureLayer } from '../world/streamed-square';
@@ -128,6 +129,12 @@ export function makeDistrictDetail(world: Square, loader: THREE.TextureLoader) {
   if (chapel) {
     root.add(chapelModel(chapel));
     replacedIds.add(IDs.chapel);
+  }
+  const university = world.buildings.find(building => building.id === northUniversity);
+  if (university) {
+    const model = northArchitecture(university, 0, [0, 0], () => 0, 0)!;
+    root.add(model);
+    replacedIds.add(university.id);
   }
   const island = makeKalininaIsland(world);
   if (island) root.add(island);

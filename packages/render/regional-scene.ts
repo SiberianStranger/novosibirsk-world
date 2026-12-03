@@ -187,6 +187,13 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture) {
     return material;
   };
   const seamGroups=new Map<string,{group:T.Group;signature:string}>();
+  function disposeGroup(group:T.Group) {
+    group.traverse(o=>{
+      if (!(o instanceof T.Mesh)) return;
+      o.geometry.dispose();
+      if (!shared.has(o.material)) {o.material.map?.dispose();o.material.dispose();}
+    });
+  }
   function syncBuildings(tile:RegionalTile,parent:T.Group){
     if(!tile.seamBuildings.length)return;
     const previous=seamGroups.get(tile.id);
@@ -195,7 +202,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture) {
     buildingMeshes(tile,tile.seamBuildings,group,wall,roof);
     if(previous){
       parent.remove(previous.group);
-      previous.group.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});
+      disposeGroup(previous.group);
     }
     parent.add(group);seamGroups.set(tile.id,{group,signature:tile.footprintSignature});
   }
@@ -205,11 +212,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture) {
     if (revision===world.revision) return;
     for (const [id,group] of meshes) if (!world.resident.has(id)) {
       root.remove(group);meshes.delete(id);seamGroups.delete(id);
-      group.traverse(o=>{
-        if (!(o instanceof T.Mesh)) return;
-        o.geometry.dispose();
-        if (!shared.has(o.material)) {o.material.map?.dispose();o.material.dispose();}
-      });
+      disposeGroup(group);
     }
     for (const [id,tile] of world.resident) {
       const existing=meshes.get(id);
