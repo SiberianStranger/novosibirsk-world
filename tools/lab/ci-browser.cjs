@@ -1218,7 +1218,7 @@ async function checkDiagnostics({ probe, begin, key, holdKey, pause, save, write
   const { snapshot: report } = await save('save-debug-error', '.nsk-debug.json');
   assert.equal(report.startedAt, initial.startedAt);
   assert.ok(report.durationMs > initial.durationMs);
-  assert.ok(report.ticks.total >= 16 * 60 && report.ticks.restarts > 0);
+  assert.ok(report.ticks.total >= 16 * 60 && report.ticks.restores > 0);
   assert.ok(report.timing.gameplayFrames.count > 0 && report.timing.phaseFrames > 0);
   for (const key of ['save/restore', 'stream/loaded', 'stream/failed', 'stream/retry', 'webgl/context-lost', 'debug-action/right-car'])
     assert.ok(report.events.operations[key] > 0, 'expected recorded operation: ' + key);
@@ -1226,6 +1226,10 @@ async function checkDiagnostics({ probe, begin, key, holdKey, pause, save, write
   assert.ok(report.renderer.renderer && report.settings.debug);
   assert.ok(!JSON.stringify(report).includes('diagnostic-test-private-value'));
   assert.ok(report.states.kept > 1);
+  if (process.env.NSK_BROWSER_CAPTURES) {
+    await fs.mkdir(process.env.NSK_BROWSER_CAPTURES, { recursive: true });
+    await fs.writeFile(path.join(process.env.NSK_BROWSER_CAPTURES, 'debug-session.nsk-debug.json'), JSON.stringify(report, null, 2) + '\n');
+  }
   console.log('DEBUG_SESSION ' + JSON.stringify({ frames: report.timing.gameplayFrames.count, phaseFrames: report.timing.phaseFrames,
     states: report.states.kept, operations: report.events.operations, errors: report.events.counts }));
 }

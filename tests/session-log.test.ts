@@ -33,7 +33,7 @@ test('whole-session diagnostic distributions and counters survive detail caps', 
   assert.ok(report.states.kept <= 480 && report.states.discardedWhenCoarsened > 0);
   assert.equal(report.states.entries[0].data.tick, 0);
   assert.equal(report.current.tick, 1199);
-  assert.deepEqual(report.ticks, { total: 1200, restarts: 1 });
+  assert.deepEqual(report.ticks, { total: 1200, restores: 1 });
 });
 
 test('unlimited sprint refreshes only while its explicit input is present', () => {
