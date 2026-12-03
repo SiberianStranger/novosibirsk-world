@@ -7,6 +7,7 @@
     {"id":"historic-ice-palace","x":1432,"z":-4703,"height":1.68,"heading":327,"pitch":4,"hfov":94,"grounded":true},
     {"id":"pool-curtain-wall","x":1515,"z":-4758,"height":1.68,"heading":339,"pitch":4,"hfov":84,"grounded":true},
     {"id":"palace-fountain","x":1945,"z":-5143,"height":1.68,"heading":132,"pitch":5,"hfov":85,"grounded":true},
+    {"id":"palace-water-basin","x":1951,"z":-5136,"height":1.68,"heading":129,"pitch":2,"hfov":91,"grounded":true},
     {"id":"school-frontage","x":1942,"z":-5170,"height":1.68,"heading":299,"pitch":4,"hfov":84,"grounded":true},
     {"id":"park-edge","x":2258,"z":-5450,"height":1.68,"heading":310,"pitch":4,"hfov":85,"grounded":true},
     {"id":"tram-woodland","x":2660,"z":-5901,"height":1.68,"heading":320,"pitch":3,"hfov":82,"grounded":true},
