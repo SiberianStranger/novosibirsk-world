@@ -453,7 +453,10 @@ async function main() {
       const probe = () => evaluate('window.nskProbe()');
       const session = {
         probe, begin, key, holdKey, pause, save, writeSave, importFile, selectFile, evaluate, mouse, issues,
-        failAssetOnce: path => Object.assign(transient, { path, remaining: 1 }),
+        failAssetOnce(path) {
+          Object.assign(transient, { path, remaining: 1 });
+          return 'HTTP 503 ' + new URL(path, url).href;
+        },
         resize: (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
         async capture(name, selector, includeImage = false) {
           const clip = selector && await evaluate(`(() => {
@@ -1141,8 +1144,8 @@ async function checkOblast({probe,begin,pause,save,writeSave,importFile,holdKey,
     console.log(JSON.stringify({scenario:'oblast',chromeTreePeakSampledPssMiB:peak/1024,memorySamples:samples,regional:state.regional}));
 }
 
-async function checkDiagnostics({ probe, begin, key, holdKey, pause, save, writeSave, importFile, selectFile,
-  evaluate, mouse, capture, failAssetOnce, resize }) {
+async function checkDiagnostics({ probe, begin, key, pause, save, writeSave, importFile, selectFile,
+  evaluate, mouse, capture, failAssetOnce, resize, issues }) {
   await begin();
   assert.ok(!(await probe()).diagnosticsEnabled);
   await key('KeyR', 'r', 82);
@@ -1194,12 +1197,14 @@ async function checkDiagnostics({ probe, begin, key, holdKey, pause, save, write
   const [x, z] = routes.tolmachevo.points.at(-1);
   const { rigidWalker: _rigidWalker, ...standing } = opening;
   const regionalFile = await writeSave('debug-regional', { ...standing, x, z, velocityX: 0, velocityZ: 0 });
-  failAssetOnce('world/region/' + tile.url);
+  const expectedFailure = failAssetOnce('world/region/' + tile.url);
   await selectFile(regionalFile);
   await waitFor('first regional load failure is handled by the file dialog', async () => {
     const state = await probe();
     return state.regional.failures >= 1 && state.saveImportError;
   }, 60000);
+  await waitFor('injected fault appears in Chromium network evidence', () => issues.includes(expectedFailure));
+  issues.splice(issues.indexOf(expectedFailure), 1);
   await importFile(regionalFile);
   await waitFor('successful retry visibly renders the regional tile', async () => {
     const state = await probe();
