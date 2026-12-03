@@ -258,6 +258,7 @@ export function streetBus(route: string, destination?: string, driverTemplate?: 
   box(steering, panel, 0, 0, 0, .34, .033, .025);
   box(steering, panel, 0, -.09, 0, .038, .18, .025);
   box(steering, panel, 0, 0, .025, .09, .075, .08);
+  batchStatic(steering);
   group.add(steering);
   const column = new THREE.Mesh(new THREE.CylinderGeometry(.032, .055, .84, 8), panel);
   const columnAxis = new THREE.Vector3(0, -.30, .78);
@@ -282,6 +283,7 @@ export function streetBus(route: string, destination?: string, driverTemplate?: 
   const leaves = [-1, 1].map(direction => {
     const panel = new THREE.Group();
     leaf(panel, passengerDoorWidth / 2 - .012, 0);
+    batchStatic(panel);
     door.add(panel);
     return { panel, direction };
   });
@@ -297,6 +299,7 @@ export function streetBus(route: string, destination?: string, driverTemplate?: 
   driverDoor.position.set(sideX - .035, 0, driverZ + driverWidth / 2);
   leaf(driverDoor, driverWidth - .014, -driverWidth / 2);
   box(driverDoor, body, .04, 1.42, -.24, .022, .05, .14);
+  batchStatic(driverDoor);
   group.add(driverDoor);
   batchStatic(group, wheels);
   const materials = new Set<THREE.Material>();
