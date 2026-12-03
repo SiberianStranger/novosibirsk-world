@@ -710,7 +710,7 @@ async function checkNaturalTakeover({ probe, begin, pause, save, writeSave, impo
   await capture('car-takeover-natural-driving');
 }
 
-async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFile, key, holdKey, capture, evaluate }, memory) {
+async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFile, key, holdKey, capture, evaluate, mouse }, memory) {
   const audio = browserAudio(evaluate, waitFor);
   await begin();
   await pause();
@@ -766,6 +766,59 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   }, 50000);
   console.log('CITY_MEMORIAL_MANTLE ' + JSON.stringify({ start: base.foot, landed: top.foot }));
   await capture('city-rigid-memorial-mantle-landed');
+  await key('KeyC','c',67);
+  const crouched = await waitFor('C crouches while the outside camera still frames the player on the upper plinth',async()=>{
+    const state=await probe(), foot=state.pedestrianPhysics?.foot, eye=state.cameraPosition;
+    return state.squatting && foot && eye && Math.abs(foot.y-1.83)<.08 &&
+      Math.hypot(eye[0]-foot.x,eye[2]-foot.z)>1.13 && state;
+  },35000);
+  console.log('CITY_MEMORIAL_SQUAT '+JSON.stringify({foot:crouched.pedestrianPhysics.foot,eye:crouched.cameraPosition}));
+  await capture('city-rigid-memorial-squat');
+  await pause();
+  await mouse('settings');
+  const debugWasOn=await evaluate("document.querySelector('#diagnostics-setting').checked");
+  if (!debugWasOn) await mouse('diagnostics-setting');
+  await mouse('settings');
+  const flipped={y:1.1,steering:0,orientation:{x:Math.sin(car.yaw/2),y:0,z:Math.cos(car.yaw/2),w:0},
+    velocity:{x:0,y:0,z:0},angularVelocity:{x:0,y:0,z:0}};
+  await importFile(await writeSave('city-inverted-occupied',{...street,x:car.x,z:car.z,yaw:car.yaw,
+    driving:{...car,occupied:true,speed:0,rigid:flipped}}));
+  const overturned=() => probe().then(s=>s.cityPhysics?.vehicles.find(v=>v.id==='owned/'+car.vehicleId));
+  await waitFor('the occupied overturned sedan is stationary on its roof',async()=>{
+    const v=await overturned();return v && v.upright<-.8 && Math.hypot(v.velocity.x,v.velocity.y,v.velocity.z)<.3;
+  },35000);
+  await key('KeyE','e',69);
+  await waitFor('E leaves the player standing on the street beside the overturned sedan',async()=>{
+    const state=await probe();return !state.driving.occupied && state.pedestrianPhysics?.grounded;
+  },35000);
+  await capture('city-rigid-overturned-egress');
+  await key('KeyP','p',80);
+  await waitFor('P pushes the sedan onto its tyres',async()=>{
+    const v=await overturned();return v && v.upright>.87 && v.wheels.filter(w=>w.planted).length>=3;
+  },45000);
+  await capture('city-rigid-debug-righted');
+  if (!debugWasOn) {
+    await pause();await mouse('settings');await mouse('diagnostics-setting');await mouse('settings');await mouse('start');
+  }
+
+  await pause();
+  // The stock urban service vehicle uses its actual timetable and full city collision geometry.
+  const stop={x:52.36,z:103.57,yaw:.17302037731072448};
+  const ux=Math.cos(stop.yaw),uz=-Math.sin(stop.yaw), approachYaw=stop.yaw+Math.PI/2;
+  const crash={x:stop.x-7*ux+.55*Math.sin(stop.yaw),z:stop.z-7*uz+.55*Math.cos(stop.yaw),yaw:approachYaw};
+  const incoming=110/3.6;
+  await importFile(await writeSave('city-side-impact-route-8',{...street,...crash,cameraYaw:approachYaw,
+    driving:{...car,...crash,speed:incoming,occupied:true,rigid:{y:.59,steering:0,
+      orientation:{x:0,y:Math.sin(approachYaw/2),z:0,w:Math.cos(approachYaw/2)},
+      velocity:{x:incoming*ux,y:0,z:incoming*uz},angularVelocity:{x:0,y:0,z:0}}}}));
+  const busHit=await waitFor('the live route 8 bus takes the side strike and shifts across the road',async()=>{
+    const state=await probe(),bus=state.cityPhysics?.vehicles.find(v=>v.id==='service/bus-8-tsvetnoy');
+    if (!bus || bus.impulse<10000) return false;
+    const slide=(bus.position.x-stop.x)*ux+(bus.position.z-stop.z)*uz;
+    return slide>.4 && {slide,impulse:bus.impulse,position:bus.position};
+  },45000);
+  console.log('CITY_ROUTE8_HIGH_SPEED_IMPACT '+JSON.stringify(busHit));
+  await capture('city-rigid-service-bus-impact');
   await pause();
   const low = { y: -0.23, steering: 0,
     orientation: { x: 0, y: Math.sin(car.yaw / 2), z: 0, w: Math.cos(car.yaw / 2) },

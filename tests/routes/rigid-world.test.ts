@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { StreetMap } from '../../packages/world/area';
 import { landmarkWorld, memorialPlacement, memorialPedestals, memorialApron, memorialDais } from '../../packages/world/street-levels';
 import { createCitySession } from '../../packages/simulation/city-session';
@@ -476,4 +477,146 @@ test('walking to a ledge before a standing jump and catching it during a running
       assert.ok(held && walker.grounded && Math.abs(walker.body.translation().y-2.12)<.06);
     } finally { world.dispose(); }
   }
+});
+
+
+function cityFixture(start?: {position:number[];headingDeg:number}, streamed?: Awaited<ReturnType<typeof loadStreamedSquare>>) {
+  const json=(file:string)=>JSON.parse(readFileSync('apps/web/public/world/'+file,'utf8'));
+  const data=streamed?.world ?? json('lenin-square.json'), map=streamed?.streetMap ?? new StreetMap(data), actor=spawnWalker(map);
+  const starter={...json('p2/manifest.json').starterCar,...start};
+  const district=streamed ?? {world:data,streetMap:map,update:()=>({center:'c0_-1'})} as Parameters<typeof createCitySession>[0];
+  const physics=new CityRigidPhysics(map,()=>true,undefined,()=> 'asphalt');
+  const game=createCitySession(district,map,json('p3/transit.json'),starter,streamed?.runtimeRoads ?? [],()=>physics);
+  const traffic={trafficStep(){},trafficObstacles:()=>[],reseatTraffic(){}};
+  const still={forward:0,side:0,turn:0,run:false};
+  function tick(count:number, motion: typeof still & {jump?:boolean;squat?:boolean}=still) {
+    for(let i=0;i<count;i++) game.tick(actor,motion,zeroDrive,1/60,traffic);
+  }
+  function enter() {
+    const car=game.starterDriving();
+    Object.assign(actor,{x:car.x+Math.cos(car.yaw)*1.45,z:car.z-Math.sin(car.yaw)*1.45});
+    tick(35);assert.equal(game.interact(actor,traffic),'entered-car');tick(1);
+    return physics.engine.vehicles.find(c=>c.id==='owned/'+starter.id)!;
+  }
+  return {actor,physics,game,traffic,tick,enter,map};
+}
+
+test('city interaction exits the inverted starter and a nearby push settles it on four tyres', () => {
+  const {actor,physics,game,traffic,tick,enter}=cityFixture();
+  try {
+    const car=enter(), center=car.body.translation();
+    car.body.setRotation({x:0,y:0,z:1,w:0},true);
+    car.body.setTranslation({...center,y:center.y+.6},true);
+    tick(180);
+    assert.ok(rigidPose(car.body).upright<-.95);
+    const at=car.body.translation();
+    const barrier=(x:number,z:number,width:number,depth:number)=>physics.engine.addGround({
+      center:{x:at.x+x,y:at.y,z:at.z+z},size:{x:width,y:2.4,z:depth},
+    });
+    const walls=[barrier(-1.78,0,.85,4.3),barrier(1.78,0,.85,4.3),barrier(0,-2.6,3.5,.7),barrier(0,2.6,3.5,.7)];
+    tick(2);
+    assert.equal(game.interact(actor,traffic),'cannot-exit-car');
+    physics.engine.removeTerrain(walls.pop()!);
+    tick(2);
+    assert.equal(game.interact(actor,traffic),'exited-car');
+    assert.ok(actor.z-game.driving().z>2.40);
+    for (const wall of walls) physics.engine.removeTerrain(wall);
+    tick(45);
+    assert.ok(physics.pedestrianFrame()?.grounded);
+    assert.equal(game.rightOverturnedCar({...actor,x:actor.x+20}),false);
+    assert.ok(game.rightOverturnedCar(actor));
+    assert.ok(Math.abs(car.body.angvel().z)>1 && rigidPose(car.body).upright < -.95);
+    tick(350);
+    assert.ok(rigidPose(car.body).upright>.94 && [0,1,2,3].every(i=>car.controller.wheelIsInContact(i)));
+    assert.equal(game.rightOverturnedCar(actor),false);
+  } finally { physics.engine.dispose(); }
+});
+
+test('city service bus receives a 100 or 120 km/h impact and preserves the native pose in its street presentation',t=>{
+  const first=cityFixture();
+  const busPose=first.game.activity(first.actor).passenger.busPose!;
+  first.physics.engine.dispose();
+  const {yaw}=busPose, x=Math.cos(yaw), z=-Math.sin(yaw);
+  for (const kmh of [100,120]) {
+    const start={position:[busPose.x-x*7+Math.sin(yaw)*.55,busPose.z-z*7+Math.cos(yaw)*.55],
+      headingDeg:180-(yaw+Math.PI/2)*180/Math.PI};
+    const {actor,game,tick,enter,physics}=cityFixture(start);
+    try {
+      const car=enter(),bus=physics.engine.vehicles.find(v=>v.id.startsWith('service/'))!;
+      assert.equal(bus.body.mass(),11200);
+      const initial=bus.body.translation();
+      car.body.setLinvel({x:x*kmh/3.6,y:0,z:z*kmh/3.6},true);
+      let slide=0,busSpeed=0,recoil=0,spin=0,hit=false,regained=false;
+      for(let i=0;i<130;i++){
+        tick(1);
+        const displayed=game.activity(actor).passenger.busPhysical!;
+        const pos=bus.body.translation(),v=car.body.linvel();
+        assert.equal(displayed.id,bus.id);
+        assert.ok(Math.hypot(displayed.velocity.x-bus.body.linvel().x,displayed.velocity.z-bus.body.linvel().z)<1e-5);
+        slide=Math.max(slide,(pos.x-initial.x)*x+(pos.z-initial.z)*z);
+        busSpeed=Math.max(busSpeed,displayed.velocity.x*x+displayed.velocity.z*z);
+        recoil=Math.max(recoil,-v.x*x-v.z*z);spin=Math.max(spin,Math.abs(displayed.spin.y));
+        hit ||= bus.impactRecovery>0;regained ||= hit && bus.impactRecovery===0;
+      }
+      assert.ok(slide>(kmh===100?.65:.95) && busSpeed>2.8 && recoil>1.1 && spin>.12 && regained);
+      t.diagnostic(JSON.stringify({kmh,slide,busSpeed,recoil,spin}));
+    } finally {physics.engine.dispose();}
+  }
+});
+
+test('walking camera retains an outside view when the player climbs and squats on the south plinth',()=>{
+  const {actor,physics,game,map,tick}=cityFixture();
+  try {
+    const box=memorialPedestals[1],[x,z]=landmarkWorld(memorialPlacement,box.x-box.width/2-.65,box.z-1.2);
+    Object.assign(actor,{x,z,yaw:memorialPlacement.yaw+Math.PI/2,cameraYaw:memorialPlacement.yaw+Math.PI/2});
+    const walking={forward:1,side:0,turn:0,run:false};
+    tick(18);tick(16,walking);tick(1,{...walking,jump:true});tick(115);
+    assert.ok(physics.pedestrianFrame()!.grounded && Math.abs(actor.rigidFeet!-1.83)<.02);
+    tick(1,{...walking,forward:0,squat:true});assert.equal(actor.squatting,true);
+    const camera=createChaseCamera(), foot=physics.pedestrianFrame()!.foot;
+    let shortest=Infinity;
+    for(let i=0;i<24;i++){
+      actor.cameraYaw=i*Math.PI/12;
+      const view=camera.step({pose:actor,elevation:foot.y,airborne:0,crouched:actor.squatting,driving:game.activity(actor).driving},1/60,
+        (x,z,r,y)=>map.cameraOpen(x,y,z,r));
+      shortest=Math.min(shortest,Math.hypot(view.eye[0]-foot.x,view.eye[2]-foot.z));
+      assert.ok(view.eye[1]>foot.y+.7 && map.cameraOpen(view.eye[0],view.eye[1],view.eye[2],.12));
+    }
+    assert.ok(shortest>1.15);
+  } finally {physics.engine.dispose();}
+});
+
+
+test('a moving scheduled urban bus keeps its simulated pose throughout a traffic collision',async t=>{
+  const base=new URL('file:///siberian-kino/world/');
+  const district=await loadStreamedSquare(new URL('p2/manifest.json',base),{
+    fetch:async url=>new Response(readFileSync('apps/web/public/world/'+new URL(String(url)).pathname.slice(base.pathname.length))),
+  });
+  const first=cityFixture(undefined,district);
+  first.tick(1);
+  const slot=4, initial=first.game.activity(first.actor).scheduledBuses[slot].pose;
+  first.physics.engine.dispose();
+  const start={position:[initial.x-7*Math.cos(initial.yaw),initial.z+7*Math.sin(initial.yaw)],headingDeg:90-initial.yaw*180/Math.PI};
+  const {physics,game,actor,tick,enter}=cityFixture(start,district);
+  try {
+    const car=enter(),before=game.activity(actor).scheduledBuses[slot].physical!;
+    assert.ok(before.speed>3);
+    const bus=physics.engine.vehicles.find(v=>v.id===before.id)!;
+    const p=bus.body.translation(),dx=Math.cos(before.yaw),dz=-Math.sin(before.yaw);
+    car.body.setTranslation({x:p.x-7*dx,y:car.body.translation().y,z:p.z-7*dz},true);
+    car.body.setLinvel({x:30.55*dx,y:0,z:30.55*dz},true);
+    let sideways=0,displacement=0,spin=0,hit=false,resumed=false;
+    for(let i=0;i<170;i++) {
+      tick(1);
+      const visible=game.activity(actor).scheduledBuses[slot], physical=visible.physical!;
+      assert.equal(physical.id,bus.id);
+      assert.ok(Math.hypot(visible.pose.x-physical.position.x,visible.pose.z-physical.position.z)<.01);
+      hit ||= physical.impactRecovery>0; resumed ||= hit && !physical.impactRecovery;
+      sideways=Math.max(sideways,physical.velocity.x*dx+physical.velocity.z*dz);
+      displacement=Math.max(displacement,(physical.position.x-before.position.x)*dx+(physical.position.z-before.position.z)*dz);
+      spin=Math.max(spin,Math.abs(physical.spin.y));
+    }
+    assert.ok(sideways>2.8 && displacement>.60 && spin>.15 && resumed);
+    t.diagnostic(JSON.stringify({slot,route:game.activity(actor).scheduledBuses[slot].routeNumber,sideways,displacement,spin}));
+  } finally {physics.engine.dispose();}
 });
