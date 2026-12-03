@@ -13,6 +13,7 @@ Drive to Tolmachevo Airport or Akademgorodok, ride the modeled sections of bus r
 | R | Sprint briefly |
 | Space | Jump or brake while driving |
 | C | Squat or stand on a stable surface, including a car bonnet |
+| F | Sit on an available seat or stand up |
 | Mouse wheel | Adjust camera distance or map zoom |
 | E | Board, exit, or take over a stopped car at the driver’s door |
 | M | Open the map |
