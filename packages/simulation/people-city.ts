@@ -362,9 +362,10 @@ export function createCityPeople(network: PassengerNetwork, ground: {
       }
       return true;
     },
-    reroute(person) {
+    reroute(person,obstruction) {
       const course=person.course;
       if (!course || person.pose.space!=='street') return;
+      if (personClear(obstruction,streetCrowd,.64,person.pose) && clearOfStreetPeople(person,obstruction)) return;
       const targets=course.points.slice(course.cursor);
       walkStreet(person,person.action,targets,course.pace,
         person.action==='board' || person.action==='leave' || person.plan.mode==='metro' || person.plan.stage==='queue');

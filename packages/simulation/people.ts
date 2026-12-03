@@ -76,7 +76,7 @@ export function personRise<Plan>(person: Person<Plan>) {
 }
 
 function integrate<Plan>(person: Person<Plan>, dt: number, canWalk: (person: Person<Plan>, point: PersonPoint) => boolean,
-  reroute?: (person: Person<Plan>) => void) {
+  reroute?: (person: Person<Plan>, obstruction: PersonPoint) => void) {
   const { pose, course, seated } = person;
   person.speed = 0;
   if (course) {
@@ -94,7 +94,7 @@ function integrate<Plan>(person: Person<Plan>, dt: number, canWalk: (person: Per
       if (!canWalk(person, next)) {
         if ((course.blocked += dt) >= .65) {
           course.blocked = 0;
-          reroute?.(person);
+          reroute?.(person,next);
         }
         break;
       }
@@ -164,7 +164,7 @@ export function createPeople<Plan, Inputs>(options: {
   canWalk(person: Person<Plan>, point: PersonPoint, inputs: Inputs): boolean;
   decide(person: Person<Plan>, inputs: Inputs, seconds: number): void;
   coarse?(person: Person<Plan>, inputs: Inputs): boolean;
-  reroute?(person: Person<Plan>): void;
+  reroute?(person: Person<Plan>, obstruction: PersonPoint): void;
 }) {
   const people = new Map<string, Person<Plan>>();
   let debt = 0;
