@@ -412,7 +412,9 @@ export function createCitySession(
         ...scheduledBuses.obstacles(),...(traffic.pedestrianObstacles?.() ?? [])];
       const exit = air.exit((x,z) => clearOfVehicles(x,z,.35,nearby));
       if (!exit) return 'cannot-exit-aircraft';
-      Object.assign(actor,exit);
+      // Look back at the cabin from the chosen door. The walking camera then
+      // starts outside the aircraft, including when the opposite door is used.
+      Object.assign(actor,exit,{cameraYaw: Math.atan2(air.state.x-exit.x,air.state.z-exit.z)});
       return 'exited-aircraft';
     }
     if (handover && handover.elapsed < driverExitDuration) return 'none';
