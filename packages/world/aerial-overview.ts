@@ -1,11 +1,13 @@
 export const overviewStep = 512;
 export const overviewCells = 64;
 export const overviewSize = overviewStep * overviewCells;
-const nodeBytes = (overviewCells + 1) ** 2 * 2;
-const cellBytes = overviewCells ** 2;
+export const overviewHeightBytes = (overviewCells + 1) ** 2 * 2;
+export const overviewSilhouetteOffset = overviewHeightBytes + overviewCells ** 2 + 2;
+export const overviewSilhouetteBytes = 8;
+export const overviewSilhouetteLimit = 512;
 const sha256 = /^[0-9a-f]{64}$/;
 
-export type OverviewPage = { x:number; z:number; buffer:ArrayBuffer };
+export type OverviewPage = { x:number; z:number; buffer:ArrayBuffer; silhouettes:number };
 type Reference = { x:number; z:number; hash:string };
 type Request = { controller:AbortController; result:Promise<void> };
 
@@ -31,10 +33,10 @@ export class AerialOverview {
 
   private async fetchIndex(signal:AbortSignal) {
     const get=this.get;
-    const response=await get(this.url,{signal});
+    const response=await get(this.url,{signal,cache:'no-cache'});
     if (!response.ok) throw new Error('Aerial overview index HTTP '+response.status);
     const {schemaVersion, step, cells, pages}=await response.json();
-    if (schemaVersion!==1 || step!==overviewStep || cells!==overviewCells || !Array.isArray(pages) || pages.length>350)
+    if (schemaVersion!==2 || step!==overviewStep || cells!==overviewCells || !Array.isArray(pages) || pages.length>350)
       throw new Error('Invalid aerial overview index');
     const rows=new Map<string,Reference>();
     for (const [x,z,hash] of pages) {
@@ -62,12 +64,15 @@ export class AerialOverview {
     const response=await get(new URL(`${id}.${ref.hash.slice(0,16)}.bin`,this.url),{signal});
     if (!response.ok) throw new Error('Aerial overview HTTP '+response.status);
     const buffer=await response.arrayBuffer();
-    if (buffer.byteLength!==nodeBytes+cellBytes) throw new Error('Invalid aerial overview length');
+    if (buffer.byteLength<overviewSilhouetteOffset) throw new Error('Short aerial overview page');
+    const silhouettes=new DataView(buffer).getUint16(overviewSilhouetteOffset-2,true);
+    if (silhouettes>overviewSilhouetteLimit || buffer.byteLength!==overviewSilhouetteOffset+silhouettes*overviewSilhouetteBytes)
+      throw new Error('Invalid aerial overview length');
     const digest=await crypto.subtle.digest('SHA-256',buffer);
     const hash=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
     if (hash!==ref.hash) throw new Error('Aerial overview checksum');
     signal.throwIfAborted();
-    this.resident.set(id,{x:ref.x*overviewSize,z:ref.z*overviewSize,buffer});
+    this.resident.set(id,{x:ref.x*overviewSize,z:ref.z*overviewSize,buffer,silhouettes});
     this.retry.delete(id);
     this.metrics.fetched++;
     this.metrics.peakResident=Math.max(this.metrics.peakResident,this.resident.size);

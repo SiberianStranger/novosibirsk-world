@@ -3,7 +3,7 @@
 from array import array
 from hashlib import sha256
 from pathlib import Path
-from struct import unpack_from
+from struct import pack, unpack_from
 import gzip
 import json
 import math
@@ -13,6 +13,8 @@ import sys
 STEP = 512
 PAGE_CELLS = 64
 TILE_CELLS = 4
+BUILDING_STEP = 256
+PAGE_BUILDINGS = 512
 LAND = {"farmland": 2, "grass": 2, "meadow": 2, "wood": 3, "park": 3,
         "residential": 4, "commercial": 4, "industrial": 4, "rail-yard": 4,
         "wetland": 5, "water": 6}
@@ -57,6 +59,7 @@ def build(world, output):
     width = x1 - x0 + 1
     heights = array("H", [65535]) * (width * (z1 - z0 + 1))
     land = bytearray((width - 1) * (z1 - z0))
+    silhouettes = {}
 
     def insert(ix, iz, data, dem, base=False):
         col, row = ix * TILE_CELLS - x0, iz * TILE_CELLS - z0
@@ -99,14 +102,29 @@ def build(world, output):
                 if kind:
                     at = (row + j) * (width - 1) + col + i
                     land[at] = kind
+        for house in data["buildings"]:
+            if house["kind"] == "construction" or house.get("part") or house["height"] < 3:
+                continue
+            bx, bz = zip(*house["rings"][0])
+            px, pz = round((min(bx) + max(bx)) / 2), round((min(bz) + max(bz)) / 2)
+            if not x <= px < x + 2048 or not z <= pz < z + 2048:
+                continue
+            w, d, h = (max(3, min(255, round(v))) for v in (max(bx) - min(bx), max(bz) - min(bz), house["height"]))
+            cell = px // BUILDING_STEP, pz // BUILDING_STEP
+            importance = w * d * h
+            current = silhouettes.get(cell)
+            if current and current[0] >= importance:
+                continue
+            color = 1 if house["kind"] in {"industrial", "warehouse", "commercial"} else 0
+            silhouettes[cell] = importance, px, pz, w, d, h, color
 
     for px, pz, _, index_hash in oblast["pages"]:
         name = f"p{px}_{pz}"
         index = json.loads(checked(oblast_root / "pages" / f"{name}.{index_hash[:16]}.json", index_hash))
         pack_hash = index["packSha256"]
-        pack = checked(oblast_root / "pages" / f"{name}.{pack_hash[:16]}.bin", pack_hash)
+        packed_data = checked(oblast_root / "pages" / f"{name}.{pack_hash[:16]}.bin", pack_hash)
         for slot, offset, size, part_hash in index["tiles"]:
-            part = pack[offset:offset + size]
+            part = packed_data[offset:offset + size]
             if digest(part) != part_hash:
                 raise ValueError(f"Source member checksum mismatch: {name}/{slot}")
             value = gzip.decompress(part)
@@ -119,7 +137,13 @@ def build(world, output):
         insert(ref["ix"], ref["iz"], json.loads(data), dem, True)
 
     output.mkdir(parents=True, exist_ok=True)
+    by_page = {}
+    for silhouette in silhouettes.values():
+        _, px, pz, *_ = silhouette
+        key = px // (PAGE_CELLS * STEP), pz // (PAGE_CELLS * STEP)
+        by_page.setdefault(key, []).append(silhouette)
     result = []
+    buildings = 0
     for z in range(z0, z1, PAGE_CELLS):
         for x in range(x0, x1, PAGE_CELLS):
             px, pz = x // PAGE_CELLS, z // PAGE_CELLS
@@ -139,16 +163,21 @@ def build(world, output):
                         raise ValueError(f"Missing occupied cell height at {px}/{pz}/{i}/{j}")
             if sys.byteorder != "little":
                 nodes.byteswap()
-            payload = nodes.tobytes() + cells
+            rows = sorted(by_page.get((px, pz), []), key=lambda row: -row[0])[:PAGE_BUILDINGS]
+            shapes = b"".join(pack("<HHBBBB", sx - x * STEP, sz - z * STEP, w, d, h, color)
+                              for _, sx, sz, w, d, h, color in rows)
+            payload = nodes.tobytes() + cells + pack("<H", len(rows)) + shapes
+            buildings += len(rows)
             sha = digest(payload)
             (output / f"q{px}_{pz}.{sha[:16]}.bin").write_bytes(payload)
             result.append([px, pz, sha])
-    metadata = {"schemaVersion": 1, "step": STEP, "cells": PAGE_CELLS, "pages": result,
+    metadata = {"schemaVersion": 2, "step": STEP, "cells": PAGE_CELLS, "pages": result,
                 "sourceSHA256": {path.parent.name: digest(data) for path, data in zip(sources, source_bytes)}}
     (output / "index.json").write_text(json.dumps(metadata, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
-    print(f"Aerial overview: {len(result)} pages, {sum(p.stat().st_size for p in output.iterdir()):,} bytes")
+    print(f"Aerial overview: {len(result)} pages, {buildings:,} building silhouettes, "
+          f"{sum(p.stat().st_size for p in output.iterdir()):,} bytes")
 
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2] / "apps/web/public/world"
-    build(root, root / "aerial")
+    build(root, Path(sys.argv[1]) if len(sys.argv) == 2 else root / "aerial")

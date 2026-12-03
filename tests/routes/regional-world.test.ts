@@ -20,7 +20,7 @@ import { createSnapshot, parseSave, exportSave } from '../../packages/simulation
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import { initRigidPhysics, rigidSedan } from '../../packages/simulation/rigid-world';
 import { segmentDistance } from '../../packages/world/area';
-import { aerialTerrainGeometry } from '../../packages/render/aerial-terrain';
+import { aerialTerrain, aerialTerrainGeometry } from '../../packages/render/aerial-terrain';
 
 const base = new URL('https://regression.test/world/');
 const manifest = JSON.parse(readFileSync('apps/web/public/world/region/manifest.json','utf8')) as RegionalManifest;
@@ -519,7 +519,17 @@ test('overview mesh uses the exact detailed edge height including between its co
   assert.ok(points>=60,'intermediate 32 m edge vertices represented in the coarse mesh');
   assert.ok(residualM<.0001,'the joined meshes agree to float32 precision');
   mesh.dispose();
-  t.diagnostic(JSON.stringify({points,residualM}));
+  const scene=aerialTerrain(region);
+  const detail=new Map([[tile.id,tile]]);
+  for (const _ of region.overview.resident) scene.sync(detail);
+  const overview=scene.root.getObjectByName('q0_-1');
+  const proxies=overview?.getObjectByName('Distant mapped buildings') as {count?:number}|undefined;
+  assert.ok((proxies?.count ?? 0)>0, 'the overview renders true silhouettes beyond the detailed page');
+  assert.ok(proxies!.count!<page.silhouettes, 'the detailed terrain and district replace overlapping silhouettes');
+  region.update(500,-5120);
+  scene.sync(detail);
+  assert.equal(scene.root.children.length,0);
+  t.diagnostic(JSON.stringify({points,residualM,overviewSilhouettes:page.silhouettes,drawnFromPage:proxies!.count}));
 });
 
 test('directed province road traces remain covered, seven settlements load safe walking and vehicle surfaces',async t=>{
