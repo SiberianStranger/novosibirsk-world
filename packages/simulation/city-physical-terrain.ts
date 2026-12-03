@@ -1,3 +1,4 @@
+import {academyParking,academyIslandWidth,academyIslandTop} from '../world/academy-parking';
 import {bankRoofFrame,bankStructuralParts} from '../world/bank-structure';
 import {centerFrontages} from '../world/center-frontages';
 import type { Collider } from 'rapier-rigid';
@@ -54,9 +55,11 @@ export class CityPhysicalTerrain {
   readonly stats = { colliders: 0, triangles: 0, rebuilds: 0, retainedTiles: 0 };
   private buildings = new Map<string, PhysicalBuilding[]>();
   private readonly water: Surface[];
+  private readonly academy: ReturnType<typeof academyParking>;
 
   constructor(private physics: RigidWorld, private map: StreetMap,
     private legacy: (x: number, z: number) => boolean, private region?: RegionalSource) {
+    this.academy=academyParking(map.data.surfaces);
     this.water = map.data.surfaces.filter(surface => surface.kind === 'water');
     for (const house of map.data.buildings) {
       const bounds = polyBounds(house.rings[0]);
@@ -130,6 +133,7 @@ export class CityPhysicalTerrain {
     const heights = Float32Array.from({ length: nodes * nodes }, (_, i) => {
       // Raised centre landmarks have their own exact stepped solids.
       const px = bx + (i % nodes) * spacing, pz = bz + Math.floor(i / nodes) * spacing;
+      if(this.academy?.onIsland(px,pz))return .029;
       return metroStreetLevel(px, pz) === undefined ? Math.min(0.155, this.map.elevation(px, pz)) : 0;
     });
     const grid = terrainTriangles({ nodes, spacing, heights, data: { bounds: { minX: bx, minZ: bz } } },
@@ -221,6 +225,11 @@ export class CityPhysicalTerrain {
 
   private landmarks(origin: Vector3) {
     const result: BodyRegion = { colliders: [], triangles: 0 };
+    if(this.academy){
+      const a=this.academy,[x,z]=a.at((a.start+a.end)/2,0),base=.029;
+      result.colliders.push(this.physics.addGround({center:{x:x-origin.x,y:(base+academyIslandTop)/2-origin.y,z:z-origin.z},
+        size:{x:academyIslandWidth,y:academyIslandTop-base,z:a.end-a.start},rotation:{x:0,y:Math.sin(a.yaw/2),z:0,w:Math.cos(a.yaw/2)}}));
+    }
     const box = (placement: typeof operaPlacement, shape: GroundBox, altitude: number,bottom=0) => {
       const [x, z] = landmarkWorld(placement, shape.x, shape.z);
       const collider = this.physics.addGround({ center: { x: x - origin.x, y: (altitude+bottom) / 2 - origin.y, z: z - origin.z },

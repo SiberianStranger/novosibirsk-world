@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {academyParking,academyIslandWidth,academyIslandTop} from '../world/academy-parking';
 import { insideSurface, type Point, type Square, type Way } from '../world/area';
 import { makeCrossingPaint } from '../world/pedestrian-crossings';
 import { DetailBatch } from './district-batch';
@@ -186,6 +187,24 @@ function paintRoads(root: THREE.Group, world: Square, roads: ReturnType<typeof r
         if (insideSurface(...p, forecourt) && insideSurface(...q, forecourt)) parking.stripe(p, q, 0.12);
       }
     }
+  }
+  const academy=academyParking(world.surfaces);
+  if(academy){
+    const center=academy.at((academy.start+academy.end)/2,0), base=.029;
+    const strip=new THREE.Mesh(new THREE.BoxGeometry(academyIslandWidth,academyIslandTop-base,academy.end-academy.start),
+      new THREE.MeshStandardMaterial({color:0xaaa7a0,roughness:.96}));
+    strip.name='Academy parking raised paved median';strip.position.set(center[0],(academyIslandTop+base)/2,center[1]);
+    strip.rotation.y=academy.yaw;root.add(strip);
+    const blue=new Paint(0x6790ac,.058),white=new Paint(0xc7c5b9,.059);
+    for(const side of [-1,1]){
+      const inside=academyIslandWidth/2+.20, outside=academy.halfWidth-.28;
+      const advance=(outside-inside)/Math.tan(75*Math.PI/180);
+      for(let s=academy.start+4;s<academy.end-3;s+=2.65){
+        white.stripe(academy.at(s,side*inside),academy.at(s+side*advance,side*outside),.11);
+      }
+      blue.stripe(academy.at(academy.start+3,side*outside),academy.at(academy.end-2,side*outside),.095);
+    }
+    root.add(white.mesh('Academy angled parking bays'),blue.mesh('Academy blue parking boundaries'));
   }
   root.add(gray.mesh('Avenue, Ordzhonikidze and Lenina lane markings'), amber.mesh('Plaza-side amber dashes'), parking.mesh('Marked parking stalls'));
   root.add(zebra.mesh('Mapped pedestrian crossing paint'));

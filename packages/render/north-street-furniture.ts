@@ -61,6 +61,9 @@ export function northStreetFurniture(data:NorthCorridor){
     if(r.tags?.lit==='yes' || ringIds.has(rid)){
       sample(r.points,48,(x,z,dx,dz)=>{
         const side=r.width/2+1.05,ax=x+dz*side,az=z-dx*side;
+        // Ref 77: these opposing one-way axes generated six unrecorded median lamp stands.
+        // Explicit street-lamp nodes and the independent trolley support records remain active.
+        if((rid==='378307480'||rid==='91833465') && ax>=-112 && ax<=5 && az>=-660 && az<=-500)return;
         add('pole',[ax,0,az],[ax,8.2,az],.14);
         add('pole',[ax,7.75,az],[ax-dz*2.48,8.52,az+dx*2.48],.08);
         add('lamp',[ax-dz*2.12,8.49,az+dx*2.12],[ax-dz*2.96,8.49,az+dx*2.96],.28,.12);

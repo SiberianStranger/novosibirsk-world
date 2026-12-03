@@ -1,3 +1,4 @@
+import {academyParking,academyIslandTop} from './academy-parking';
 import {touchesPodorozhnik} from './centre-kiosk';
 import { metroStreetLevel, touchesMetroParapet } from './metro-entrances';
 import { theatreGardenPaths } from './theatre-paths';
@@ -129,6 +130,7 @@ export function roadLookup(edges: readonly Pick<Way, 'points' | 'width'>[], marg
 }
 
 function streetElevation(world: Square) {
+  const academy=academyParking(world.surfaces);
   const road = world.roads.filter(way => (way.layer ?? 0) >= 0);
   const onRoad = roadLookup(road), onCurb = roadLookup(road, curbExtraWidth / 2);
   const onPath = roadLookup(world.paths.filter(way => (way.layer ?? 0) >= 0));
@@ -148,6 +150,7 @@ function streetElevation(world: Square) {
     }
   }
   return (x: number, z: number) => {
+    if(x>-35 && x<18 && z< -227 && z> -410 && academy?.onIsland(x,z))return academyIslandTop;
     let floor: number = onRoad(x, z) ? streetLevels.road : onCurb(x, z) ? streetLevels.curb : onPath(x, z) ? streetLevels.path : streetLevels.base;
     for (const { surface, height } of cells.get(`${Math.floor(x / collisionBin)},${Math.floor(z / collisionBin)}`) ?? []) {
       if (height > floor && insideSurface(x, z, surface)) floor = height;
