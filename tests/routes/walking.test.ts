@@ -819,7 +819,8 @@ test("Gosbank steps down around its open yard and Lenina parking clears the traf
   const height = (x: number, z: number) => new Raycaster(new Vector3(x, 60, z), new Vector3(0, -1, 0))
     .intersectObjects(roofs, true)[0]?.point.y;
   assert.ok(height(-75, -137)! > 21);
-  assert.ok(height(-99, -157)! < 16 && height(-99, -157)! > 12);
+  // The pitched roof at this point is 0.94 m above the surveyed low return eave.
+  assert.ok(Math.abs(height(-99,-157)!-11.291)<.025);
   assert.ok(height(-97, -112)! < 16 && height(-97, -112)! > 13);
   assert.equal(height(-102, -133), undefined);
   assert.equal(height(-80, -49), undefined);

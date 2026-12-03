@@ -1,11 +1,12 @@
 import * as T from 'three';
 import polygonClipping from 'polygon-clipping';
+import {bankRoofFrame} from '../world/bank-structure';
 import {gosbankElevation, cooperativeElevation, universityElevation, hallElevation, telecomElevation, decorateArcade, towerBalcony, towerCrown} from './centre-elevations';
 import { centerFrontages, type CenterFrontage } from '../world/center-frontages';
 import type { Building, Point, Square } from '../world/area';
 import { DetailBatch } from './district-batch';
 import { makeGlazing } from './frontage-glazing';
-import { addBankRoofs, bankConnectorEave, addBusinessRoof, addHipRoof, bankRoofMaterials, roofBounds } from './bank-roofs';
+import { addBankRoofs, addBusinessRoof, addHipRoof, bankRoofMaterials, roofBounds } from './bank-roofs';
 
 const labels = {
   bank: 'Gosbank', business: 'Business House', cooperative: 'Oblpotrebsoyuz',
@@ -348,11 +349,13 @@ export function makeSquarePerimeter(world: Square, loader: T.TextureLoader) {
   };
   return mapped.map(({ key, spec, building }) => {
     const mass = new DetailBatch(), detail = new DetailBatch(), m = materials(spec, photo, glazing, universitySign);
-    const mainHeight = key === 'chamber' ? spec.height - spec.atticHeight : key === 'bank' ? bankConnectorEave : key==='cooperative' ? spec.height*.84 : spec.height;
-    mass.add(m.wall, shell(building.rings, mainHeight), [0, building.baseHeight, 0]);
+    const mainHeight = key === 'chamber' ? spec.height - spec.atticHeight : key==='cooperative' ? spec.height*.84 : spec.height;
+    const bankFrame=key==='bank'?bankRoofFrame(building):undefined;
+    if(!bankFrame)mass.add(m.wall, shell(building.rings, mainHeight), [0, building.baseHeight, 0]);
     const steelRoof = paint(bankRoofMaterials.silver,.72), redRoof = paint(bankRoofMaterials.burgundy,.72);
     const warmRoof = ['bank','bankWing','textile','sovetskaya'].includes(key);
-    mass.add(warmRoof ? redRoof : m.roof, shell(building.rings, .12), [0, building.baseHeight + mainHeight, 0]);
+    if(bankFrame)addBankRoofs(building,bankFrame,mass,m.wall);
+    if(!bankFrame)mass.add(warmRoof ? redRoof : m.roof, shell(building.rings, .12), [0, building.baseHeight + mainHeight, 0]);
     const streetFaces = faces(building, spec);
     const minimumFaces = key === 'cooperative' ? 2 : ['northResidence','southResidence','bulgarianWing'].includes(key) ? 1 : spec.mainEdges.length;
     if (streetFaces.length >= minimumFaces) {
@@ -362,7 +365,6 @@ export function makeSquarePerimeter(world: Square, loader: T.TextureLoader) {
         addHipRoof(mass,paint(0x506359),building,f,roofBounds(building,f),spec.height+.10,2.1);
       }
       if(key==='cooperative')raisedCooperativeRoof(building,streetFaces,mainHeight,spec.height,mass,m.wall,m.roof);
-      if(key==='bank') addBankRoofs(building,f,mass,m.wall,spec.height);
       if(key==='business') addBusinessRoof(building,f,mass,steelRoof,spec.height);
       if(['bankWing','leninaFour','textile','sovetskaya'].includes(key)) {
         const r=roofBounds(building,f);

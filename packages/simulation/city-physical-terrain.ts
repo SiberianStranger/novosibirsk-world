@@ -1,3 +1,5 @@
+import {bankRoofFrame,bankStructuralParts} from '../world/bank-structure';
+import {centerFrontages} from '../world/center-frontages';
 import type { Collider } from 'rapier-rigid';
 import polygonClipping from 'polygon-clipping';
 import { ShapeUtils, Vector2 } from 'three';
@@ -84,6 +86,20 @@ export class CityPhysicalTerrain {
 
   private walls(mesh: Mesh, houses: Iterable<PhysicalBuilding>, elevation: (x: number, z: number) => number, spacing?:number) {
     for (const house of houses) {
+      if(house.id===centerFrontages.bank.id){
+        const frame=bankRoofFrame(house);
+        if(frame){
+          for(const part of bankStructuralParts(house,frame)){
+            const geometry=part.geometry.rotateY(part.yaw).translate(...part.position),p=geometry.getAttribute('position');
+            const offset=mesh.vertices.length/3;
+            for(let i=0;i<p.count;i++)mesh.point(p.getX(i),p.getY(i),p.getZ(i));
+            if(geometry.index)for(const i of geometry.index.array)mesh.indices.push(offset+i);
+            else for(let i=0;i<p.count;i++)mesh.indices.push(offset+i);
+            geometry.dispose();
+          }
+          continue;
+        }
+      }
       const [x, z] = house.rings[0][0];
       const base = spacing ? buildingDatum(house.rings[0],elevation,spacing) : elevation(x,z), top = base + Math.max(house.height, house.baseHeight + 0.10);
       for (const original of house.rings) {
