@@ -324,8 +324,13 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
     const [ix,iz] = id.slice(1).split('_').map(Number), size=cellGrid.size;
     return {minX:ix*size,minZ:iz*size,maxX:(ix+1)*size,maxZ:(iz+1)*size};
   }) : [world.bounds];
-  for (const b of baseRects) flat(core, [[[b.minX,b.minZ],[b.minX,b.maxZ],[b.maxX,b.maxZ],[b.maxX,b.minZ]]],
-    streetLevels.base, 3.1);
+  // A narrow underlay catches grazing rays at the 5 cm difference between the
+  // lowered district base and the regional terrain along the grid line.
+  const overlap=cellGrid ? 2.25 : 0;
+  for (const {minX,minZ,maxX,maxZ} of baseRects) flat(core, [[
+    [minX-overlap,minZ-overlap],[minX-overlap,maxZ+overlap],
+    [maxX+overlap,maxZ+overlap],[maxX+overlap,minZ-overlap],
+  ]], streetLevels.base, 3.1);
   const sorted = [...world.surfaces].sort(
     (a, b) =>
       ['water', 'park', 'wood', 'grass', 'parking', 'paving', 'memorial'].indexOf(a.kind) -

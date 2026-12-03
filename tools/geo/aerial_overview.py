@@ -145,7 +145,7 @@ def build(world, output):
             result.append([px, pz, sha])
     metadata = {"schemaVersion": 1, "step": STEP, "cells": PAGE_CELLS, "pages": result,
                 "sourceSHA256": {path.parent.name: digest(data) for path, data in zip(sources, source_bytes)}}
-    (output / "index.json").write_text(json.dumps(metadata, separators=(",", ":")) + "\n", encoding="utf-8")
+    (output / "index.json").write_text(json.dumps(metadata, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
     print(f"Aerial overview: {len(result)} pages, {sum(p.stat().st_size for p in output.iterdir()):,} bytes")
 
 
