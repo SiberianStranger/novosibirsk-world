@@ -1,7 +1,7 @@
 import { angle } from './walk';
 
 export const mi2 = { id: 'opera-mi2', rotorRadius: 7.28, length: 11.94, hubHeight: 3.75, maxSpeed: 55.5 };
-export const operaApron = { x: 386, z: -183, yaw: -0.16, width: 21, depth: 23 };
+export const operaApron = { x: 357.82, z: -126.80, yaw: -0.16, width: 21, depth: 23 };
 
 export interface FlightInput {
   cyclicForward: number;
@@ -58,6 +58,7 @@ export function helicopter(s: AircraftState, space: Airspace) {
       const p = aircraftDoor(s, side);
       if (space.landable(p.x, p.z, .35) && clear(p.x,p.z) && Math.abs(space.floor(p.x,p.z)-s.y)<.5) {
         s.occupied = s.running = false;
+        s.velocityX = s.velocityY = s.velocityZ = s.pitch = s.roll = 0;
         return { ...p, yaw: s.yaw };
       }
     }
