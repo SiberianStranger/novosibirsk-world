@@ -80,7 +80,18 @@ export function gosbankElevation(w:CentreWork,[front,south,connector,returnWall]
   }
   if(returnWall){
     const centre=returnWall.span*.105, width=returnWall.span*.39;
-    panel(w,returnWall,w.centre('bank-return'),centre,13.65,.20,width,12.65);
+    const photographed=w.centre('bank-return');
+    const columns=[[13,54],[86,130],[158,200]];
+    for(const [i,[l,r]] of columns.entries()){
+      const u=centre+(i-1)*width*.335;
+      for(const [top,bottom,y] of [[43,126,15.75],[151,238,9.58]]){
+        const a=l/208,b=r/208,t=1-top/246,s=1-bottom/246;
+        const half=width*.103,hh=2.20;
+        quad(w.mass,photographed,[returnWall.at(u-half,y+hh,.15),returnWall.at(u+half,y+hh,.15),
+          returnWall.at(u-half,y-hh,.15),returnWall.at(u+half,y-hh,.15)],[a,t,b,t,a,s,b,s]);
+      }
+      panel(w,returnWall,w.m.steel,u,19.83,.11,1.35,.58);
+    }
     for(const x of [-1,0,1]){
       box(w,returnWall,w.m.frame,centre+x*width*.335,3.4,.14,1.32,3.87,.15);
       panel(w,returnWall,w.m.glass,centre+x*width*.335,3.4,.235,1.15,3.65);
@@ -190,9 +201,15 @@ export function telecomElevation(w:CentreWork,[north,end,rear]:CentreFace[]){
     for(const u of [-.25,0,.25])box(w,end,w.m.steel,u*end.span,y+.88,.54,.058,1.74,.08);
   }
   // The secondary tower sits on the narrow east projection of the mapped building.
-  w.mass.box(aluminium,[-114.60,(w.h-3.1)/2+.72,-159.79],[9.19,w.h-3.1,9.16],.18);
-  w.mass.box(navy,[-114.60,w.h-.39,-159.79],[9.27,3.78,9.20],.18);
-  w.detail.box(aluminium,[-114.60,w.h+1.59,-159.79],[9.43,.18,9.37],.18);
+  const shaft=[[-119.28,-163.44],[-114.28,-164.28],[-110.42,-164.92],[-108.76,-156.25],[-117.62,-154.77]];
+  const shaftSection=(material:T.Material,bottom:number,top:number,expansion:number)=>{
+    const cx=-114.02,cz=-159.845;
+    const footprint=new T.Shape(shaft.map(([x,z])=>new T.Vector2(cx+(x-cx)*expansion,-cz-(z-cz)*expansion)));
+    w.mass.add(material,new T.ExtrudeGeometry(footprint,{depth:top-bottom,bevelEnabled:false}).rotateX(-Math.PI/2),[0,bottom,0]);
+  };
+  shaftSection(aluminium,6.9,w.h-2.8,1.035);
+  shaftSection(navy,w.h-2.8,w.h+1.5,1.045);
+  shaftSection(aluminium,w.h+1.5,w.h+1.64,1.055);
   if(rear)for(let j=0;j<5;j++)for(let i=0;i<11;i++)
     panel(w,rear,w.m.glass,(i-5)*rear.span/11,5+j*5.35,.075,2.0,2.7);
 }
