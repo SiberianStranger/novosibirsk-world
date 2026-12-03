@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.5 candidate
+
+- Add the Mi-2 on the Opera service apron, with pilot controls, rotor animation, save and restore support, touchdown checks and a flight terrain overview.
+- Reconstruct selected centre façades and northern landmarks from period references. Extend close street rendering across the old city boundary.
+- Centre the local atlas at the player and keep a separate province overview.
+- Add debug-only sprint, the overturned-car recovery action and a downloadable IndexedDB-backed session journal.
+- Adjust the memorial camera, allow safe exits from stationary overturned vehicles and preserve reciprocal motion after bus impacts.
+- Reserve the Kalinina merges and keep pedestrians clear of player spawns and restored positions.
+- Index road and terrain lookups and batch compatible bus meshes. Record browser profiling results for the integrated build.
+- Link local housing and directory evidence to game footprint IDs. The release candidate includes the extraction tools and aggregate counts.
+
 ## 0.5.4 — Street journeys and the north corridor
 
 Published December 3, 2026 (Moscow time). [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.4) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46984897151) · [Public Pages hashes](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46990054280) · [Windows download and native dialogs](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46989685140).

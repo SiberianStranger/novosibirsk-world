@@ -12,6 +12,19 @@ Version 0.5.4 extends the detailed city through Kalinina Square to the north cor
 | P5. Region | 43,443 terrain addresses cover the pinned oblast boundary and the Kamen access road. Six directed journeys from Kargat are verified | Add local landmarks, rail passenger services, broader seasonal and land-cover detail; evaluate neighboring regions separately |
 | P6. Full release | Planned | Complete final journeys on both platforms and target laptops. Verify offline installation, updates, migrations, and rollback |
 
+## Acceptance plan for 0.5.5
+
+| Area | Candidate coverage and verification |
+| --- | --- |
+| Ground play | Check stopped overturned exits, debug recovery by impulse, reciprocal bus impacts, the crouched memorial camera, spawn clearance and continuous bus and metro journeys with ordinary controls. |
+| Traffic | Replay the obstruction at the Kalinina approaches and run sustained native traffic with ordinary and dense schedules. Check for circular waits, persistent blockages and discontinuities. |
+| Centre and north | Inspect matched frontal and oblique cameras across each changed centre façade. Inspect the period reconstruction around Kalinina and the northern landmarks and parks. Check terrain and detail transitions across the old city edge. |
+| Flight | Board from the Opera apron, spool up, fly by ordinary controls, restore in flight, land and exit. Verify prefetch and eviction across a regional boundary and restrict touchdown to loaded collision terrain. |
+| Diagnostics and performance | Verify a browser download with a journal longer than the memory ring, storage failure fallback, FPS, replay, errors and mode changes. Compare matched browser scenes with 0.5.4, including debug off and on. A software-renderer result does not establish FPS on the owner's graphics adapter. |
+| Building catalogue | The current local catalogue links records to game footprint IDs with source and field provenance. Expand confident series and address evidence before mass model replacements. [Current catalogue coverage](docs/research/building-typology-catalogue.md). |
+
+Windows and browser packaging and public verification follow acceptance of the exact integrated game source.
+
 ## Acceptance for 0.5.4
 
 The source passed 190 tests, three mapped driving routes and fourteen Chromium scenarios. The checks include complete pedestrian bus and metro trips, low-poly seated actors, crouching and walking inside a bus, the physical memorial climb and the lower terrace jump. The route 34 test keeps the same bus from the station through the north corridor to Tyulenina, with a portable save at AZS. Independent curb tests cover the main station, Kalinina Square, Uchitelskaya, AZS, Jubilee and both termini. [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46984897151) · [Paired browser profile](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46984897826) · [Matched street-level views](assets/source/photo-texture-acceptance.md).

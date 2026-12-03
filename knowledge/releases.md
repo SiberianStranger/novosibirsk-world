@@ -1,5 +1,7 @@
 # Windows release ledger
 
+The 0.5.5 candidate is in development. Its integrated checks run before any source tag, public browser payload or Windows package is prepared.
+
 Each published version has its own immutable source tag, ZIP and SHA-256.
 
 | Version | ZIP and SHA-256 | Status |
