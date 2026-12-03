@@ -1,5 +1,6 @@
 import './style.css';
 import { frameProfile } from '../../../packages/diagnostics/frame-profile';
+import { createBrowserDiagnosticSession, diagnosticError, rendererDetails } from './diagnostic-session';
 import { loadRegionalWorld, type RegionalWorld } from '../../../packages/world/regional-world';
 import { StreetLabel, leninSquare } from './driving-street';
 import { readSurvey } from '../../../packages/world/survey';
@@ -68,9 +69,40 @@ try {
   const savedTransparency = Number(localStorage.getItem('nsk.mapTransparency') ?? 25);
   if (Number.isFinite(savedTransparency)) mapTransparency = Math.round(Math.max(0, Math.min(80, savedTransparency)) / 5) * 5;
 } catch {}
+const sessionLog = createBrowserDiagnosticSession(gameVersion, WORLD_RELEASE);
+frameProfile.setSessionSink(diagnosticsEnabled ? sessionLog : undefined);
+let unlimitedSprint = false;
+
+function diagnosticSettings() {
+  return { locale, sound: enabled, volume: soundVolume, mapTransparency, debug: diagnosticsEnabled,
+    viewportWidth: innerWidth, viewportHeight: innerHeight, pixelRatio: devicePixelRatio };
+}
+
+function rightingAction() {
+  return (city as typeof city & { rightOverturnedCar?: (walker: Walker) => boolean } | undefined)?.rightOverturnedCar;
+}
+
+function clearUnlimitedSprint() {
+  if (!unlimitedSprint) return;
+  unlimitedSprint = false;
+  if (actor) actor.sprintRemaining = actor.sprintRecovery = 0;
+}
+
+function queueSprint() {
+  if (!diagnosticsEnabled) {
+    sprintQueued = true;
+    return;
+  }
+  if (!actor || city.driving().occupied || city.passenger().zone !== 'street') return;
+  if (unlimitedSprint) clearUnlimitedSprint();
+  else unlimitedSprint = true;
+  sessionLog.event('debug-action', { action: 'unlimited-sprint', enabled: unlimitedSprint });
+  refreshMovement();
+}
 function chooseLanguage(value: SaveLocale) {
   locale = value;
   languageChosen = true;
+  sessionLog.event('settings', { action: 'language', locale });
   try {
     localStorage.setItem('nsk.language', locale);
   } catch {}
@@ -188,6 +220,7 @@ function renderUi() {
   show('pause-title', phase === 'pause');
   const pauseActions = phase === 'pause' && pausePanel === 'main' && !pending;
   show('save', pauseActions);
+  show('save-debug', diagnosticsEnabled && !pending && pausePanel === 'main' && phase !== 'walk' && phase !== 'loading');
   show('restart', pauseActions);
   show('settings', phase === 'pause' && pausePanel !== 'restart' && !pending);
   show('game-settings', !pending && (phase === 'title' || (phase === 'pause' && pausePanel === 'settings')));
@@ -210,7 +243,13 @@ function renderUi() {
   label('restart-prompt', l.restartPrompt);
   label('map-transparency-label', l.mapTransparency);
   renderMapTransparency();
-  label('diagnostics-label', locale === 'ru' ? 'Показывать отладочные данные' : 'Show diagnostics');
+  label('diagnostics-label', locale === 'ru' ? 'Отладочный режим' : 'Debug mode');
+  label('save-debug', locale === 'ru' ? 'Сохранить отладочные данные' : 'Save debug data');
+  show('debug-controls', diagnosticsEnabled);
+  const sprintHint = locale === 'ru' ? 'R — включить или выключить бесконечный спринт.' : 'R toggles unlimited sprint.';
+  const rightHint = locale === 'ru' ? ' P — поставить рядом стоящую перевёрнутую машину на колёса.'
+    : ' P pushes a nearby overturned car back toward its wheels.';
+  label('debug-controls', sprintHint + (rightingAction() ? rightHint : ''));
   $<HTMLInputElement>('diagnostics-setting').checked = diagnosticsEnabled;
   show('diagnostics', diagnosticsEnabled && phase === 'walk' && !overlay);
   label('load', l.load);
@@ -274,8 +313,10 @@ function renderLoading() {
   label('loading-hint', l.loadHint);
   label('loading-error', l[loadFailure]);
   label('loading-retry', l.retry);
+  label('save-debug-error', locale === 'ru' ? 'Сохранить отладочные данные' : 'Save debug data');
   show('loading-error', error);
   show('loading-retry', error);
+  show('save-debug-error', error && diagnosticsEnabled);
   show('loading-bar', !error);
   const bar = $<HTMLProgressElement>('loading-bar');
   const { textures, models } = loadCounts;
@@ -455,8 +496,10 @@ function refreshMovement() {
   const active = actor.sprintRemaining > 0;
   const seconds = Math.ceil(active ? actor.sprintRemaining : actor.sprintRecovery);
   show('sprint-status', seconds > 0 && !driving.occupied && passenger.scene === 'street');
-  if (seconds > 0) label('sprint-status', `${active ? l.sprint : l.recovering} ${seconds} ${l.second}`);
-  $<HTMLButtonElement>('sprint').disabled = seconds > 0;
+  if (seconds > 0) label('sprint-status', unlimitedSprint
+    ? locale === 'ru' ? 'Бесконечный спринт' : 'Unlimited sprint'
+    : `${active ? l.sprint : l.recovering} ${seconds} ${l.second}`);
+  $<HTMLButtonElement>('sprint').disabled = !diagnosticsEnabled && seconds > 0;
   $('squat').setAttribute('aria-pressed', String('squatting' in actor && actor.squatting === true));
   show('drive-controls', driving.occupied);
   label('accelerate', l.accelerate);
@@ -551,6 +594,7 @@ function refreshDiagnostics({ driving, passenger, pocket }: CityActivity) {
     }
   }
   label('diagnostics', [
+    `FPS ${sessionLog.fps()?.toFixed(1) ?? '—'}`,
     `v${gameVersion}  ·  ${tile}  ·  ${(Math.abs(speed) * 3.6).toFixed(1)} ${t().kmh}`,
     `X ${x.toFixed(2)}   Z ${z.toFixed(2)}${y === undefined ? '' : `   Y ${y.toFixed(2)}`}`,
     y === undefined ? '' : `${ru ? 'Рельеф' : 'Ground'} ${ground.toFixed(2)} ${meters}  ·  ΔY ${(y - ground).toFixed(2)} ${meters}`,
@@ -576,7 +620,8 @@ function snap() {
   const exit = seating.releasePose;
   const standing = exit ? { x: exit.x, z: exit.z, yaw: angle(exit.yaw), rigidWalker: undefined, velocityX: 0, velocityZ: 0 } : {};
   return createSnapshot({
-    ...actor, ...standing, locale, worldRelease: WORLD_RELEASE, ...city.saveCars(), passenger: city.passenger(),
+    ...actor, ...standing, ...(unlimitedSprint ? { sprintRemaining: 0, sprintRecovery: 0 } : {}),
+    locale, worldRelease: WORLD_RELEASE, ...city.saveCars(), passenger: city.passenger(),
   });
 }
 function saveLocal() {
@@ -592,6 +637,8 @@ function saveLocal() {
 }
 function queueSave(snapshot: SaveSnapshot, replace = false) {
   const written = saveQueue.then(() => storeSlot(snapshot, replace));
+  void written.then(() => sessionLog.event('save', { action: replace ? 'restart-slot' : 'store-slot', tick: snapshot.tick }),
+    error => sessionLog.event('save', { action: 'store-failed', type: diagnosticError(error) }));
   saveQueue = written.catch(() => {});
   return written;
 }
@@ -613,6 +660,7 @@ function lock() {
 function walk(requestLock: boolean) {
   if (!view) return;
   phase = 'walk';
+  sessionLog.event('phase', { action: 'resume' });
   overlay = null;
   pending = null;
   pausePanel = 'main';
@@ -630,6 +678,7 @@ function walk(requestLock: boolean) {
 function pause() {
   if (phase !== 'walk') return;
   phase = 'pause';
+  sessionLog.event('phase', { action: 'pause' });
   overlay = null;
   pausePanel = 'main';
   clearInput();
@@ -644,6 +693,7 @@ function openOverlay(id: 'atlas' | 'credits') {
   overlay = id;
   if (id === 'atlas') {
     atlasFollowPlayer = atlasResetCity = true;
+    sessionLog.event('atlas', { action: 'open-city' });
     regionalAtlas?.invalidate();
   }
   if (id === 'credits') audio.setPaused(true);
@@ -668,6 +718,9 @@ async function prepareSave(s: SaveSnapshot) {
   return city.prepare(s, view);
 }
 function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.prepare>>) {
+  clearUnlimitedSprint();
+  sessionLog.restored();
+  sessionLog.event('save', { action: 'restore', tick: s.tick });
   view?.resetPeople();
   seating.clear();
   actor = {
@@ -766,7 +819,7 @@ $('map-close').onclick = closeOverlay;
 $('map-zoom-in').onclick = () => zoomMap(true, 1.25);
 $('map-zoom-out').onclick = () => zoomMap(true, 1 / 1.25);
 $('jump').onclick = () => (jumpQueued = true);
-$('sprint').onclick = () => (sprintQueued = true);
+$('sprint').onclick = queueSprint;
 $('squat').onclick = () => (squatQueued = true);
 $('credits-button').onclick = () => openOverlay('credits');
 $('credits-close').onclick = closeOverlay;
@@ -800,19 +853,34 @@ $<HTMLInputElement>('map-transparency').oninput = (event) => {
     localStorage.setItem('nsk.mapTransparency', String(mapTransparency));
   } catch {}
 };
-$('save').onclick = () => {
-  const snapshot = snap(),
-    url = URL.createObjectURL(new Blob([exportSave(snapshot)], { type: 'application/json' }));
+function downloadJson(contents: string, filename: string) {
+  const url = URL.createObjectURL(new Blob([contents], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'Siberian-Kino_' + snapshot.savedAt.replace(/[:.]/g, '-') + '.nsk-save.json';
+  a.download = filename;
   document.body.append(a);
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+$('save').onclick = () => {
+  const snapshot = snap();
+  downloadJson(exportSave(snapshot), 'Siberian-Kino_' + snapshot.savedAt.replace(/[:.]/g, '-') + '.nsk-save.json');
+  sessionLog.event('save', { action: 'export', tick: snapshot.tick });
   saveLocal();
   status(t().saved);
 };
+function saveDebugData() {
+  if (!diagnosticsEnabled || phase === 'walk' || phase === 'loading') return;
+  sessionLog.event('debug-action', { action: 'export' });
+  const current = actor && view ? captureDiagnosticState(city.activity(actor)) : { phase };
+  const report = sessionLog.report(diagnosticSettings(), current);
+  downloadJson(JSON.stringify(report, null, 2) + '\n',
+    'Siberian-Kino_' + new Date().toISOString().replace(/[:.]/g, '-') + '.nsk-debug.json');
+  status(locale === 'ru' ? 'Отладочные данные сохранены.' : 'Debug data saved.');
+}
+$('save-debug').onclick = saveDebugData;
+$('save-debug-error').onclick = saveDebugData;
 $('load').onclick = () => {
   file.value = '';
   file.click();
@@ -826,16 +894,19 @@ file.onchange = async () => {
     const prepared = await prepareSave(s);
     if (file.files?.[0] !== picked) return;
     if (!prepared) {
+      sessionLog.event('save', { action: 'import-rejected', reason: 'placement' });
       region.releasePins();
       status(t().unsafe);
       return;
     }
     pending = s;
+    sessionLog.event('save', { action: 'import-validated', tick: s.tick });
     offerTemporary = false;
     status();
     renderUi();
   } catch (error) {
     if (file.files?.[0] === picked) {
+      sessionLog.event('save', { action: 'import-failed', type: diagnosticError(error) });
       if (labEnabled) labSaveImportError = error instanceof Error ? error.message : String(error);
       region.releasePins();
       status(t().bad);
@@ -901,6 +972,15 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.target instanceof HTMLInputElement) return;
+  if (diagnosticsEnabled && phase === 'walk' && !overlay && e.code === 'KeyP') {
+    e.preventDefault();
+    if (!e.repeat) {
+      const accepted = rightingAction()?.(actor) ?? false;
+      sessionLog.event('debug-action', { action: 'right-car', accepted });
+      if (accepted) feedback(locale === 'ru' ? 'Машина подтолкнута.' : 'Car pushed.');
+    }
+    return;
+  }
   if (phase === 'walk' && !e.repeat && audio.status === 'waiting') audio.activate();
   if (e.code === 'KeyM' && !e.repeat) {
     if (overlay === 'atlas') closeOverlay();
@@ -933,7 +1013,7 @@ document.addEventListener('keydown', (e) => {
       return;
     }
     if (e.repeat) return;
-    if (e.code === 'KeyR') sprintQueued = true;
+    if (e.code === 'KeyR') queueSprint();
     if (e.code === 'Space') jumpQueued = true;
     return;
   }
@@ -1043,6 +1123,9 @@ $('atlas-bus-routes').onclick = () => {
 };
 $<HTMLInputElement>('diagnostics-setting').onchange = (event) => {
   diagnosticsEnabled = (event.currentTarget as HTMLInputElement).checked;
+  if (!diagnosticsEnabled) clearUnlimitedSprint();
+  frameProfile.setSessionSink(diagnosticsEnabled ? sessionLog : undefined);
+  sessionLog.event('settings', { action: 'debug', enabled: diagnosticsEnabled });
   try { localStorage.setItem('nsk.diagnostics', diagnosticsEnabled ? 'on' : 'off'); } catch {}
   renderUi();
 };
@@ -1051,6 +1134,8 @@ window.addEventListener('blur', () => {
   if (phase === 'walk') pause();
 });
 document.addEventListener('visibilitychange', () => {
+  sessionLog.event('visibility', { hidden: document.hidden });
+  sessionLog.breakFrames();
   if (document.hidden) {
     clearInput();
     if (phase === 'walk') pause();
@@ -1099,9 +1184,62 @@ for (const [id, key] of [['accelerate', 'KeyW'], ['reverse', 'KeyS'], ['brake', 
   };
   button.onlostpointercapture = () => keys.delete(key);
 }
+function captureDiagnosticState(activity: CityActivity) {
+  const { passenger, driving, pedestrianPhysics } = activity;
+  const position = passenger.vehiclePose ?? actor;
+  const nearby = (pose: { x: number; z: number }) =>
+    (pose.x - position.x) ** 2 + (pose.z - position.z) ** 2 < 90 ** 2;
+  let carsNearby = 0, stoppedCars = 0, busesNearby = 0, stoppedBuses = 0, openBuses = 0;
+  for (const car of view?.trafficCars() ?? []) if (car.active && nearby(car)) {
+    carsNearby++;
+    if (Math.abs(car.speed) < .3) stoppedCars++;
+  }
+  for (const bus of activity.scheduledBuses) if (bus.active && nearby(bus.pose)) {
+    busesNearby++;
+    if (Math.abs(bus.speed) < .3) stoppedBuses++;
+    if (bus.open) openBuses++;
+  }
+  const stream = region.metrics, physics = city.physics;
+  return {
+    phase, overlay, mode: driving.occupied ? 'driver' : passenger.scene, passengerZone: passenger.state.zone,
+    x: position.x, z: position.z, y: pedestrianPhysics?.foot.y ?? driving.physical?.position.y ?? null,
+    speed: driving.occupied ? driving.speed : passenger.scene === 'street' ? lastSpeed :
+      passenger.scene === 'bus' ? passenger.passengerBusPhysical?.speed ?? null : null,
+    cameraYaw: actor.cameraYaw, cameraPitch: actor.cameraPitch, cameraDistance: actor.cameraDistance,
+    squatting: !!actor.squatting, unlimitedSprint, tick: actor.tick, nativeTicks: physics?.engine.ticks ?? 0,
+    regionalResident: region.resident.size, regionalLoaded: stream.fetched, regionalEvictions: stream.evictions,
+    regionalFailures: stream.failures, regionalBytes: stream.fetchedBytes,
+    carsNearby, stoppedCars, busesNearby, stoppedBuses, openBuses,
+    upright: driving.physical?.upright ?? null, pedestrianMode: pedestrianPhysics?.mode ?? null,
+  };
+}
+
+let lastDiagnosticMode = '', lastDiagnosticFall = false, lastDiagnosticRollover = false, lastDiagnosticImpact = -Infinity;
+function recordGameplayDiagnostics(time: number, activity: CityActivity, impact: number) {
+  const { passenger, driving, pedestrianFall } = activity;
+  const mode = driving.occupied ? 'driver' : passenger.scene;
+  if (mode !== lastDiagnosticMode) {
+    lastDiagnosticMode = mode;
+    sessionLog.event('phase', { action: 'change-mode', mode, zone: passenger.state.zone });
+  }
+  const rolled = driving.occupied && !!driving.physical && driving.physical.upright < .65;
+  if (rolled && !lastDiagnosticRollover)
+    sessionLog.event('physics', { action: 'rollover', x: actor.x, z: actor.z, speed: driving.speed });
+  lastDiagnosticRollover = rolled;
+  if (pedestrianFall && !lastDiagnosticFall)
+    sessionLog.event('physics', { action: 'pedestrian-fall', x: actor.x, z: actor.z, speed: pedestrianFall.speed });
+  lastDiagnosticFall = !!pedestrianFall;
+  if (impact > .35 && time - lastDiagnosticImpact > 650) {
+    lastDiagnosticImpact = time;
+    sessionLog.event('traffic', { action: 'vehicle-impact', x: actor.x, z: actor.z, impact });
+  }
+  if (sessionLog.wantsState(time)) sessionLog.state(captureDiagnosticState(activity));
+}
+
 function frame(time: number) {
   requestAnimationFrame(frame);
   if (!view || document.hidden) return;
+  sessionLog.frame(time, phase === 'walk');
   frameProfile.begin(time);
   const dt = lastFrame ? Math.min(0.1, (time - lastFrame) / 1000) : 0;
   lastFrame = time;
@@ -1149,6 +1287,7 @@ function frame(time: number) {
         run: !shiftHeld && !walkHeld,
         jump: jumpQueued,
         sprint: sprintQueued,
+        unlimitedSprint: unlimitedSprint && !actor.squatting,
         squat: squatQueued,
       };
       jumpQueued = sprintQueued = squatQueued = interactQueued = false;
@@ -1173,6 +1312,7 @@ function frame(time: number) {
       lastSpeed = speed;
       accumulator -= tickLength;
       frameProfile.tick();
+      sessionLog.tick();
     }
     frameProfile.record('simulation', simulationAt);
     const hudAt = frameProfile.stamp();
@@ -1204,6 +1344,7 @@ function frame(time: number) {
   }
   if (playing || redraw) {
     const activity = city.activity(actor);
+    if (playing) recordGameplayDiagnostics(time, activity, vehicleImpact);
     if (playing) {
       const { passenger, driving } = activity;
       const inVehicle = driving.occupied || passenger.scene === 'bus' || passenger.scene === 'metro';
@@ -1228,6 +1369,7 @@ function frame(time: number) {
 }
 window.addEventListener('resize', () => (redraw = true));
 canvas.addEventListener('webglcontextlost', (e) => {
+  sessionLog.event('webgl', { action: 'context-lost' });
   e.preventDefault();
   if (phase === 'walk') pause();
   loadStage = 'firstFrame';
@@ -1238,11 +1380,18 @@ canvas.addEventListener('webglcontextlost', (e) => {
   pending = null;
   renderUi();
 });
+canvas.addEventListener('webglcontextrestored', () => sessionLog.event('webgl', { action: 'context-restored' }));
 async function boot() {
+  sessionLog.event('startup', { action: 'boot' });
+  let recordedStage: LoadStage | undefined;
   document.documentElement.dataset.bootStarted = 'true';
   const monitor = createLoadingMonitor((stage, counts) => {
     loadStage = stage;
     loadCounts = counts;
+    if (stage !== recordedStage) {
+      recordedStage = stage;
+      sessionLog.event('loading', { action: 'stage', stage });
+    }
     renderLoading();
   });
   loadingMonitor = monitor;
@@ -1293,6 +1442,7 @@ async function boot() {
     await allowLoadingPaint();
     const pocket = new StreetMap(pocketData);
     region = await monitor.wait(loadRegionalWorld(worldUrl('region/manifest.json'), district.streetMap, monitor.signal));
+    region.onDiagnostic = event => sessionLog.event('stream', { ...event });
     district.streetMap.regional = region;
     monitor.update('simulation');
     await allowLoadingPaint();
@@ -1362,7 +1512,10 @@ async function boot() {
       return;
     }
     scene.draw(actor, 0, 0, true, city.activity(actor));
-    if (canvas.getContext('webgl2')?.isContextLost()) throw new Error('WebGL context lost');
+    const gl = canvas.getContext('webgl2');
+    if (gl?.isContextLost()) throw new Error('WebGL context lost');
+    if (gl) sessionLog.setRenderer(rendererDetails(gl));
+    sessionLog.event('startup', { action: 'ready' });
     redraw = false;
     phase = 'title';
     status();
@@ -1433,6 +1586,7 @@ async function boot() {
       loadFailure = monitor.timedOut ? 'loadStalled' : error instanceof Error && /webgl/i.test(error.message) ? 'loadWebGL' : 'loadError';
     }
     phase = 'error';
+    sessionLog.event('startup', { action: 'failed', stage: loadStage, type: diagnosticError(error), reason: loadFailure });
     $<HTMLButtonElement>('start').disabled = false;
     renderUi();
   } finally {

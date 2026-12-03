@@ -12,7 +12,7 @@ const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
 if (scenario === 'profile') require('./local-admission.cjs')('browser-smoke');
 const profileHardware = scenario === 'profile' && process.env.NSK_PROFILE_GL === 'hardware';
-assert.ok(['walking', 'seating', 'people-bus', 'people-metro', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'profile'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['walking', 'diagnostics', 'seating', 'people-bus', 'people-metro', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'profile'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -35,13 +35,18 @@ async function waitFor(label, predicate, timeout = 15000) {
   throw new Error(`Timed out waiting for ${label}`);
 }
 
-function serve(port, loading) {
+function serve(port, loading, transient) {
   return http.createServer(async (request, response) => {
     const name = new URL(request.url, 'http://127.0.0.1').pathname;
     const relative = name.slice(basename.length) || 'index.html';
     const filename = path.resolve(root, relative);
     if (!name.startsWith(basename) || !filename.startsWith(root + path.sep)) {
       response.writeHead(404).end();
+      return;
+    }
+    if (transient?.path === relative && transient.remaining > 0) {
+      transient.remaining--;
+      response.writeHead(503, { 'Cache-Control': 'no-store' }).end();
       return;
     }
     if (loading) {
@@ -114,7 +119,8 @@ async function main() {
   const loading = scenario === 'loading' ? {
     module: Promise.withResolvers(), district: Promise.withResolvers(), fail: false,
   } : null;
-  const server = serve(0, loading);
+  const transient = { path: '', remaining: 0 };
+  const server = serve(0, loading, transient);
   await new Promise((resolve, reject) => server.once('listening', resolve).once('error', reject));
   const url = `http://127.0.0.1:${server.address().port}${basename}`;
   const browser = spawn(process.env.CHROME_BIN || 'google-chrome', [
@@ -244,10 +250,10 @@ async function main() {
       await waitFor('pause menu', () => visible('save'));
     }
     const downloaded = new Set();
-    async function save() {
-      await mouse('save');
+    async function save(button = 'save', suffix = '.nsk-save.json') {
+      await mouse(button);
       const name = await waitFor('save file downloaded', async () => (await fs.readdir(downloads))
-        .find((name) => name.endsWith('.nsk-save.json') && !downloaded.has(name)));
+        .find((name) => name.endsWith(suffix) && !downloaded.has(name)));
       downloaded.add(name);
       const filename = path.join(downloads, name);
       return { filename, snapshot: JSON.parse(await fs.readFile(filename, 'utf8')) };
@@ -446,7 +452,9 @@ async function main() {
     if (scenario !== 'walking') {
       const probe = () => evaluate('window.nskProbe()');
       const session = {
-        probe, begin, key, holdKey, pause, save, writeSave, importFile, evaluate, mouse, issues,
+        probe, begin, key, holdKey, pause, save, writeSave, importFile, selectFile, evaluate, mouse, issues,
+        failAssetOnce: path => Object.assign(transient, { path, remaining: 1 }),
+        resize: (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
         async capture(name, selector, includeImage = false) {
           const clip = selector && await evaluate(`(() => {
             const { x, y, width, height } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
@@ -471,7 +479,8 @@ async function main() {
         assert.deepEqual(issues, []);
         return;
       }
-      if (scenario === 'p2') await checkDriving(session);
+      if (scenario === 'diagnostics') await checkDiagnostics(session);
+      else if (scenario === 'p2') await checkDriving(session);
       else if (scenario === 'city-physics') await checkCityPhysics(session, memory);
       else if (scenario === 'car-takeover') await checkCarTakeover(session);
       else if (scenario === 'car-takeover-natural') await checkNaturalTakeover(session);
@@ -1130,6 +1139,95 @@ async function checkOblast({probe,begin,pause,save,writeSave,importFile,holdKey,
     const {peakKiB:peak,samples}=await memory.report();
     if(process.platform==='linux')assert.ok(peak>0 && peak<=2*1024*1024,'Chrome tree PSS KiB '+peak);
     console.log(JSON.stringify({scenario:'oblast',chromeTreePeakSampledPssMiB:peak/1024,memorySamples:samples,regional:state.regional}));
+}
+
+async function checkDiagnostics({ probe, begin, key, holdKey, pause, save, writeSave, importFile, selectFile,
+  evaluate, mouse, capture, failAssetOnce, resize }) {
+  await begin();
+  assert.ok(!(await probe()).diagnosticsEnabled);
+  await key('KeyR', 'r', 82);
+  await waitFor('ordinary sprint is timed', async () => {
+    const state = await probe();
+    return state.sprintRemaining > 0 && state.sprintRemaining < 15;
+  });
+  await pause();
+  await mouse('settings');
+  await mouse('diagnostics-setting');
+  assert.equal(await evaluate("localStorage.getItem('nsk.diagnostics')"), 'on');
+  await mouse('settings');
+  await begin();
+  await key('KeyR', 'r', 82);
+  const sprintStart = await probe();
+  await waitFor('unlimited sprint survives the normal 15-second budget', async () => {
+    const state = await probe();
+    return state.tick >= sprintStart.tick + 16 * 60 && state.sprintRemaining === 15 && state.sprintRecovery === 0;
+  }, 200000);
+  await waitFor('numeric FPS on the debug HUD', () => evaluate(
+    "/FPS [0-9]+\\.[0-9]/.test(document.querySelector('#diagnostics').textContent)"));
+  await capture('debug-fps');
+  await key('KeyP', 'p', 80);
+  const centered = async () => {
+    const state = await probe();
+    return state.atlasFollowPlayer && Math.hypot(state.atlasCenter[0] - state.x, state.atlasCenter[1] - state.z) < 2;
+  };
+  await key('KeyM', 'm', 77);
+  await waitFor('local atlas starts centred', centered);
+  await resize(960, 690);
+  await waitFor('local atlas stays centred after resizing', centered);
+  await mouse('map-overview');
+  await waitFor('explicit province overview', async () => (await probe()).atlasZoom === 1);
+  await mouse('map-player');
+  await waitFor('city atlas recentres explicitly', centered);
+  await key('KeyM', 'm', 77);
+  await pause();
+  const opening = (await save()).snapshot;
+  assert.equal(opening.sprintRemaining, 0, 'game saves never store an unlimited sprint');
+  assert.equal(opening.sprintRecovery, 0);
+  const initial = (await save('save-debug', '.nsk-debug.json')).snapshot;
+  assert.ok(initial.events.entries.some(event => event.kind === 'startup' && event.data.action === 'ready'));
+  assert.ok(initial.events.operations['save/export'] >= 1);
+
+  const manifest = await readAsset('world/region/manifest.json');
+  const routes = JSON.parse(await fs.readFile('tests/fixtures/regional-routes.json', 'utf8'));
+  const anchor = manifest.anchors.find(anchor => anchor.id === 'tolmachevo');
+  const tile = manifest.tiles.find(tile => tile.id === anchor.tileId);
+  const [x, z] = routes.tolmachevo.points.at(-1);
+  const { rigidWalker: _rigidWalker, ...standing } = opening;
+  const regionalFile = await writeSave('debug-regional', { ...standing, x, z, velocityX: 0, velocityZ: 0 });
+  failAssetOnce('world/region/' + tile.url);
+  await selectFile(regionalFile);
+  await waitFor('first regional load failure is handled by the file dialog', async () => {
+    const state = await probe();
+    return state.regional.failures >= 1 && state.saveImportError;
+  }, 60000);
+  await importFile(regionalFile);
+  await waitFor('successful retry visibly renders the regional tile', async () => {
+    const state = await probe();
+    return state.drawnRegionalTiles.includes(anchor.tileId) && state.regional.fetched > 0;
+  }, 60000);
+  await evaluate(`(() => {
+    const privateText = 'diagnostic-test-private-value';
+    dispatchEvent(new ErrorEvent('error', { error: new TypeError(privateText), message: privateText }));
+    dispatchEvent(new PromiseRejectionEvent('unhandledrejection', {
+      promise: Promise.resolve(), reason: new RangeError(privateText),
+    }));
+    const extension = document.querySelector('#world').getContext('webgl2').getExtension('WEBGL_lose_context');
+    extension.loseContext();
+  })()`);
+  await waitFor('error screen can export the log', () => evaluate("document.querySelector('#save-debug-error').checkVisibility()"));
+  const { snapshot: report } = await save('save-debug-error', '.nsk-debug.json');
+  assert.equal(report.startedAt, initial.startedAt);
+  assert.ok(report.durationMs > initial.durationMs);
+  assert.ok(report.ticks.total >= 16 * 60 && report.ticks.restarts > 0);
+  assert.ok(report.timing.gameplayFrames.count > 0 && report.timing.phaseFrames > 0);
+  for (const key of ['save/restore', 'stream/loaded', 'stream/failed', 'stream/retry', 'webgl/context-lost', 'debug-action/right-car'])
+    assert.ok(report.events.operations[key] > 0, 'expected recorded operation: ' + key);
+  assert.ok(report.events.counts.error > 0 && report.events.counts['unhandled-rejection'] > 0);
+  assert.ok(report.renderer.renderer && report.settings.debug);
+  assert.ok(!JSON.stringify(report).includes('diagnostic-test-private-value'));
+  assert.ok(report.states.kept > 1);
+  console.log('DEBUG_SESSION ' + JSON.stringify({ frames: report.timing.gameplayFrames.count, phaseFrames: report.timing.phaseFrames,
+    states: report.states.kept, operations: report.events.operations, errors: report.events.counts }));
 }
 
 async function checkRegion({ probe, begin, holdKey, pause, save, writeSave, importFile, evaluate, capture }) {

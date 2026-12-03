@@ -6,6 +6,12 @@ type Bounds = Square['bounds'];
 type TileRef = { id: string; ix: number; iz: number; url: string; sha256: string; terrainUrl: string; terrainSha256: string };
 export type RegionalManifest = { schemaVersion: number; tileSize: number; crs: string; origin: {easting:number;northing:number};
   bounds: Bounds; referenceHeightM: number; anchors: {id:string;name:string;ru?:string;position:Point;tileId:string}[]; tiles: TileRef[] };
+export type RegionDiagnostic = {
+  action: 'request' | 'loaded' | 'evicted' | 'retry' | 'failed' | 'cancelled';
+  tile: string;
+  bytes?: number;
+  reason?: 'timeout' | 'load-error' | 'save-preparation';
+};
 const keyAt = (x:number,z:number) => 'r'+Math.floor(x/TILE_SIZE)+'_'+Math.floor(z/TILE_SIZE);
 const hashPattern = /^[a-f0-9]{64}$/;
 const gap = (x:number,z:number,b:Bounds) => Math.hypot(Math.max(b.minX-x,x-b.maxX,0),Math.max(b.minZ-z,z-b.maxZ,0));
@@ -46,6 +52,7 @@ function joinCoverage(primary:RegionalData, exterior:RegionalData) {
 
 export class RegionalWorld {
   readonly resident = new Map<string,RegionalTile>();
+  onDiagnostic?: (event: RegionDiagnostic) => void;
   readonly metrics = { peakResident:0, peakInFlight:0, fetched:0, evictions:0, failures:0, fetchedBytes:0, peakDecodedAssetBytes:0, lastFailure:undefined as string|undefined };
   revision=0;
   private refs=new Map<string,TileRef>();
@@ -146,14 +153,19 @@ export class RegionalWorld {
     this.decoded.set(id,decoded);
     this.metrics.fetched++;
     this.metrics.fetchedBytes+=fetched;
+    this.onDiagnostic?.({action:'loaded',tile:id,bytes:fetched});
     this.metrics.peakResident=Math.max(this.metrics.peakResident,this.resident.size);
     this.metrics.peakDecodedAssetBytes=Math.max(this.metrics.peakDecodedAssetBytes,[...this.decoded.values()].reduce((a,b)=>a+b,0));
     this.revision++;
   }
   private trim() {
-    for (const [id,job] of this.jobs) if (!this.wanted.has(id) && !this.pins.has(id)) job.controller.abort();
+    for (const [id,job] of this.jobs) if (!this.wanted.has(id) && !this.pins.has(id) && !job.controller.signal.aborted) {
+      job.controller.abort();
+      this.onDiagnostic?.({action:'cancelled',tile:id});
+    }
     for (const id of this.resident.keys()) if (!this.wanted.has(id) && !this.pins.has(id)) {
       this.resident.delete(id); this.decoded.delete(id); this.atlasCache=undefined; this.metrics.evictions++; this.revision++;
+      this.onDiagnostic?.({action:'evicted',tile:id});
     }
     for (const id of this.failed.keys()) if (!this.wanted.has(id) && !this.pins.has(id)) this.failed.delete(id);
   }
@@ -161,12 +173,14 @@ export class RegionalWorld {
     for (const id of [...this.pins,...this.wanted]) {
       if (this.jobs.size>=2) return;
       if (this.resident.has(id) || this.jobs.has(id) || (this.failed.get(id) ?? 0)>Date.now()) continue;
+      this.onDiagnostic?.({action:this.failed.has(id) ? 'retry' : 'request',tile:id});
       const controller=new AbortController();
       const requestSignal=AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]);
       const result=this.load(id,requestSignal).catch(error=>{
         if (!controller.signal.aborted) {
           this.failed.set(id,Date.now()+2000); this.metrics.failures++;
           this.metrics.lastFailure=id+': '+(error instanceof Error ? error.message : String(error));
+          this.onDiagnostic?.({action:'failed',tile:id,reason:requestSignal.aborted ? 'timeout' : 'load-error'});
           controller.abort();
         }
       }).finally(()=>{this.jobs.delete(id); this.pump();});
@@ -198,7 +212,7 @@ export class RegionalWorld {
     const generation=++this.pinGeneration;
     const ids=new Set(points.filter(p=>!this.legacy.legacyCovered(p.x,p.z,4)).flatMap(p=>this.nearby(p.x,p.z,4)));
     this.pins=ids;
-    for (const id of ids) this.failed.delete(id);
+    for (const id of ids) if (this.failed.delete(id)) this.onDiagnostic?.({action:'retry',tile:id,reason:'save-preparation'});
     this.trim(); this.pump();
     while ([...ids].some(id=>!this.resident.has(id))) {
       if (generation!==this.pinGeneration) throw new Error('Regional save preparation superseded');
