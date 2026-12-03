@@ -12,7 +12,7 @@ const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
 if (scenario === 'profile') require('./local-admission.cjs')('browser-smoke');
 const profileHardware = scenario === 'profile' && process.env.NSK_PROFILE_GL === 'hardware';
-assert.ok(['walking', 'diagnostics', 'seating', 'people-bus', 'people-metro', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'profile'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['walking', 'diagnostics', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'profile'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -489,6 +489,7 @@ async function main() {
       else if (scenario === 'car-takeover-natural') await checkNaturalTakeover(session);
       else if (scenario === 'p3') await checkPassenger(session);
       else if (scenario === 'seating') await checkSeating(session);
+      else if (scenario === 'people-spawn') await checkPeopleSpawn(session);
       else if (scenario.startsWith('people-')) await checkPeople(session,scenario.slice(7));
       else if (scenario === 'region') await checkRegion(session);
       else if (scenario === 'oblast') await checkOblast(session,memory);
@@ -1806,6 +1807,41 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
     console.log(`Passed P2 driving seam ${firstCell} → ${crossed.center}`);
     await pause();
   }
+}
+
+async function checkPeopleSpawn({ probe, begin, pause, save, writeSave, importFile, capture, mouse }) {
+  async function observe(label, expected) {
+    let gap = Infinity;
+    const state=await waitFor(label,async()=>{
+      const p=await probe();
+      if(p.phase!=='walk') return false;
+      if(expected) assert.ok(separation(p,expected)<.09, label+' kept the player checkpoint');
+      const street=p.peopleTrace.filter(person=>person.space==='street');
+      for(const npc of street) gap=Math.min(gap,separation(npc,p));
+      assert.ok(gap>=.62,label+' minimum street separation '+gap);
+      const travellers=street.filter(person=>person.id.startsWith('commuter/metro/0/'));
+      if(travellers.length===2) assert.ok(separation(...travellers)>=.54);
+      return travellers.length===2 && p.people.visibleIds.some(id=>travellers.some(person=>person.id===id)) && p;
+    },45000);
+    console.log(label,JSON.stringify({x:state.x,z:state.z,minimumSeparation:gap,mesh:state.people.mesh}));
+    assert.equal(state.people.mesh,'civilian.glb');
+    return state;
+  }
+  await begin();
+  const initial=await observe('first ordinary start');
+  await capture('people-spawn-start');
+  await pause();
+  const {rigidWalker:_rigid,...snapshot}=(await save()).snapshot;
+  const former=initial.peopleTrace.find(person=>person.id==='commuter/metro/0/0');
+  const blocked={x:former.x,z:former.z};
+  await importFile(await writeSave('return-to-npc-position',{...snapshot,...blocked,velocityX:0,velocityZ:0}));
+  await observe('save returns to a previously occupied NPC coordinate',blocked);
+  await capture('people-spawn-return');
+  await pause();
+  await mouse('restart');
+  await mouse('restart-confirm');
+  await observe('restart chooses clear places at the original start',initial);
+  await capture('people-spawn-restart');
 }
 
 async function checkPeople({ probe, begin, pause, save, writeSave, importFile, capture, holdKey, key }, mode) {

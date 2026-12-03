@@ -1,6 +1,6 @@
 import { localPeoplePath } from './people-path';
 import { busPoint, urbanBus } from './bus-driving';
-import { createPeople, createPeopleResources, personRise, personSit, personTransfer, personWait, personWalk,
+import { createPeople, createPeopleResources, peopleSpawnPoint, personClear, personRise, personSit, personTransfer, personWait, personWalk,
   type Person, type PersonAction, type PersonPoint, type PersonSpace } from './people';
 import { corridorGate, metroPortalStreetGate, stationFloor, stationOpen, type PassengerNetwork, type PassengerPresentation } from './passenger';
 import type { ScheduledBusFrame } from './scheduled-buses';
@@ -34,6 +34,7 @@ interface Inputs {
   passenger: PassengerPresentation;
   buses: readonly FleetVisit[];
   observer?: PersonPoint;
+  streetCrowd?: readonly PersonPoint[];
   alighting?: ReadonlySet<number>;
 }
 type Agent = Person<Plan>;
@@ -63,6 +64,9 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     stop.portals?.find(portal => portal.id === (index === 0 ? 'lenin-2' : 'krasny-6')));
   let playerSeat: { space: PersonSpace; pose: Seat; run?:number } | undefined;
   let seededStops = 0;
+  let streetCrowd: readonly PersonPoint[] = [];
+  let populationRetry = 0;
+  const stopAllocations = new Map<string,number>();
   const legacyVisits = new Map<number,{ stop: number; pose: PersonPoint }>();
   const seeded = new Set<string>();
 
@@ -97,8 +101,10 @@ export function createCityPeople(network: PassengerNetwork, ground: {
   function walkStreet(person: Agent, action: PersonAction, targets: readonly PersonPoint[], pace: number, curb = false) {
     let point: PersonPoint = person.pose;
     const route: PersonPoint[] = [];
+    const crowd = [...streetCrowd,...streetPeople(person.id)];
     for (const target of targets) {
-      const segment = localPeoplePath(point,target,(x,z)=>ground.open(x,z,curb));
+      const segment = localPeoplePath(point,target,(x,z)=>ground.open(x,z,curb) &&
+        personClear({x,z},crowd,.65));
       route.push(...(segment ?? [target]));
       point = target;
     }
@@ -261,7 +267,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     switch (plan.stage) {
       case 'seek':
         plan.stage = 'door';
-        walkStreet(person,'walk',mouth.street,1.26,true);
+        walkStreet(person,'walk',mouth.street.slice(1),1.26,true);
         return;
       case 'door':
         if (person.course) return;
@@ -344,7 +350,9 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     },
     canWalk(person, next) {
       if (person.pose.space === 'street') return ground.open(next.x,next.z,
-        person.action === 'board' || person.action === 'leave' || person.plan.mode === 'metro' || person.plan.stage === 'queue');
+        person.action === 'board' || person.action === 'leave' || person.plan.mode === 'metro' || person.plan.stage === 'queue') &&
+        personClear(next,streetCrowd,.64,person.pose) &&
+        clearOfStreetPeople(person,next);
       if (person.pose.space.startsWith('station')) {
         const station = Number(person.pose.space.split('/')[1]) as 0|1;
         if (person.action === 'board' || person.action === 'alight') {
@@ -354,37 +362,72 @@ export function createCityPeople(network: PassengerNetwork, ground: {
       }
       return true;
     },
+    reroute(person) {
+      const course=person.course;
+      if (!course || person.pose.space!=='street') return;
+      const targets=course.points.slice(course.cursor);
+      walkStreet(person,person.action,targets,course.pace,
+        person.action==='board' || person.action==='leave' || person.plan.mode==='metro' || person.plan.stage==='queue');
+    },
     decide(person, inputs, seconds) {
       if (person.plan.mode === 'bus') busDecision(person,person.plan,inputs,seconds);
       else metroDecision(person,person.plan,inputs,seconds);
     },
   });
 
-  function seed(stops: readonly PeopleStop[], observer: PersonPoint, current: PassengerPresentation) {
+  const streetPeople = (ignore?:string) => Array.from(people.entries()).flatMap(person =>
+    person.id!==ignore && person.pose.space==='street' ? [person.pose] : []);
+
+  function clearOfStreetPeople(person:Agent, point:PersonPoint) {
+    for (const other of people.entries()) {
+      if (other===person || other.pose.space!=='street') continue;
+      const next=(point.x-other.pose.x)**2+(point.z-other.pose.z)**2;
+      if (next>=.57**2) continue;
+      const before=(person.pose.x-other.pose.x)**2+(person.pose.z-other.pose.z)**2;
+      if (next<=before+1e-6) return false;
+    }
+    return true;
+  }
+
+  function addStreetPerson(id:string, preferred:PersonPoint, yaw:number, plan:Plan, observer:PersonPoint,
+    others:readonly PersonPoint[]) {
+    const crowd=[observer,...others,...streetPeople(id)];
+    const start=peopleSpawnPoint(preferred,p => ground.open(p.x,p.z,false) && personClear(p,crowd,.78));
+    return start!==undefined && people.add(id,{...start,space:'street',yaw},plan);
+  }
+
+  function seed(stops: readonly PeopleStop[], observer: PersonPoint, current: PassengerPresentation,
+    others:readonly PersonPoint[] = []) {
+    if (current.state.clock < populationRetry) return;
+    populationRetry=current.state.clock+.5;
     if (current.state.clock > 0) for (const station of [0,1] as const) {
       const mouth = mouths[station];
       if (!mouth || seeded.has(`metro/${station}`) || gap(mouth.street[0],observer) > 130) continue;
-      seeded.add(`metro/${station}`);
-      for (let i=0;i<2;i++) {
-        const start = mouth.street[0];
-        people.add(`commuter/metro/${station}/${i}`,{ ...start,x:start.x+i*.65,space:'street',yaw:0 },
-          { mode:'metro',stage:'seek',station,wake:3+i*7 });
+      let count=0;
+      for(let i=0;i<2;i++){
+        const id=`commuter/metro/${station}/${i}`;
+        if(people.has(id) || addStreetPerson(id,mouth.street[0],0,
+          {mode:'metro',stage:'seek',station,wake:3+i*7},observer,others)) count++;
       }
+      if(count===2) seeded.add(`metro/${station}`);
     }
     // Seed a small population at public shelters. Far districts retain IDs and
     // travel state but never allocate further render rigs.
     for (const stop of stops) {
-      if (seededStops >= tripLimit || seeded.has(stop.id) ||
+      const allocation=stopAllocations.get(stop.id);
+      if ((!allocation && seededStops >= tripLimit) || seeded.has(stop.id) ||
         gap(point(stop.benchX,stop.benchZ),observer) > 110) continue;
-      seeded.add(stop.id);
-      seededStops++;
+      const demand=allocation??(seededStops<3?2:1);
+      let count=0;
       const forward = (d: number,lateral = 0) => point(stop.benchX + Math.sin(stop.yaw)*d + Math.cos(stop.yaw)*lateral,
         stop.benchZ + Math.cos(stop.yaw)*d - Math.sin(stop.yaw)*lateral);
-      for (let i=0;i<(seededStops<4 ? 2 : 1);i++) {
+      for (let i=0;i<demand;i++) {
         const id = `commuter/stop/${stop.id}/${i}`;
-        people.add(id,{ ...forward(1.24,i*.69),yaw:stop.yaw,space:'street' },
-          { mode:'bus',stage:'seek',stop,queue:`stop/${stop.id}`,ready:forward(1.01,-.3) });
+        if(people.has(id) || addStreetPerson(id,forward(1.24,i*.69),stop.yaw,
+          {mode:'bus',stage:'seek',stop,queue:`stop/${stop.id}`,ready:forward(1.24,i === 0 ? -.36 : 1.05)},observer,others)) count++;
       }
+      if(count&&!allocation){ stopAllocations.set(stop.id,demand); seededStops++; }
+      if(count===demand) seeded.add(stop.id);
     }
   }
 
@@ -397,6 +440,8 @@ export function createCityPeople(network: PassengerNetwork, ground: {
   return {
     seed,
     step(dt: number, inputs: Inputs) {
+      const player=inputs.passenger.scene==='street' ? inputs.observer : undefined;
+      streetCrowd=player ? [player,...(inputs.streetCrowd??[])] : inputs.streetCrowd??[];
       const buses = inputs.buses.map((bus,slot) => {
         if (bus.currentStop !== undefined || !bus.open) return bus;
         const prior = legacyVisits.get(slot);
@@ -429,7 +474,8 @@ export function createCityPeople(network: PassengerNetwork, ground: {
     doorOccupancy: () => busyBusDoors,
     stats: () => ({ ...people.stats(),...counts,...resources.sizes(),doorHolds:busyBusDoors.size }),
     reset() {
-      people.reset(); resources.clear(); playerSeat=undefined; seeded.clear(); busyBusDoors.clear(); legacyVisits.clear(); seededStops = 0;
+      people.reset(); resources.clear(); playerSeat=undefined; seeded.clear(); stopAllocations.clear();
+      busyBusDoors.clear(); legacyVisits.clear(); seededStops = populationRetry = 0; streetCrowd=[];
       Object.keys(counts).forEach(key => counts[key as keyof typeof counts] = 0);
     },
   };
