@@ -3,7 +3,8 @@ import { insideSurface, type Building, type Point } from '../world/area';
 import { DetailBatch } from './district-batch';
 
 const heritageHouses = new Set(['way/48119795', 'way/51871633', 'way/53454462', 'way/51993183']);
-const university = 'way/52498754', icePalace = 'way/48119781', pool = 'way/53145573';
+export const northUniversity = 'way/52498754';
+const university = northUniversity, icePalace = 'way/48119781', pool = 'way/53145573';
 const palace = 'way/48119768', school = 'way/53454472';
 const sectorHomes = new Set(['way/51916582','way/51916584']);
 const sectorAnnex = 'way/281553262';
@@ -76,7 +77,7 @@ function fountain(batch: DetailBatch, f: ReturnType<typeof frontage>, ground: (x
 }
 
 export function northArchitecture(house: Building, base: number, origin: Point,
-  ground: (x: number, z: number) => number) {
+  ground: (x: number, z: number) => number, foundationHeight = .42) {
   if (!landmarkIds.has(house.id)) return;
   const height = house.height;
   const batch = new DetailBatch();
@@ -91,7 +92,7 @@ export function northArchitecture(house: Building, base: number, origin: Point,
   const teal = sectorHome || sectorShop ? color(0x43777a) : trim;
   const balconyPanels = sectorHome ? [color(0x758b83), color(0xa6a381), color(0x818988)] : [];
   const ring = house.rings[0];
-  batch.add(plaster, footprint(house, height), [-origin[0], base, -origin[1]]);
+  batch.add(plaster, footprint(house, height - foundationHeight), [-origin[0], base + foundationHeight, -origin[1]]);
   batch.add(roof, footprint(house, .18), [-origin[0], base + height, -origin[1]]);
 
   for (let i = 0; i < ring.length - 1; i++) {

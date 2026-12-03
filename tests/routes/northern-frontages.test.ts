@@ -4,6 +4,7 @@ import {readFileSync,existsSync} from 'node:fs';
 import * as T from 'three';
 import {StreetMap} from '../../packages/world/area';
 import {makeKalininaIsland,makeKalininaLandmarks} from '../../packages/render/kalinina-landmarks';
+import {makeDistrictDetail} from '../../packages/render/district-detail';
 import {northArchitecture} from '../../packages/render/north-architecture';
 import {northStreetFurniture} from '../../packages/render/north-street-furniture';
 import {kalininaIsland} from '../../packages/world/kalinina-island';
@@ -23,6 +24,9 @@ test('Kalinina source footprints render five landmarks and licensed crop files',
   assert.ok(new T.Box3().setFromObject(model).max.y < .3);
   assert.ok(map.elevation(kalininaIsland.x,kalininaIsland.z) < .3);
   assert.ok(map.walkingOpen(kalininaIsland.x,kalininaIsland.z,Infinity,.25));
+  const district = makeDistrictDetail(world, loader);
+  assert.ok(district.replacedIds.has('way/52498754'));
+  assert.ok(district.root.getObjectByName('Northern frontage way/52498754'));
 });
 test('mapped tram track emits twin rail heads and single contact and excludes subway',()=>{
   const points:[number,number][]=[[-566,-3364],[-526,-3364]];
@@ -62,7 +66,7 @@ test('northern landmarks are grounded to published footprint data with bounded g
     assert.ok(model, id);
     const bounds = new T.Box3().setFromObject(model);
     const first = site.rings[0][0];
-    assert.ok(bounds.containsPoint(new T.Vector3(first[0] - 2048 + .001, 150.01, first[1] + 8192 - .001)), id);
+    assert.ok(bounds.containsPoint(new T.Vector3(first[0] - 2048 + .001, 150.45, first[1] + 8192 - .001)), id);
     assert.ok(bounds.max.y > 150 + site.height, id);
     const triangles = model.children.reduce((total, object) => total +
       (object instanceof T.Mesh ? (object.geometry.index?.count ?? 0) / 3 : 0), 0);
