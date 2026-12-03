@@ -36,7 +36,7 @@ function centrePatches(){
  const files=Object.keys(shapes).filter(n=>n!=='telecom-observation').concat('telecom');
  return files.map(id=>{
    const spec=shapes[id]??{num:26,w:1024,h:416,quad:shapes['telecom-observation'].quad};
-   const file=id+'.jpg',source=path.join(data,file),input=regions[id]??(id.startsWith('oriel-')?[['v',[.08,.20,.92,.73]]]:[]);
+   const file=id+'.jpg',source=path.join(data,file),input=regions[id]??(id.startsWith('oriel-')?[['v',[.035,.18,.965,.40]],['v',[.035,.66,.965,.91]]]:[]);
    const controls=[];
    if(input.length){
      const r=spawnSync('ffmpeg',['-v','error','-threads','1','-i',source,'-frames:v','1','-f','rawvideo','-pix_fmt','gray','pipe:1'],{maxBuffer:2*1024*1024});
