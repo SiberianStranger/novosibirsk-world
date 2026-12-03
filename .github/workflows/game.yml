@@ -212,7 +212,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Save integrated diagnostics, aircraft and architecture evidence
-        if: contains(fromJSON('["diagnostics","aircraft","architecture-survey","streaming-survey","people-spawn"]'), matrix.scenario) && !cancelled()
+        if: contains(fromJSON('["diagnostics","aircraft","architecture-survey","streaming-survey"]'), matrix.scenario) && !cancelled()
         uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.scenario }}-${{ github.sha }}

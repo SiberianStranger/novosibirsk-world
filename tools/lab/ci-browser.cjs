@@ -621,7 +621,7 @@ async function main() {
       'scenery/trade-house-facade.webp', 'scenery/trade-house-metro.webp',
       'scenery/square-facades.webp', 'scenery/plaza-slabs.webp', 'scenery/plaza-bond.webp', 'scenery/paving.jpg',
       'scenery/park-branches.webp', 'scenery/opera-sheet-roofs.webp',
-      'scenery/city-hall-stone.webp', 'scenery/city-hall-details.webp',
+      'scenery/centre/hall-front.jpg', 'scenery/centre/hall-side.jpg',
     ]) {
       assert.ok(loaded.has(required), `Browser did not load ${required}`);
     }
@@ -1414,7 +1414,7 @@ async function checkRegion({ probe, begin, holdKey, pause, save, writeSave, impo
   console.log('Verified normal regional save import, rendered terrain, walking and local map at three distant locations.');
 }
 
-async function checkFrameProfile({ probe, begin, key, holdKey, pause, save, writeSave, importFile, evaluate }, renderer) {
+async function checkFrameProfile({ probe, begin, key, holdKey, pause, save, writeSave, importFile, evaluate, mouse }, renderer) {
   const duration = Number(process.env.NSK_PROFILE_MS || 6000);
   assert.ok(Number.isInteger(duration) && duration >= 3000 && duration <= 125000);
   const results = {};
@@ -1481,7 +1481,10 @@ async function checkFrameProfile({ probe, begin, key, holdKey, pause, save, writ
   await capture('square');
   await key('KeyM', 'm', 77);
   await waitFor('atlas open', async () => (await probe()).overlay === 'atlas');
-  await capture('atlas');
+  await mouse('map-overview');
+  await capture('atlas-region');
+  await mouse('map-player');
+  await capture('atlas-city');
   await key('KeyM', 'm', 77);
   await pause();
   const opening = (await save()).snapshot;
@@ -1813,7 +1816,11 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   })()`);
   async function sampleFastDrive(atlas) {
     await importFile(fastFile);
-    if (atlas) await key('KeyM', 'm', 77);
+    if (atlas) {
+      await key('KeyM', 'm', 77);
+      await mouse('map-overview');
+      await waitFor('province atlas selected for the overview rendering budget', async () => (await probe()).atlasZoom === 1);
+    }
     const sample = await evaluate(`new Promise((resolve) => {
       const start = window.nskProbe(), initial = { ...window.ciAtlasWork }, frames = [];
       let previous;
