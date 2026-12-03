@@ -12,7 +12,7 @@ export interface HelicopterType {
 }
 export const mi2: HelicopterType = { id: 'opera-mi2', rotorRadius: 7.28, length: 11.94, hubHeight: 3.75,
   tailOffset:7.15,tailRadius:1.45,bodyRadius:2.2,maxSpeed:55.5 };
-export const operaApron = { x: 357.82, z: -126.80, yaw: -0.16, width: 21, depth: 23 };
+export const operaApron = { x: 358, z: -121, yaw: -0.16, width: 21, depth: 23 };
 
 export interface FlightInput {
   cyclicForward: number;
@@ -57,6 +57,7 @@ export function clearAircraft(space: Airspace, s: AircraftState, x: number, y: n
 /** Assisted cyclic and collective: centred controls arrest drift and hold a hover.
  * The fixed city tick integrates tilt, rotor spin-up, acceleration and velocity. */
 export function helicopter(s: AircraftState, space: Airspace, type: HelicopterType = mi2) {
+  let landingBlocked = false;
   const nearDoor = (x: number, z: number) => {
     const door = aircraftDoor(s);
     return s.grounded && Math.hypot(x - door.x, z - door.z) <= 2;
@@ -76,6 +77,7 @@ export function helicopter(s: AircraftState, space: Airspace, type: HelicopterTy
     }
   }
   function step(dt: number, input: FlightInput) {
+    landingBlocked = false;
     s.rpm = clamp(s.rpm + (s.running ? .26 : -.33) * dt, 0, 1);
     if (!s.occupied) return;
     const power = clamp((s.rpm - .78) / .22, 0, 1);
@@ -105,9 +107,13 @@ export function helicopter(s: AircraftState, space: Airspace, type: HelicopterTy
     const terrain = space.floor(s.x, s.z);
     const y = clamp(s.y + s.velocityY * dt, terrain, 4000);
     if (clearAircraft(space, s, s.x, y, s.z,s.yaw,type)) s.y = y;
-    else s.velocityY = 0;
+    else {
+      landingBlocked = s.velocityY < 0;
+      s.velocityY = 0;
+    }
     // A failed landing holds the machine clear of water or unavailable support.
     if (s.y <= terrain + 1 && !space.landable(s.x,s.z,1.7)) {
+      landingBlocked = true;
       s.y = Math.max(s.y,terrain + 1);
       s.velocityY = Math.max(0,s.velocityY);
     }
@@ -118,5 +124,5 @@ export function helicopter(s: AircraftState, space: Airspace, type: HelicopterTy
       s.velocityX = s.velocityZ = 0;
     }
   }
-  return { state: s, nearDoor, toggleEngine, exit, step };
+  return { state: s, nearDoor, toggleEngine, exit, step, get landingBlocked() { return landingBlocked; } };
 }

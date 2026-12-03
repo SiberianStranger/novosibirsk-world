@@ -734,7 +734,7 @@ export function createCitySession(
       const bus = passenger.busFrame();
       const controlled = bus?.occupied ? bus : car;
       return {
-        aircraft: air.state, driving: controlled, car, starterCar: starterVehicle().frame(),
+        aircraft: air.state, aircraftLandingBlocked: air.landingBlocked, driving: controlled, car, starterCar: starterVehicle().frame(),
         acquiredCars: cars().flatMap(entry => {
           const frame = entry.frame(), index = ambientIndex(frame.vehicleId);
           return index === undefined ? [] : [{ index, frame }];
