@@ -1,4 +1,4 @@
-import { makeMi2 } from './mi2';
+import { makeMi2, shortenParkedMi2Orbit } from './mi2';
 import { parkedMi2, operaApron, type AircraftState } from '../simulation/aircraft';
 import { cityAirspace } from '../world/airspace';
 import { frameProfile, createGpuTimer, observeDrawCalls } from '../diagnostics/frame-profile';
@@ -1032,6 +1032,7 @@ export async function createSquare(
         (x, z, radius) => activeMap.walkingOpen(x, z, Infinity, radius));
       camera.position.set(...shot.eye);
       target.set(...shot.target);
+      if (aircraft && !isDriving) shortenParkedMi2Orbit(camera.position,target,aircraft);
       camera.lookAt(target);
     }
     const yaw = Math.atan2(

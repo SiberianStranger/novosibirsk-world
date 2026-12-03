@@ -60,6 +60,10 @@ module.exports = async function checkAircraft({probe,begin,key,holdKey,pause,sav
   const outside=await record('exited');
   assert.ok(!outside.aircraft.running && Math.hypot(outside.x-outside.aircraft.x,outside.z-outside.aircraft.z)>1.6);
   await hold('KeyS','s',83,'walk after landing',`Math.hypot(window.nskProbe().x-(${outside.x}),window.nskProbe().z-(${outside.z}))>2`);
+  const walking=await record('walking clear of the fuselage');
+  const [eyeX,,eyeZ]=walking.cameraPosition;
+  assert.ok(Math.hypot(eyeX-walking.aircraft.x,eyeZ-walking.aircraft.z) >
+    Math.hypot(walking.x-walking.aircraft.x,walking.z-walking.aircraft.z)+.5,'exit camera must remain outside the airframe');
   await capture('05-exit-on-foot');
   await pause();const parked=await save();await importFile(parked.filename);
   assert.equal((await record('parked save restored')).aircraft.occupied,false);
