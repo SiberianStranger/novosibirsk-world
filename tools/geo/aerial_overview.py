@@ -1,0 +1,154 @@
+"""Build paged 512 m overview terrain from the public regional and oblast assets."""
+
+from array import array
+from hashlib import sha256
+from pathlib import Path
+from struct import unpack_from
+import gzip
+import json
+import math
+import sys
+
+
+STEP = 512
+PAGE_CELLS = 64
+TILE_CELLS = 4
+LAND = {"farmland": 2, "grass": 2, "meadow": 2, "wood": 3, "park": 3,
+        "residential": 4, "commercial": 4, "industrial": 4, "rail-yard": 4,
+        "wetland": 5, "water": 6}
+
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+
+def checked(path, expected):
+    data = path.read_bytes()
+    if digest(data) != expected:
+        raise ValueError(f"Source checksum mismatch: {path}")
+    return data
+
+
+def inside(x, z, ring):
+    hit = False
+    a, b = ring[-1]
+    for c, d in ring:
+        if (b > z) != (d > z) and x < (c - a) * (z - b) / (d - b) + a:
+            hit = not hit
+        a, b = c, d
+    return hit
+
+
+def inside_polygon(x, z, rings):
+    return inside(x, z, rings[0]) and not any(inside(x, z, r) for r in rings[1:])
+
+
+def build(world, output):
+    region_root = world / "region"
+    oblast_root = world / "oblast"
+    sources = [region_root / "manifest.json", oblast_root / "catalog.json", world / "p2/manifest.json"]
+    source_bytes = [path.read_bytes() for path in sources]
+    region, oblast, legacy = map(json.loads, source_bytes)
+    legacy_size = legacy["cellSize"]
+    legacy_cells = {tuple(map(int, row["id"][1:].split("_"))) for row in legacy["cells"]}
+    b = oblast["bounds"]
+    x0, z0 = (math.floor(b[key] / (PAGE_CELLS * STEP)) * PAGE_CELLS for key in ("minX", "minZ"))
+    x1, z1 = (math.ceil(b[key] / (PAGE_CELLS * STEP)) * PAGE_CELLS for key in ("maxX", "maxZ"))
+    width = x1 - x0 + 1
+    heights = array("H", [65535]) * (width * (z1 - z0 + 1))
+    land = bytearray((width - 1) * (z1 - z0))
+
+    def insert(ix, iz, data, dem, base=False):
+        col, row = ix * TILE_CELLS - x0, iz * TILE_CELLS - z0
+        x, z = ix * 2048, iz * 2048
+        if dem:
+            nodes = math.isqrt(len(dem) // 2)
+            spacing = (nodes - 1) // TILE_CELLS
+            for j in range(TILE_CELLS + 1):
+                for i in range(TILE_CELLS + 1):
+                    raw = unpack_from("<H", dem, 2 * spacing * (j * nodes + i))[0]
+                    if raw == 65535:
+                        raise ValueError("Incomplete source DEM")
+                    at = (row + j) * width + col + i
+                    if base or heights[at] == 65535:
+                        heights[at] = raw
+        colors = [[0] * TILE_CELLS for _ in range(TILE_CELLS)]
+        for j in range(TILE_CELLS):
+            for i in range(TILE_CELLS):
+                px, pz = x + (i + .5) * STEP, z + (j + .5) * STEP
+                if any(inside_polygon(px, pz, polygon) for polygon in data["coverage"]) or (
+                    base and (math.floor(px / legacy_size), math.floor(pz / legacy_size)) in legacy_cells
+                ):
+                    colors[j][i] = 1
+        for s in data["surfaces"]:
+            kind = LAND.get(s["kind"], 0)
+            if not kind:
+                continue
+            rings = s["rings"]
+            sx, sz = zip(*rings[0])
+            min_i = max(0, math.ceil((min(sx) - x) / STEP - .5))
+            max_i = min(TILE_CELLS - 1, math.floor((max(sx) - x) / STEP - .5))
+            min_j = max(0, math.ceil((min(sz) - z) / STEP - .5))
+            max_j = min(TILE_CELLS - 1, math.floor((max(sz) - z) / STEP - .5))
+            for j in range(min_j, max_j + 1):
+                for i in range(min_i, max_i + 1):
+                    if 0 < colors[j][i] < kind and inside_polygon(x + (i + .5) * STEP, z + (j + .5) * STEP, rings):
+                        colors[j][i] = kind
+        for j, cells in enumerate(colors):
+            for i, kind in enumerate(cells):
+                if kind:
+                    at = (row + j) * (width - 1) + col + i
+                    land[at] = kind
+
+    for px, pz, _, index_hash in oblast["pages"]:
+        name = f"p{px}_{pz}"
+        index = json.loads(checked(oblast_root / "pages" / f"{name}.{index_hash[:16]}.json", index_hash))
+        pack_hash = index["packSha256"]
+        pack = checked(oblast_root / "pages" / f"{name}.{pack_hash[:16]}.bin", pack_hash)
+        for slot, offset, size, part_hash in index["tiles"]:
+            part = pack[offset:offset + size]
+            if digest(part) != part_hash:
+                raise ValueError(f"Source member checksum mismatch: {name}/{slot}")
+            value = gzip.decompress(part)
+            length = unpack_from("<H", value)[0]
+            insert(px * 8 + slot % 8, pz * 8 + slot // 8, json.loads(value[2 + length:]), value[2:2 + length])
+
+    for ref in region["tiles"]:
+        data = gzip.decompress(checked(region_root / ref["url"], ref["sha256"]))
+        dem = gzip.decompress(checked(region_root / ref["terrainUrl"], ref["terrainSha256"]))
+        insert(ref["ix"], ref["iz"], json.loads(data), dem, True)
+
+    output.mkdir(parents=True, exist_ok=True)
+    result = []
+    for z in range(z0, z1, PAGE_CELLS):
+        for x in range(x0, x1, PAGE_CELLS):
+            px, pz = x // PAGE_CELLS, z // PAGE_CELLS
+            col, row = x - x0, z - z0
+            cells = b"".join(land[(row + j) * (width - 1) + col:(row + j) * (width - 1) + col + PAGE_CELLS]
+                             for j in range(PAGE_CELLS))
+            if not any(cells):
+                continue
+            nodes = array("H")
+            for j in range(PAGE_CELLS + 1):
+                start = (row + j) * width + col
+                nodes.extend(heights[start:start + PAGE_CELLS + 1])
+            for j in range(PAGE_CELLS):
+                for i in range(PAGE_CELLS):
+                    corner = j * (PAGE_CELLS + 1) + i
+                    if cells[j * PAGE_CELLS + i] and any(nodes[corner + d] == 65535 for d in (0, 1, 65, 66)):
+                        raise ValueError(f"Missing occupied cell height at {px}/{pz}/{i}/{j}")
+            if sys.byteorder != "little":
+                nodes.byteswap()
+            payload = nodes.tobytes() + cells
+            sha = digest(payload)
+            (output / f"q{px}_{pz}.{sha[:16]}.bin").write_bytes(payload)
+            result.append([px, pz, sha])
+    metadata = {"schemaVersion": 1, "step": STEP, "cells": PAGE_CELLS, "pages": result,
+                "sourceSHA256": {path.parent.name: digest(data) for path, data in zip(sources, source_bytes)}}
+    (output / "index.json").write_text(json.dumps(metadata, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"Aerial overview: {len(result)} pages, {sum(p.stat().st_size for p in output.iterdir()):,} bytes")
+
+
+if __name__ == "__main__":
+    root = Path(__file__).resolve().parents[2] / "apps/web/public/world"
+    build(root, root / "aerial")

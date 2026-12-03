@@ -1,6 +1,7 @@
 import type { Point, Square, StreetMap } from './area';
 import { OblastStream, type OblastCatalog } from './oblast-stream';
 import { RegionalTile, TILE_SIZE, type RegionalData } from './regional-tile';
+import { AerialOverview, aerialViewRange } from './aerial-overview';
 
 type Bounds = Square['bounds'];
 type TileRef = { id: string; ix: number; iz: number; url: string; sha256: string; terrainUrl: string; terrainSha256: string };
@@ -16,6 +17,10 @@ const keyAt = (x:number,z:number) => 'r'+Math.floor(x/TILE_SIZE)+'_'+Math.floor(
 const hashPattern = /^[a-f0-9]{64}$/;
 const gap = (x:number,z:number,b:Bounds) => Math.hypot(Math.max(b.minX-x,x-b.maxX,0),Math.max(b.minZ-z,z-b.maxZ,0));
 type Job = { controller: AbortController; result: Promise<void> };
+
+export type RegionalFlight = { y: number; velocityX: number; velocityY: number; velocityZ: number };
+export const aerialTileBudget = 8;
+const approachTime = (height:number,verticalSpeed:number) => Math.min(12, height/Math.max(2,-verticalSpeed));
 
 async function readAsset(url:URL, hash:string, signal:AbortSignal, get:typeof fetch, limit:number) {
   const response=await get(url,{signal});
@@ -53,13 +58,16 @@ function joinCoverage(primary:RegionalData, exterior:RegionalData) {
 export class RegionalWorld {
   readonly resident = new Map<string,RegionalTile>();
   onDiagnostic?: (event: RegionDiagnostic) => void;
-  readonly metrics = { peakResident:0, peakInFlight:0, fetched:0, evictions:0, failures:0, fetchedBytes:0, peakDecodedAssetBytes:0, lastFailure:undefined as string|undefined };
+  readonly overview: AerialOverview;
+  flightView?: {x:number;z:number;height:number;range:number};
+  readonly metrics = { peakResident:0, peakInFlight:0, fetched:0, evictions:0, cancellations:0, failures:0, fetchedBytes:0, peakDecodedAssetBytes:0, lastFailure:undefined as string|undefined };
   revision=0;
   private refs=new Map<string,TileRef>();
   private jobs=new Map<string,Job>();
   private failed=new Map<string,number>();
   private awaitingRetry=new Set<string>();
   private wanted=new Set<string>();
+  private priority=new Set<string>();
   private pins=new Set<string>();
   private pinGeneration=0;
   private positionKey='';
@@ -67,6 +75,7 @@ export class RegionalWorld {
   private atlasCache?: {revision: number; data: Square};
   private legacyBoxes: Bounds[];
   constructor(readonly manifest:RegionalManifest, private url:URL, readonly legacy:StreetMap, private get=fetch, readonly oblast?:OblastStream) {
+    this.overview=new AerialOverview(new URL('../aerial/index.json',url),get);
     if (manifest.schemaVersion!==1 || manifest.tileSize!==TILE_SIZE || manifest.crs!=='EPSG:32644' ||
         manifest.origin?.easting!==622720 || manifest.origin?.northing!==6099712 ||
         !Number.isFinite(manifest.referenceHeightM) || !Array.isArray(manifest.tiles) || !manifest.tiles.length)
@@ -79,10 +88,21 @@ export class RegionalWorld {
       this.refs.set(row.id,row);
     }
     const grid=legacy.data.playableCells;
-    this.legacyBoxes=(grid?.ids ?? []).map(id=>{
+    this.legacyBoxes=grid ? grid.ids.map(id=>{
       const [ix,iz]=id.slice(1).split('_').map(Number), size=grid!.size;
       return {minX:ix*size,minZ:iz*size,maxX:(ix+1)*size,maxZ:(iz+1)*size};
-    });
+    }) : [legacy.data.bounds];
+  }
+  transitionWeight(bounds:Bounds) {
+    const edge=512;
+    const nearby=this.legacyBoxes.filter(b=>b.minX<=bounds.maxX+edge && b.maxX>=bounds.minX-edge &&
+      b.minZ<=bounds.maxZ+edge && b.maxZ>=bounds.minZ-edge);
+    return nearby.length ? (x:number,z:number)=>{
+      let d=edge;
+      for (const b of nearby) d=Math.min(d,gap(x,z,b));
+      const t=d/edge;
+      return t*t*(3-2*t);
+    } : ()=>1;
   }
   tileAt(x:number,z:number) { return this.resident.get(keyAt(x,z)); }
   localMap(x:number,z:number): Square {
@@ -139,15 +159,7 @@ export class RegionalWorld {
     if (!data || !values || base && extension?.heights) throw new Error('Missing or duplicated regional terrain '+id);
     const decoded=(base ? base[0].payload.byteLength+base[1].payload.byteLength : 0)+(extension?.decodedBytes ?? 0);
     const fetched=(base ? base[0].bytes+base[1].bytes : 0)+(extension?.fetchedBytes ?? 0);
-    const nearby=this.legacyBoxes.filter(b=>b.minX<=x+TILE_SIZE+512 && b.maxX>=x-512 &&
-      b.minZ<=z+TILE_SIZE+512 && b.maxZ>=z-512);
-    const weight=nearby.length ? (px:number,pz:number)=>{
-      let d=512;
-      for (const b of nearby) d=Math.min(d,gap(px,pz,b));
-      const t=d/512;
-      return t*t*(3-2*t);
-    } : ()=>1;
-    const tile=new RegionalTile(data,values,this.manifest.referenceHeightM,weight);
+    const tile=new RegionalTile(data,values,this.manifest.referenceHeightM,this.transitionWeight(data.bounds));
     this.failed.delete(id);
     for(const other of this.resident.values()){tile.linkFootprintGrid(other);other.linkFootprintGrid(tile);}
     this.resident.set(id,tile);
@@ -161,7 +173,7 @@ export class RegionalWorld {
   }
   private trim() {
     for (const [id,job] of this.jobs) if (!this.wanted.has(id) && !this.pins.has(id) && !job.controller.signal.aborted) {
-      job.controller.abort();
+      job.controller.abort(); this.metrics.cancellations++;
       this.onDiagnostic?.({action:'cancelled',tile:id});
     }
     for (const id of this.resident.keys()) if (!this.wanted.has(id) && !this.pins.has(id)) {
@@ -174,6 +186,10 @@ export class RegionalWorld {
     for (const id of [...this.pins,...this.wanted]) {
       if (this.jobs.size>=2) return;
       if (this.resident.has(id) || this.jobs.has(id) || (this.failed.get(id) ?? 0)>Date.now()) continue;
+      // Leave the second slot open for an approaching collision tile while a
+      // speculative request is running. Ordinary ground loading is unchanged.
+      if (this.priority.size && !this.pins.has(id) && !this.priority.has(id) &&
+          [...this.jobs.keys()].some(key=>!this.pins.has(key) && !this.priority.has(key))) return;
       const retry = this.awaitingRetry.delete(id);
       this.onDiagnostic?.({action:retry ? 'retry' : 'request',tile:id,
         ...(retry && this.pins.has(id) ? {reason:'save-preparation' as const} : {})});
@@ -208,14 +224,44 @@ export class RegionalWorld {
       }
     return rows.sort((a,b)=>a.d-b.d).map(row=>row.id);
   }
-  update(x:number,z:number) {
-    const key=Math.floor(x/32)+','+Math.floor(z/32);
+  private flightTiles(x:number,z:number,h:number,flight:RegionalFlight) {
+    const vx=flight.velocityX,vz=flight.velocityZ;
+    const speed=Math.hypot(vx,vz);
+    const look=Math.min(16,1500/Math.max(1,speed));
+    const landing=approachTime(h,flight.velocityY);
+    const approach=h<=120 && flight.velocityY<0 ? this.nearby(x+vx*landing,z+vz*landing,180) : [];
+    const protectedIds=this.nearby(x,z,h<=120 ? 300 : 96);
+    const priority=new Set([...protectedIds,...approach]);
+    const ahead=this.nearby(x+vx*look,z+vz*look,620);
+    const visible=this.nearby(x,z,Math.min(2500,1050+h*1.15));
+    const wanted=new Set([...priority,...ahead,...visible].slice(0,aerialTileBudget));
+    return {wanted,priority};
+  }
+  update(x:number,z:number,flight?:RegionalFlight) {
+    const h=flight ? Math.max(0,flight.y-(this.legacy.legacyCovered(x,z) ? this.legacy.elevation(x,z) : this.elevation(x,z))) : 0;
+    const airKey=flight ? [Math.floor(h/30),Math.round(flight.velocityX/5),
+      Math.round(flight.velocityY/3),Math.round(flight.velocityZ/5)].join(',') : '';
+    const key=Math.floor(x/32)+','+Math.floor(z/32)+':'+airKey;
     if (this.positionKey!==key) {
       this.positionKey=key;
-      this.wanted=new Set(this.legacy.legacyCovered(x,z,640) ? [] : this.nearby(x,z,640));
+      if(flight) {
+        const {wanted,priority}=this.flightTiles(x,z,h,flight);
+        this.wanted=wanted; this.priority=priority;
+      } else {
+        this.wanted=new Set(this.legacy.legacyCovered(x,z,640) ? [] : this.nearby(x,z,640));
+        this.priority.clear();
+      }
       this.trim();
       this.pump();
     } else if (this.failed.size) this.pump();
+    if (flight) {
+      const range=aerialViewRange(h);
+      this.flightView={x,z,height:h,range};
+      this.overview.update(x,z,range+512);
+    } else {
+      this.flightView=undefined;
+      this.overview.stop();
+    }
   }
   /** Also prepare remote parked vehicles before the existing transactional save validator runs. */
   async prepare(points: readonly {x:number;z:number}[]) {
