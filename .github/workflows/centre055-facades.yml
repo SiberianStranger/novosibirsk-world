@@ -24,7 +24,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           ln -s "$GITHUB_WORKSPACE/node_modules" baseline/node_modules
-          npm install --prefix "$RUNNER_TEMP/facade-browser" --no-fund --no-audit playwright@1.57.0
+          npm install --prefix "$RUNNER_TEMP/facade-browser" --no-fund --no-audit playwright@1.57.0 jpeg-js@0.4.4
       - name: Build baseline and candidate games
         run: |
           (cd baseline && npm run build)
@@ -34,6 +34,7 @@ jobs:
           CHROME_BIN: /usr/bin/google-chrome
         run: |
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/facade-browser/node_modules/playwright"
+          export FACADE_JPEG_DECODER="$RUNNER_TEMP/facade-browser/node_modules/jpeg-js"
           node tools/lab/frontage-planarity-proof.cjs local/screenshots/centre055/flat --centre
           node tools/lab/compare-northern-survey.cjs --plan tools/lab/centre-facades-055-poses.json --before baseline/docs/play --after docs/play --out local/screenshots/centre055
       - name: Save derived material proof, game PNGs and camera positions
