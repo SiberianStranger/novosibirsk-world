@@ -98,7 +98,7 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
   const walls=new Faces(origin),plinths=new Faces(origin),roofs=new Faces(origin);
   for (const house of houses) {
     const ring=house.rings[0];
-    const base=buildingDatum(ring,(x,z)=>tile.footprintHeight(x,z),Math.min(32,tile.spacing)), top=base+Math.max(house.height,house.baseHeight+.1);
+    const base=buildingDatum(ring,(x,z)=>tile.footprintHeight(x,z),Math.min(32,tile.spacing),house.id), top=base+Math.max(house.height,house.baseHeight+.1);
     if(house.id==='way/51916603')group.add(jubileeShopFront(base,top-base,origin));
     const landmark=northArchitecture(house,base,origin,(x,z)=>tile.footprintHeight(x,z));
     if(landmark)group.add(landmark);
