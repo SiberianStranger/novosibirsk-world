@@ -1223,7 +1223,7 @@ function frame(time: number) {
     const activity = city.activity(actor);
     if (playing) {
       const { passenger, driving } = activity;
-      const inVehicle = driving.occupied || passenger.scene === 'bus' || passenger.scene === 'metro';
+      const inVehicle = activity.aircraft.occupied || driving.occupied || passenger.scene === 'bus' || passenger.scene === 'metro';
       const vehicleSound = driving.occupied ? { ...city.drivingTelemetry(), speed: driving.speed } : undefined;
       audio.update(dt, actor.jumpElapsed > 0 || inVehicle ? 0 : speed, lastSoundGround,
         inVehicle || passenger.scene === 'station', streetTrafficProximity, vehicleSound, vehicleImpact, passenger);

@@ -57,6 +57,19 @@ test('aircraft component geometry uses the documented rotor diameter and three d
   assert.ok(rotor.rotation.y>0 && tail.rotation.x>rotor.rotation.y);
 });
 
+test('touchdown waits for collision data across the rotor footprint', () => {
+  let availableRadius=2;
+  const s=parkedMi2(2);
+  Object.assign(s,{grounded:false,occupied:true,running:true,rpm:1});
+  const flight=helicopter(s,{floor:()=>0,ready:(_x,_z,r)=>r<=availableRadius,blocked:()=>false,landable:()=>true});
+  const lower=()=>{for(let i=0;i<120;i++)flight.step(1/60,{...neutralFlight,collective:-1});};
+  lower();
+  assert.ok(!s.grounded && flight.landingBlocked && s.y>=1);
+  availableRadius=12;
+  lower();
+  assert.ok(s.grounded && !flight.landingBlocked);
+});
+
 test('Mi-2 flies 3.1 km out of the detailed district and returns to the Opera apron', async () => {
   const base = new URL('https://game.test/world/');
   const assets: typeof fetch = async input => {
