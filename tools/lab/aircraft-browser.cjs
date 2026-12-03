@@ -38,6 +38,8 @@ module.exports = async function checkAircraft({probe,begin,key,holdKey,pause,sav
   assert.ok(airborne.aircraft.occupied && !airborne.aircraft.grounded);
   await hold('KeyW','w',87,'outbound leg',`window.nskProbe().aircraft.z > ${a.z+28}`);
   await until('hovering','Math.hypot(window.nskProbe().aircraft.velocityX,window.nskProbe().aircraft.velocityZ)<.12');
+  await until('aerial overview present','window.nskProbe().regional.overview.resident.length > 0');
+  assert.ok((await probe()).regional.flight.range > 1400);
   await capture('03-flight-over-opera');
   await pause();
   const saved=await save();assert.ok(saved.snapshot.aircraft.occupied && saved.snapshot.aircraft.y>60);
@@ -65,4 +67,23 @@ module.exports = async function checkAircraft({probe,begin,key,holdKey,pause,sav
   await capture('05-exit-on-foot');
   await pause();const parked=await save();await importFile(parked.filename);
   assert.equal((await record('parked save restored')).aircraft.occupied,false);
+  assert.equal((await probe()).regional.overview.resident.length,0);
+
+  await pause();
+  // Start the regional leg just before a real tile boundary. Cross it using normal cyclic.
+  const leg={...saved.snapshot.aircraft,x:-1500,z:1900,y:260,yaw:0,pitch:0,roll:0,velocityX:0,velocityY:0,velocityZ:0};
+  await importFile(await writeSave('regional-flight-approach',{
+    ...saved.snapshot,x:leg.x,z:leg.z,yaw:0,cameraYaw:0,aircraft:leg,
+  }));
+  await until('front tiles prefetched',"window.nskProbe().regional.resident.includes('r-1_1')");
+  await until('overview for the regional approach','window.nskProbe().regional.overview.resident.length > 0');
+  const approach=await probe();
+  assert.ok(approach.aircraft.z < 2048 && approach.regional.flight.range > 8000);
+  await hold('KeyW','w',87,'crossing a streamed regional tile','window.nskProbe().aircraft.z > 2070');
+  const crossed=await probe();
+  assert.ok(crossed.aircraft.occupied && !crossed.aircraft.grounded && crossed.regional.resident.includes('r-1_1'));
+  assert.ok(crossed.regional.peakInFlight <= 2 && crossed.regional.peakResident <= 8);
+  assert.ok(crossed.regional.overview.peakInFlight <= 2 && crossed.regional.overview.peakResident <= 9);
+  assert.equal(crossed.regional.failures + crossed.regional.overview.failures, 0);
+  await capture('06-regional-tile-crossing');
 };
