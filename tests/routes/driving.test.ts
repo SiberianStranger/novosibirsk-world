@@ -4,6 +4,7 @@ import test from 'node:test';
 import { Mesh, Raycaster, Vector3 } from 'three';
 import { makeNetworkBusRoutes } from '../../packages/simulation/network-bus-routes.ts';
 import { mapBusCrossings, mappedSignalSites } from '../../packages/simulation/network-traffic-signals.ts';
+import { auditCirculation } from '../../tools/lab/traffic-continuity';
 import { kalininaSouthFork, kalininaWestMerge, makeCityTraffic } from '../../packages/simulation/city-traffic.ts';
 import { createDrivingGround } from '../../packages/simulation/city-session.ts';
 import { sampleCarGround, sedan } from '../../packages/simulation/car-ground.ts';
@@ -525,6 +526,31 @@ test('an ambient driver reacts and brakes over distance, and can still make cont
   for (let i = 0; i < 22; i++) late.step(tick, [close]);
   assert.ok(incoming > 10, 'a late incursion produces real relative contact before braking can avoid it');
   assert.ok(!late.obstacles().some((disc) => discsOverlap(disc, close)));
+});
+
+test('circulation auditing distinguishes an authored portal in regional terrain from a local or unplanned transition', () => {
+  const path: TrafficPath = { length: 100, endsAtBoundary: true, at: z => ({ x: 0, z, yaw: 0 }), crossings: [] };
+  const coverage = { covered: () => true, legacyCovered: (_x: number, z: number) => z >= 6 && z <= 94 };
+  const active = { active: true, pose: { x: 0, z: 93 }, routeDistance: 93 };
+  const exited = { active: false, pose: { x: 0, z: 100 }, routeDistance: 100 };
+  const remote = { x: 435, z: 100 };
+  const valid = auditCirculation(active, exited, path, coverage, remote, 150);
+  assert.equal(valid.authoredPortal, true);
+  assert.equal(valid.regionalCovered, true);
+  assert.equal(valid.violation, undefined);
+  assert.equal(auditCirculation(active, exited, path, coverage, { x: 20, z: 100 }, 150).violation,
+    'local covered portal transition');
+  const missing = { ...active, active: false };
+  assert.equal(auditCirculation(active, missing, path, coverage, remote, 150).violation,
+    'unverified route circulation change');
+  const teleportedExit = { ...active, routeDistance: 65, pose: { x: 0, z: 65 } };
+  assert.equal(auditCirculation(teleportedExit, exited, path, coverage, remote, 150).violation,
+    'unverified route circulation change');
+  const entered = { active: true, pose: { x: 0, z: .75 }, routeDistance: .75 };
+  assert.equal(auditCirculation(exited, entered, path, coverage, remote, 150).authoredPortal, true);
+  const jumpedEntry = { ...entered, pose: { x: 0, z: 3 }, routeDistance: 3 };
+  assert.equal(auditCirculation(exited, jumpedEntry, path, coverage, remote, 150).violation,
+    'unverified route circulation change');
 });
 
 test('an ambient car passes a stopped vehicle on a mapped parallel lane and returns to its lane', () => {

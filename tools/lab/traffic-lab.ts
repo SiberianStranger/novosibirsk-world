@@ -11,6 +11,7 @@ import { projectingDistance } from '../../packages/simulation/route-projection';
 import { initRigidPhysics } from '../../packages/simulation/rigid-world';
 import { createScheduledBusTraffic } from '../../packages/simulation/scheduled-buses';
 import { advanceWalkLink, confirmedCrossings, crossingClear, walkLine } from '../../packages/world/pedestrian-crossings';
+import { auditCirculation } from './traffic-continuity';
 import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
 import type { Way } from '../../packages/world/area';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
@@ -110,6 +111,10 @@ const observations = new Map<string, { pose: DrivePose; anchor: number; since: n
   active: boolean; wait?: TrafficWait; routeDistance: number; speed: number }>();
 const pendingCycles = new Map<string, { since: number; last: number }>();
 const cycles: { members: string[]; since: number; until: number }[] = [];
+// Kalinina verification covers the ring and its approaches. The authored
+// traffic portals can lie inside the independently loaded regional terrain.
+const focusRadius = 150;
+const circulationTransitions: (ReturnType<typeof auditCirculation> & { time: number; id: string; scheduledDispatch: boolean })[] = [];
 const violations: { time: number; id: string; type: string }[] = [];
 const release = { time: 90, blocking: new Set<string>(), cleared: new Set<string>() };
 const obstructionId = 'player';
@@ -145,8 +150,13 @@ function observe({ id, wait, distance: routeDistance, speed }: ReturnType<typeof
   const advanced = !last || !active || !last.active || routeDistance - last.anchor > 1;
   const route = id.startsWith('scheduled/') ? busSlots[Number(id.slice('scheduled/'.length))] : undefined;
   if (route?.dispatch && active) dispatched.add(id);
-  if (last && last.active !== active && !route?.dispatch && streetMap.covered(pose.x, pose.z))
-    violations.push({ time: elapsed, id, type: 'in-map circulation change' });
+  if (last && last.active !== active) {
+    const ambientSlot = id.startsWith('ambient/') ? Number(id.slice('ambient/'.length)) : -1;
+    const path = carRoster[ambientSlot]?.path;
+    const event = auditCirculation(last, { active, pose, routeDistance }, path, streetMap, center, focusRadius);
+    circulationTransitions.push({ time: elapsed, id, scheduledDispatch: Boolean(route?.dispatch), ...event });
+    if (!route?.dispatch && event.violation) violations.push({ time: elapsed, id, type: event.violation });
+  }
   if (last?.active && active && step > 17)
     violations.push({ time: elapsed, id, type: 'discontinuous motion' });
   if (isObstruction && elapsed <= release.time && wait?.blocker === obstructionId)
@@ -270,6 +280,8 @@ const result = { scenario, site, center, seed, native, seconds,
   ...crossing, pose: path.at(crossing.distance),
 }))), buses: routes.map(route => ({ route: route.routeNumber, junctions: route.path.crossings.map(c => ({ ...c, pose: route.path.at(c.distance) })), stations: route.stations.map(distance => route.path.at(distance)) })),
   crosswalks: walkers.map(walker => ({ id: walker.id, legs: walker.legs, pose: walker.contact.position })), physics: physics?.report(), vehicles: Object.fromEntries(observations), events, cycles, gridlock, violations,
+  circulation: { focusRadius, transitions: circulationTransitions,
+    coveredAuthoredPortals: circulationTransitions.filter(event => event.authoredPortal && event.regionalCovered).length },
   release: isObstruction ? { time: release.time, blocking: [...release.blocking], cleared: [...release.cleared] } : undefined };
 const output = args.get('--output');
 if (output) writeFileSync(output, JSON.stringify(result, null, 2) + '\n');
