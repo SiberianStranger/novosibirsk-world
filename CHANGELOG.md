@@ -11,6 +11,12 @@
 - Index road and terrain lookups and batch compatible bus meshes. Record browser profiling results for the integrated build.
 - Link local housing and directory evidence to game footprint IDs. The release candidate includes the extraction tools and aggregate counts.
 
+### Integrated playtest receipts
+
+A frontal collision driven with ordinary keyboard input measured a sedan at 30.98 m/s before impact and 1.70 m/s backwards afterwards. The same impact accelerated the bus to 3.69 m/s. The same browser test checked mantling and crouching on the monument. [Physics browser replay](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47024468683).
+
+A downloaded session report retained all 655 diagnostic events during a browser test that toggled Debug, restored a save, handled errors and retried an asset load. Long sessions keep aggregate counters when event storage reaches its explicit limit. [Session journal replay](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47019807874).
+
 ## 0.5.4 — Street journeys and the north corridor
 
 Published December 3, 2026 (Moscow time). [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.4) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46984897151) · [Public Pages hashes](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46990054280) · [Windows download and native dialogs](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46989685140).
