@@ -3,6 +3,8 @@ const {projection}=require('./rectify-northern-frontages.cjs');
 // TL, TR, BR, BL in full-resolution owner-prepared input pixels. Each row is one material plane.
 const rows=[
   ['bank',2,896,336,[[3,7],[1674,5],[1672,632],[4,634]],1.01],
+  ['bank-return',19,208,246,[[694,164],[806,183],[806,314],[694,302]],1.05],
+  ['kiosk-menu',25,136,84,[[332,228],[432,237],[430,291],[325,287]],1.0],
   ['coop-square',4,896,366,[[29,30],[1555,32],[1559,658],[28,660]],.98],
   ['coop-avenue',17,1152,355,[[18,36],[1771,36],[1772,583],[18,583]],1.02],
   ['university-end',7,576,450,[[63,23],[1119,23],[1135,854],[48,855]],1.02],
@@ -16,8 +18,8 @@ const rows=[
   ['oriel-a-left',17,64,218,[[362,139],[388,136],[389,400],[364,400]],1.06],
   ['oriel-a-centre-right',17,72,224,[[430,131],[454,132],[456,408],[430,408]],1.05],
   ['oriel-a-right',17,64,218,[[461,137],[471,141],[471,406],[461,405]],1.06],
-  ['arcade-sign',29,704,74,[[477,103],[919,97],[917,139],[477,151]],1.0],
-  ['arcade-kitchen',30,512,75,[[328,25],[627,22],[627,67],[328,70]],1.0],
+  ['arcade-sign',29,640,54,[[471,119],[941,112],[941,153],[471,157]],1.0],
+  ['arcade-kitchen',30,600,55,[[226,39],[628,23],[628,58],[226,74]],1.0],
   ['kiosk-roundel',23,120,124,[[386,45],[501,43],[504,152],[386,157]],1.0],
   ['telecom-observation',26,1024,416,[[634,62],[1725,148],[1774,564],[556,544]],1.0],
 ];
@@ -53,6 +55,11 @@ function harmonizeMasonry(rgb,w,h,name) {
    for(let k=0;k<3;k++){const i=(y*w+x)*3+k;rgb[i]=Math.min(255,Math.round(rgb[i]*balance[k]*correction));}
  }
 }
+function universityPlanes(name){return name==='university-front'?[
+     {a:0,b:.218,project:projection([[40,25],[317,26],[320,694],[36,696]])},
+     {a:.218,b:.779,project:projection([[331,24],[1051,23],[1050,689],[334,693]])},
+     {a:.779,b:1,project:projection([[1066,24],[1346,26],[1342,692],[1063,690]])},
+   ]:null;}
 function bake(manifest,destination,privateDir){
  const records=JSON.parse(fs.readFileSync(manifest,'utf8').replace(/^\uFEFF/,'')).records;
  fs.mkdirSync(destination,{recursive:true});fs.mkdirSync(privateDir,{recursive:true});
@@ -66,11 +73,7 @@ function bake(manifest,destination,privateDir){
    const p=projection(quad),out=Buffer.alloc(w*h*3);
    // The avenue photograph includes two projecting wings and a recessed middle.
    // Rectify them independently to the three corresponding OSM wall runs.
-   const pieces=name==='university-front'?[
-     {a:0,b:.218,project:projection([[40,25],[317,26],[320,694],[36,696]])},
-     {a:.218,b:.779,project:projection([[331,24],[1051,23],[1050,689],[334,693]])},
-     {a:.779,b:1,project:projection([[1066,24],[1346,26],[1342,692],[1063,690]])},
-   ]:null;
+   const pieces=universityPlanes(name);
    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
       const u=(x+.5)/w,v=(y+.5)/h,piece=pieces?.find(section=>u>=section.a&&u<section.b);
       const [px,py]=piece?piece.project.source((u-piece.a)/(piece.b-piece.a),v):p.source(u,v);
@@ -86,5 +89,5 @@ function bake(manifest,destination,privateDir){
    ff(['-f','rawvideo','-pix_fmt','rgb24','-s',w+'x'+h,'-i','pipe:0','-frames:v','1','-q:v','3',path.join(dest,name+'.jpg')],out);
  }
 }
-module.exports={shapes,bake};
+module.exports={shapes,bake,universityPlanes};
 if(require.main===module)bake(...process.argv.slice(2));

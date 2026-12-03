@@ -25,6 +25,9 @@ export function makePodorozhnik(loader:T.TextureLoader){
   box(glass,1.60,1.48,1.035,.65,1.58,.044,.74);
   box(sash,2.015,1.46,-.41,.055,1.45,1.20);box(glass,2.05,1.46,-.41,.035,1.34,1.10);
   const map=loader.load((import.meta.env?.BASE_URL??'./')+'scenery/centre/kiosk-roundel.jpg');map.colorSpace=T.SRGBColorSpace;
+  const menuMap=loader.load((import.meta.env?.BASE_URL??'./')+'scenery/centre/kiosk-menu.jpg');menuMap.colorSpace=T.SRGBColorSpace;
+  const menu=new T.MeshStandardMaterial({name:'Podorozhnik service menu',map:menuMap,roughness:.68});
+  b.add(menu,new T.PlaneGeometry(.91,.56),[-.96,1.62,1.467]);
   const artwork=new T.MeshStandardMaterial({name:'Podorozhnik roundel',map,roughness:.80});
   const g=new T.CircleGeometry(.53,28);b.add(artwork,g,[-1.44,3.04,1.54]);
   const group=b.finish('Podorozhnik kiosk at the northbound platform');group.position.set(k.x,0,k.z);group.rotation.y=k.yaw;

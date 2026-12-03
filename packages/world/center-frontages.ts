@@ -33,7 +33,7 @@ export const centerFrontages = {
   university: {
     id: 'way/29110443', address: 'Krasny Prospekt 38', height: 19.8, stories: 5, atticHeight: 2.3,
     wall: 0xb7ad9f, trim: 0xd4c7b6,
-    mainEdges: [[51.28, -236.85], [31.45, -241.59], [28.81, -268.26], [21.13, -297.06], [37.50, -308.70]],
+    mainEdges: [[51.28, -236.85], [31.45, -241.59], [28.81, -268.26], [21.13, -297.06], [37.50, -308.70], [31.05,-249.88], [25.235,-287.775], [23.825,-288.905]],
     source: 'https://archportal.nso.ru/upload/iblock/b7f/b7f10745b710c765dd56f9867f95b450.pdf',
   },
   cityHall: {
