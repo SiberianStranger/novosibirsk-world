@@ -869,7 +869,8 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   await pause();
   // Look back at the actual service stop and approach the front of the coach.
   // Record signed velocities at animation frames so the first recoil is retained.
-  const frontYaw=stop.yaw+Math.PI, fx=Math.sin(frontYaw), fz=Math.cos(frontYaw);
+  const heading=stop.yaw+Math.PI;
+  const frontYaw=Math.atan2(Math.sin(heading),Math.cos(heading)), fx=Math.sin(frontYaw), fz=Math.cos(frontYaw);
   const startGap=23;
   const front={x:stop.x-startGap*fx+.25*Math.cos(stop.yaw),z:stop.z-startGap*fz-.25*Math.sin(stop.yaw),yaw:frontYaw};
   await evaluate(`(() => {
