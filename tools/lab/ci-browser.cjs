@@ -12,7 +12,7 @@ const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
 if (scenario === 'profile') require('./local-admission.cjs')('browser-smoke');
 const profileHardware = scenario === 'profile' && process.env.NSK_PROFILE_GL === 'hardware';
-assert.ok(['aircraft', 'walking', 'diagnostics', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'survey', 'streaming-survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'profile'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['aircraft', 'walking', 'diagnostics', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'survey', 'streaming-survey', 'architecture-survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'profile'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -431,6 +431,25 @@ async function main() {
       assert.deepEqual(issues, []);
       return;
     }
+    if (scenario === 'architecture-survey') {
+      const plans = await Promise.all(['centre-facades-055-poses.json', 'northern-historic-survey-poses.json'].map(async file =>
+        JSON.parse(await fs.readFile(path.join('tools/lab', file), 'utf8'))));
+      const poses = plans.flatMap(plan => plan.poses).map(({ id, grounded, ...pose }) => [id, { ...pose, grounded: grounded ? '1' : '0' }]);
+      await send('Page.navigate', { url: url + '?' + new URLSearchParams({ survey: 1, ...poses[0][1] }) });
+      await waitFor('integrated facade survey', () => evaluate("document.documentElement?.dataset.survey === 'ready'", 120000), 120000);
+      const output = process.env.NSK_BROWSER_CAPTURES, frames = new Set();
+      if (output) await fs.mkdir(output, { recursive: true });
+      for (const [id, pose] of poses) {
+        await evaluate('window.nskSetSurveyPose(' + JSON.stringify(pose) + ')', 120000);
+        const frame = await send('Page.captureScreenshot', { format: 'png' }, 60000);
+        assert.ok(frame.data.length > 5000, `Empty view of ${id}`);
+        frames.add(require('node:crypto').createHash('sha256').update(frame.data, 'base64').digest('hex'));
+        if (output) await fs.writeFile(path.join(output, id + '.png'), frame.data, 'base64');
+      }
+      assert.equal(frames.size, poses.length);
+      assert.deepEqual(issues, []);
+      return;
+    }
     if (scenario === 'streaming-survey') {
       const poses=[
         ['district-street-transition', { x:448.9, z:-4093.5, height:2.6, heading:54.4, pitch:-9, hfov:95, grounded:'1' }],
@@ -453,6 +472,8 @@ async function main() {
     }
     const labMode = scenario === 'car-takeover' ? 'takeover' : scenario === 'car-takeover-natural' ? 'takeover-natural' : scenario === 'profile' ? 'profile' : '1';
     const target = scenario === 'walking' ? url : url + '?lab=' + labMode;
+    if (scenario === 'profile' && process.env.NSK_PROFILE_DEBUG === '1')
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: "try { localStorage.setItem('nsk.diagnostics','on'); } catch {}" });
     if (scenario === 'p2' || scenario === 'city-physics' || scenario === 'metro') await send('Page.addScriptToEvaluateOnNewDocument', {
       source: `(${installAudioProbe.toString()})();`,
     });
@@ -1268,6 +1289,14 @@ async function checkDiagnostics({ probe, begin, key, pause, save, writeSave, imp
   const initial = (await save('save-debug', '.nsk-debug.json')).snapshot;
   assert.ok(initial.events.entries.some(event => event.kind === 'startup' && event.data.action === 'ready'));
   assert.ok(initial.events.operations['save/export'] >= 1);
+  await mouse('settings');
+  await mouse('diagnostics-setting');
+  await evaluate(`(() => {
+    for (let i = 0; i < 600; i++)
+      dispatchEvent(new ErrorEvent('error', { error: new TypeError('Failed to fetch Bearer diagnostic-test-private-value') }));
+  })()`);
+  await mouse('diagnostics-setting');
+  await mouse('settings');
 
   const manifest = await readAsset('world/region/manifest.json');
   const routes = JSON.parse(await fs.readFile('tests/fixtures/regional-routes.json', 'utf8'));
@@ -1307,6 +1336,9 @@ async function checkDiagnostics({ probe, begin, key, pause, save, writeSave, imp
   for (const key of ['save/restore', 'stream/loaded', 'stream/failed', 'stream/retry', 'webgl/context-lost', 'debug-action/right-car'])
     assert.ok(report.events.operations[key] > 0, 'expected recorded operation: ' + key);
   assert.ok(report.events.counts.error > 0 && report.events.counts['unhandled-rejection'] > 0);
+  assert.ok(report.events.retained > 512 && report.events.discarded === 0 && report.journal.failure === null);
+  assert.ok(report.events.entries.some(event => event.kind === 'startup' && event.data.action === 'boot'));
+  assert.ok(report.events.entries.some(event => event.data.message === 'Failed to fetch'));
   assert.ok(report.renderer.renderer && report.settings.debug);
   assert.ok(!JSON.stringify(report).includes('diagnostic-test-private-value'));
   assert.ok(report.states.kept > 1);

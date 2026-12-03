@@ -2,7 +2,7 @@ name: Game build and checks
 
 on:
   push:
-    branches: [main, ci/game-update, fix/0.5.2-integration, work/0.5.3-integration, work/0.5.4-integration]
+    branches: [main, ci/game-update, fix/0.5.2-integration, work/0.5.3-integration, work/0.5.4-integration, work/055-integration]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -37,6 +37,7 @@ jobs:
       - run: python3 -B -X utf8 tools/geo/p2_verify.py
       - run: python3 -B -X utf8 tools/geo/regional_verify_delivery.py apps/web/public/world/region
       - run: python3 -B -X utf8 tools/geo/test_north_corridor.py
+      - run: python3 -B -X utf8 tools/geo/test_building_typology.py
       - run: npm test
 
   web:
@@ -93,6 +94,43 @@ jobs:
           node --input-type=module -e "import {build} from 'esbuild'; await build({entryPoints:['tools/lab/kamen-driving.ts'],bundle:true,platform:'node',format:'esm',outfile:'local/qa/kamen-driving.mjs'})"
           node local/qa/kamen-driving.mjs
 
+  traffic:
+    if: github.event_name == 'push' && github.ref_name == 'work/055-integration'
+    name: Native Kalinina traffic (${{ matrix.scenario }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scenario: normal
+            seed: 0
+            seconds: 420
+          - scenario: dense
+            seed: 17
+            seconds: 240
+          - scenario: obstruction
+            seed: 31
+            seconds: 240
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: node --input-type=module -e "import {build} from 'esbuild'; await build({entryPoints:['tools/lab/traffic-lab.ts'],bundle:true,platform:'node',format:'esm',outfile:'local/qa/traffic-lab.mjs'})"
+      - run: node local/qa/traffic-lab.mjs --native --network --site=kalinina --seconds=${{ matrix.seconds }} --seed=${{ matrix.seed }} --scenario=${{ matrix.scenario }} --assert-flow --output="${{ runner.temp }}/kalinina.json"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: kalinina-${{ matrix.scenario }}-${{ github.sha }}
+          path: ${{ runner.temp }}/kalinina.json
+          if-no-files-found: ignore
+          retention-days: 7
+
   browser:
     name: Browser scenario (${{ matrix.scenario }})
     if: ${{ needs.web.result == 'success' }}
@@ -102,7 +140,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [walking, seating, people-bus, people-metro, p2, p3, metro, survey, loading, region, oblast, city-physics, car-takeover, car-takeover-natural]
+        scenario: [walking, diagnostics, seating, people-bus, people-metro, people-spawn, p2, p3, metro, survey, streaming-survey, architecture-survey, loading, region, oblast, aircraft, city-physics, car-takeover, car-takeover-natural]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -172,6 +210,14 @@ jobs:
           name: public-bus-atlas-${{ github.sha }}
           path: ${{ runner.temp }}/browser-captures/atlas-bus-routes.png
           if-no-files-found: ignore
+          retention-days: 7
+      - name: Save integrated diagnostics, aircraft and architecture evidence
+        if: contains(fromJSON('["diagnostics","aircraft","architecture-survey","streaming-survey","people-spawn"]'), matrix.scenario) && !cancelled()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.scenario }}-${{ github.sha }}
+          path: ${{ runner.temp }}/browser-captures/
+          if-no-files-found: error
           retention-days: 7
       - name: Save pedestrian travel capture
         if: startsWith(matrix.scenario, 'people-') && !cancelled()
@@ -255,7 +301,9 @@ jobs:
                 'Browser scenario (metro)', 'Browser scenario (survey)', 'Browser scenario (loading)', 'Browser scenario (region)',
                 'Browser scenario (oblast)', 'Browser scenario (city-physics)', 'Browser scenario (car-takeover)',
                 'Browser scenario (car-takeover-natural)', 'Browser scenario (seating)',
-                'Browser scenario (people-bus)', 'Browser scenario (people-metro)')
+                'Browser scenario (people-bus)', 'Browser scenario (people-metro)', 'Browser scenario (people-spawn)',
+                'Browser scenario (diagnostics)', 'Browser scenario (aircraft)', 'Browser scenario (architecture-survey)',
+                'Browser scenario (streaming-survey)')
             foreach ($name in $required) {
               if (-not ($jobs | Where-Object { $_.name -ceq $name -and $_.conclusion -ceq 'success' })) {
                 throw "Required job did not pass in the selected run: $name"

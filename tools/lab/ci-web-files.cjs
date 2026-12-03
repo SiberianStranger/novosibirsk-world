@@ -19,6 +19,27 @@ const publicFiles = [
   'people/mature/street-lod1.glb',
   'people/mature/street-lod2.glb',
   'scenery/NOTICE.txt',
+  'scenery/centre/arcade-kitchen.jpg',
+  'scenery/centre/arcade-sign.jpg',
+  'scenery/centre/bank-return.jpg',
+  'scenery/centre/bank.jpg',
+  'scenery/centre/coop-avenue.jpg',
+  'scenery/centre/coop-square.jpg',
+  'scenery/centre/hall-front.jpg',
+  'scenery/centre/hall-side.jpg',
+  'scenery/centre/kiosk-menu.jpg',
+  'scenery/centre/kiosk-roundel.jpg',
+  'scenery/centre/oblast-flag.png',
+  'scenery/centre/oriel-a-centre-right.jpg',
+  'scenery/centre/oriel-a-front.jpg',
+  'scenery/centre/oriel-a-left.jpg',
+  'scenery/centre/oriel-a-right.jpg',
+  'scenery/centre/oriel-s-front.jpg',
+  'scenery/centre/oriel-s-left.jpg',
+  'scenery/centre/oriel-s-right.jpg',
+  'scenery/centre/telecom.jpg',
+  'scenery/centre/university-end.jpg',
+  'scenery/centre/university-front.jpg',
   'scenery/asphalt.jpg',
   'scenery/city-hall-details.webp',
   'scenery/city-hall-stone.webp',
@@ -88,6 +109,21 @@ assert.equal(regional.tileSize, 2048);
 assert.equal(regional.crs, 'EPSG:32644');
 assert.equal(regional.terrainSource.sourceProduct, 'glo30');
 const regionalHashes = new Map();
+const aerialIndex = 'world/aerial/index.json';
+publicFiles.push(aerialIndex);
+const aerial = readJson(aerialIndex);
+assert.equal(aerial.schemaVersion, 1);
+assert.equal(aerial.step, 512);
+assert.equal(aerial.cells, 64);
+assert.ok(Array.isArray(aerial.pages) && aerial.pages.length > 0);
+for (const [x, z, hash] of aerial.pages) {
+  assert.ok(Number.isSafeInteger(x) && Number.isSafeInteger(z));
+  assert.match(hash, /^[a-f0-9]{64}$/);
+  const file = 'world/aerial/q' + x + '_' + z + '.' + hash.slice(0, 16) + '.bin';
+  assert.ok(!regionalHashes.has(file));
+  regionalHashes.set(file, hash);
+  publicFiles.push(file);
+}
 for (const tile of regional.tiles) {
   assert.match(tile.id, /^r-?\d+_-?\d+$/);
   assert.equal(tile.id, 'r' + tile.ix + '_' + tile.iz);

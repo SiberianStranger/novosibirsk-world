@@ -2,15 +2,17 @@ name: Frame profiling
 
 on:
   push:
-    branches: [work/054-profile, work/054-profile-integrated]
+    branches: [work/054-profile, work/054-profile-integrated, work/055-performance, work/055-integration]
 
 permissions:
   contents: read
 
 jobs:
   profile:
+    env:
+      NSK_PROFILE_BASE: ${{ startsWith(github.ref_name, 'work/055-') && 'cfe1be30ab02b161657865de2b734ed8c83ef47d' || '7915bc8' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 22
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v6
         with:
@@ -24,10 +26,10 @@ jobs:
         working-directory: ${{ runner.temp }}
         env:
           NSK_PROFILE_MS: 24000
-          NSK_PROFILE_NORTH: ${{ github.ref_name == 'work/054-profile-integrated' && '1' || '0' }}
+          NSK_PROFILE_NORTH: ${{ github.ref_name != 'work/054-profile' && '1' || '0' }}
           NSK_PROFILE_OUTPUT: ${{ runner.temp }}/baseline-frame-profile.json
         run: |
-          git -C "$GITHUB_WORKSPACE" worktree add --detach "$RUNNER_TEMP/game-baseline" 7915bc8
+          git -C "$GITHUB_WORKSPACE" worktree add --detach "$RUNNER_TEMP/game-baseline" "$NSK_PROFILE_BASE"
           cd "$RUNNER_TEMP/game-baseline"
           npm ci
           npm run build
@@ -37,8 +39,16 @@ jobs:
       - run: node tools/lab/ci-browser.cjs docs/play profile
         env:
           NSK_PROFILE_MS: 24000
-          NSK_PROFILE_NORTH: ${{ github.ref_name == 'work/054-profile-integrated' && '1' || '0' }}
+          NSK_PROFILE_NORTH: ${{ github.ref_name != 'work/054-profile' && '1' || '0' }}
           NSK_PROFILE_OUTPUT: ${{ runner.temp }}/frame-profile.json
+      - name: Profile the candidate with the journal and debug overlay
+        if: github.ref_name == 'work/055-integration'
+        run: node tools/lab/ci-browser.cjs docs/play profile
+        env:
+          NSK_PROFILE_MS: 24000
+          NSK_PROFILE_NORTH: '1'
+          NSK_PROFILE_DEBUG: '1'
+          NSK_PROFILE_OUTPUT: ${{ runner.temp }}/debug-frame-profile.json
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -47,7 +57,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   geometry:
-    if: github.ref_name == 'work/054-profile'
+    if: github.ref_name == 'work/054-profile' || github.ref_name == 'work/055-performance'
+    env:
+      NSK_PROFILE_BASE: ${{ startsWith(github.ref_name, 'work/055-') && 'cfe1be30ab02b161657865de2b734ed8c83ef47d' || '7915bc8' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -61,7 +73,7 @@ jobs:
           package-manager-cache: false
       - name: Compare fixed-camera views
         run: |
-          git worktree add --detach "$RUNNER_TEMP/game-baseline" 7915bc8
+          git worktree add --detach "$RUNNER_TEMP/game-baseline" "$NSK_PROFILE_BASE"
           (
             cd "$RUNNER_TEMP/game-baseline"
             npm ci

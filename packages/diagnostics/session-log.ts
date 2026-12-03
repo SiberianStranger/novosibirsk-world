@@ -1,4 +1,5 @@
 import type { FrameSample } from './frame-profile';
+import type { createSessionJournal } from './session-journal';
 
 const frameLimits = [4, 8, 12, 16, 17, 20, 25, 33, 40, 50, 67, 100, 150, 250, 500, 1000, 2000];
 const eventLimit = 512, firstEvents = 48, stateLimit = 480, phaseLimit = 48;
@@ -38,7 +39,7 @@ function distribution() {
   };
 }
 
-export function createSessionLog(build: Fields, device: Fields, now = () => performance.now()) {
+export function createSessionLog(build: Fields, device: Fields, now = () => performance.now(), journal?: ReturnType<typeof createSessionJournal>) {
   const startedAt = new Date().toISOString(), began = now();
   const time = () => Math.round(now() - began);
   const ticks = { total: 0, restores: 0 };
@@ -53,17 +54,18 @@ export function createSessionLog(build: Fields, device: Fields, now = () => perf
     recentFrameCount = recentFrameIndex = recentFrameTotal = 0;
   };
   const fps = () => recentFrameTotal > 0 ? 1000 * recentFrameCount / recentFrameTotal : null;
-  const events: { atMs: number; kind: EventKind; data: Fields }[] = [];
+  const events: { sequence: number; atMs: number; kind: EventKind; data: Fields }[] = [];
   const counts: Partial<Record<EventKind, number>> = {};
   const operations = new Map<string, number>();
   let untrackedOperations = 0;
   let eventTotal = 0, eventCursor = firstEvents;
-  const states: { atMs: number; data: Fields }[] = [];
+  const states: { sequence: number; atMs: number; data: Fields }[] = [];
   let stateInterval = 1000, lastState = -Infinity, stateDrops = 0;
+  let sequence = 0, lastJournalState = -Infinity, lastSummary = -Infinity, lastFlush = 0;
   let renderer: Fields = {};
   let finalState: Fields = {};
   const renderWork = { calls: 0, triangles: 0, textures: 0, geometries: 0, tiles: 0 };
-  return {
+  const log = {
     frame(timestamp: number, playing: boolean) {
       if (playing && !previousPlaying) resetFps();
       if (previousFrame !== undefined && timestamp > previousFrame) {
@@ -115,7 +117,8 @@ export function createSessionLog(build: Fields, device: Fields, now = () => perf
         if (operations.has(key) || operations.size < 96) operations.set(key, (operations.get(key) ?? 0) + 1);
         else untrackedOperations++;
       }
-      const entry = { atMs: time(), kind, data };
+      const entry = { sequence: sequence++, atMs: time(), kind, data };
+      journal?.append({ sequence: entry.sequence, atMs: entry.atMs, channel: 'event', value: entry });
       if (events.length < eventLimit) events.push(entry);
       else {
         events[eventCursor] = entry;
@@ -123,10 +126,28 @@ export function createSessionLog(build: Fields, device: Fields, now = () => perf
         if (eventCursor === eventLimit) eventCursor = firstEvents;
       }
     },
-    wantsState: (timestamp: number) => timestamp - began - lastState >= stateInterval,
+    wantsState: (timestamp: number) => journal
+      ? timestamp - began - lastJournalState >= 1000
+      : timestamp - began - lastState >= stateInterval,
     state(data: Fields) {
       const atMs = time();
       finalState = data;
+      const entry = { sequence: sequence++, atMs, data };
+      if (journal && atMs - lastJournalState >= 1000) {
+        lastJournalState = atMs;
+        journal.append({ sequence: entry.sequence, atMs, channel: 'state', value: entry });
+        if (atMs - lastSummary >= 60_000) {
+          lastSummary = atMs;
+          journal.append({ sequence: sequence++, atMs, channel: 'summary', value: {
+            ticks: ticks.total, gameplayFrames: gameplayIntervals.report(), cpu: frameCpu.report(),
+            gpu: gpu.report(), phaseFrames, renderWork: { ...renderWork }, events: eventTotal,
+          } });
+        }
+        if (atMs - lastFlush >= 15_000) {
+          lastFlush = atMs;
+          void journal.flush();
+        }
+      }
       if (atMs - lastState < stateInterval) return;
       if (states.length >= stateLimit) {
         const original = states.length;
@@ -136,7 +157,7 @@ export function createSessionLog(build: Fields, device: Fields, now = () => perf
         stateInterval *= 2;
       }
       lastState = atMs;
-      states.push({ atMs, data });
+      states.push(entry);
     },
     report(settings: Fields, current: Fields = finalState) {
       const gameplayFrames = gameplayIntervals.report();
@@ -153,5 +174,28 @@ export function createSessionLog(build: Fields, device: Fields, now = () => perf
           untrackedOperations, entries: [...events].sort((a, b) => a.atMs - b.atMs) },
       };
     },
+    flush: () => { void journal?.flush(); },
+    async export(settings: Fields, current: Fields = finalState) {
+      const through = sequence;
+      const report = log.report(settings, current);
+      const result = await journal?.exportRows();
+      if (!result) return report;
+      const eventsBySequence = new Map(report.events.entries.map(item => [item.sequence, item]));
+      const statesBySequence = new Map(report.states.entries.map(item => [item.sequence, item]));
+      const summaries: {atMs: number; data: unknown}[] = [];
+      for (const row of result.rows) {
+        if (row.sequence >= through) continue;
+        if (row.channel === 'event') eventsBySequence.set(row.sequence, row.value as typeof events[number]);
+        if (row.channel === 'state') statesBySequence.set(row.sequence, row.value as typeof states[number]);
+        if (row.channel === 'summary') summaries.push({ atMs: row.atMs, data: row.value });
+      }
+      report.events.entries = [...eventsBySequence.values()].sort((a, b) => a.sequence - b.sequence);
+      report.events.retained = report.events.entries.length;
+      report.events.discarded = report.events.total - report.events.retained;
+      report.states.entries = [...statesBySequence.values()].sort((a, b) => a.sequence - b.sequence);
+      report.states.kept = report.states.entries.length;
+      return { ...report, journal: { ...result.status, summaries } };
+    },
   };
+  return log;
 }

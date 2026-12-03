@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSessionLog } from '../packages/diagnostics/session-log';
+import { createSessionJournal, type JournalStorage } from '../packages/diagnostics/session-journal';
 import { advanceWalker, SPRINT_DURATION, type Walker } from '../packages/simulation/walk';
 
 test('whole-session diagnostic distributions and counters survive detail caps', () => {
@@ -45,4 +46,49 @@ test('unlimited sprint refreshes only while its explicit input is present', () =
   for (let i = 0; i < 930; i++) advanceWalker(player, movement, 1 / 60);
   assert.equal(player.sprintRemaining, 0);
   assert.ok(player.sprintRecovery > 0);
+});
+
+test('journal export retains full chronology across the in-memory cap and a toggle', async () => {
+  const chunks: Parameters<JournalStorage['write']>[0][] = [];
+  let clock = 0;
+  const journal = createSessionJournal('test', {
+    async write(chunk) { chunks.push(chunk); },
+    async read() { return chunks; },
+  });
+  const log = createSessionLog({}, {}, () => clock, journal);
+  log.event('startup', { action: 'boot' });
+  for (let i = 0; i < 1200; i++) {
+    clock += 1300;
+    log.event('stream', { action: i % 2 ? 'request' : 'loaded', index: i });
+    log.state({ tick: i });
+    if (i % 100 === 0) { await journal.flush(); }
+  }
+  log.event('settings', { action: 'debug', enabled: true });
+  const report = await log.export({ debug: true });
+  assert.equal(report.events.retained, 1202);
+  assert.equal(report.events.discarded, 0);
+  assert.equal(report.events.entries[0].kind, 'startup');
+  assert.equal(report.events.entries.at(-1)?.data.enabled, true);
+  assert.equal(report.states.kept, 1200);
+  assert.ok(report.journal && report.journal.summaries.length > 10);
+  assert.equal(report.journal.failure, null);
+});
+
+test('quota failure retains fallback records and makes truncation explicit', async () => {
+  const chunks: Parameters<JournalStorage['write']>[0][] = [];
+  const journal = createSessionJournal('test', {
+    async write(chunk) {
+      if (chunks.length) throw new DOMException('full', 'QuotaExceededError');
+      chunks.push(chunk);
+    },
+    async read() { return chunks; },
+  });
+  const log = createSessionLog({}, {}, () => 0, journal);
+  for (let i = 0; i < 600; i++) log.event('stream', { index: i });
+  const report = await log.export({ debug: true });
+  assert.equal(report.events.total, 600);
+  assert.equal(report.events.entries[0].data.index, 0);
+  assert.equal(report.events.entries.at(-1)?.data.index, 599);
+  assert.equal(report.journal?.failure, 'quota');
+  assert.ok(report.events.discarded > 0 && report.journal.lostRows > 0);
 });

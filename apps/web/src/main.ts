@@ -888,14 +888,20 @@ $('save').onclick = () => {
   saveLocal();
   status(t().saved);
 };
-function saveDebugData() {
-  if (!diagnosticsEnabled || phase === 'walk' || phase === 'loading') return;
+let exportingDiagnostics = false;
+async function saveDebugData() {
+  if (exportingDiagnostics || !diagnosticsEnabled || phase === 'walk' || phase === 'loading') return;
+  exportingDiagnostics = true;
   sessionLog.event('debug-action', { action: 'export' });
-  const current = actor && view ? captureDiagnosticState(city.activity(actor)) : { phase };
-  const report = sessionLog.report(diagnosticSettings(), current);
-  downloadJson(JSON.stringify(report, null, 2) + '\n',
-    'Siberian-Kino_' + new Date().toISOString().replace(/[:.]/g, '-') + '.nsk-debug.json');
-  status(locale === 'ru' ? 'Отладочные данные сохранены.' : 'Debug data saved.');
+  try {
+    const current = actor && view ? captureDiagnosticState(city.activity(actor)) : { phase };
+    const report = await sessionLog.export(diagnosticSettings(), current);
+    downloadJson(JSON.stringify(report, null, 2) + '\n',
+      'Siberian-Kino_' + new Date().toISOString().replace(/[:.]/g, '-') + '.nsk-debug.json');
+    status(locale === 'ru' ? 'Отладочные данные сохранены.' : 'Debug data saved.');
+  } finally {
+    exportingDiagnostics = false;
+  }
 }
 $('save-debug').onclick = saveDebugData;
 $('save-debug-error').onclick = saveDebugData;
@@ -1169,6 +1175,7 @@ document.addEventListener('visibilitychange', () => {
   sessionLog.event('visibility', { hidden: document.hidden });
   sessionLog.breakFrames();
   if (document.hidden) {
+    sessionLog.flush();
     clearInput();
     if (phase === 'walk') pause();
     saveLocal();
@@ -1176,6 +1183,7 @@ document.addEventListener('visibilitychange', () => {
   lastFrame = 0;
 });
 window.addEventListener('pagehide', saveLocal);
+window.addEventListener('pagehide', sessionLog.flush);
 const stick = $('stick');
 function moveStick(e: PointerEvent) {
   const r = stick.getBoundingClientRect(),
@@ -1219,7 +1227,8 @@ for (const [id, key] of [['air-up','Space'],['air-down','ShiftLeft'],['air-left'
 }
 function captureDiagnosticState(activity: CityActivity) {
   const { passenger, driving, pedestrianPhysics } = activity;
-  const position = passenger.vehiclePose ?? actor;
+  const aircraft = city.aircraft();
+  const position = aircraft.occupied ? aircraft : passenger.vehiclePose ?? actor;
   const nearby = (pose: { x: number; z: number }) =>
     (pose.x - position.x) ** 2 + (pose.z - position.z) ** 2 < 90 ** 2;
   let carsNearby = 0, stoppedCars = 0, busesNearby = 0, stoppedBuses = 0, openBuses = 0;
@@ -1234,14 +1243,15 @@ function captureDiagnosticState(activity: CityActivity) {
   }
   const stream = region.metrics, physics = city.physics;
   return {
-    phase, overlay, mode: driving.occupied ? 'driver' : passenger.scene, passengerZone: passenger.state.zone,
-    x: position.x, z: position.z, y: pedestrianPhysics?.foot.y ?? driving.physical?.position.y ?? null,
+    phase, overlay, mode: aircraft.occupied ? 'pilot' : driving.occupied ? 'driver' : passenger.scene, passengerZone: passenger.state.zone,
+    x: position.x, z: position.z, y: aircraft.occupied ? aircraft.y : pedestrianPhysics?.foot.y ?? driving.physical?.position.y ?? null,
     speed: driving.occupied ? driving.speed : passenger.scene === 'street' ? lastSpeed :
       passenger.scene === 'bus' ? passenger.passengerBusPhysical?.speed ?? null : null,
     cameraYaw: actor.cameraYaw, cameraPitch: actor.cameraPitch, cameraDistance: actor.cameraDistance,
     squatting: !!actor.squatting, unlimitedSprint, tick: actor.tick, nativeTicks: physics?.engine.ticks ?? 0,
     regionalResident: region.resident.size, regionalLoaded: stream.fetched, regionalEvictions: stream.evictions,
     regionalFailures: stream.failures, regionalBytes: stream.fetchedBytes,
+    overviewResident: region.overview.resident.size, overviewFailures: region.overview.metrics.failures,
     carsNearby, stoppedCars, busesNearby, stoppedBuses, openBuses,
     upright: driving.physical?.upright ?? null, pedestrianMode: pedestrianPhysics?.mode ?? null,
   };
@@ -1250,7 +1260,7 @@ function captureDiagnosticState(activity: CityActivity) {
 let lastDiagnosticMode = '', lastDiagnosticFall = false, lastDiagnosticRollover = false, lastDiagnosticImpact = -Infinity;
 function recordGameplayDiagnostics(time: number, activity: CityActivity, impact: number) {
   const { passenger, driving, pedestrianFall } = activity;
-  const mode = driving.occupied ? 'driver' : passenger.scene;
+  const mode = city.aircraft().occupied ? 'pilot' : driving.occupied ? 'driver' : passenger.scene;
   if (mode !== lastDiagnosticMode) {
     lastDiagnosticMode = mode;
     sessionLog.event('phase', { action: 'change-mode', mode, zone: passenger.state.zone });
