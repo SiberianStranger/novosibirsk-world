@@ -1,3 +1,4 @@
+import { flightLabels, flightReadout } from './flight-hud';
 import './style.css';
 import { frameProfile } from '../../../packages/diagnostics/frame-profile';
 import { loadRegionalWorld, type RegionalFlight, type RegionalWorld } from '../../../packages/world/regional-world';
@@ -417,7 +418,7 @@ function seatContext({ passenger, pocket }: CityActivity) {
 }
 
 function eligibleForSeat(activity: CityActivity) {
-  return !activity.driving.occupied && !activity.pocket && !activity.departingDriver &&
+  return !activity.aircraft.occupied && !activity.driving.occupied && !activity.pocket && !activity.departingDriver &&
     !activity.pedestrianFall && !actor.squatting &&
     !actor.vehicleRide && !actor.dropping && actor.jumpElapsed === 0 && !activity.pedestrianPhysics?.airborne;
 }
@@ -454,7 +455,16 @@ function refreshMovement() {
   label('accelerate', l.accelerate);
   label('reverse', l.reverse);
   label('brake', l.brake);
-  show('walk-controls', !driving.occupied && passenger.scene === 'street');
+  show('walk-controls', !activity.aircraft.occupied && !driving.occupied && passenger.scene === 'street');
+  const air = activity.aircraft, fl = flightLabels[locale];
+  show('air-controls',air.occupied);
+  show('flight-hud',air.occupied);
+  if (air.occupied) {
+    label('flight-values',flightReadout(air,city.surface.elevation(air.x,air.z),locale));
+    label('flight-keys',coarse ? '' : fl.keys);
+    label('air-engine',air.running ? fl.stop : fl.start);
+    label('air-up',fl.up); label('air-down',fl.down); label('air-left',fl.left); label('air-right',fl.right);
+  }
   const pose = passenger.vehiclePose ?? actor;
   const locationKey = passenger.scene === 'street'
     ? streetLabel.update(activity.pocket ? city.pocket.data : region.localMap(pose.x, pose.z), pose.x, pose.z, performance.now()) : '';
@@ -480,7 +490,8 @@ function refreshMovement() {
   const labels = l.passengerActions;
   const carAction = passenger.scene === 'street' ? city.carAction(actor, view) : undefined;
   const streetBusBoarding = passenger.scene === 'street' && passenger.action === 'board';
-  const action = driving.occupied ? (passenger.action === 'exit-bus' ? labels['exit-bus'] : l.exitCar)
+  const boardAir = !driving.occupied && passenger.scene === 'street' && city.aircraftNear(actor);
+  const action = air.occupied ? (air.grounded ? fl.exit : '') : boardAir ? fl.enter : driving.occupied ? (passenger.action === 'exit-bus' ? labels['exit-bus'] : l.exitCar)
     : passenger.action !== 'none' && !streetBusBoarding ? labels[passenger.action]
     : carAction === 'handover' ? l.waitCarDriver : carAction === 'takeover' ? l.takeCar
     : carAction === 'enter' ? l.enterCar : '';
@@ -565,7 +576,7 @@ function snap() {
   const exit = seating.releasePose;
   const standing = exit ? { x: exit.x, z: exit.z, yaw: angle(exit.yaw), rigidWalker: undefined, velocityX: 0, velocityZ: 0 } : {};
   return createSnapshot({
-    ...actor, ...standing, locale, worldRelease: WORLD_RELEASE, ...city.saveCars(), passenger: city.passenger(),
+    ...actor, ...standing, locale, worldRelease: WORLD_RELEASE, ...city.saveCars(), aircraft:city.aircraft(), passenger: city.passenger(),
   });
 }
 function saveLocal() {
@@ -650,7 +661,7 @@ function closeOverlay() {
 async function prepareSave(s: SaveSnapshot) {
   const vehicles = [s.driving, ...(s.parkedCars ?? []), s.passenger?.bus, s.passenger?.serviceBus, s.passenger?.ambientBus]
     .filter((v): v is NonNullable<typeof v> => v != null);
-  await region.prepare([s, ...vehicles]);
+  await region.prepare([s, ...vehicles, ...(s.aircraft ? [s.aircraft] : [])]);
   return city.prepare(s, view);
 }
 function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.prepare>>) {
@@ -893,6 +904,18 @@ document.addEventListener('keydown', (e) => {
     else openOverlay('atlas');
     return;
   }
+  if (phase === 'walk' && !overlay && city.aircraft().occupied) {
+    if (e.code === 'KeyI') {
+      e.preventDefault();
+      if (!e.repeat) city.aircraftEngine();
+      return;
+    }
+    if (['KeyQ','KeyX','Space','ShiftLeft','ShiftRight'].includes(e.code)) {
+      e.preventDefault();
+      keys.add(e.code);
+      return;
+    }
+  }
   if (phase === 'walk' && !e.repeat && (e.code === 'KeyZ' || e.code === 'KeyX')) {
     city.setBusSignal(e.code === 'KeyZ' ? -1 : 1);
   }
@@ -1077,7 +1100,8 @@ $('walk-slow').onpointerdown = (e) => {
 $('walk-slow').onlostpointercapture = () => (walkHeld = false);
 $('interact').onclick = () => (interactQueued = true);
 $('seat-action').onclick = () => (seatQueued = true);
-for (const [id, key] of [['accelerate', 'KeyW'], ['reverse', 'KeyS'], ['brake', 'Space']] as const) {
+$('air-engine').onclick = () => city.aircraftEngine();
+for (const [id, key] of [['air-up','Space'],['air-down','ShiftLeft'],['air-left','KeyQ'],['air-right','KeyX'],['accelerate', 'KeyW'], ['reverse', 'KeyS'], ['brake', 'Space']] as const) {
   const button = $(id);
   button.onpointerdown = (e) => {
     e.preventDefault();
@@ -1121,6 +1145,7 @@ function frame(time: number) {
       if (interactQueued && (!seating.occupied || seatedStopRequest)) {
         interactQueued = false;
         const outcome = city.interact(actor, view);
+        if (outcome === 'cannot-exit-aircraft') feedback(flightLabels[locale].denied);
         if (outcome === 'cannot-exit-bus') feedback(t().passengerActions['cannot-exit-bus']);
         if (outcome === 'cannot-exit-car') feedback(t().cannotExitCar);
         if (outcome !== 'none' && outcome !== 'wait' && outcome !== 'cannot-exit-car') {
@@ -1160,7 +1185,11 @@ function frame(time: number) {
         steer: Math.max(-1, Math.min(1, input.side)),
         brake: Number(keys.has('Space')),
         handbrake: Number(shiftHeld),
-      }, tickLength, view);
+      }, tickLength, view, {
+        cyclicForward: input.forward, cyclicRight: input.side,
+        collective: Number(keys.has('Space')) - Number(shiftHeld),
+        pedals: Number(keys.has('KeyX')) - Number(keys.has('KeyQ')) + input.turn,
+      });
       vehicleImpact = Math.max(vehicleImpact, city.drivingTelemetry().impact);
       lastSpeed = speed;
       accumulator -= tickLength;
@@ -1176,7 +1205,7 @@ function frame(time: number) {
       groundAt = time;
     }
     const driving = city.driving();
-    const mapSpeed = driving.occupied ? Math.hypot(driving.speed, driving.dynamics?.lateralSpeed ?? 0) : 0;
+    const mapSpeed = city.aircraft().occupied ? Math.hypot(city.aircraft().velocityX,city.aircraft().velocityZ) : driving.occupied ? Math.hypot(driving.speed, driving.dynamics?.lateralSpeed ?? 0) : 0;
     const previousScale = minimapAutoScale;
     minimapAutoScale = easeMinimapScale(previousScale, mapSpeed, dt);
     if (time - lastMap > 125) {
@@ -1407,7 +1436,7 @@ async function boot() {
             speed: lastSpeed, atlasZoom: regionalAtlas?.view.zoom ?? 1, atlasCenter: regionalAtlas?.view.center,
             minimapZoom, minimapAutoScale, mapTransparency, diagnosticsEnabled,
             cameraPosition: view?.camera.position.toArray(),
-            driving: city.driving(), vehicleTelemetry: city.drivingTelemetry(),
+            aircraft: { ...city.aircraft() }, driving: city.driving(), vehicleTelemetry: city.drivingTelemetry(),
             cityPhysics: city.physics?.report(),
             physicalDrive: activity.driving.physical,
             restoredDriving: labRestoredDriving,

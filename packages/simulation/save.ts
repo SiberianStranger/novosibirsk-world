@@ -1,3 +1,4 @@
+import { mi2, type AircraftState } from './aircraft';
 import { CAMERA_DISTANCE, jumpLimit, SPRINT_DURATION, SPRINT_RECOVERY, SPRINT_SPEED, type Walker } from "./walk";
 import { readDrivingDynamics, starterCar } from "./car-physics";
 import type { DrivingSnapshot } from "./driving";
@@ -37,6 +38,7 @@ export interface SaveState {
   locale: SaveLocale;
   driving?: DrivingSnapshot | null;
   parkedCars?: DrivingSnapshot[];
+  aircraft?: AircraftState;
   passenger?: PassengerSnapshot | null;
 }
 
@@ -142,6 +144,22 @@ function drivingSnapshot(value: unknown): DrivingSnapshot | null {
     ...(dynamics ? { dynamics } : {}),
     ...(rigid ? { rigid } : {}),
   };
+}
+
+function aircraftSnapshot(value: unknown): AircraftState | undefined {
+  const r = activityRecord(value);
+  if (!r) return;
+  if (r.id !== mi2.id || typeof r.grounded !== 'boolean' || typeof r.occupied !== 'boolean' || typeof r.running !== 'boolean')
+    throw new SaveError('data','Invalid aircraft identity or mode.');
+  const n = (key:string, max:number) => boundedNumber(r[key],max,'aircraft.'+key);
+  const s = { id:mi2.id, x:n('x',WORLD_COORDINATE_LIMIT), z:n('z',WORLD_COORDINATE_LIMIT), y:n('y',4000),
+    yaw:n('yaw',Math.PI), pitch:n('pitch',.43), roll:n('roll',.41), rpm:inRange(r.rpm,0,1,'aircraft.rpm'),
+    velocityX:n('velocityX',56),velocityZ:n('velocityZ',56),velocityY:n('velocityY',9),
+    occupied:r.occupied,grounded:r.grounded,running:r.running };
+  if (!s.occupied && (!s.grounded || s.running || s.velocityX || s.velocityY || s.velocityZ) ||
+      Math.hypot(s.velocityX,s.velocityZ)>mi2.maxSpeed+.01)
+    throw new SaveError('data','Invalid aircraft motion.');
+  return s;
 }
 
 function parkedCarSnapshots(value: unknown, active: DrivingSnapshot | null) {
@@ -259,6 +277,10 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
   const driving = legacy ? null : drivingSnapshot(record.driving);
   const parkedCars = parkedCarSnapshots(record.parkedCars, driving);
   const passenger = legacy ? null : passengerSnapshot(record.passenger);
+  const aircraft = legacy ? undefined : aircraftSnapshot(record.aircraft);
+  if (aircraft?.occupied && (driving?.occupied || passenger?.bus?.occupied || passenger && passenger.zone !== 'street' ||
+      record.rigidWalker || record.vehicleDeck || jumpElapsed || velocityX || velocityZ))
+    throw new SaveError('data','Conflicting pilot state.');
   const rigidWalker = legacy || record.rigidWalker === undefined ? undefined : readRigidWalker(record.rigidWalker);
   if ((!legacy && record.rigidWalker !== undefined && !rigidWalker) ||
       (rigidWalker && (driving?.occupied || passenger?.bus?.occupied || passenger && passenger.zone !== 'street')))
@@ -302,6 +324,7 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
     sprintRemaining,
     sprintRecovery,
     driving,
+    ...(aircraft ? { aircraft } : {}),
     ...(parkedCars.length ? { parkedCars } : {}),
     passenger,
     locale,
@@ -333,6 +356,7 @@ export function createSnapshot(state: SaveState & Pick<Walker, "vehicleRide">): 
     sprintRemaining: state.sprintRemaining,
     sprintRecovery: state.sprintRecovery,
     driving: state.driving,
+    aircraft: state.aircraft,
     parkedCars: state.parkedCars,
     passenger: state.passenger,
     tick: state.tick,

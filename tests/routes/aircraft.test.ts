@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { StreetMap, type Square } from '../../packages/world/area';
+import { cityAirspace } from '../../packages/world/airspace';
+import { aircraftDoor, clearAircraft, helicopter, mi2, neutralFlight, operaApron, parkedMi2, type FlightInput } from '../../packages/simulation/aircraft';
+import { createSnapshot, parseSave } from '../../packages/simulation/save';
+import { spawnWalker } from '../../packages/simulation/walk';
+import { makeMi2 } from '../../packages/render/mi2';
+import { Box3 } from 'three';
+
+const map = new StreetMap(JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8')) as Square);
+const space = cityAirspace(map);
+const floor = map.elevation(operaApron.x,operaApron.z);
+test('Mi-2 clears the Opera footprint and flies a return circuit on its own dynamics', () => {
+  const s=parkedMi2(floor), flight=helicopter(s,space);
+  assert.ok(space.ready(s.x,s.z,9) && space.landable(s.x,s.z,1.7) && clearAircraft(space,s,s.x,s.y,s.z));
+  const door=aircraftDoor(s);
+  assert.ok(flight.nearDoor(door.x,door.z));
+  assert.ok(!flight.nearDoor(s.x+20,s.z));
+  const run=(seconds:number,input:Partial<FlightInput>={})=>{
+    for(let i=0;i<seconds*60;i++)flight.step(1/60,{...neutralFlight,...input});
+  };
+  s.occupied=true;
+  run(3,{collective:1}); assert.equal(s.y,floor);
+  flight.toggleEngine();run(4.5);assert.equal(s.rpm,1);
+  run(9,{collective:1});run(3);assert.ok(s.y-floor>63);
+  assert.equal(flight.exit(()=>true),undefined);
+  run(3,{cyclicForward:1});run(4);
+  assert.ok(Math.hypot(s.x-operaApron.x,s.z-operaApron.z)>17);
+  const save=createSnapshot({...spawnWalker(map),x:s.x,z:s.z,yaw:s.yaw,aircraft:s,locale:'en',worldRelease:'aircraft-test'});
+  assert.deepEqual(parseSave(JSON.stringify(save)).aircraft,{...s});
+  run(3,{cyclicForward:-1});run(4);
+  assert.ok(Math.hypot(s.x-operaApron.x,s.z-operaApron.z)<1.2);
+  run(1,{pedals:-1});assert.ok(s.yaw>.8);
+  run(20,{collective:-1});
+  assert.ok(s.grounded && flight.exit(()=>true));
+  assert.equal(s.running,false);
+  assert.equal(s.occupied,false);
+  const opera=map.data.buildings.find(b=>b.id==='way/25642973')!;
+  const [x,z]=opera.rings[0][0];
+  assert.ok(space.blocked(x,z,2,1) && !space.blocked(x,z,200,1));
+});
+test('aircraft component geometry uses the documented rotor diameter and three draw calls', () => {
+  const model=makeMi2();
+  const [shell,rotor,tail]=model.root.children;
+  assert.equal(model.root.children.length,3);
+  assert.ok(Math.abs(new Box3().setFromObject(shell).max.z-new Box3().setFromObject(shell).min.z-mi2.length)<.001);
+  const attr=(rotor as import('three').Mesh).geometry.getAttribute('position');
+  let radius=0;
+  for(let i=0;i<attr.count;i++)radius=Math.max(radius,Math.hypot(attr.getX(i),attr.getZ(i)));
+  assert.ok(Math.abs(radius-mi2.rotorRadius)<.004);
+  const s=parkedMi2(floor);s.rpm=1;model.update(s,1/60);
+  assert.ok(rotor.rotation.y>0 && tail.rotation.x>rotor.rotation.y);
+});

@@ -1,3 +1,6 @@
+import { makeMi2 } from './mi2';
+import { parkedMi2, operaApron, type AircraftState } from '../simulation/aircraft';
+import { cityAirspace } from '../world/airspace';
 import { frameProfile, createGpuTimer, observeDrawCalls } from '../diagnostics/frame-profile';
 import * as T from 'three';
 import { kalininaIsland } from '../world/kalinina-island';
@@ -50,6 +53,7 @@ interface CityOptions {
   onAssets?: (kind: 'textures' | 'models', loaded: number, total: number) => void;
 }
 interface Activity {
+  aircraft?: AircraftState;
   driving: DrivingFrame; car: DrivingFrame; passenger: PassengerPresentation; pocket: boolean; grid: DistrictZone;
   scheduledBuses: readonly ScheduledBusFrame[];
   starterCar?: DrivingFrame;
@@ -590,6 +594,16 @@ export async function createSquare(
   await assembledStep('metro-neighborhood-buildings');
   pocketRoot.visible = false;
   scene.add(pocketRoot);
+  const airframe = makeMi2();
+  const apronFloor = map.elevation(operaApron.x,operaApron.z);
+  const apron = new T.Mesh(new T.BoxGeometry(operaApron.width,.025,operaApron.depth),
+    new T.MeshStandardMaterial({color:0x777978,roughness:.96}));
+  apron.name = 'Opera service yard asphalt';
+  apron.rotation.y = operaApron.yaw;
+  apron.position.set(operaApron.x,apronFloor+.001,operaApron.z);
+  root.add(apron,airframe.root);
+  airframe.update(parkedMi2(apronFloor),0);
+  const cameraAirspace = cityAirspace(map);
   const car = createDrivableCar();
   car.root.name = 'Starter sedan';
   root.add(car.root);
@@ -856,7 +870,9 @@ export async function createSquare(
     const interior = !!ride && ride.scene !== 'street';
     const belowStreet=ride?.scene==='station'||ride?.scene==='metro';
     const pocket = !!activity?.pocket;
-    const isDriving = !!activity?.driving.occupied;
+    const aircraft = activity?.aircraft;
+    if (aircraft) airframe.update(aircraft,dt);
+    const isDriving = !!activity?.driving.occupied || !!aircraft?.occupied;
     const activeMap = pocket ? options.pocket : map;
     root.visible = !belowStreet && !pocket;
     if (root.visible) {
@@ -975,6 +991,20 @@ export async function createSquare(
       }
       camera.position.set(survey.x, originY+survey.height, survey.z);
       camera.rotation.set(pitch, -heading, 0, 'YXZ');
+    } else if (aircraft?.occupied && !title) {
+      chase.reset();
+      const arm = 6 + p.cameraDistance * 2;
+      const pitch = T.MathUtils.clamp(p.cameraPitch+.17,-.23,1.35);
+      target.set(aircraft.x,aircraft.y+2.25,aircraft.z);
+      const dx=-Math.sin(p.cameraYaw)*Math.cos(pitch), dz=-Math.cos(p.cameraYaw)*Math.cos(pitch), dy=Math.sin(pitch);
+      let distance=1.5;
+      for (let d=2;d<=arm;d+=.6) {
+        const x=target.x+d*dx,y=target.y+d*dy,z=target.z+d*dz;
+        if (y < cameraAirspace.floor(x,z)+.35 || cameraAirspace.blocked(x,z,y,.2)) break;
+        distance=d;
+      }
+      camera.position.set(target.x+dx*distance,target.y+dy*distance,target.z+dz*distance);
+      camera.lookAt(target);
     } else if (passengerView) {
       chase.reset();
       actor.root.position.copy(passengerView.actor);actor.root.rotation.set(0,passengerView.yaw,0);
