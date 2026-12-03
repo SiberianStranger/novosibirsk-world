@@ -58,6 +58,7 @@ export function clearAircraft(space: Airspace, s: AircraftState, x: number, y: n
  * The fixed city tick integrates tilt, rotor spin-up, acceleration and velocity. */
 export function helicopter(s: AircraftState, space: Airspace, type: HelicopterType = mi2) {
   let landingBlocked = false;
+  const clearanceRadius = Math.max(type.rotorRadius,type.tailOffset+type.tailRadius);
   const nearDoor = (x: number, z: number) => {
     const door = aircraftDoor(s);
     return s.grounded && Math.hypot(x - door.x, z - door.z) <= 2;
@@ -98,7 +99,7 @@ export function helicopter(s: AircraftState, space: Airspace, type: HelicopterTy
     s.velocityZ *= scale;
     s.velocityY += ((lift * (lift < 0 ? 5 : 8) - (1 - power) * 7) - s.velocityY) * (1 - Math.exp(-1.7 * dt));
     const x = s.x + s.velocityX * dt, z = s.z + s.velocityZ * dt;
-    if (space.ready(x, z, Math.max(type.rotorRadius,type.tailOffset+type.tailRadius)) &&
+    if (space.ready(x, z, clearanceRadius) &&
         clearAircraft(space, s, x, s.y, z, yaw, type) && space.floor(x,z) <= s.y + .38) {
       s.x = x; s.z = z; s.yaw = yaw;
     } else {
@@ -112,7 +113,7 @@ export function helicopter(s: AircraftState, space: Airspace, type: HelicopterTy
       s.velocityY = 0;
     }
     // A failed landing holds the machine clear of water or unavailable support.
-    if (s.y <= terrain + 1 && !space.landable(s.x,s.z,1.7)) {
+    if (s.y <= terrain + 1 && (!space.ready(s.x,s.z,clearanceRadius) || !space.landable(s.x,s.z,1.7))) {
       landingBlocked = true;
       s.y = Math.max(s.y,terrain + 1);
       s.velocityY = Math.max(0,s.velocityY);
