@@ -4,6 +4,7 @@
 
 - Add the Mi-2 on the Opera service apron, with pilot controls, rotor animation, save and restore support, touchdown checks and a flight terrain overview.
 - Reconstruct selected centre façades and northern landmarks from period references. Extend close street rendering across the old city boundary.
+- Add the raised academy parking divider and two angled parking rows. Remove six inferred inner lamp stands while retaining mapped lamps and trolley contact equipment.
 - Centre the local atlas at the player and keep a separate province overview.
 - Add debug-only sprint, the overturned-car recovery action and a downloadable IndexedDB-backed session journal.
 - Adjust the memorial camera, allow safe exits from stationary overturned vehicles and preserve reciprocal motion after bus impacts.
@@ -16,6 +17,8 @@
 A frontal collision driven with ordinary keyboard input measured a sedan at 30.98 m/s before impact and 1.70 m/s backwards afterwards. The same impact accelerated the bus to 3.69 m/s. The same browser test checked mantling and crouching on the monument. [Physics browser replay](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47024468683).
 
 A downloaded session report retained all 655 diagnostic events during a browser test that toggled Debug, restored a save, handled errors and retried an asset load. Long sessions keep aggregate counters when event storage reaches its explicit limit. [Session journal replay](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47019807874).
+
+Matched SwiftShader profiles on the same hosted runner compared 0.5.4 with candidate 7812a97. Mean JavaScript time decreased on the square (150.28 to 134.57 ms), while driving (151.87 to 133.92 ms), while riding a bus (152.78 to 129.60 ms) and at Kalinina Square (132.31 to 115.26 ms). It increased in the province atlas (139.83 to 151.58 ms). Median software frame intervals on the square, while driving and on the bus were roughly unchanged. They increased at the regional boundary (350.0 to 433.4 ms) and at Kalinina Square (566.7 to 600.0 ms), where the candidate submitted more geometry. These measurements apply to the hosted software renderer. [Paired frame profile](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47025324648).
 
 ## 0.5.4 — Street journeys and the north corridor
 
