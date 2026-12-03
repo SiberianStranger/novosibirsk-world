@@ -48,9 +48,9 @@ test('native terrain and the visual roof agree on the bank hall, low connector a
   const map=new StreetMap(square);
   const model=makeSquarePerimeter(square,{load:()=>new T.Texture()} as T.TextureLoader).find(m=>m.id==='way/77790917')!;
   model.mass.updateMatrixWorld(true);
-  const physics=new CityRigidPhysics(map,()=>true);
+  const physics=new CityRigidPhysics(map,()=>true,undefined,(x,z)=>map.ground(x,z));
   try{
-    physics.begin({x:-99,y:0,z:-157});physics.step(1/60);
+    physics.begin({x:-99,z:-157});physics.step(1/60);
     const o=physics.report().origin;
     for(const [x,z,expected] of [[-75,-137,22.679],[-99,-157,11.291],[-102,-133,0]]){
       const visual=new T.Raycaster(new T.Vector3(x,60,z),new T.Vector3(0,-1,0)).intersectObject(model.mass,true)[0]?.point.y;

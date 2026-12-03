@@ -4,16 +4,24 @@ import {readFileSync} from 'node:fs';
 import * as T from 'three';
 import {academyParking,academyParkingId,academyIslandTop} from '../../packages/world/academy-parking';
 import {StreetMap,insideSurface,segmentDistance,type Square} from '../../packages/world/area';
+import {CityRigidPhysics} from '../../packages/simulation/city-rigid-physics';
+import {initRigidPhysics} from '../../packages/simulation/rigid-world';
+import {sedan} from '../../packages/simulation/car-ground';
 import {makeRoadscape} from '../../packages/render/roadscape';
 import {northStreetFurniture} from '../../packages/render/north-street-furniture';
 
-test('the academy median holds two diagonal rows and leaves the adjacent avenue lanes open',()=>{
+function district(){
   const square:Square=JSON.parse(readFileSync('apps/web/public/world/p2/cells/c-1_-1.json','utf8'));
   const cells=['c-1_-1','c-1_-2','c0_-1','c0_-2'].map(id=>JSON.parse(readFileSync('apps/web/public/world/p2/cells/'+id+'.json','utf8')));
   square.bounds=JSON.parse(readFileSync('apps/web/public/world/p2/manifest.json','utf8')).bounds;
   for(const key of ['roads','paths','surfaces','buildings','points'] as const){
     Object.assign(square,{[key]:[...new Map(cells.flatMap(c=>c[key]).map((f:{id:string})=>[f.id,f])).values()]});
   }
+  return square;
+}
+
+test('the academy median holds two diagonal rows and leaves the adjacent avenue lanes open',()=>{
+  const square=district();
   const area=square.surfaces.find(s=>s.id===academyParkingId)!,a=academyParking(square.surfaces)!;
   const map=new StreetMap(square),roads=square.roads.filter(r=>r.kind==='primary'&&r.name==='Красный проспект');
   const vertices=(makeRoadscape(square).getObjectByName('Academy angled parking bays') as T.Mesh).geometry.getAttribute('position');
@@ -44,4 +52,42 @@ test('only six inferred stands disappear near Potaninskaya; contact supports and
   assert.ok(stands.some(([x,z,h])=>z< -660&&Math.abs(h-8.2)<.01));
   const withPoint=northStreetFurniture({...data,points:[...data.points,{kind:'street-lamp',position:expected[0]}]});
   withPoint.update(-52,-570,()=>0);assert.equal(withPoint.stats().instances,furniture.stats().instances+2);
+});
+
+test('native sedan drives past the academy on both sides and settles in either angled parking row',async()=>{
+  await initRigidPhysics();
+  const square=district(),map=new StreetMap(square),a=academyParking(square.surfaces)!;
+  const roads=square.roads.filter(r=>r.kind==='primary'&&r.name==='Красный проспект');
+  for(const side of [-1,1]){
+    for(const parked of [false,true]){
+      const [x,z]=a.at(parked?72:side===1?143:22,side*(parked?3.24:14));
+      const yaw=parked?a.yaw+side*75*Math.PI/180:a.yaw+(side===1?Math.PI:0);
+      const physics=new CityRigidPhysics(map,()=>true,undefined,(u,v)=>map.ground(u,v));
+      let nearestIsland=Infinity,nearestLane=Infinity;
+      try{
+        const start={x,z,yaw,speed:parked?0:10};
+        let focus={x,z};
+        for(let i=0;i<(parked?180:420);i++){
+          physics.begin(focus);physics.drive('audit',start,{throttle:parked?0:.12,brake:parked?1:0,steer:0});physics.step(1/60);
+          const f=physics.frame('audit')!;focus=f.position;
+          const longitudinal=Math.sin(f.yaw)*Math.sin(a.yaw)+Math.cos(f.yaw)*Math.cos(a.yaw);
+          const lateral=Math.sqrt(Math.max(0,1-longitudinal*longitudinal));
+          const [ax,az]=a.at(0,0);
+          const gap=Math.abs((focus.x-ax)*Math.cos(a.yaw)-(focus.z-az)*Math.sin(a.yaw))-sedan.bodyHalfLength*lateral-sedan.bodyHalfWidth*Math.abs(longitudinal)-.66;
+          nearestIsland=Math.min(nearestIsland,gap);
+          if(parked && i===179)for(const longitudinal of [-sedan.bodyHalfLength,sedan.bodyHalfLength])for(const lateral of [-sedan.bodyHalfWidth,sedan.bodyHalfWidth]){
+            const cx=focus.x+longitudinal*Math.sin(f.yaw)+lateral*Math.cos(f.yaw),cz=focus.z+longitudinal*Math.cos(f.yaw)-lateral*Math.sin(f.yaw);
+            assert.ok(map.drivingOpen(cx,cz,.02));
+            for(const road of roads)for(let j=1;j<road.points.length;j++)nearestLane=Math.min(nearestLane,segmentDistance(cx,cz,road.points[j-1],road.points[j])-road.width/2);
+          }
+        }
+        const final=physics.frame('audit')!,travel=Math.hypot(focus.x-x,focus.z-z);
+        assert.ok(nearestIsland>0);
+        assert.equal(final.wheels.filter(w=>w.planted).length,4);
+        if(parked){assert.ok(travel<.3);assert.ok(nearestLane>0);assert.ok(Math.abs(final.speed)<.1);}
+        else assert.ok(travel>50);
+        console.log(JSON.stringify({side,parked,travel,nearestIsland,nearestLane:parked?nearestLane:undefined,speed:final.speed,planted:final.wheels.filter(w=>w.planted).length}));
+      }finally{physics.engine.dispose();}
+    }
+  }
 });

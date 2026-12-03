@@ -1,0 +1,90 @@
+{
+  "baseline": "5105da0badbad4a9ab166227b1bd010a27542505",
+  "candidate": "53e92a158c7b4fac25deb1b068ff143905a5a6bd",
+  "run": 47025114593,
+  "artifact": 15681250860,
+  "sedanWidthM": 1.84,
+  "sedanLengthM": 4.54,
+  "traces": [
+    {
+      "side": -1,
+      "parked": false,
+      "travel": 69.46001917129387,
+      "nearestIsland": 12.419345294510164,
+      "speed": 9.858397718328881,
+      "planted": 4
+    },
+    {
+      "side": -1,
+      "parked": true,
+      "travel": 0.007014127135559321,
+      "nearestIsland": 0.14927994641374842,
+      "nearestLane": 2.064245241319518,
+      "speed": 0,
+      "planted": 4
+    },
+    {
+      "side": 1,
+      "parked": false,
+      "travel": 69.51928493951011,
+      "nearestIsland": 12.419972953661647,
+      "speed": 9.865791528905731,
+      "planted": 4
+    },
+    {
+      "side": 1,
+      "parked": true,
+      "travel": 0.003100481105131376,
+      "nearestIsland": 0.14925496864585985,
+      "nearestLane": 2.344375945347479,
+      "speed": 0,
+      "planted": 4
+    }
+  ],
+  "instancesAtPotaninskaya": {
+    "before": {
+      "paint": 485,
+      "pole": 131,
+      "cable": 197,
+      "lamp": 38
+    },
+    "after": {
+      "paint": 485,
+      "pole": 119,
+      "cable": 197,
+      "lamp": 32
+    }
+  },
+  "poses": [
+    {
+      "id": "academy-median-north",
+      "camera": [
+        10.4,
+        1.63,
+        -225.8
+      ],
+      "heading": 348.70000000000005,
+      "pitch": -5
+    },
+    {
+      "id": "academy-parking-across",
+      "camera": [
+        26.1,
+        1.63,
+        -273.5
+      ],
+      "heading": 300,
+      "pitch": -5
+    },
+    {
+      "id": "potaninskaya-north",
+      "camera": [
+        -36,
+        1.732,
+        -547
+      ],
+      "heading": 350,
+      "pitch": 2
+    }
+  ]
+}
