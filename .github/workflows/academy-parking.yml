@@ -1,0 +1,46 @@
+name: Academy parking and lamp comparison
+on:
+  push:
+    branches: [qa/055-academy-parking]
+permissions:
+  contents: read
+jobs:
+  grounded:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 5105da0badbad4a9ab166227b1bd010a27542505
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install shared dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          ln -s "$GITHUB_WORKSPACE/node_modules" baseline/node_modules
+          npm install --prefix "$RUNNER_TEMP/facade-browser" --no-fund --no-audit playwright@1.57.0 jpeg-js@0.4.4
+      - name: Build baseline and candidate games
+        run: |
+          (cd baseline && npm run build)
+          npm run build
+      - name: Compare three grounded streetscape views
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/facade-browser/node_modules/playwright"
+          export FACADE_JPEG_DECODER="$RUNNER_TEMP/facade-browser/node_modules/jpeg-js"
+          node tools/lab/compare-northern-survey.cjs --plan tools/lab/academy-parking-survey-poses.json --before baseline/docs/play --after docs/play --out local/screenshots/academy-parking
+      - name: Save derived material proof, game PNGs and camera positions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: academy-parking-comparison
+          path: local/screenshots/academy-parking
+          if-no-files-found: warn
+          retention-days: 14
