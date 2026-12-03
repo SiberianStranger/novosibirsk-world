@@ -2063,9 +2063,10 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
   const opening = (await save()).snapshot;
   const { rigidWalker: _rigidWalker, ...standing } = opening;
   const seatHint = () => evaluate("document.querySelector('#seat-hint')?.checkVisibility()");
-  async function verify(kind, code, char, virtualKey, label = kind) {
+  async function verify(kind, code, char, virtualKey, label = kind, approach) {
     assert.ok(!await seatHint(), 'Player begins beyond interaction range');
-    await holdKey('ShiftLeft', 'Shift', 16, () => holdKey(code, char, virtualKey, () =>
+    const expectedSeat = approach ? await approach() : undefined;
+    if (!approach) await holdKey('ShiftLeft', 'Shift', 16, () => holdKey(code, char, virtualKey, () =>
       waitFor(kind + ' hint after walking up', seatHint, 35000))).catch(async error => {
         const { x, z, yaw, cameraYaw, passenger, seating } = await probe();
         throw new Error(error.message + ' ' + JSON.stringify({ x, z, yaw, cameraYaw, passenger, seating }), { cause: error });
@@ -2080,6 +2081,7 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
       .catch(async error => { throw new Error(error.message + ' ' + JSON.stringify({ before, after: await diagnostics() }), { cause: error }); });
     const at = await probe();
     assert.equal(at.seating.kind, kind);
+    if (expectedSeat) assert.ok(separation(at.seating,expectedSeat)<.025, 'F takes exactly the adjacent free seat');
     if (kind === 'street' || kind === 'station') {
       await holdKey('ArrowRight', 'ArrowRight', 39, () => waitFor('camera shows seat in profile', async () => {
         const delta = (await probe()).cameraYaw - at.cameraYaw;
@@ -2138,8 +2140,47 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
   const street = await probe();
   const shelter = street.stopShelters.find(shelter => shelter.id === 'node/633566911');
   assert.ok(shelter, 'The mapped Lenin Square stop has a streamed shelter');
-  const shelterSeat = street.streetSeats.find(seat => Math.hypot(seat.x - shelter.benchX, seat.z - shelter.benchZ) < .7);
-  for (const [label, site] of [['street', street.streetSeats[0]], ['shelter', shelterSeat]]) {
+  const shelterSeats = street.streetSeats.filter(seat => Math.hypot(seat.x - shelter.benchX, seat.z - shelter.benchZ) < .7);
+  assert.equal(shelterSeats.length,2,'The mapped shelter has two distinct seat anchors');
+  async function approachFreeShelterSeat() {
+    const commuter = await waitFor('the resident actually occupies one shelter seat', async () =>
+      (await probe()).peopleTrace.find(person => person.id===`commuter/stop/${shelter.id}/0` &&
+        person.seat?.motion==='seatedIdle'),45000);
+    const occupied = shelterSeats.find(site=>separation(site,commuter.seat)<.025);
+    const free = shelterSeats.find(site=>site!==occupied);
+    assert.ok(occupied && free, 'The resident occupies one of the two real seat anchors');
+    const sin=Math.sin(shelter.yaw), cos=Math.cos(shelter.yaw);
+    const across = (point,target) => (point.x-target.x)*cos-(point.z-target.z)*sin;
+    const ahead = (point,target) => (point.x-target.x)*sin+(point.z-target.z)*cos;
+    const walk = (event,label,condition) => holdKey('ShiftLeft','Shift',16,() =>
+      holdKey(...event, () => waitFor(label,async()=>condition(await probe()),45000)));
+    const lateral = displacement => displacement>0 ? ['KeyD','d',68] : ['KeyA','a',65];
+    const align = across(occupied.approach,await probe());
+    if (Math.abs(align)>.10) {
+      await walk(lateral(align),'align with the occupied end of the bench',
+        frame => Math.sign(align)*across(occupied.approach,frame)<.075);
+    }
+    await walk(['KeyW','w',87],'approach the occupied seat without touching the resident',
+      frame => ahead(frame,occupied.approach)<=.68);
+    const close = await probe();
+    assert.ok(separation(close,occupied.approach)<.73 && separation(close,occupied)>.48,
+      'Player is within interaction range and outside the seated resident');
+    assert.ok(close.seatEligible);
+    assert.ok(!await seatHint(), 'Occupied seat gives no F prompt');
+    await key('KeyF','f',70);
+    await waitFor('F is rejected at the occupied seat',async()=>{
+      const frame=await probe();
+      if(frame.tick<=close.tick+1) return false;
+      assert.equal(frame.seating,undefined);
+      return true;
+    });
+    await capture('shelter-occupied');
+    await walk(lateral(across(free.approach,occupied.approach)), 'sidestep to the open shelter seat', frame =>
+      frame.seatCandidate && separation(frame.seatCandidate,free)<.025);
+    await waitFor('the open shelter seat displays F',seatHint);
+    return free;
+  }
+  for (const [label, site] of [['street', street.streetSeats[0]], ['shelter', shelterSeats[0]]]) {
     assert.ok(site, 'Interactable seat for ' + label + ' is present');
     const sx = site.approach.x + 1.02 * Math.sin(site.yaw);
     const sz = site.approach.z + 1.02 * Math.cos(site.yaw);
@@ -2147,7 +2188,7 @@ async function checkSeating({ probe, begin, key, holdKey, pause, save, writeSave
     await importFile(await writeSave('near-' + label + '-bench', {
       ...standing, x: sx, z: sz, yaw: faceBench, cameraYaw: faceBench, cameraPitch: .26, velocityX: 0, velocityZ: 0,
     }));
-    await verify('street', 'KeyW', 'w', 87, label);
+    await verify('street', 'KeyW', 'w', 87, label, label==='shelter' ? approachFreeShelterSeat : undefined);
   }
   const lowerEnd = { x: 42.98, z: -207.8 }, turn = { x: 44.21, z: -201.95 };
   const angle = Math.atan2(lowerEnd.x - turn.x, lowerEnd.z - turn.z);
