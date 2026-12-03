@@ -3,8 +3,8 @@ import type { DrivingFrame } from '../simulation/driving';
 import { angle, type Walker } from '../simulation/walk';
 
 type ChasePose = Pick<Walker, 'x' | 'z' | 'cameraYaw' | 'cameraPitch' | 'cameraDistance'>;
-type CameraInput = { pose: ChasePose; elevation: number; airborne: number; driving?: DrivingFrame };
-type OpenSpace = (x: number, z: number, radius: number) => boolean;
+type CameraInput = { pose: ChasePose; elevation: number; airborne: number; crouched?: boolean; driving?: DrivingFrame };
+type OpenSpace = (x: number, z: number, radius: number, y: number) => boolean;
 type CameraPoint = [number, number, number];
 
 const { clamp, damp } = MathUtils;
@@ -16,7 +16,7 @@ export function createChaseCamera() {
   let offsetX = 0, offsetZ = 0;
   let walkTransition = 0;
 
-  function step({ pose, elevation, airborne, driving }: CameraInput, dt: number, open: OpenSpace) {
+  function step({ pose, elevation, airborne, driving, crouched }: CameraInput, dt: number, open: OpenSpace) {
     const car = driving?.occupied ? driving : undefined;
     const inCar = !!car;
     const frame = Number.isFinite(dt) ? clamp(dt, 0, 0.1) : 0;
@@ -59,7 +59,7 @@ export function createChaseCamera() {
     const armTarget = pose.cameraDistance + (inCar ? 3 + Math.min(1.6, speed * 0.072) : 0);
     const deceleration = -(car?.dynamics?.longitudinalAcceleration ?? 0) * Math.sign(forward);
     const braking = clamp(deceleration / 8, 0, 1) * clamp(speed / 2, 0, 1);
-    const heightTarget = inCar ? 3.25 + Math.min(0.36, speed * 0.014) + braking * 0.22 : 2.25;
+    const heightTarget = inCar ? 3.25 + Math.min(0.36, speed * 0.014) + braking * 0.22 : crouched ? 1.82 : 2.25;
     const leadTarget = inCar ? 2.35 + Math.min(2.65, speed * 0.13) : 1.35;
     if (snap || (!inCar && walkTransition < 0.002)) {
       yaw = yawTarget;
@@ -76,20 +76,34 @@ export function createChaseCamera() {
     }
     const sx = Math.sin(yaw), cz = Math.cos(yaw);
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const eyeX = offsetX - sx * arm * cp, eyeZ = offsetZ - cz * arm * cp;
-    const segments = Math.max(1, Math.ceil(Math.hypot(eyeX, eyeZ) / 0.26));
-    let free = 1;
-    for (let i = 1; i <= segments; i++) {
-      const t = i / segments;
-      if (open(pose.x + eyeX * t, pose.z + eyeZ * t, 0.24)) continue;
-      free = (i - 1) / segments;
-      break;
+    let eyeX = offsetX - sx * arm * cp, eyeZ = offsetZ - cz * arm * cp;
+    const y = elevation + airborne * 0.7;
+    const focusHeight=!inCar && crouched ? .92 : 1.49;
+    const clearFraction=(dx:number,dz:number) => {
+      const segments=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.26));
+      for (let i=1;i<=segments;i++) {
+        const t=i/segments, sampleY=y+focusHeight+(height+sp*arm-focusHeight)*t;
+        if (!open(pose.x+dx*t,pose.z+dz*t,.24,sampleY)) return (i-1)/segments;
+      }
+      return 1;
+    };
+    let free=clearFraction(eyeX,eyeZ);
+    // A sculpture immediately behind the shoulder can leave the camera inside
+    // the actor. Find the closest unobstructed orbit around the same target.
+    if (!inCar && Math.hypot(eyeX,eyeZ)*free<1.15) {
+      const homeX=eyeX, homeZ=eyeZ;
+      for (const angle of [.48,-.48,.95,-.95,1.5,-1.5,2.2,-2.2,Math.PI]) {
+        const c=Math.cos(angle),s=Math.sin(angle),dx=homeX*c+homeZ*s,dz=homeZ*c-homeX*s;
+        const fraction=clearFraction(dx,dz);
+        if (fraction>free) { eyeX=dx;eyeZ=dz;free=fraction; }
+        if (Math.hypot(dx,dz)*fraction>=1.65) break;
+      }
     }
     clearance = Math.min(free, damp(clearance, free, 7, frame));
-    const y = elevation + airborne * 0.7;
+    if (!inCar) clearance=Math.max(clearance, Math.min(free,1.15/Math.max(.1,Math.hypot(eyeX,eyeZ))));
     const eye: CameraPoint = [pose.x + eyeX * clearance, y + Math.max(0.42, height + sp * arm * clearance), pose.z + eyeZ * clearance];
     const target: CameraPoint = [pose.x + offsetX * 0.45 + sx * lead,
-      y + 1.49 - sp * 0.8 + (car?.telemetry.bodyHeave ?? 0) * 0.25, pose.z + offsetZ * 0.45 + cz * lead];
+      y + focusHeight - sp * 0.8 + (car?.telemetry.bodyHeave ?? 0) * 0.25, pose.z + offsetZ * 0.45 + cz * lead];
     return { eye, target };
   }
 

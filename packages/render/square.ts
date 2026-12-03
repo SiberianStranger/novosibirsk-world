@@ -980,8 +980,8 @@ export async function createSquare(
         ? { ...p, x: seat.x, z: seat.z, yaw: seat.yaw }
         : busAtWheel ? { ...p, cameraDistance: p.cameraDistance + 3.2 } : p;
       const eyeGround = activity?.car.occupied ? activity.car.telemetry.groundHeight : elevation + (busAtWheel ? 0.9 : 0);
-      const shot = chase.step({ pose, elevation: eyeGround - seatedCameraDepth(seat) * .26, airborne, driving: activity?.driving }, dt,
-        (x, z, radius) => activeMap.walkingOpen(x, z, Infinity, radius));
+      const shot = chase.step({ pose, elevation: eyeGround - seatedCameraDepth(seat) * .26, airborne, crouched:p.squatting, driving: activity?.driving }, dt,
+        (x, z, radius, y) => activeMap.cameraOpen(x, y, z, radius));
       camera.position.set(...shot.eye);
       target.set(...shot.target);
       camera.lookAt(target);

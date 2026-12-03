@@ -232,10 +232,13 @@ export class StreetMap {
   ambientDrivingOpen(x: number, z: number, r: number): boolean {
     return this.openAt(x, z, r, 'car', false);
   }
+  cameraOpen(x: number, y: number, z: number, radius: number) {
+    return this.openAt(x,z,radius,'walker',true,y-radius,2*radius) && y-radius >= this.elevation(x,z)-.015;
+  }
   walkingOpen(x: number, z: number, feetLimit: number, r = 0.28): boolean {
     return this.openAt(x, z, r, 'walker',true,feetLimit) && (feetLimit === Infinity || this.elevation(x, z) <= feetLimit + 1e-6);
   }
-  private openAt(x: number, z: number, r: number, mode: 'planar' | 'car' | 'walker', requireCoverage = true, feetLimit = Infinity): boolean {
+  private openAt(x: number, z: number, r: number, mode: 'planar' | 'car' | 'walker', requireCoverage = true, feetLimit = Infinity, bodyHeight = 1.64): boolean {
     if(touchesMetroParapet(x,z,r))return false;
     if (this.hasKalinina && Math.abs(x-kalininaIsland.x)<kalininaIsland.baseRadius+r && Math.hypot(x-kalininaIsland.x,z-kalininaIsland.z)<kalininaIsland.baseRadius+r) return false;
     if(mode==='car' && metroStreetLevel(x,z)!==undefined)return false;
@@ -259,7 +262,7 @@ export class StreetMap {
           const dz=Math.max(0,Math.abs(local.z-box.z)-box.depth/2);
           return dx*dx+dz*dz <= r*r &&
             (!Number.isFinite(feetLimit) || memorialPlacement.y+box.height > feetLimit+.001 &&
-             memorialPlacement.y+box.bottom < feetLimit+1.64);
+             memorialPlacement.y+box.bottom < feetLimit+bodyHeight);
         };
         if (memorialRaisedSolids.some(meets) || memorialFigureSolids.some(meets)) return false;
       }
