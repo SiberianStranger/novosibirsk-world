@@ -18,12 +18,20 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run build
+      - name: Build the matching 0.5.7 baseline
+        run: |
+          git fetch --depth=1 origin e113a2363563003e4228b1ad380a080c065ce61e
+          git worktree add --detach "$RUNNER_TEMP/weather-baseline" FETCH_HEAD
+          cd "$RUNNER_TEMP/weather-baseline"
+          npm ci
+          npm run build
       - name: Exercise the production WebGL client
         run: |
           npm install --prefix "$RUNNER_TEMP/webgl-tools" --no-audit --no-fund playwright
           node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 5173 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
-          for attempt in {1..30}; do curl --silent --fail http://127.0.0.1:5173/ >/dev/null && break; sleep 1; done
-          CHROME_BIN="$(which google-chrome)" PLAYWRIGHT_MODULE="$RUNNER_TEMP/webgl-tools/node_modules/playwright" node tools/lab/weather-browser.cjs
+          (cd "$RUNNER_TEMP/weather-baseline"; node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 5174 --strictPort) > "$RUNNER_TEMP/baseline-vite.log" 2>&1 &
+          for attempt in {1..30}; do curl --silent --fail http://127.0.0.1:5173/ >/dev/null && curl --silent --fail http://127.0.0.1:5174/ >/dev/null && break; sleep 1; done
+          NSK_WEATHER_BASELINE_URL=http://127.0.0.1:5174/ CHROME_BIN="$(which google-chrome)" PLAYWRIGHT_MODULE="$RUNNER_TEMP/webgl-tools/node_modules/playwright" node tools/lab/weather-browser.cjs
       - uses: actions/upload-artifact@v6
         if: always()
         with:
