@@ -146,7 +146,7 @@ function run(name: string) {
   let yieldCount = 0, lastYieldAt = -Infinity;
   const cells: string[] = [];
   const recent: unknown[] = [];
-  while (elapsed < 1650 && (progress < count - 1 || rangeFrom(state, start) > 0.6 || state.speed > 0.32)) {
+  while (elapsed < 1650 && (progress < count - 1 || rangeFrom(state, start) > 0.6 || Math.abs(state.speed) > 0.32)) {
     const cell = streamed.update([state.x, state.z]).center;
     if (cell && cells.at(-1) !== cell) cells.push(cell);
     let closest = rangeFrom(state, at(progress));
@@ -204,7 +204,7 @@ function run(name: string) {
       }
     }
     const stoppingAtFinish = remaining < 0.45;
-    const brake = stoppingAtFinish && state.speed > 0.2 ? 1 : Math.max(0, Math.min(1, (state.speed - speed - 0.26) * 0.8));
+    const brake = stoppingAtFinish && Math.abs(state.speed) > 0.2 ? 1 : Math.max(0, Math.min(1, (state.speed - speed - 0.26) * 0.8));
     const throttle = stoppingAtFinish ? 0 : Math.max(0, (speed - state.speed) * 0.52 + 0.045);
     if (!yielding && queued && Math.abs(state.speed)<.2 && elapsed-lastAdvance>3 && elapsed-lastYieldAt>20) {
       const observations=traffic.inspect();
@@ -231,9 +231,10 @@ function run(name: string) {
     const previous = state;
     state = car.step(dt, controls, obstacles);
     pathLength += Math.hypot(state.x - previous.x, state.z - previous.z);
-    peakSpeed = Math.max(peakSpeed, state.speed);
-    if (state.speed < 0.25) idle += dt;
-    if (queued && state.speed < 1) queue += dt;
+    const absoluteSpeed = Math.abs(state.speed);
+    peakSpeed = Math.max(peakSpeed, absoluteSpeed);
+    if (absoluteSpeed < 0.25) idle += dt;
+    if (queued && absoluteSpeed < 1) queue += dt;
     elapsed += dt;
     if (Math.floor(elapsed) !== Math.floor(elapsed - dt)) {
       recent.push({ at: round(elapsed), progress: round(progress * step), x: round(state.x), z: round(state.z),
@@ -249,7 +250,8 @@ function run(name: string) {
   const report = {
     circuit: name, graphSha256, sourceEpoch: streamed.metrics.epoch, orderedEdges: lanePath.length, mappedMetres: route.distanceM,
     targetMetres: round(preferred.length), drivenMetres: round(pathLength), progressMetres: round(progress * step),
-    finishErrorM: round(rangeFrom(state, start)), finishHeadingErrorDeg: round(Math.abs(angle(state.yaw - yaw)) * 180 / Math.PI),
+    finishErrorM: round(rangeFrom(state, start)), finishSpeedMps: state.speed,
+    finishHeadingErrorDeg: round(Math.abs(angle(state.yaw - yaw)) * 180 / Math.PI),
     initial: start.map(round), finish: [state.x, state.z].map(round),
     maximumDeviationM: round(maxDeviation), maxErrorAt: maxErrorAt.map(round), seconds: round(elapsed),
     peakSpeedMps: round(peakSpeed), stoppedSeconds: round(idle), queuedSeconds: round(queue), staticBlocks, yieldCount,
@@ -257,7 +259,7 @@ function run(name: string) {
     missingCells: [...new Set(route.cells)].filter((id) => !cells.includes(id)),
   };
   console.log(JSON.stringify(report));
-  if (progress < count - 1 || rangeFrom(state, start) > 0.6 || state.speed > 0.32 ||
+  if (progress < count - 1 || rangeFrom(state, start) > 0.6 || Math.abs(state.speed) > 0.32 ||
       cellOrder !== route.cells.length || finishCell !== cells[0] || maxDeviation > 4.1) {
     const observations = traffic.inspect();
     const nearby = traffic.states().flatMap((pose, index) =>
