@@ -12,7 +12,7 @@ The source mesh is Nikcore's CC BY 4.0 “Passenger wagon | low-poly model,” i
 python tools/assets/build-rail-coach.py path/to/original.glb apps/web/public/rail-stock/tvz-61-4447.glb
 ```
 
-The converter takes the archived GLB and NumPy and rejects a changed input hash. No external images are embedded. The author's credit stays in the GLB metadata and the asset notice. Each coach clones mesh instances from a shared lazy-loaded template. Interior detail draws only within 46 m or around the player aboard. All glazing and bogies stop drawing past 360 m. The occupied coach can have one unshadowed light near the viewer at night.
+The converter takes the archived GLB and NumPy and rejects a changed input hash. No external images are embedded. The author's credit stays in the GLB metadata and the asset notice. Each coach clones mesh instances from a shared lazy-loaded template. Within 46 m and in the occupied car the glazing is translucent and the interior draws. Other views use opaque pane geometry from the same window layout. Small roof and underframe fittings disappear past 120 m, and the bogies past 360 m. The occupied coach can have one unshadowed light near the viewer at night.
 
 ## Geometry, service and source status
 
@@ -24,4 +24,4 @@ The precise Sketchfab ED4M and EP2K models remain source leads. Anonymous downlo
 
 ## Verification
 
-The focused rig test loads the actual GLB with Three.js GLTFLoader, checks independent wheel and bogie transforms, four blocked closed doors and 36 clear open-door samples, nine full-length aisle rays and the cabin light state. Focused Chromium SwiftShader captures cover the exterior side and end, an open door, the day cabin and the night cabin. Room-scale checks are limited to the coach rig. Actual platform geometry, door operation in service, the journey across town and coupling to a rendered engine are integrated game checks.
+The focused rig test loads the actual GLB with Three.js GLTFLoader, checks independent wheel and bogie transforms, four blocked closed doors and 36 clear open-door samples, nine full-length aisle rays and the cabin light state. Focused Chromium SwiftShader captures cover the exterior side and end, an open door, the day cabin, the night cabin and the distant vehicle representation from 145 m. The occupied night view submitted 42 draw calls and 14,677 triangles, including the test platform and track. This is a model-scale check, not a full-world performance measurement. Actual platform geometry, door operation in service, the journey across town and coupling to a rendered engine are integrated game checks.

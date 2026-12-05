@@ -31,7 +31,9 @@ export interface RenderedRailCar {
 
 interface CoachTemplate {
   body: THREE.Object3D;
+  fittings: THREE.Object3D;
   glazing: THREE.Object3D;
+  distantGlazing: THREE.Object3D;
   axle: THREE.Object3D;
   bogie: THREE.Object3D;
   frontCoupler: THREE.Object3D;
@@ -49,6 +51,10 @@ class GeometryBatch {
   box(mat: THREE.Material, x: number, y: number, z: number, w: number, h: number, d: number): void {
     const geometry = new THREE.BoxGeometry(w, h, d);
     geometry.translate(x, y, z);
+    this.addGeometry(mat, geometry);
+  }
+
+  addGeometry(mat: THREE.Material, geometry: THREE.BufferGeometry): void {
     const group = this.geometries.get(mat);
     if (group) group.push(geometry);
     else this.geometries.set(mat, [geometry]);
@@ -66,6 +72,30 @@ class GeometryBatch {
 
 function matte(color: number, roughness = .73): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color, roughness });
+}
+
+function roundWindow<T extends THREE.Path>(path: T, w: number, h: number, radius: number, y: number): T {
+  const left = -w / 2;
+  const right = w / 2;
+  const lower = y - h / 2;
+  const upper = y + h / 2;
+  path.moveTo(left + radius, lower);
+  path.lineTo(right - radius, lower);
+  path.quadraticCurveTo(right, lower, right, lower + radius);
+  path.lineTo(right, upper - radius);
+  path.quadraticCurveTo(right, upper, right - radius, upper);
+  path.lineTo(left + radius, upper);
+  path.quadraticCurveTo(left, upper, left, upper - radius);
+  path.lineTo(left, lower + radius);
+  path.quadraticCurveTo(left, lower, left + radius, lower);
+  return path;
+}
+
+function doorWindowGeometry(shape: THREE.Shape, x: number): THREE.ShapeGeometry {
+  const geo = new THREE.ShapeGeometry(shape, 6);
+  geo.rotateY(Math.PI / 2);
+  geo.translate(x, 0, 0);
+  return geo;
 }
 
 function coachFittings(): Pick<CoachTemplate, 'interior' | 'door' | 'step' | 'cabinLight'> {
@@ -124,12 +154,28 @@ function coachFittings(): Pick<CoachTemplate, 'interior' | 'door' | 'step' | 'ca
   const tall = front.headY - front.y;
   // Door template is authored on +x, reflected when attached on the other side.
   const leafWidth = front.width + .028;
-  door.box(doorPaint, 0, .64, 0, .053, 1.28, leafWidth);
-  door.box(doorPaint, 0, tall - .075, 0, .053, .15, leafWidth);
-  for (const z of [-(leafWidth - .15) / 2, (leafWidth - .15) / 2]) {
-    door.box(doorPaint, 0, (1.28 + tall - .15) / 2, z, .053, tall - 1.43, .15);
+  const windowCenter = 1.48;
+  const outer = roundWindow(new THREE.Shape(), leafWidth, tall, .018, tall / 2);
+  outer.holes.push(roundWindow(new THREE.Path(), .42, .47, .105, windowCenter));
+  const rubber = roundWindow(new THREE.Shape(), .46, .51, .109, windowCenter);
+  rubber.holes.push(roundWindow(new THREE.Path(), .38, .435, .092, windowCenter));
+  const pane = roundWindow(new THREE.Shape(), .40, .455, .095, windowCenter);
+  const doorPanelMat = doorPaint.clone();
+  doorPanelMat.side = THREE.DoubleSide;
+  const rubberMat = matte(0x232629, .80);
+  rubberMat.side = THREE.DoubleSide;
+  const paneMat = glazing.clone();
+  paneMat.side = THREE.DoubleSide;
+  for (const side of [-1, 1]) {
+    door.addGeometry(doorPanelMat, doorWindowGeometry(outer, side * .028));
+    door.addGeometry(rubberMat, doorWindowGeometry(rubber, side * .031));
   }
-  door.box(glazing, .008, (1.28 + tall - .15) / 2, 0, .024, tall - 1.43, leafWidth - .30);
+  door.addGeometry(paneMat, doorWindowGeometry(pane, 0));
+  for (const z of [-leafWidth / 2 + .01, leafWidth / 2 - .01]) {
+    door.box(doorPaint, 0, tall / 2, z, .054, tall - .026, .020);
+  }
+  door.box(doorPaint, 0, .01, 0, .054, .02, leafWidth - .028);
+  door.box(doorPaint, 0, tall - .01, 0, .054, .02, leafWidth - .028);
   door.box(steel, .048, .93, .24, .041, .14, .027);
   door.box(frame, -.032, .93, .24, .043, .17, .067);
   const step = new GeometryBatch();
@@ -157,7 +203,7 @@ export function createRailStockFactory(assetUrl: (relative: string) => string) {
         const part = scene.getObjectByName(name);
         if (!part) throw new Error(`TVZ rail stock is missing the ${name} mesh`);
         part.traverse((node) => {
-          if (!((node as THREE.Mesh).isMesh)) return;
+          if (!(node as THREE.Mesh).isMesh) return;
           const mesh = node as THREE.Mesh;
           for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
             if (material.transparent) material.depthWrite = false;
@@ -165,8 +211,16 @@ export function createRailStockFactory(assetUrl: (relative: string) => string) {
         });
         return part;
       };
+      const glazing = loadPart('glazing');
+      const distantGlazing = glazing.clone();
+      const distantGlass = matte(0x576773, .48);
+      distantGlass.side = THREE.DoubleSide;
+      distantGlazing.traverse((node) => {
+        if ((node as THREE.Mesh).isMesh) (node as THREE.Mesh).material = distantGlass;
+      });
       return {
-        body: loadPart('body'), glazing: loadPart('glazing'), axle: loadPart('axle'), bogie: loadPart('bogie'),
+        body: loadPart('body'), fittings: loadPart('fittings'), glazing, distantGlazing,
+        axle: loadPart('axle'), bogie: loadPart('bogie'),
         frontCoupler: loadPart('coupler-front'), rearCoupler: loadPart('coupler-rear'), ...coachFittings(),
       };
     }).catch((error: unknown) => {
@@ -186,7 +240,9 @@ export function createRailStockFactory(assetUrl: (relative: string) => string) {
       const body = new THREE.Group();
       root.add(body);
       const shell = template.body.clone();
+      const fittings = template.fittings.clone();
       const glass = template.glazing.clone();
+      const distantGlass = template.distantGlazing.clone();
       glass.renderOrder = 3;
       const interior = template.interior.clone();
       const cabinLight = template.cabinLight.clone();
@@ -200,7 +256,7 @@ export function createRailStockFactory(assetUrl: (relative: string) => string) {
       const rearCoupler = template.rearCoupler.clone();
       frontCoupler.position.set(0, spec.frontCouplerY, spec.couplerLengthM / 2);
       rearCoupler.position.set(0, spec.rearCouplerY, -spec.couplerLengthM / 2);
-      body.add(shell, glass, interior, frontCoupler, rearCoupler, cabinPool);
+      body.add(shell, fittings, glass, distantGlass, interior, frontCoupler, rearCoupler, cabinPool);
       const doorFrames = spec.interior!.doors.map((door) => {
         const leaf = template.door.clone();
         leaf.scale.x = door.side;
@@ -234,7 +290,9 @@ export function createRailStockFactory(assetUrl: (relative: string) => string) {
           cabinLight.emissive.setHex(frame.cabinLights ? 0xffecd3 : 0x000000);
           cabinPool.visible = frame.cabinLights && frame.occupied;
           cabinPool.position.z = THREE.MathUtils.clamp(frame.interiorViewerZ ?? 0, -11, 11);
-          glass.visible = frame.occupied || frame.cameraDistanceM <= 360;
+          fittings.visible = close;
+          glass.visible = frame.occupied || frame.cameraDistanceM <= 46;
+          distantGlass.visible = !glass.visible;
           frontCoupler.visible = rearCoupler.visible = close;
           for (const { leaf, steps, door } of doorFrames) {
             const open = THREE.MathUtils.clamp(frame.doors[door.id] ?? 0, 0, 1);

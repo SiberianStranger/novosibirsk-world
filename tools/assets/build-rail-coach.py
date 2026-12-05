@@ -166,11 +166,12 @@ def coach_meshes(source):
                             polygons["body", material].append(fragment)
         else:
             material = "Roof" if key in {102, 103} or 168 <= key <= 222 else "Bogie"
+            mesh = "fittings" if 34 <= key <= 55 or key >= 168 else "body"
             if key in {135, 161}:
                 material = "Gangway"
             elif key in {129, 163}:
                 material = "Silver Body"
-            polygons["body", material].extend(triangles)
+            polygons[mesh, material].extend(triangles)
     x_wall = BODY_WIDTH / 2 - .014
     lower, upper = 1.17, 1.63
     stations = [
@@ -186,7 +187,7 @@ def coach_meshes(source):
             polygons["body", "Graphite Skirt"].append(polygon if side < 0 else polygon[::-1])
     for z in [-BODY_LENGTH / 2, BODY_LENGTH / 2]:
         for x0, x1 in [(-BODY_WIDTH / 2, -.64), (.64, BODY_WIDTH / 2)]:
-            for y0, y1, material in [(1.05, 1.75, "Graphite Skirt"), (1.75, 3.70, "Traffic Red")]:
+            for y0, y1, material in [(1.05, 1.75, "Graphite Skirt"), (1.75, 3.70, "Roof")]:
                 polygon = np.array([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]])
                 polygons["body", material].append(polygon if z > 0 else polygon[::-1])
     return polygons
