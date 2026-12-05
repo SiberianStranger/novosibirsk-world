@@ -9,7 +9,7 @@ await cp('tests/fixtures', output + '/fixtures', { recursive: true });
 const entries = ['tests/routes/aircraft.test.ts', 'tests/save.test.ts', 'tests/session-log.test.ts', 'tests/routes/generic-buildings.test.ts', 'tests/routes/square-furniture.test.ts', 'tests/routes/northern-frontages.test.ts', 'tests/routes/centre-elevations.test.ts', 'tests/routes/academy-parking.test.ts', 'tests/routes/walking.test.ts', 'tests/routes/driving.test.ts',
   'tests/routes/people.test.ts', 'tests/routes/passenger.test.ts', 'tests/routes/metro-geometry.test.ts', 'tests/routes/dzerzhinskaya.test.ts', 'tests/routes/pedestrian-contact.test.ts', 'tests/routes/vehicle-dynamics.test.ts',
   'tests/routes/mature-anatomy.test.ts', 'tests/routes/regional-world.test.ts', 'tests/routes/rigid-world.test.ts', 'tests/routes/car-takeover.test.ts',
-  'tests/routes/station-corridor.test.ts'];
+  'tests/routes/station-corridor.test.ts', 'tests/routes/vaz-calibration.test.ts'];
 const bundles = [];
 for (const entry of entries) {
   const bundle = output + '/' + entry.split('/').pop().replace(/\.ts$/, '.mjs');

@@ -12,6 +12,7 @@ import { metroBerthSide, metroFrames, metroStationKind } from '../world/metro-dz
 import type { BusSignal } from './bus-driving';
 import { makeCityTraffic, makeScheduledBusRoutes } from './city-traffic';
 import { createScheduledBusTraffic } from './scheduled-buses';
+import { legacyVazModelAt, vazModelAt, type VazModel } from './vaz-profiles';
 import { fallTiming, pedestrianMass, type PedestrianFall } from './pedestrian-contact';
 import { bailoutDuration, type BailoutPose } from './bailout';
 import { bailoutDirections } from './human-ragdoll';
@@ -108,6 +109,7 @@ export function createCitySession(
   const startPose = {
       vehicleId: starter.id, x: starter.position[0], z: starter.position[1],
       yaw: Math.PI - (starter.headingDeg * Math.PI) / 180,
+      model: 0 as VazModel,
   };
   const newDriving = (vehicle = startPose, steeringSide?: SteeringSide) => createDriving({
     vehicle, steeringSide,
@@ -170,13 +172,7 @@ export function createCitySession(
     return x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ ? pocket : surface;
   }
   function accessibleParked(actor: Walker) {
-    return cars().find(entry => {
-      const car = entry.snapshot();
-      if (car.steeringSide) return driverDoorReach(actor, car, car.steeringSide, blockAccess);
-      const dx = actor.x - car.x, dz = actor.z - car.z;
-      return Math.abs(dx * Math.cos(car.yaw) - dz * Math.sin(car.yaw)) <= 2.25 &&
-        Math.abs(dx * Math.sin(car.yaw) + dz * Math.cos(car.yaw)) <= 2.55;
-    });
+    return cars().find(entry => entry.canEnter(actor));
   }
   function takeoverCandidate(actor: Walker, traffic?: Traffic) {
     if (!traffic?.claimTraffic || surfaceAt(actor) !== surface || actor.squatting) return;
@@ -195,6 +191,7 @@ export function createCitySession(
     if (actor.vehicleRide || actor.dropping || actor.jumpElapsed > 0 || pedestrianFall || actor.squatting) return;
     if (accessibleParked(actor)) return 'enter' as const;
     if (takeoverCandidate(actor, traffic)) return 'takeover' as const;
+    if (physics?.canRightOverturnedCar(actor)) return 'right' as const;
   }
   const travelPose = (actor: Walker) => {
     const ride = passenger.presentation(actor);
@@ -219,7 +216,8 @@ export function createCitySession(
       const index = ambientIndex(id);
       const source = index === undefined ? undefined : frames?.[index];
       if (id !== starter.id && !source?.steeringSide) return;
-      const pose = snapshot ? { x: snapshot.x, z: snapshot.z, yaw: snapshot.yaw, vehicleId: id } : startPose;
+      const model = snapshot?.model ?? (index === undefined ? 0 : legacyVazModelAt(index));
+      const pose = snapshot ? { x: snapshot.x, z: snapshot.z, yaw: snapshot.yaw, vehicleId: id, model } : startPose;
       const side = source && (snapshot?.steeringSide ?? source.steeringSide);
       const car = newDriving(pose, side);
       if (car.restore(snapshot ?? car.snapshot())) return car;
@@ -495,11 +493,12 @@ export function createCitySession(
       if (candidate) {
         const { index, frame, exit, steeringSide } = candidate;
         const id = ambientSaveId(index);
-        const next = newDriving({ ...frame, vehicleId: id }, steeringSide);
+        const model = frame.model ?? frame.physical?.model ?? vazModelAt(index);
+        const next = newDriving({ ...frame, vehicleId: id, model }, steeringSide);
         const body = frame.physical;
         const rigid = body && { y: body.position.y, orientation: body.rotation, velocity: body.velocity,
           angularVelocity: body.spin, steering: body.steering };
-        if (next.restore({ vehicleId: id, x: frame.x, z: frame.z, yaw: frame.yaw, speed: 0,
+        if (next.restore({ vehicleId: id, x: frame.x, z: frame.z, yaw: frame.yaw, speed: 0, model,
           occupied: false, ...(rigid ? { rigid } : {}) }) && traffic.claimTraffic?.(index)) {
           selectDriving(next);
           handover = exit;
@@ -507,6 +506,7 @@ export function createCitySession(
           return 'car-handover';
         }
       }
+      if (physics?.rightOverturnedCar(actor)) return 'righted-car';
     }
     if (ride.position) {
       actor.squatting = ride.snapshot.squatting === true;
@@ -781,6 +781,7 @@ export function createCitySession(
     passenger: () => passenger.snapshot(),
     pedestrianImpact: () => pedestrianImpact,
     rightOverturnedCar: (actor: Walker) => !driving.snapshot().occupied && passenger.snapshot().zone === 'street' &&
+      !actor.squatting && !actor.dropping && !actor.vehicleRide && !pedestrianFall &&
       (physics?.rightOverturnedCar(actor) ?? false),
     setBusSignal: (direction: BusSignal) => passenger.setBusSignal(direction),
     activity: (actor: Walker) => {

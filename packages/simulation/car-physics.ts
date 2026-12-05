@@ -1,6 +1,7 @@
 import type { DriveInput, DrivePose, DrivingOptions } from './driving';
-import { sampleCarGround, sedan, wheelPositions, type CarGroundContact } from './car-ground';
+import { carWheelPositions, sampleCarGround, sedan, type CarGroundContact } from './car-ground';
 import { advanceClutch, clutchReleaseTime, engineTorque, gearSwitchLatency, gearSwitchTime, solveWheel } from './jolt-vehicle';
+import { vazProfiles, type VazModel, type VazProfile } from './vaz-profiles';
 
 export type DrivingSurface = 'asphalt' | 'paving' | 'loose';
 export type WheelTravel = readonly [number, number, number, number];
@@ -45,6 +46,12 @@ const reverseRatio = 3.36, finalDrive = 3.70, efficiency = 0.87;
 const maxTorque = 165;
 const torqueCurve = [[850, 96], [1700, 132], [2900, 153], [4100, 165], [5500, 159], [6500, 140], [6900, 75]]
   .map(([rpm, torque]) => [rpm / redline, torque / maxTorque] as const);
+const vazTorqueCurves = vazProfiles.map(profile => {
+  const torqueAtRatedPower = profile.power * 30 / (Math.PI * profile.powerRpm);
+  return [[idleRpm, profile.torque * .58], [1650, profile.torque * .78], [profile.torqueRpm, profile.torque],
+    [profile.powerRpm, torqueAtRatedPower], [profile.redline, torqueAtRatedPower * .72]]
+    .map(([rpm, torque]) => [rpm / profile.redline, torque / profile.torque] as const);
+});
 const tireSurface = {
   asphalt: { grip: 1.06, rolling: 0.014, roughness: 0.0016 },
   paving: { grip: 0.85, rolling: 0.025, roughness: 0.010 },
@@ -63,7 +70,7 @@ const savedBounds = {
 export type DrivingDynamics = { -readonly [Key in keyof typeof savedBounds]: number };
 
 type Controls = Required<DriveInput>;
-type MovingCar = DrivePose & { speed: number; dynamics: DrivingDynamics };
+type MovingCar = DrivePose & { speed: number; dynamics: DrivingDynamics; model?: VazModel };
 
 export function clamp(value: number, low: number, high: number) {
   return Math.max(low, Math.min(high, Number.isFinite(value) ? value : 0));
@@ -81,17 +88,18 @@ export function readDrivingDynamics(value: unknown): DrivingDynamics | null {
   return Number.isInteger(result.gear) && result.remainder < carStep ? result : null;
 }
 
-function rpmAt(speed: number, gear: number) {
-  const ratio = gear < 0 ? reverseRatio : gearRatios[gear];
-  return Math.abs(speed) / starterCar.wheelRadius * ratio * finalDrive * (60 / (2 * Math.PI));
+function rpmAt(speed: number, gear: number, profile?: VazProfile) {
+  const ratio = gear < 0 ? profile?.reverseRatio ?? reverseRatio : (profile?.ratios ?? gearRatios)[gear];
+  return Math.abs(speed) / (profile?.wheelRadius ?? starterCar.wheelRadius) * ratio * (profile?.finalDrive ?? finalDrive) * (60 / (2 * Math.PI));
 }
 
-export function initialDynamics(speed = 0): DrivingDynamics {
+export function initialDynamics(speed = 0, model?: VazModel): DrivingDynamics {
+  const profile = model === undefined ? undefined : vazProfiles[model];
   let gear = speed < 0 ? -1 : speed > 0 ? 1 : 0;
-  while (gear > 0 && gear < 5 && rpmAt(speed, gear) > 5900) gear++;
-  const omega = speed / starterCar.wheelRadius;
+  while (gear > 0 && gear < (profile?.ratios.length ?? 6) - 1 && rpmAt(speed, gear, profile) > (profile?.upshift ?? 5900)) gear++;
+  const omega = speed / (profile?.wheelRadius ?? starterCar.wheelRadius);
   return {
-    lateralSpeed: 0, yawRate: 0, steeringAngle: 0, rpm: clamp(rpmAt(speed, gear), idleRpm, redline),
+    lateralSpeed: 0, yawRate: 0, steeringAngle: 0, rpm: clamp(rpmAt(speed, gear, profile), idleRpm, profile?.redline ?? redline),
     gear, shift: 0, clutchRelease: 0, shiftLatency: 0, remainder: 0, longitudinalAcceleration: 0, lateralAcceleration: 0,
     frontRightOmega: omega, frontLeftOmega: omega, rearRightOmega: omega, rearLeftOmega: omega,
     bodyRoll: 0, rollRate: 0, bodyPitch: 0, pitchRate: 0, bodyHeave: 0, heaveRate: 0,
@@ -105,9 +113,13 @@ export function steeringLock(speed: number, targetLateralAcceleration = 6.8) {
 
 export function powertrain(state: MovingCar, controls: Controls, telemetry: DrivingTelemetry) {
   const dyn = state.dynamics, speed = state.speed, throttle = controls.throttle;
+  const profile = state.model === undefined ? undefined : vazProfiles[state.model];
+  const drivenRadius = profile?.wheelRadius ?? starterCar.wheelRadius;
+  const topGear = (profile?.ratios.length ?? gearRatios.length) - 1;
+  const limitRpm = profile?.redline ?? redline;
   const direction = Math.abs(speed) > 0.25 ? Math.sign(speed) : Math.sign(throttle);
   const opposing = direction * throttle < 0;
-  let gear = dyn.gear;
+  let gear = Math.min(dyn.gear, topGear);
   if (Math.abs(speed) <= 0.25 || gear === 0) {
     if (direction < 0) gear = -1;
     else if (direction > 0) gear = Math.max(1, gear);
@@ -115,29 +127,31 @@ export function powertrain(state: MovingCar, controls: Controls, telemetry: Driv
   }
   const brake = Math.max(controls.brake, opposing ? Math.abs(throttle) * 0.72 : 0);
   const load = brake > 0 || opposing ? 0 : Math.abs(throttle);
-  const speedCut = gear < 0 ? starterCar.reverseSpeed : starterCar.maxSpeed;
+  const speedCut = gear < 0 ? profile?.reverseSpeed ?? starterCar.reverseSpeed : profile?.maxSpeed ?? starterCar.maxSpeed;
   const governor = clamp((speedCut - Math.abs(speed)) / 1.4, 0, 1);
-  const drivenSpeed = (dyn.frontRightOmega + dyn.frontLeftOmega) * starterCar.wheelRadius / 2;
+  const drivenSpeed = (profile?.driveFront === false
+    ? dyn.rearRightOmega + dyn.rearLeftOmega : dyn.frontRightOmega + dyn.frontLeftOmega) * drivenRadius / 2;
   if (dyn.shiftLatency <= 0 && gear > 0 && speed >= 0) {
-    const wheelRpm = rpmAt(drivenSpeed, gear);
+    const wheelRpm = rpmAt(drivenSpeed, gear, profile);
     const wheelSlip = Math.abs(drivenSpeed - speed) / Math.max(2, Math.abs(speed));
-    const upRpm = 2600 + 3350 * load;
+    const upRpm = 2600 + ((profile?.upshift ?? 5950) - 2600) * load;
     const downRpm = 1250 + 1350 * load;
-    if (gear < 5 && wheelSlip < 0.16 && wheelRpm > upRpm && rpmAt(drivenSpeed, gear + 1) > downRpm + 350) gear++;
-    else if (gear > 1 && wheelRpm < downRpm && rpmAt(drivenSpeed, gear - 1) < upRpm - 250) gear--;
+    if (gear < topGear && wheelSlip < 0.16 && wheelRpm > upRpm && rpmAt(drivenSpeed, gear + 1, profile) > downRpm + 350) gear++;
+    else if (gear > 1 && wheelRpm < downRpm && rpmAt(drivenSpeed, gear - 1, profile) < upRpm - 250) gear--;
   }
   const clutch = advanceClutch(dyn, gear, carStep);
-  const rpmDriven = rpmAt(drivenSpeed, gear);
+  const rpmDriven = rpmAt(drivenSpeed, gear, profile);
   const clutchRpm = idleRpm + 1350 * load;
-  const rpmTarget = clamp(Math.max(rpmDriven, clutchRpm), idleRpm, redline);
+  const rpmTarget = clamp(Math.max(rpmDriven, clutchRpm), idleRpm, limitRpm);
   dyn.rpm += (rpmTarget - dyn.rpm) * carStep * (dyn.shift > 0 ? 10 : 15);
-  const motorTorque = engineTorque(load, dyn.rpm, redline, maxTorque, torqueCurve) * governor;
-  const ratio = gear < 0 ? -reverseRatio : gearRatios[gear];
+  const motorTorque = engineTorque(load, dyn.rpm, limitRpm, profile?.torque ?? maxTorque,
+    profile ? vazTorqueCurves[profile.model] : torqueCurve) * governor;
+  const ratio = gear < 0 ? -(profile?.reverseRatio ?? reverseRatio) : (profile?.ratios ?? gearRatios)[gear];
   const engineBrake = load === 0 && brake === 0 ? -Math.sign(speed) * clamp((dyn.rpm - 1200) * 0.15, 0, 620) : 0;
   telemetry.engineLoad = load;
   telemetry.powerKw = motorTorque * dyn.rpm * (Math.PI / 30000);
   telemetry.brake = brake;
-  return motorTorque * clutch * ratio * finalDrive * efficiency / starterCar.wheelRadius + engineBrake;
+  return motorTorque * clutch * ratio * (profile?.finalDrive ?? finalDrive) * efficiency / drivenRadius + engineBrake;
 }
 
 const wheelOmegaKeys = ['frontRightOmega', 'frontLeftOmega', 'rearRightOmega', 'rearLeftOmega'] as const;
@@ -162,20 +176,22 @@ function chassisHeightAt(dyn: DrivingDynamics, x: number, z: number) {
 
 function updateGroundTelemetry(state: MovingCar, contact: CarGroundContact, telemetry: DrivingTelemetry) {
   const dyn = state.dynamics;
+  const wheels = carWheelPositions(state.model);
+  const center = state.model === undefined ? starterCar.centreHeight : vazProfiles[state.model].centerHeight;
   const travel: [number, number, number, number] = [0, 0, 0, 0];
   let heave = dyn.bodyHeave;
-  for (let i = 0; i < wheelPositions.length; i++) {
-    const [x, z] = wheelPositions[i];
+  for (let i = 0; i < wheels.length; i++) {
+    const [x, z] = wheels[i];
     travel[i] = contact.wheels[i].height - contact.height;
     heave = Math.max(heave, travel[i] - chassisHeightAt(dyn, x, z) - sedan.maxCompression);
   }
   const vertical = Math.cos(dyn.bodyRoll) * Math.cos(dyn.bodyPitch);
   for (const { x, z, ground, clearance } of contact.underbody) {
-    const height = starterCar.centreHeight + (clearance - starterCar.centreHeight) * vertical + chassisHeightAt(dyn, x, z);
+    const height = center + (clearance - center) * vertical + chassisHeightAt(dyn, x, z);
     heave = Math.max(heave, ground - contact.height - height);
   }
-  for (let i = 0; i < wheelPositions.length; i++) {
-    const [x, z] = wheelPositions[i];
+  for (let i = 0; i < wheels.length; i++) {
+    const [x, z] = wheels[i];
     travel[i] = Math.max(travel[i], heave + chassisHeightAt(dyn, x, z) - sedan.maxExtension);
   }
   telemetry.groundHeight = contact.height;
@@ -184,7 +200,7 @@ function updateGroundTelemetry(state: MovingCar, contact: CarGroundContact, tele
 }
 
 export function createDrivingTelemetry(state: MovingCar, ground: Ground,
-    contact = sampleCarGround(state, ground.elevationAt, state.dynamics.steeringAngle)): DrivingTelemetry {
+    contact = sampleCarGround(state, ground.elevationAt, state.dynamics.steeringAngle, state.model)): DrivingTelemetry {
   const dyn = state.dynamics;
   const telemetry: DrivingTelemetry = {
     rpm: dyn.rpm, gear: dyn.gear, steeringAngle: dyn.steeringAngle, bodyRoll: dyn.bodyRoll, bodyPitch: dyn.bodyPitch,
@@ -199,22 +215,27 @@ export function createDrivingTelemetry(state: MovingCar, ground: Ground,
 
 export function tireForces(state: MovingCar, controls: Controls, ground: Ground, contact: CarGroundContact, telemetry: DrivingTelemetry) {
   const dyn = state.dynamics;
+  const profile = state.model === undefined ? undefined : vazProfiles[state.model];
+  const wheels = carWheelPositions(state.model);
   const driveForce = powertrain(state, controls, telemetry);
   const surface = ground.surfaceAt(state.x, state.z);
   const roadGrip = tireSurface[surface].grip;
-  const steeringDemand = (6.8 + 3.2 * controls.handbrake) * Math.min(1, roadGrip / tireSurface.asphalt.grip);
+  const steeringDemand = ((profile?.lateralDemand ?? 6.8) + 3.2 * controls.handbrake) * Math.min(1, roadGrip / tireSurface.asphalt.grip);
   const speed = Math.hypot(state.speed, dyn.lateralSpeed);
-  const steerTarget = -controls.steer * steeringLock(speed, steeringDemand);
+  const steerTarget = -controls.steer * (profile ? Math.min(profile.maxSteer,
+    Math.atan2(profile.wheelbase * steeringDemand, Math.max(1, speed ** 2))) : steeringLock(speed, steeringDemand));
   const steeringResponse = controls.steer === 0 ? 12 : 7.2;
   dyn.steeringAngle += (steerTarget - dyn.steeringAngle) * (1 - Math.exp(-steeringResponse * carStep));
   const turnCos = Math.cos(dyn.steeringAngle), turnSin = Math.sin(dyn.steeringAngle);
   let fx = 0, fz = 0, yawTorque = 0, rolling = 0, vibration = 0;
   let frontSlip = 0, rearSlip = 0, frontOmega = 0, rearOmega = 0;
-  const { mass, wheelbase, track, wheelRadius, centreHeight, frontWeight, maxBrakeForce, yawInertia } = starterCar;
+  const { mass, wheelbase, track, wheelRadius, frontWeight, yawInertia } = profile ?? starterCar;
+  const centreHeight = profile?.centerHeight ?? starterCar.centreHeight;
+  const maxBrakeForce = profile?.brakeForce ?? starterCar.maxBrakeForce;
   const foreTransfer = mass * dyn.longitudinalAcceleration * centreHeight / wheelbase;
   const sideTransfer = mass * dyn.lateralAcceleration * centreHeight / track;
-  for (let i = 0; i < wheelPositions.length; i++) {
-    const [x, z] = wheelPositions[i], front = z > 0;
+  for (let i = 0; i < wheels.length; i++) {
+    const [x, z] = wheels[i], front = z > 0;
     const { x: wx, z: wz, height } = contact.wheels[i];
     const surface = tireSurface[ground.surfaceAt(wx, wz)];
     const roughness = surface.roughness * (Math.sin(wx * 3.7 + wz * 4.4) + 0.42 * Math.sin(wx * 8.2 - wz * 5.9));
@@ -234,11 +255,12 @@ export function tireForces(state: MovingCar, controls: Controls, ground: Ground,
     const lock = front ? 0 : controls.handbrake;
     const omegaKey = wheelOmegaKeys[i];
     const lateralArm = z * sc + x * ss, longitudinalArm = z * ss - x * sc;
-    const serviceBrake = telemetry.brake * maxBrakeForce * (front ? 0.32 : 0.18);
+    const frontBrakeShare = profile?.frontBrakeShare ?? .64;
+    const serviceBrake = telemetry.brake * maxBrakeForce * (front ? frontBrakeShare : 1 - frontBrakeShare) / 2;
     const { omega, forceLong, forceSide, longitudinalSlip, lateralSlip } = solveWheel({
       omega: dyn[omegaKey], longitudinal: wheelV, lateral: wheelSide,
-      driveTorque: front ? driveForce / 2 * wheelRadius : 0, brakeTorque: (serviceBrake + lock * 5200) * wheelRadius,
-      normalForce, surfaceGrip: surface.grip, longitudinalEffectiveMass: 1 / (1 / mass + longitudinalArm ** 2 / yawInertia),
+      driveTorque: front === (profile?.driveFront ?? true) ? driveForce / 2 * wheelRadius : 0, brakeTorque: (serviceBrake + lock * 5200) * wheelRadius,
+      normalForce, surfaceGrip: surface.grip * (profile?.grip ?? 1), longitudinalEffectiveMass: 1 / (1 / mass + longitudinalArm ** 2 / yawInertia),
       lateralEffectiveMass: 1 / (1 / mass + lateralArm ** 2 / yawInertia),
       handbrake: lock, radius: wheelRadius, inertia: wheelInertia, dt: carStep,
     });
@@ -260,7 +282,7 @@ export function tireForces(state: MovingCar, controls: Controls, ground: Ground,
     }
   }
   const grade = clamp(contact.roadPitch, -0.23, 0.23);
-  const drag = rolling + 0.43 * state.speed ** 2;
+  const drag = rolling + (profile?.aeroDrag ?? .43) * state.speed ** 2;
   fz -= Math.sign(state.speed) * Math.min(drag, Math.abs(state.speed) * mass / carStep) + mass * gravity * grade;
   telemetry.frontSlip = frontSlip;
   telemetry.rearSlip = rearSlip;
@@ -273,7 +295,7 @@ export function tireForces(state: MovingCar, controls: Controls, ground: Ground,
   telemetry.throttle = controls.throttle;
   telemetry.handbrake = controls.handbrake;
   telemetry.steeringAngle = dyn.steeringAngle;
-  return { lateral: fx / mass, forward: fz / mass, yaw: yawTorque / starterCar.yawInertia, vibration };
+  return { lateral: fx / mass, forward: fz / mass, yaw: yawTorque / yawInertia, vibration };
 }
 
 export function applyChassisImpulse(dyn: DrivingDynamics, impactForward: number, impactSide: number) {

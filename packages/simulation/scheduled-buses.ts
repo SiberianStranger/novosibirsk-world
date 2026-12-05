@@ -69,6 +69,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       pending: undefined as RigidVehicleCheckpoint | undefined,
       wait: undefined as TrafficWait | undefined,
       admitted: undefined as TrafficCrossing | undefined,
+      requestedTurn: undefined as TrafficCrossing | undefined, turnWait: 0,
       berth: undefined as BusBerth | undefined,
       sweep: undefined as readonly DrivingObstacle[] | undefined,
       leaving: false, berthWait: 0, occupiedSeconds: 0, visit: 0, berthIndex: -1,
@@ -84,7 +85,10 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
     // vehicle can legally move this body while resolving contact in the tick.
     const motion = { x: Math.sin(agent.pose.yaw) * agent.speed, z: Math.cos(agent.pose.yaw) * agent.speed };
     for (const disc of discs) Object.assign(disc, { trafficId: busId(index), trafficZones, trafficMotion: motion });
-    if (discs.length) discs[0].trafficSweep = agent.sweep;
+    if (discs.length) {
+      discs[0].trafficSweep = agent.sweep;
+      discs[0].trafficTurn = agent.requestedTurn;
+    }
     return discs;
   };
   const overlapping = (footprint: readonly DrivingObstacle[], bodies: readonly DrivingObstacle[]) =>
@@ -143,6 +147,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       physics?.remove(busId(index));
       Object.assign(agent, { distance: agent.initial, speed: 0, live: false, cold: true, stop: 0, dwell: 0,
         returnAt: 0, entryDistance: 0, terminal: false, pending: undefined, wait: undefined, admitted: undefined,
+        requestedTurn: undefined, turnWait: 0,
         berth: undefined, sweep: undefined, leaving: false, berthWait: 0, occupiedSeconds: 0, visit: 0,
         berthIndex: -1, pendingBerth: undefined, berthCheckedAt: -Infinity });
       agent.contact.reset(agent.route.path.at(agent.initial));
@@ -159,6 +164,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       const id = busId(index);
       agent.wait = undefined;
       agent.admitted = undefined;
+      agent.requestedTurn = undefined;
       const { path, stations, dispatch } = agent.route;
       const protectedStop = passenger?.slot === index
         ? agent.route.throughService ? stations.length - 1 : passenger.origin + 1
@@ -327,11 +333,13 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       let signal = Infinity;
       let gate: TrafficWait | undefined;
       let admit: TrafficCrossing | undefined;
+      let waitingTurn: TrafficCrossing | undefined;
       const reach = Math.max(18, agent.speed ** 2 / (2 * 2.2) + 11);
       for (const crossing of trafficGates(path)) {
         const line = trafficStopLine(crossing);
         const gap = line - agent.distance;
         if (gap < (physics ? -.15 : 0) || gap > reach || line >= signal) continue;
+        if (crossing.turnPriorityAfter !== undefined && gap < 3.2 && agent.speed < .35) waitingTurn = crossing;
         const occupant = crossingOccupant(crossing, external) ?? crossingOccupant(crossing, obstacles);
         let wait: TrafficWait | undefined;
         if (!crossing.unsignalized && isGreen && !isGreen(crossing.phase)) {
@@ -359,6 +367,8 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         else if (physics && (gap <= nativeEntryClearance || agent.speed > .7 && gap <= (crossing.entryReach ?? 0)))
           admit = crossing;
       }
+      agent.turnWait = waitingTurn ? agent.turnWait + dt : 0;
+      agent.requestedTurn = waitingTurn && agent.turnWait >= waitingTurn.turnPriorityAfter! ? waitingTurn : undefined;
       const selected = agent.berth ?? proposed;
       const dockingSpeed = selected && Math.abs(selected.offset) > 2 ? 4.6 : 5.8;
       const approachPace = selected && agent.distance < selected.approach
@@ -535,6 +545,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
     const berth = mapped && curbsideDoor(checkpoint, mapped) ? mapped : undefined;
     Object.assign(agent, { live: true, cold: false, distance: checkpoint.distance, speed: checkpoint.speed,
       dwell: checkpoint.dwell, terminal: false, entryDistance: 0, admitted: undefined,
+      requestedTurn: undefined, turnWait: 0,
       berth, sweep: undefined, berthWait: 0, occupiedSeconds: 0, leaving: false, visit: 1,
       berthIndex: berth ? served : -1, pendingBerth: undefined, berthCheckedAt: -Infinity,
       stop: next < agent.route.stations.length ? next : -1, pending: checkpoint.physical });

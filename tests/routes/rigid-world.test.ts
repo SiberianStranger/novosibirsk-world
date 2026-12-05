@@ -569,11 +569,17 @@ test('city bus bumpers rebound longitudinally while glancing contacts slide apar
         regained ||= hit && bus.impactRecovery===0;
       }
       const result={label,kmh,slide,busSpeed,recoil,spin,normalSeparation};
+      t.diagnostic(JSON.stringify(result));
       assert.ok(hit && regained && normalSeparation>1 && normalSeparation<kmh/3.6*.42,JSON.stringify(result));
-      if (label==='side') assert.ok(slide>(kmh===100?.65:.95) && busSpeed>2.8 && recoil>1.1 && spin>.12);
+      if (label==='side') {
+        // The real, occupied VAZ weighs less than the original prototype.
+        // Compare the observed impulse to the inelastic two-body speed and
+        // bound the mean deceleration needed to account for the measured slide.
+        const inelastic = car.body.mass() / (car.body.mass() + bus.body.mass()) * kmh / 3.6;
+        assert.ok(busSpeed > inelastic && slide > busSpeed ** 2 / (2 * 8.2) && recoil > 1.1 && spin > .12, JSON.stringify(result));
+      }
       else if (label==='oblique') assert.ok(slide>1 && spin>.25);
       else assert.ok(slide>3.5 && busSpeed>2.7 && recoil>1.25 && recoil<kmh/3.6*.2,JSON.stringify(result));
-      t.diagnostic(JSON.stringify(result));
     } finally {physics.engine.dispose();}
   }
 });

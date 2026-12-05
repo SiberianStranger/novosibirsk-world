@@ -1,4 +1,5 @@
 import type { DrivePoint, DrivePose } from './driving';
+import { vazProfiles, type VazModel } from './vaz-profiles';
 
 export const sedan = {
   wheelbase: 2.424, track: 1.40, wheelRadius: 0.292, tireWidth: 0.165,
@@ -8,6 +9,8 @@ export const sedan = {
 
 const halfTrack = sedan.track / 2, halfBase = sedan.wheelbase / 2;
 export const wheelPositions = [[halfTrack, halfBase], [-halfTrack, halfBase], [halfTrack, -halfBase], [-halfTrack, -halfBase]] as const;
+const vazWheels = vazProfiles.map(profile => profile.wheels.map(({ x, z }) => [x, z] as const));
+export const carWheelPositions = (model?: VazModel) => model === undefined ? wheelPositions : vazWheels[model];
 const treadReach = sedan.wheelRadius - 0.012;
 const halfTread = sedan.tireWidth / 2;
 const treadOffsets = [
@@ -50,24 +53,28 @@ function wheelContact(elevationAt: Elevation, x: number, z: number, sin: number,
   return { x, z, height, obstacle };
 }
 
-export function sampleCarGround(pose: DrivePose, elevationAt: Elevation, steering: number) {
+export function sampleCarGround(pose: DrivePose, elevationAt: Elevation, steering: number, model?: VazModel) {
+  const profile = model === undefined ? undefined : vazProfiles[model];
+  const positions = carWheelPositions(model);
   const sin = Math.sin(pose.yaw), cos = Math.cos(pose.yaw);
   const frontSin = Math.sin(pose.yaw + steering), frontCos = Math.cos(pose.yaw + steering);
   const contactAt = (index: 0 | 1 | 2 | 3) => {
-    const [x, z] = wheelPositions[index];
+    const [x, z] = positions[index];
     return wheelContact(elevationAt, pose.x + x * cos + z * sin, pose.z - x * sin + z * cos,
       index < 2 ? frontSin : sin, index < 2 ? frontCos : cos);
   };
   const wheels = [contactAt(0), contactAt(1), contactAt(2), contactAt(3)] as const;
   const [fr, fl, rr, rl] = wheels.map(({ height }) => height);
   const height = (fr + fl + rr + rl) / 4;
-  const roadPitch = (fr + fl - rr - rl) / (2 * sedan.wheelbase);
-  const crossfall = (fr + rr - fl - rl) / (2 * sedan.track);
+  const roadPitch = (fr + fl - rr - rl) / (2 * (profile?.wheelbase ?? sedan.wheelbase));
+  const crossfall = (fr + rr - fl - rl) / (2 * (profile?.track ?? sedan.track));
   let obstacle: Obstacle | undefined;
   for (const wheel of wheels) {
     if (wheel.obstacle && wheel.obstacle.intrusion > (obstacle?.intrusion ?? 0)) obstacle = wheel.obstacle;
   }
-  const underbody = underbodyProbes.map(([x, z, clearance]) => {
+  const underbody = underbodyProbes.map(([oldX, oldZ, clearance]) => {
+    const x = profile ? oldX * profile.width / (2 * sedan.bodyHalfWidth) : oldX;
+    const z = profile ? oldZ * (oldZ < 0 ? profile.rear : profile.front) / sedan.bodyHalfLength : oldZ;
     const wx = pose.x + x * cos + z * sin, wz = pose.z - x * sin + z * cos;
     const ground = elevationAt(wx, wz);
     const intrusion = ground - (height + z * roadPitch + x * crossfall + clearance);

@@ -12,7 +12,7 @@ const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
 if (scenario === 'profile') require('./local-admission.cjs')('browser-smoke');
 const profileHardware = scenario === 'profile' && process.env.NSK_PROFILE_GL === 'hardware';
-assert.ok(['aircraft', 'vehicle-motion', 'surfaces', 'walking', 'motion', 'diagnostics', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'metro-extension', 'survey', 'streaming-survey', 'architecture-survey', 'facade-walk', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'gosbank-buses', 'profile', 'station-corridor'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['aircraft', 'vehicle-motion', 'surfaces', 'walking', 'motion', 'diagnostics', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'metro-extension', 'survey', 'streaming-survey', 'architecture-survey', 'facade-walk', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'gosbank-buses', 'vaz-righting', 'profile', 'station-corridor'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -546,6 +546,11 @@ async function main() {
       }
       if (scenario === 'gosbank-buses') {
         await require('./gosbank-buses-browser.cjs')({ ...session, waitFor });
+        assert.deepEqual(issues, []);
+        return;
+      }
+      if (scenario === 'vaz-righting') {
+        await require('./vaz-righting-browser.cjs')({ ...session, waitFor });
         assert.deepEqual(issues, []);
         return;
       }
