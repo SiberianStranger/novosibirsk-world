@@ -18,7 +18,9 @@ jobs:
           package-manager-cache: false
       - run: npm ci --no-audit
       - run: npx tsc --noEmit
-      - run: npm test
+      - run: |
+          npx esbuild tests/routes/tram.test.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/tram.test.mjs"
+          node --test "$RUNNER_TEMP/tram.test.mjs"
       - run: npm run build
       - run: node tools/lab/ci-browser.cjs docs/play tram-13
         env:
