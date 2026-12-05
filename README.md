@@ -26,6 +26,12 @@ Version 0.5.4 extends the detailed city north from Lenin Square through Kalinina
 
 From the repository root, run `npm ci` and then `npm run dev`. Run `npm run build` to write the browser build to `docs/play`. Run `npm test` to check saves, walking, driving, and passenger states.
 
+## 0.5.8 development
+
+The railway joins Novosibirsk-Glavny to the city terminals and the southern line through Seyatel, Berdsk, Iskitim and Cherepanovo. Board at an open platform-side door, use **F** for a seat, and use **Esc** to export a moving ride. The track, timetable and rolling-stock documentation describes the dated records and the parts reconstructed from available evidence. [Railway service](docs/research/regional-rail-service-058.md) · [Passenger controls](docs/research/rail-passenger-058.md).
+
+Pause and open **Settings** to change language, sound, time of day or weather. A portable save carries time and weather. Lighting quality belongs to each device. When debug mode is on, **T** toggles turbo behind the wheel of a car. [Lighting and weather](docs/research/weather-058.md) · [0.5.8 acceptance](ROADMAP.md#acceptance-for-058).
+
 ## 0.5.7
 
 The VAZ-2101, VAZ-2114 and VAZ-21099 have individually calibrated handling and revised bodywork at all three detail levels. The player keeps the same character when driving or flying. Route 13 runs in both directions with the January 2022 stop order, open-door boarding, on-board seating and portable saves. [Vehicle calibration](docs/research/vehicle-dynamics-057.md) · [Route 13 evidence](docs/research/novosibirsk-trams-2022.md) · [Release checks](ROADMAP.md#acceptance-for-057).

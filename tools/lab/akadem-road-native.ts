@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { gunzipSync } from 'node:zlib';
 import { insideRing, StreetMap, type Point } from '../../packages/world/area';
 import { rebuiltObSpan } from '../../packages/world/ob-bridges';
 import { regionalGroundWays, roadContext, roadFaces } from '../../packages/world/regional-road';
+import { attachCityRailBridge } from '../../packages/world/city-rail-infrastructure';
+import { RailInfrastructure, type RailNetworkData } from '../../packages/world/rail-infrastructure';
 import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
 import { roadBridgeSections } from '../../packages/world/physical-terrain';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
@@ -29,6 +32,9 @@ const old = await loadStreamedSquare(new URL('p2/manifest.json',base),{fetch:fet
 const map = new StreetMap(old.world);
 const region = new RegionalWorld(manifest,new URL('region/manifest.json',base),map,fetchWorld);
 map.regional = region;
+const railwayData=JSON.parse(gunzipSync(await readFile('apps/web/public/world/rail-058/network.json.gz')).toString()) as RailNetworkData;
+map.railway=attachCityRailBridge(new RailInfrastructure(railwayData,(x,z)=>map.legacyCovered(x,z)
+  ? map.terrainElevation(x,z) : region.tileAt(x,z)?.terrain(x,z) ?? NaN));
 const ground = createDrivingGround(map,old.runtimeRoads ?? []);
 await initRigidPhysics();
 const physics = new CityRigidPhysics(map,(x,z)=>map.legacyCovered(x,z),region,ground.surfaceAt);

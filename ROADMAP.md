@@ -12,6 +12,16 @@ Version 0.5.7 adds the January 2022 tram 13, a walkable right-bank waterfront, t
 | P5. Region | 43,443 terrain addresses cover the pinned oblast boundary and the Kamen access road. Six directed journeys from Kargat are verified | Add local landmarks, rail passenger services, broader seasonal and land-cover detail; evaluate neighboring regions separately |
 | P6. Full release | Planned | Complete final journeys on both platforms and target laptops. Verify offline installation, updates, migrations, and rollback |
 
+## Acceptance for 0.5.8
+
+| Area | Checks and limits |
+| --- | --- |
+| Railway | The dated topology covers the available city and suburban railway sources. The profile and service replays completed the 14.94 km ride from Glavny to Prigorodny Prostor across the Ob and the 107.68 km ride from Glavny to Cherepanovo with moving save restoration and alighting. The service patterns and platform assignments are reconstructed from incomplete historical records. Final ordinary-browser and Windows acceptance also follows the platform, doorway, seat and stream path. [Infrastructure](docs/research/rail-infrastructure-058.md) · [Service](docs/research/regional-rail-service-058.md) · [Passenger checks](docs/research/rail-passenger-058.md) |
+| Trams, south and north | Check visible rail, actual driver or passenger ownership, continuous trips, restored saves and normal entry and exit. Ten tram lines run on the historical map. Survey the northern landmarks and the Akademgorodok dacha and university areas. Repeat both road directions on all three VAZ profiles. [Tram network](docs/research/novosibirsk-tram-network-058.md) · [Southern corridor](docs/research/south-corridor-058.md) · [Northern landmarks](docs/research/northern-landmarks-058.md) |
+| Cars, helicopter and human motion | Verify actual entry to all three models, parked brake response, an interrupted righting attempt, a moving exit at speed, physical bus takeover and saved vehicle continuity. Inspect all model distance bands and the native transition from controlled freefall to recovery. [Vehicle interactions](docs/research/vehicle-interactions-058.md) · [Character motion](docs/research/character-motion-058.md) · [Mi-2](docs/research/mi2.md) |
+| Buildings, crossings and surfaces | Measure facade openings against dated floor and bay layouts. Inspect both viewing angles. Perform fourteen connector turns, all previous bridge trips and the native car stop tests at metro entrances. The public model retains estimates for heights, hidden openings and finishes. [Façade measurements](docs/research/facade-measurements-058.md) · [Rechnoy approaches](docs/research/rechnoi-structure-058.md) |
+| Weather, menus and delivery | Verify menu access, world-fixed atlas labels, portable weather and the native desktop file dialog. Compare day, night and rain captures and process-tree CPU and memory against 0.5.7. Target integrated graphics frame rates require measurements on the device. [Lighting and weather](docs/research/weather-058.md) |
+
 ## Acceptance for 0.5.7
 
 | Area | Coverage and open verification |

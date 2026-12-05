@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.8 — Railway services, weather and the Akademgorodok corridor
+
+Development candidate. The public browser and Windows editions remain at 0.5.7 until the 0.5.8 acceptance runs finish.
+
+- Lay period railway tracks, electrification, platforms and crossings. Run reconstructed ED4M commuter trains and regional segments of long-distance trains. Board, take a seat, save aboard and alight at an open platform-side door.
+- Run ten historical tram routes with a 21-car roster. Use the licensed KTM-5 body, separate bogies and opening doors. Draw rail heads above shared terrain and road surfaces.
+- Rebuild the sedan from the licensed VAZ-21099, repair VAZ-2114 panels, and preserve a continuous body at each distance. Hold parked cars with their brakes, allow roadside takeover and stepping or bailing out at driving speed, and enable optional turbo in debug mode.
+- Make a scheduled bus drivable, retain its physical body across the handover, and add through-bus connections to Akademgorodok. Restore southern terminal roads, shape dacha footprints and rework NSU landmarks.
+- Apply gradual Mi-2 cyclic and lift response. Add joint-limited falls, directional air control, supported rises and nearby NPC knockdowns.
+- Reconstruct measured station and co-operative façades, northern landmarks, the Ob rail bridges, and approaches near Rechnoy Vokzal. Restore physical portals for Krasny Prospekt and repair regional road seams.
+- Add sunlight, local night lighting, cloud shadow, rain, fog, wheel dust and exhaust. Move language, sound and weather into settings. Keep one visible label per named road at its selected world position.
+
+The [acceptance table](ROADMAP.md#acceptance-for-058) records the remaining client checks and the scope of each measurement.
+
 ## 0.5.7 — Calibrated vehicles, route 13 and Ob crossings
 
 Published December 5, 2026 (Moscow time). [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.7) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47523393941) · [Public Pages hashes](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47526477160) · [Anonymous Windows and native dialogs](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47526360585).

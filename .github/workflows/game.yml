@@ -2,7 +2,7 @@ name: Game build and checks
 
 on:
   push:
-    branches: [main, ci/game-update, fix/0.5.2-integration, work/0.5.3-integration, work/0.5.4-integration, work/055-integration, work/056-integration, work/057-integration]
+    branches: [main, ci/game-update, fix/0.5.2-integration, work/0.5.3-integration, work/0.5.4-integration, work/055-integration, work/056-integration, work/057-integration, work/058-integration]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -94,6 +94,30 @@ jobs:
           node --input-type=module -e "import {build} from 'esbuild'; await build({entryPoints:['tools/lab/kamen-driving.ts'],bundle:true,platform:'node',format:'esm',outfile:'local/qa/kamen-driving.mjs'})"
           node local/qa/kamen-driving.mjs
 
+  akadem:
+    name: Native Akademgorodok drive (${{ matrix.direction }}, ${{ matrix.model }})
+    if: github.event_name != 'workflow_dispatch' || inputs.web_run_id == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        direction: [akademgorodok, novosibirsk-center]
+        model: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: |
+          npx --no-install esbuild tools/lab/akadem-road-native.ts --bundle --platform=node --format=esm --external:rapier-rigid --outfile=local/qa/akadem-road-native.mjs
+          node local/qa/akadem-road-native.mjs ${{ matrix.direction }} ${{ matrix.model }}
+
   traffic:
     if: github.event_name == 'push' && github.ref_name == 'work/055-integration'
     name: Native Kalinina traffic (${{ matrix.scenario }})
@@ -136,11 +160,11 @@ jobs:
     if: ${{ needs.web.result == 'success' }}
     needs: web
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ startsWith(matrix.scenario, 'people-') && 38 || contains(fromJSON('["metro","metro-extension","surfaces","aerial-surfaces","tram-13","city-hall-traffic","vehicle-motion","ob-bridges","waterfront"]'), matrix.scenario) && 30 || 18 }}
+    timeout-minutes: ${{ startsWith(matrix.scenario, 'rail-passenger-') && 48 || startsWith(matrix.scenario, 'people-') && 38 || contains(fromJSON('["metro","metro-extension","surfaces","aerial-surfaces","tram-13","city-hall-traffic","vehicle-motion","ob-bridges","waterfront"]'), matrix.scenario) && 30 || 18 }}
     strategy:
       fail-fast: false
       matrix:
-        scenario: [walking, diagnostics, seating, people-bus, people-metro, people-spawn, p2, p3, metro, metro-extension, survey, streaming-survey, architecture-survey, facade-walk, station-corridor, loading, region, oblast, aircraft, surfaces, aerial-surfaces, motion, vehicle-motion, tram-13, ob-bridges, waterfront, vaz-righting, city-hall-traffic, gosbank-buses, city-physics, car-takeover, car-takeover-natural]
+        scenario: [walking, diagnostics, settings-058, seating, people-bus, people-metro, people-spawn, p2, p3, metro, metro-extension, survey, streaming-survey, architecture-survey, facade-walk, station-corridor, north-corridor, loading, region, oblast, aircraft, surfaces, aerial-surfaces, motion, vehicle-motion, tram-13, tram-network, rail-passenger-city, rail-passenger-south, ob-bridges, waterfront, vaz-righting, city-hall-traffic, gosbank-buses, city-physics, car-takeover, car-takeover-natural]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -159,6 +183,7 @@ jobs:
       - run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" ${{ matrix.scenario }}
         env:
           NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures
+          NSK_TITLE_TIMEOUT_MS: 150000
       - name: Inspect both historical tram types in the ordinary scene
         if: matrix.scenario == 'tram-13'
         run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" tram-13-views
@@ -169,11 +194,23 @@ jobs:
         run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" architecture-survey ob-bridges-poses.json
         env:
           NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures/bridge-views
+      - name: Fly over the historical railway crossing with both banks in view
+        if: matrix.scenario == 'ob-bridges'
+        run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" ob-bridges
+        env:
+          NSK_OB_058_AERIAL: railway
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures/bridge-flight
+          NSK_TITLE_TIMEOUT_MS: 150000
       - name: Survey the reconstructed Opera perimeter from the reference angles
         if: matrix.scenario == 'facade-walk'
         run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" architecture-survey centre-facades-057-poses.json
         env:
           NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures/facade-views
+      - name: Survey the measured co-operative and railway station openings
+        if: matrix.scenario == 'facade-walk'
+        run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" architecture-survey facades-058-poses.json
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures/measured-facades
       - name: Save map and moving bonnet captures
         if: matrix.scenario == 'p2' && !cancelled()
         uses: actions/upload-artifact@v6
@@ -227,7 +264,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Save integrated diagnostics, aircraft and architecture evidence
-        if: contains(fromJSON('["diagnostics","aircraft","architecture-survey","streaming-survey","facade-walk","station-corridor","metro-extension","surfaces","aerial-surfaces","motion","vehicle-motion","tram-13","ob-bridges","waterfront","vaz-righting","city-hall-traffic","gosbank-buses"]'), matrix.scenario) && !cancelled()
+        if: contains(fromJSON('["diagnostics","settings-058","aircraft","architecture-survey","streaming-survey","facade-walk","station-corridor","north-corridor","metro-extension","surfaces","aerial-surfaces","motion","vehicle-motion","tram-13","tram-network","rail-passenger-city","rail-passenger-south","ob-bridges","waterfront","vaz-righting","city-hall-traffic","gosbank-buses"]'), matrix.scenario) && !cancelled()
         uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.scenario }}-${{ github.sha }}
@@ -269,7 +306,7 @@ jobs:
 
   windows-candidate:
     name: Windows candidate and native saves
-    if: github.event_name == 'push' && github.ref_name == 'work/057-integration'
+    if: github.event_name == 'push' && github.ref_name == 'work/058-integration'
     needs: web
     runs-on: windows-2025
     timeout-minutes: 25
@@ -299,20 +336,20 @@ jobs:
           $manifest = Join-Path $inputPath 'web-manifest.json'
           $web = Join-Path $inputPath 'play'
           node tools/lab/ci-web-files.cjs verify $web $manifest
-          ./apps/desktop/Build-Portable.ps1 -WebDist $web -Version 'v0.5.7'
-          $archive = 'local/desktop/Siberian-Kino-v0.5.7-windows-x64.zip'
+          ./apps/desktop/Build-Portable.ps1 -WebDist $web -Version 'v0.5.8'
+          $archive = 'local/desktop/Siberian-Kino-v0.5.8-windows-x64.zip'
           $output = Join-Path $env:RUNNER_TEMP 'portable-payload'
           New-Item -ItemType Directory -Path $output | Out-Null
           tar.exe -xf $archive -C $output 'Siberian Kino/content'
           node tools/lab/ci-web-files.cjs verify (Join-Path $output 'Siberian Kino/content') $manifest
           Get-Content -LiteralPath "$archive.sha256"
       - name: Verify offline Windows startup and native file dialogs
-        run: ./tools/lab/ci-desktop.ps1 -Archive 'local/desktop/Siberian-Kino-v0.5.7-windows-x64.zip'
+        run: ./tools/lab/ci-desktop.ps1 -Archive 'local/desktop/Siberian-Kino-v0.5.8-windows-x64.zip'
 
   windows:
     name: Windows portable
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.repository == 'SiberianStranger/novosibirsk-world' && ((needs.web.result == 'success' && needs.unit.result == 'success' && needs.browser.result == 'success' && needs.circuits.result == 'success') || (needs.web.result == 'skipped' && inputs.web_run_id != '')) }}
-    needs: [web, unit, browser, circuits]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.repository == 'SiberianStranger/novosibirsk-world' && ((needs.web.result == 'success' && needs.unit.result == 'success' && needs.browser.result == 'success' && needs.circuits.result == 'success' && needs.akadem.result == 'success') || (needs.web.result == 'skipped' && inputs.web_run_id != '')) }}
+    needs: [web, unit, browser, circuits, akadem]
     runs-on: windows-2025
     timeout-minutes: 25
     permissions:
@@ -361,13 +398,17 @@ jobs:
                 'Browser scenario (oblast)', 'Browser scenario (city-physics)', 'Browser scenario (car-takeover)',
                 'Browser scenario (car-takeover-natural)', 'Browser scenario (seating)',
                 'Browser scenario (people-bus)', 'Browser scenario (people-metro)', 'Browser scenario (people-spawn)',
-                'Browser scenario (diagnostics)', 'Browser scenario (aircraft)', 'Browser scenario (architecture-survey)',
+                'Browser scenario (diagnostics)', 'Browser scenario (settings-058)', 'Browser scenario (aircraft)', 'Browser scenario (architecture-survey)',
                 'Browser scenario (streaming-survey)', 'Browser scenario (facade-walk)',
-                'Browser scenario (station-corridor)', 'Browser scenario (metro-extension)',
+                'Browser scenario (station-corridor)', 'Browser scenario (north-corridor)', 'Browser scenario (metro-extension)',
                 'Browser scenario (surfaces)', 'Browser scenario (aerial-surfaces)', 'Browser scenario (motion)',
-                'Browser scenario (vehicle-motion)', 'Browser scenario (tram-13)', 'Browser scenario (vaz-righting)',
+                'Browser scenario (vehicle-motion)', 'Browser scenario (tram-13)', 'Browser scenario (tram-network)', 'Browser scenario (vaz-righting)',
+                'Browser scenario (rail-passenger-city)', 'Browser scenario (rail-passenger-south)',
                 'Browser scenario (city-hall-traffic)', 'Browser scenario (gosbank-buses)',
                 'Browser scenario (ob-bridges)', 'Browser scenario (waterfront)')
+            foreach ($direction in @('akademgorodok','novosibirsk-center')) {
+              foreach ($model in 0..2) { $required += "Native Akademgorodok drive ($direction, $model)" }
+            }
             foreach ($name in $required) {
               if (-not ($jobs | Where-Object { $_.name -ceq $name -and $_.conclusion -ceq 'success' })) {
                 throw "Required job did not pass in the selected run: $name"
