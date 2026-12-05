@@ -127,6 +127,7 @@ test('Mi-2 flies 3.1 km out of the detailed district and returns to the Opera ap
 import { createCitySession } from '../../packages/simulation/city-session';
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import { initRigidPhysics, zeroDrive } from '../../packages/simulation/rigid-world';
+import { pilotControls } from '../../apps/web/src/flight-controls';
 import { flightCamera } from '../../packages/render/flight-camera';
 
 test('cyclic loads the wheels, skids on contact, then banks and turns under a free orbit',()=>{
@@ -154,7 +155,7 @@ test('ordinary city controls fly to a mapped roof, disembark, reboard and bail i
   const native=new CityRigidPhysics(map,()=>true,undefined,()=> 'asphalt');
   const game=createCitySession(district,map,json('p3/transit'),json('p2/manifest').starterCar,[],()=>native);
   const traffic={trafficStep(){},trafficObstacles:()=>[],reseatTraffic(){}};
-  const s=game.aircraft();
+  let s=game.aircraft();
   const tick=(f:Partial<FlightInput>={},forward=0)=>game.tick(actor,{side:0,forward,turn:0,run:false},zeroDrive,1/60,traffic,{...neutralFlight,...f});
   const run=(n:number,f:Partial<FlightInput>={})=>{while(n--)tick(f);};
   try {
@@ -167,6 +168,14 @@ test('ordinary city controls fly to a mapped roof, disembark, reboard and bail i
     assert.ok(s.grounded && Math.abs(s.y-roof)<.01,JSON.stringify(s));
     assert.equal(game.interact(actor,traffic),'exited-aircraft');run(60);
     assert.ok(native.pedestrianFrame()?.grounded && Math.abs(actor.rigidFeet!-roof)<.04,JSON.stringify(native.pedestrianFrame()));
+    const roofSave=parseSave(JSON.stringify(createSnapshot({...actor,aircraft:s,locale:'en',worldRelease:'mi2-roof'})));
+    assert.ok(map.cameraOpen(actor.x,roof+1.6,actor.z,.2));
+    assert.ok(!map.walkingOpen(actor.x,actor.z,roof-1,.25));
+    const prepared=game.prepare(roofSave,traffic);
+    assert.ok(prepared,'roof parking and player pose must restore together');
+    game.restore(prepared,actor,traffic);run(20);
+    assert.ok(Math.abs(actor.rigidFeet!-roof)<.04);
+    s=game.aircraft();
     assert.equal(game.interact(actor,traffic),'entered-aircraft');game.aircraftEngine();
     run(520,{collective:1});run(55,{cyclicForward:1});
     const altitude=s.y,v=s.velocityZ;
@@ -191,4 +200,31 @@ test('touchdown keeps longitudinal speed, with forward cyclic still applied',()=
   for(let i=0;i<600&&!s.grounded;i++){before=s.velocityZ;advance(1,-1,1);}
   assert.ok(s.grounded && before>8 && s.velocityZ>.96*before && s.pitch>.1,JSON.stringify(s));
   const z=s.z;advance(120,0,1);assert.ok(s.z-z>16 && s.grounded,JSON.stringify({s,z,before}));
+});
+
+test('keyboard arrows orbit independently, collective and pedals leave the camera alone',()=>{
+  const actor=spawnWalker(map),yaw=actor.cameraYaw,pitch=actor.cameraPitch;
+  const orbit=pilotControls(new Set(['ArrowLeft','ArrowUp']),actor,1/60);
+  assert.deepEqual(orbit,neutralFlight);
+  assert.ok(actor.cameraYaw>yaw && actor.cameraPitch>pitch);
+  const camera=actor.cameraYaw;
+  assert.deepEqual(pilotControls(new Set(['ShiftRight','KeyZ','KeyA','KeyW']),actor,1/60),
+    {cyclicForward:1,cyclicRight:-1,collective:1,pedals:-1});
+  assert.deepEqual(pilotControls(new Set(['ControlLeft','KeyX','KeyD','KeyS']),actor,1/60),
+    {cyclicForward:-1,cyclicRight:1,collective:-1,pedals:1});
+  assert.equal(actor.cameraYaw,camera);
+});
+
+test('spring arm length responds to real acceleration and pulls in during braking',()=>{
+  const s=parkedMi2(0),air=helicopter(s,{ready:()=>true,blocked:()=>false,landable:()=>true,floor:()=>0});
+  const camera=flightCamera(),p=spawnWalker(map);
+  s.occupied=true;air.toggleEngine();
+  const run=(ticks:number,f:Partial<FlightInput>)=>{
+    let arm=0;
+    while(ticks--){air.step(1/60,{...neutralFlight,...f});arm=camera.update(1/60,p,s).arm;}
+    return arm;
+  };
+  const hover=run(600,{collective:1}),accelerating=run(135,{cyclicForward:1});
+  const braking=run(90,{cyclicForward:-1});
+  assert.ok(accelerating>hover+2 && braking<accelerating-1,JSON.stringify({hover,accelerating,braking}));
 });

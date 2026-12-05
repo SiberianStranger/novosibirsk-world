@@ -291,6 +291,10 @@ export class StreetMap {
       for (let iz = Math.floor((z - margin) / collisionBin); iz <= Math.floor((z + margin) / collisionBin); iz++) {
         for (const { surface, box } of this.solids.get(`${ix},${iz}`) ?? []) {
           if (x < box.minX - r || x > box.maxX + r || z < box.minZ - r || z > box.maxZ + r) continue;
+          // A pedestrian or orbit camera above a roof clears its footprint.
+          // Planar traffic queries use Infinity and must still see the walls.
+          if (mode==='walker' && Number.isFinite(feetLimit) && 'height' in surface &&
+              feetLimit >= (surface as Building).height+.17-.002) continue;
           if (mode !== 'planar' && surface.id === OPERA_ID) {
             const local = landmarkLocal(operaPlacement, x, z);
             // The mapped outline follows the stair edge. The wall behind the

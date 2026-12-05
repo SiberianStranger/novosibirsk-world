@@ -1,3 +1,4 @@
+import { pilotControls } from './flight-controls';
 import { flightLabels, flightReadout } from './flight-hud';
 import './style.css';
 import { frameProfile } from '../../../packages/diagnostics/frame-profile';
@@ -1325,11 +1326,7 @@ function frame(time: number) {
         }
       }
       const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
-      if (city.aircraft().occupied) {
-        actor.cameraYaw=angle(actor.cameraYaw+1.85*tickLength*(+keys.has('ArrowLeft')- +keys.has('ArrowRight')));
-        actor.cameraPitch=Math.max(-.17,Math.min(.95,actor.cameraPitch+
-          tickLength*(+keys.has('ArrowUp')- +keys.has('ArrowDown'))));
-      }
+      const pilot=city.aircraft().occupied ? pilotControls(keys,actor,tickLength,stickX,stickY) : undefined;
       const input = {
         forward:
           +keys.has('KeyW') -
@@ -1361,11 +1358,7 @@ function frame(time: number) {
         steer: Math.max(-1, Math.min(1, input.side)),
         brake: Number(keys.has('Space')),
         handbrake: Number(shiftHeld),
-      }, tickLength, view, {
-        cyclicForward: +keys.has('KeyW')- +keys.has('KeyS')+stickY, cyclicRight: input.side,
-        collective: Number(shiftHeld) - Number(keys.has('ControlLeft') || keys.has('ControlRight')),
-        pedals: Number(keys.has('KeyX')) - Number(keys.has('KeyZ')),
-      });
+      }, tickLength, view, pilot);
       vehicleImpact = Math.max(vehicleImpact, city.drivingTelemetry().impact);
       lastSpeed = speed;
       accumulator -= tickLength;

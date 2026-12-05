@@ -257,7 +257,10 @@ export function createCitySession(
       const feet = native ? native.y - 0.28 - 0.54 * (native.mode === 'standing' ? 1 : Math.abs(upright))
         : walkerFeetHeight(save, ground);
       const contactSkin = native && !deck ? 0.032 : 0;
-      if (!map.walkingOpen(save.x, save.z, deck ? deck.height : feet + contactSkin, 0.28 - contactSkin) ||
+      const regionalRoof=native && !map.legacyCovered(save.x,save.z) &&
+        terrainAirspace.roof?.(save.x,save.z,.25,feet+contactSkin)!==undefined &&
+        !terrainAirspace.blocked(save.x,save.z,feet+.2,.25);
+      if (!regionalRoof && !map.walkingOpen(save.x, save.z, deck ? deck.height : feet + contactSkin, 0.28 - contactSkin) ||
           (ride.zone !== 'street' && save.jumpElapsed > 0) ||
           (ride.zone === 'street' && map === surface &&
           (!clearOfVehicles(save.x, save.z, 0.28, [...otherCars, ...nextPassenger.busObstacles()]) ||

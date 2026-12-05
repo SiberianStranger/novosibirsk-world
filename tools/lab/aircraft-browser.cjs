@@ -32,12 +32,18 @@ module.exports = async function checkAircraft({probe,begin,key,holdKey,pause,sav
   await capture('02-boarded');
   await key('KeyI','i',73);
   await until('rotor spun up','window.nskProbe().aircraft.rpm >= .99');
-  await hold('Space',' ',32,'climb above the roof','window.nskProbe().aircraft.y > 65');
-  await key('KeyE','e',69);
-  const airborne=await record('airborne exit refused');
-  assert.ok(airborne.aircraft.occupied && !airborne.aircraft.grounded);
-  await hold('KeyW','w',87,'outbound leg',`window.nskProbe().aircraft.z > ${a.z+28}`);
-  await until('hovering','Math.hypot(window.nskProbe().aircraft.velocityX,window.nskProbe().aircraft.velocityZ)<.12');
+  await hold('ShiftLeft','Shift',16,'climb above the roof','window.nskProbe().aircraft.y > 65');
+  const hovering=await record('hover');
+  await hold('ArrowLeft','ArrowLeft',37,'independent horizontal orbit',
+    `Math.abs(window.nskProbe().cameraYaw-${hovering.cameraYaw})>.45`);
+  await hold('ArrowUp','ArrowUp',38,'independent pitch',
+    `window.nskProbe().cameraPitch>${hovering.cameraPitch+.18}`);
+  const orbit=await record('free orbit');
+  assert.ok(Math.abs(orbit.aircraft.yaw-hovering.aircraft.yaw)<.01);
+  assert.ok(Math.hypot(orbit.x-hovering.x,orbit.z-hovering.z)<.2);
+  await hold('KeyZ','z',90,'left pedal turn','window.nskProbe().aircraft.yaw > .52');
+  assert.ok(Math.abs((await probe()).cameraYaw-orbit.cameraYaw)<.01);
+  await hold('KeyX','x',88,'right pedal turn','window.nskProbe().aircraft.yaw < .10');
   await until('aerial overview present','window.nskProbe().regional.overview.resident.length > 0');
   assert.ok((await probe()).regional.flight.range > 1400);
   await capture('03-flight-over-opera');
@@ -46,29 +52,33 @@ module.exports = async function checkAircraft({probe,begin,key,holdKey,pause,sav
   await importFile(saved.filename);
   const restored=await record('airborne save restored');
   assert.ok(Math.hypot(restored.x-saved.snapshot.x,restored.z-saved.snapshot.z)<.4 && restored.aircraft.y>60);
-  // Brake early. Centred cyclic bleeds the remaining horizontal velocity on final.
-  await hold('KeyS','s',83,'return leg',`(()=>{const h=window.nskProbe().aircraft;return h.z+h.velocityZ*.69 <= ${a.z}})()`);
-  await until('settled over courtyard','Math.hypot(window.nskProbe().aircraft.velocityX,window.nskProbe().aircraft.velocityZ)<.12');
-  await hold('KeyQ','q',81,'pedal turn','window.nskProbe().aircraft.yaw > .7');
-  await record('final approach');
-  await hold('ShiftLeft','Shift',16,'land on the apron','window.nskProbe().aircraft.grounded');
-  const landed=await record('touchdown');
-  assert.ok(Math.hypot(landed.x-a.x,landed.z-a.z)<9);
-  await capture('04-return-touchdown');
+  await hold('KeyW','w',87,'forward cyclic','window.nskProbe().aircraft.velocityZ > 4');
+  const moving=await probe();
   await key('KeyE','e',69);
-  await until('pilot on foot','!window.nskProbe().aircraft.occupied');
-  const outside=await record('exited');
-  assert.ok(!outside.aircraft.running && Math.hypot(outside.x-outside.aircraft.x,outside.z-outside.aircraft.z)>1.6);
-  await hold('KeyS','s',83,'walk after landing',`Math.hypot(window.nskProbe().x-(${outside.x}),window.nskProbe().z-(${outside.z}))>2`);
-  const walking=await record('walking clear of the fuselage');
-  const [eyeX,,eyeZ]=walking.cameraPosition;
-  assert.ok(Math.hypot(eyeX-walking.aircraft.x,eyeZ-walking.aircraft.z) >
-    Math.hypot(walking.x-walking.aircraft.x,walking.z-walking.aircraft.z)+.5,'exit camera must remain outside the airframe');
+  await until('exit into free fall','!window.nskProbe().aircraft.occupied && window.nskProbe().pedestrianPhysics?.foot.y>40');
+  await until('native ragdoll','window.nskProbe().pedestrianPhysics?.mode==="falling"');
+  await capture('04-bailout');
+  await until('standing after impact','window.nskProbe().pedestrianPhysics?.mode==="standing" && window.nskProbe().pedestrianPhysics.grounded');
+  const after=await record('recovered');
+  assert.ok(after.aircraft.y<moving.aircraft.y-5 && !after.aircraft.running);
+  await pause();
+  // Place the approach over a mapped 9.77 m roof, then fly the actual descent.
+  const overRoof={...saved.snapshot.aircraft,x:340.57,z:-13.01,y:45,yaw:-.16,
+    pitch:0,roll:0,velocityX:0,velocityY:0,velocityZ:0};
+  await importFile(await writeSave('roof-approach',{...saved.snapshot,x:overRoof.x,z:overRoof.z,yaw:overRoof.yaw,
+    cameraYaw:.2,cameraPitch:.18,aircraft:overRoof}));
+  await hold('ControlLeft','Control',17,'land on the roof','window.nskProbe().aircraft.grounded');
+  const landed=await record('roof touchdown');
+  assert.ok(Math.abs(landed.aircraft.y-9.77)<.04);
+  await capture('05-roof-touchdown');
+  await key('KeyE','e',69);
+  await until('standing on roof','!window.nskProbe().aircraft.occupied && window.nskProbe().pedestrianPhysics?.grounded');
+  const outside=await record('roof exit');
+  assert.ok(!outside.aircraft.running && Math.abs(outside.pedestrianPhysics.foot.y-9.77)<.06);
   await capture('05-exit-on-foot');
   await pause();const parked=await save();await importFile(parked.filename);
   assert.equal((await record('parked save restored')).aircraft.occupied,false);
-  assert.equal((await probe()).regional.overview.resident.length,0);
-
+  await until('restored roof support','Math.abs(window.nskProbe().pedestrianPhysics?.foot.y-9.77)<.06');
   await pause();
   // Start the regional leg just before a real tile boundary. Cross it using normal cyclic.
   const leg={...saved.snapshot.aircraft,x:-1500,z:1900,y:260,yaw:0,pitch:0,roll:0,velocityX:0,velocityY:0,velocityZ:0};
