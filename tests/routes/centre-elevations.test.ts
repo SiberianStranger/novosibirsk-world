@@ -4,6 +4,7 @@ import test from 'node:test';
 import * as T from 'three';
 import {makeSquarePerimeter,perimeterCoverage} from '../../packages/render/square-perimeter';
 import {stationArchitectureIds} from '../../packages/render/station-architecture';
+import {makeOperaFrontages,operaFrontageIds} from '../../packages/render/opera-frontages';
 import {makePodorozhnik} from '../../packages/render/podorozhnik-kiosk';
 import {podorozhnikKiosk,kioskCollisionBoxes,touchesPodorozhnik} from '../../packages/world/centre-kiosk';
 import Rapier from 'rapier-rigid';
@@ -12,7 +13,7 @@ import {CityRigidPhysics} from '../../packages/simulation/city-rigid-physics';
 import {initRigidPhysics} from '../../packages/simulation/rigid-world';
 import {bankConnectorEave} from '../../packages/world/bank-structure';
 
-test('the three Bulgarian House wings have one authored renderer and keep both arcade signs',()=>{
+test('the three Bulgarian House wings have one authored renderer',()=>{
  const owned=new Set(perimeterCoverage.map(record=>record.id));
  const ids=['way/164581838','way/164581843','way/164581840'];
  for(const id of ids){
@@ -20,6 +21,47 @@ test('the three Bulgarian House wings have one authored renderer and keep both a
    assert.ok(!stationArchitectureIds.has(id),id);
  }
  for(const id of stationArchitectureIds)assert.ok(!owned.has(id),`${id} belongs to both architectural registries`);
+});
+
+test('the co-operative keeps glazing behind floor-depth balcony slabs and turns each oriel pane',()=>{
+ const world=JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8'));
+ const model=makeSquarePerimeter(world,{load:()=>new T.Texture()} as T.TextureLoader).find(m=>m.id==='way/29110441')!;
+ const meshes=(g:T.Group,name:string)=>g.children.find(o=>(o as T.Mesh<T.BufferGeometry,T.Material>).material.name===name) as T.Mesh;
+ const detail=meshes(model.detail,'Co-operative open steel balcony railing');
+ assert.ok(detail);
+ const bounds=new T.Box3().setFromObject(detail);
+ assert.ok(bounds.max.y>bounds.min.y+.50);
+ assert.ok(bounds.max.z-bounds.min.z>30,'rail sections belong to opposite avenue wings');
+ const orielNormals=[];
+ for(const name of ['oriel-a-left','oriel-a-front','oriel-a-centre-right','oriel-a-right']){
+   const mesh=meshes(model.mass,'Centre elevation: '+name);
+   assert.ok(mesh,name);
+   const n=mesh.geometry.getAttribute('normal');
+   orielNormals.push(new T.Vector3().fromBufferAttribute(n,0));
+ }
+ for(let i=1;i<orielNormals.length;i++)assert.ok(orielNormals[i-1].dot(orielNormals[i])<.99);
+});
+
+test('the Opera perimeter claims interlocking public footprints only once',()=>{
+ const world=JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8'));
+ const buildings=new Map<string,any>();
+ for(let x=0;x<=2;x++)for(let z=-2;z<=0;z++){
+   const cell=JSON.parse(readFileSync(`apps/web/public/world/p2/cells/c${x}_${z}.json`,'utf8'));
+   for(const building of cell.buildings)buildings.set(building.id,building);
+ }
+ const models=makeOperaFrontages({...world,buildings:[...buildings.values()]},{load:()=>new T.Texture()} as T.TextureLoader);
+ const seen=new Set<string>();
+ assert.equal(models.length,10);
+ for(const group of models){
+   for(const id of group.ids){
+     assert.ok(!seen.has(id),id);
+     assert.ok(!stationArchitectureIds.has(id),id);
+     assert.ok(!perimeterCoverage.some(entry=>entry.id===id),id);
+     seen.add(id);
+   }
+   assert.ok(group.mass.children.every(m=>(m as T.Mesh).geometry.index!.count>0));
+ }
+ assert.equal(seen.size,operaFrontageIds.size);
 });
 
 test('centre elevations occupy the surveyed buildings and eight individual oak leaves occupy the bank entrances',()=>{

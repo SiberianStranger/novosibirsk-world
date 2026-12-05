@@ -1,0 +1,11 @@
+[
+  {"id":"cooperative-avenue-north","start":[-10,-291],"look":[-32,-293.6],"pitch":-0.16,"direction":["KeyD","d",68]},
+  {"id":"cooperative-avenue-south","start":[0,-225],"look":[-21,-229],"pitch":-0.16,"direction":["KeyA","a",65]},
+  {"id":"cooperative-square","start":[-40,-199.2],"look":[-44,-219.5],"pitch":-0.16,"direction":["KeyD","d",68]},
+  {"id":"bulgarian-wing-motion","start":[-113,-201],"look":[-123,-239],"pitch":-0.16,"direction":["KeyD","d",68]},
+  {"id":"opera-north-hotel","start":[210,-237.5],"look":[221,-269],"pitch":-0.15,"direction":["KeyA","a",65]},
+  {"id":"opera-north-east","start":[430,-276.9],"look":[427,-308],"pitch":-0.16,"direction":["KeyA","a",65]},
+  {"id":"opera-east-kamenskaya","start":[552,-125.4],"look":[564,-126.6],"pitch":-0.08,"direction":["KeyD","d",68]},
+  {"id":"opera-south-clinic","start":[318,-12],"look":[346,-8],"pitch":-0.13,"direction":["KeyD","d",68]},
+  {"id":"opera-south-apartments","start":[466,-77.3],"look":[468,-48],"pitch":-0.15,"direction":["KeyD","d",68]}
+]

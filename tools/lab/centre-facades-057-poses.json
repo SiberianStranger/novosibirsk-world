@@ -1,0 +1,24 @@
+{
+  "width":1024,
+  "height":700,
+  "poses":[
+    {"id":"coop-avenue-whole","x":15,"z":-265,"height":1.68,"heading":263,"pitch":9,"hfov":91,"grounded":true},
+    {"id":"coop-south-balcony-pedestrian","x":-9,"z":-232,"height":1.68,"heading":261,"pitch":22,"hfov":66,"grounded":true},
+    {"id":"coop-north-balcony-pedestrian","x":-16,"z":-286,"height":1.68,"heading":258,"pitch":23,"hfov":66,"grounded":true},
+    {"id":"coop-avenue-left-oblique","x":-4,"z":-218.4,"height":1.68,"heading":305,"pitch":12,"hfov":76,"grounded":true},
+    {"id":"coop-avenue-right-oblique","x":-19,"z":-309.2,"height":1.68,"heading":227,"pitch":14,"hfov":69,"grounded":true},
+    {"id":"coop-square-pedestrian","x":-39,"z":-208,"height":1.68,"heading":350,"pitch":21,"hfov":83,"grounded":true},
+    {"id":"coop-square-left-oblique","x":-64.5,"z":-203,"height":1.68,"heading":64,"pitch":12,"hfov":76,"grounded":true},
+    {"id":"coop-square-right-oblique","x":-11,"z":-208,"height":1.68,"heading":312,"pitch":12,"hfov":76,"grounded":true},
+    {"id":"ref-11-bulgarian-house","x":-67.7,"z":-180.1,"height":1.68,"heading":330,"pitch":7,"hfov":89,"grounded":true},
+    {"id":"bulgarian-wing-close","x":-149,"z":-225,"height":1.68,"heading":345,"pitch":12,"hfov":84,"grounded":true},
+    {"id":"opera-hotel-entry","x":226,"z":-247.5,"height":1.68,"heading":347,"pitch":7,"hfov":75,"grounded":true},
+    {"id":"opera-michurina-view","x":248,"z":-244.4,"height":1.68,"heading":304,"pitch":13,"hfov":76,"grounded":true},
+    {"id":"opera-ordzhonikidze-east","x":427,"z":-273,"height":1.68,"heading":349,"pitch":14,"hfov":90,"grounded":true},
+    {"id":"opera-kamenskaya-north","x":534,"z":-220,"height":1.68,"heading":121,"pitch":7,"hfov":87,"grounded":true},
+    {"id":"opera-kamenskaya-south","x":539,"z":-76,"height":1.68,"heading":70,"pitch":10,"hfov":87,"grounded":true},
+    {"id":"opera-deputatskaya-48-50","x":472,"z":-82,"height":1.68,"heading":155,"pitch":12,"hfov":90,"grounded":true},
+    {"id":"opera-polyclinic","x":318,"z":7.4,"height":1.68,"heading":69,"pitch":12,"hfov":81,"grounded":true},
+    {"id":"opera-deputatskaya-return","x":164,"z":-29,"height":1.68,"heading":178,"pitch":13,"hfov":87,"grounded":true}
+  ]
+}
