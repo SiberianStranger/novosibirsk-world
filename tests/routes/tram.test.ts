@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { Box3, Group, Mesh, Vector3 } from 'three';
+import { Box3, Group, Mesh, Raycaster, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { prepareKtm5 } from '../../packages/render/ktm5';
 import { createTramScene } from '../../packages/render/tram-scene';
@@ -35,6 +35,19 @@ test('the original KTM-5 file supplies the calibrated body, door leaves, trucks 
   assert.ok(asset.leaves.every(leaf => triangles(leaf.group) > 200));
   assert.ok(asset.trucks.every(truck => triangles(truck) > 6000));
   assert.ok(triangles(asset.pantograph) > 5000);
+  const opened = new Group();
+  opened.add(asset.body);
+  for (const leaf of asset.leaves) {
+    leaf.group.position.set(-.045, 0, leaf.center + leaf.sign * tramModels['71-605'].doorWidth / 2);
+    opened.add(leaf.group);
+  }
+  opened.updateMatrixWorld(true);
+  for (const door of tramModels['71-605'].doors) {
+    for (const y of [.95, 1.2, 1.5, 1.8, 2.2, 2.5]) {
+      const ray = new Raycaster(new Vector3(-1.7, y, door), new Vector3(1, 0, 0), 0, .7);
+      assert.deepEqual(ray.intersectObject(opened, true), [], `Door at ${door} m blocks entry at height ${y} m`);
+    }
+  }
 });
 
 test('every scheduled tram has a finite, continuous circuit and direction-specific stops', () => {

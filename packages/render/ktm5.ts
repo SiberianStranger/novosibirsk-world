@@ -52,6 +52,7 @@ const vehicle = tramModels['71-605'];
 const bodyScale = 15.076 / 25.7708;
 const roofScale = 3.15 / 5.39186;
 const rawTruckPivots = [6.35009, 18.85009];
+const doorInnerWall = -1.10;
 export const ktm5PantographAnchor = 7.538 - 18.85 * bodyScale;
 const pantographFloor = 3.15;
 const rawPantographHeight = 6.53746 * roofScale - pantographFloor;
@@ -85,7 +86,7 @@ export function prepareKtm5(scene: T.Object3D) {
   const lower = (axis: Plane['axis'], limit: number) => ({ axis, limit, direction: 1 });
   const upper = (axis: Plane['axis'], limit: number) => ({ axis, limit, direction: -1 });
   const limits = leaves.map(leaf => [
-    upper('x', -1.18), lower('y', .37), upper('y', 2.7), lower('z', leaf.start), upper('z', leaf.end),
+    upper('x', doorInnerWall), lower('y', .37), upper('y', 2.7), lower('z', leaf.start), upper('z', leaf.end),
   ]);
   const calibrated = new Map<string, T.MeshStandardMaterial>();
   scene.traverse(object => {
@@ -153,7 +154,7 @@ export function prepareKtm5(scene: T.Object3D) {
         append(parts[pantographIndex], lifted, 0);
         remaining = remainder;
       }
-      if (points.some(p => p.x < -1.18) && points.some(p => p.y > .37) && points.some(p => p.y < 2.7)) {
+      if (points.some(p => p.x < doorInnerWall) && points.some(p => p.y > .37) && points.some(p => p.y < 2.7)) {
         for (let j = 0; j < leaves.length; ++j) {
           if (points.every(p => p.z < leaves[j].start) || points.every(p => p.z > leaves[j].end)) continue;
           remaining = remaining.flatMap(polygon => {
