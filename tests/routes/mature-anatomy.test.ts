@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { AnimationClip, AnimationMixer, Box3, Euler, Group, MathUtils, Matrix4, Mesh, Quaternion, Raycaster, SkinnedMesh, Texture, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { bakeBusDriver, streetBus } from '../../packages/render/passenger-scene';
+import { bakeBusDriver, busCockpit, streetBus } from '../../packages/render/passenger-scene';
 import { createMatureLocomotion, decodeMatureLocomotion } from '../../packages/render/mature-locomotion';
 import { fitSolesToTerrain, soleSamples } from '../../packages/render/sole-support';
 import { JUMP_APEX, JUMP_DURATION, RUN_SPEED, SPRINT_SPEED, WALK_SPEED } from '../../packages/simulation/walk';
@@ -21,7 +21,7 @@ const directory = 'apps/web/public/people/mature';
 const packed = JSON.parse(readFileSync(process.env.NSK_ANATOMY_MOTION ?? `${directory}/locomotion.json`, 'utf8'));
 const capture = decodeMatureLocomotion(packed);
 
-test('the unscaled mature player fits all three VAZ driving positions and the Mi-2 controls', async () => {
+test('the unscaled mature player fits the VAZ, city bus and Mi-2 controls', async () => {
   const loader = new GLTFLoader().register(() => ({ name: 'DriverAtlas', loadTexture: async () => new Texture() }));
   const cars = new Map<number, ReturnType<typeof carCockpit>>();
   for (let index = -1; index < 30 && cars.size < 3; index++) {
@@ -44,12 +44,14 @@ test('the unscaled mature player fits all three VAZ driving positions and the Mi
     const before = scene.getObjectByName('R_Forearm')!;
     for (const roll of [-1.05, 0, 1.05]) {
       const q = new Quaternion().setFromEuler(new Euler(.17, .83, roll, 'YXZ'));
-      for (const [name, anchors] of Object.entries({ ...Object.fromEntries(cars), Mi2: aircraft.pilotSeat })) {
-        const carrier = new Matrix4().compose(new Vector3(4, 35, -12), q, new Vector3(1, 1, 1));
+      const position = new Vector3(4, 35, -12);
+      const carrier = new Matrix4().compose(position, q, new Vector3(1, 1, 1));
+      const bus = busCockpit({ position, rotation:q });
+      for (const [name, anchors] of Object.entries({ ...Object.fromEntries(cars), Mi2: aircraft.pilotSeat, bus })) {
         action.time = seated.duration * .43;
         animator.update(0);
         const original = before.quaternion.clone();
-        const seat = { ...anchors, carrier };
+        const seat = { ...anchors, carrier: name === 'bus' ? bus.carrier : carrier };
         pose.apply(seat);
         const error = pose.measure(seat);
         assert.ok(error.hip < 1e-6 && error.left.hand < .025 && error.right.hand < .025 &&
@@ -60,7 +62,7 @@ test('the unscaled mature player fits all three VAZ driving positions and the Mi
         assert.ok(before.quaternion.angleTo(original) < .001);
       }
     }
-    console.log(`LOD ${lod} places two hands, two soles and the pelvis at all four vehicle seats in roll`);
+    console.log(`LOD ${lod} places two hands, two soles and the pelvis at all five vehicle seats in roll`);
   }
 });
 

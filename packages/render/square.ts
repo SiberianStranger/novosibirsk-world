@@ -44,7 +44,7 @@ import { createPeopleRenderer } from './city-people';
 import { createMaturePedestrian } from './mature-pedestrian';
 import { createChaseCamera } from './chase-camera';
 import { carCockpit, carDriverGeometry, loadZhiguli } from './zhiguli';
-import { bakeBusDriver, createPassengerScene } from './passenger-scene';
+import { bakeBusDriver, busCockpit, createPassengerScene } from './passenger-scene';
 import { createTramScene, tramCameraOpen } from './tram-scene';
 import { bakeTramPassenger, createTramSeatFit, measureTramSeat } from './tram-seat';
 import type { TramFrame, TramRideFrame } from '../simulation/tram';
@@ -1006,9 +1006,11 @@ export async function createSquare(
     }
     if (!aircraft?.occupied) pilotCamera.reset();
     const isDriving = !!activity?.driving.occupied || !!aircraft?.occupied;
+    const drivingBus = activity?.passenger.state.bus?.occupied && activity.passenger.driverHandover >= 1
+      ? activity.driving.physical : undefined;
     const vehicleSeat = aircraft?.occupied ? {
       ...airframe.pilotSeat, carrier: airframe.root.matrixWorld, pilot: true as const,
-    } : activity?.car.occupied ? carCockpit(activity.car) : undefined;
+    } : drivingBus ? busCockpit(drivingBus) : activity?.car.occupied ? carCockpit(activity.car) : undefined;
     const activeMap = pocket ? options.pocket : map;
     root.visible = !belowStreet && !pocket;
     if (root.visible) {

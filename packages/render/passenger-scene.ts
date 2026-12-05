@@ -10,6 +10,7 @@ import { type PassengerNetwork, type PassengerPresentation } from '../simulation
 import { busDoorHalfClearance, busDoorThreshold, urbanBus } from '../simulation/bus-driving';
 import { bakeSteeringPose } from './bus-driver';
 import type { ScheduledBusFrame } from '../simulation/scheduled-buses';
+import type { VehicleSeatPose } from './mature-vehicle-pose';
 
 const interiorOffset = -128;
 const matte = (color: number, emissiveIntensity = 0) => new THREE.MeshStandardMaterial({
@@ -83,6 +84,7 @@ const driverFeet = new THREE.Vector3(.58, .64, urbanBus.driverDoor + .33);
 const steeringCentre = new THREE.Vector3(.58, 1.72, urbanBus.driverDoor + .37);
 const steeringTilt = .55;
 const steeringRadius = .19;
+const bodyCentreHeight = 1.34;
 
 export function busDriverGrips(): [THREE.Vector3, THREE.Vector3] {
   const handHeight = steeringRadius * .48;
@@ -91,6 +93,21 @@ export function busDriverGrips(): [THREE.Vector3, THREE.Vector3] {
     handHeight * Math.cos(steeringTilt), handHeight * Math.sin(steeringTilt))
     .add(steeringCentre).sub(driverFeet);
   return [grip(-1), grip(1)];
+}
+
+export function busCockpit(physical: Pick<CityRigidFrame,'position' | 'rotation'>): VehicleSeatPose {
+  const q = physical.rotation;
+  const rotation = new THREE.Quaternion(q.x,q.y,q.z,q.w);
+  const { x,y,z } = physical.position;
+  const position = new THREE.Vector3(0,-bodyCentreHeight,0).applyQuaternion(rotation).add(new THREE.Vector3(x,y,z));
+  const [right,left] = busDriverGrips();
+  return {
+    carrier: new THREE.Matrix4().compose(position,rotation,new THREE.Vector3(1,1,1)),
+    hip: new THREE.Vector3(.58,1.28,urbanBus.driverDoor - .13),
+    leftHand: left.add(driverFeet), rightHand: right.add(driverFeet),
+    leftFoot: new THREE.Vector3(.70,.646,urbanBus.driverDoor + .49),
+    rightFoot: new THREE.Vector3(.46,.646,urbanBus.driverDoor + .52),
+  };
 }
 
 export function bakeBusDriver(model: THREE.Object3D, sitting: THREE.AnimationClip) {
@@ -354,7 +371,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
     if (physical) {
       const { rotation: q, position, wheels } = physical;
       const orientation = new THREE.Quaternion(q.x, q.y, q.z, q.w);
-      model.group.position.copy(new THREE.Vector3(0, -1.34, 0).applyQuaternion(orientation)
+      model.group.position.copy(new THREE.Vector3(0, -bodyCentreHeight, 0).applyQuaternion(orientation)
         .add(new THREE.Vector3(position.x, position.y, position.z)));
       model.group.quaternion.copy(orientation);
       [3, 1, 2, 0].forEach((source, index) => {
