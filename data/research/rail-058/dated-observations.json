@@ -1,0 +1,3420 @@
+{
+  "schemaVersion": 1,
+  "timezone": "Asia/Novosibirsk",
+  "scope": "July 2021 temporary works and April–May 2022 additions",
+  "sourceClockTimesArePartial": true,
+  "articles": {
+    "july-works": {
+      "url": "https://express-prigorod.ru/news/2021-07-29/-30-/",
+      "file": "july-works.html",
+      "sha256": "193c77abde6f3a24ff35c45ee5ba6f42cc4e01db6c0b4fa0953fb59911f5b3b4",
+      "observations": [
+        {
+          "train": "6825",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-30",
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Курундус"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "21:13"
+            },
+            {
+              "type": "departure",
+              "stop": "Иня",
+              "time": "21:39"
+            },
+            {
+              "type": "departure",
+              "stop": "38 км",
+              "time": "22:06"
+            },
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "22:25"
+            },
+            {
+              "type": "arrival",
+              "stop": "Курундус",
+              "time": "00:24"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6818",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-30",
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Курундус",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Курундус",
+              "time": "20:39"
+            },
+            {
+              "type": "departure",
+              "stop": "Новородниковый",
+              "time": "22:47"
+            },
+            {
+              "type": "departure",
+              "stop": "Геодезическая",
+              "time": "22:51"
+            },
+            {
+              "type": "departure",
+              "stop": "Шелковичиха",
+              "time": "22:55"
+            },
+            {
+              "type": "departure",
+              "stop": "Совхозная",
+              "time": "22:59"
+            },
+            {
+              "type": "departure",
+              "stop": "38 км",
+              "time": "23:03"
+            },
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "23:10"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "23:55"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6801",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Тогучин"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "06:08"
+            },
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "07:20"
+            },
+            {
+              "type": "arrival",
+              "stop": "Тогучин",
+              "time": "08:44"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6802",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Тогучин",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Тогучин",
+              "time": "09:32"
+            },
+            {
+              "type": "departure",
+              "stop": "Геодезическая",
+              "time": "11:08"
+            },
+            {
+              "type": "departure",
+              "stop": "Шелковичиха",
+              "time": "11:12"
+            },
+            {
+              "type": "departure",
+              "stop": "Совхозная",
+              "time": "11:18"
+            },
+            {
+              "type": "departure",
+              "stop": "38 км",
+              "time": "11:22"
+            },
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "11:28"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "12:12"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6803",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Буготак"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "07:54"
+            },
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "09:04"
+            },
+            {
+              "type": "arrival",
+              "stop": "Буготак",
+              "time": "09:36"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6804",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Буготак",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Буготак",
+              "time": "10:05"
+            },
+            {
+              "type": "departure",
+              "stop": "Геодезическая",
+              "time": "10:45"
+            },
+            {
+              "type": "departure",
+              "stop": "Шелковичиха",
+              "time": "10:49"
+            },
+            {
+              "type": "departure",
+              "stop": "Совхозная",
+              "time": "10:55"
+            },
+            {
+              "type": "departure",
+              "stop": "38 км",
+              "time": "10:59"
+            },
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "11:05"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "11:49"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6807",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Тогучин"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "08:41"
+            },
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "10:00"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "11:26"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": true
+        },
+        {
+          "train": "6808",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Тогучин",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Тогучин",
+              "time": "12:32"
+            },
+            {
+              "type": "departure",
+              "stop": "Новородниковый",
+              "time": "14:04"
+            },
+            {
+              "type": "departure",
+              "stop": "Шелковичиха",
+              "time": "14:11"
+            },
+            {
+              "type": "departure",
+              "stop": "Совхозная",
+              "time": "14:17"
+            },
+            {
+              "type": "departure",
+              "stop": "38 км",
+              "time": "14:21"
+            },
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "14:27"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "15:11"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6813",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Тогучин"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "13:44"
+            },
+            {
+              "type": "departure",
+              "stop": "Инская",
+              "time": "14:21"
+            },
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "14:58"
+            },
+            {
+              "type": "departure",
+              "stop": "Буготак",
+              "time": "15:46"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "16:39"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": true
+        },
+        {
+          "train": "6814",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Тогучин",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Тогучин",
+              "time": "17:36"
+            },
+            {
+              "type": "departure",
+              "stop": "Новородниковый",
+              "time": "19:09"
+            },
+            {
+              "type": "departure",
+              "stop": "Геодезическая",
+              "time": "19:13"
+            },
+            {
+              "type": "departure",
+              "stop": "Шелковичиха",
+              "time": "19:17"
+            },
+            {
+              "type": "departure",
+              "stop": "Совхозная",
+              "time": "19:21"
+            },
+            {
+              "type": "departure",
+              "stop": "38 км",
+              "time": "19:25"
+            },
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "19:32"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "20:16"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6815",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Буготак"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "15:12"
+            },
+            {
+              "type": "departure",
+              "stop": "Иня",
+              "time": "15:35"
+            },
+            {
+              "type": "departure",
+              "stop": "38 км",
+              "time": "16:03"
+            },
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "16:23"
+            },
+            {
+              "type": "arrival",
+              "stop": "Буготак",
+              "time": "16:56"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6816",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Буготак",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Буготак",
+              "time": "17:24"
+            },
+            {
+              "type": "departure",
+              "stop": "Новородниковый",
+              "time": "18:03"
+            },
+            {
+              "type": "departure",
+              "stop": "Совхозная",
+              "time": "18:15"
+            },
+            {
+              "type": "departure",
+              "stop": "38 км",
+              "time": "18:19"
+            },
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "18:26"
+            },
+            {
+              "type": "departure",
+              "stop": "Иня",
+              "time": "18:56"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "19:19"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6817",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Курундус"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "16:37"
+            },
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "17:48"
+            },
+            {
+              "type": "arrival",
+              "stop": "Курундус",
+              "time": "19:51"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6819",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Изынский"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "17:44"
+            },
+            {
+              "type": "departure",
+              "stop": "Инская",
+              "time": "18:20"
+            },
+            {
+              "type": "departure",
+              "stop": "Барышево",
+              "time": "18:26"
+            },
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "18:32"
+            },
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "18:57"
+            },
+            {
+              "type": "arrival",
+              "stop": "Изынский",
+              "time": "19:41"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6820",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Изынский",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Изынский",
+              "time": "20:12"
+            },
+            {
+              "type": "departure",
+              "stop": "Новородниковый",
+              "time": "21:02"
+            },
+            {
+              "type": "departure",
+              "stop": "Геодезическая",
+              "time": "21:06"
+            },
+            {
+              "type": "departure",
+              "stop": "Шелковичиха",
+              "time": "21:10"
+            },
+            {
+              "type": "departure",
+              "stop": "Совхозная",
+              "time": "21:14"
+            },
+            {
+              "type": "departure",
+              "stop": "38 км",
+              "time": "21:18"
+            },
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "21:25"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "22:09"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6821",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Восточная"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "18:41"
+            },
+            {
+              "type": "arrival",
+              "stop": "Крахаль",
+              "time": "19:26"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": true,
+          "reviewEndpointMismatch": true
+        },
+        {
+          "train": "6822",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Восточная",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "20:54"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "21:40"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": true,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6823",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Изынский"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "20:45"
+            },
+            {
+              "type": "departure",
+              "stop": "38 км",
+              "time": "21:36"
+            },
+            {
+              "type": "departure",
+              "stop": "Совхозная",
+              "time": "21:40"
+            },
+            {
+              "type": "arrival",
+              "stop": "Изынский",
+              "time": "22:40"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6824",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Изынский",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Изынский",
+              "time": "05:07"
+            },
+            {
+              "type": "departure",
+              "stop": "Новородниковый",
+              "time": "05:59"
+            },
+            {
+              "type": "departure",
+              "stop": "Геодезическая",
+              "time": "06:04"
+            },
+            {
+              "type": "departure",
+              "stop": "Совхозная",
+              "time": "06:11"
+            },
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "06:21"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "07:06"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6810",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Тогучин",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Тогучин",
+              "time": "15:03"
+            },
+            {
+              "type": "departure",
+              "stop": "Шелковичиха",
+              "time": "16:41"
+            },
+            {
+              "type": "departure",
+              "stop": "Совхозная",
+              "time": "16:47"
+            },
+            {
+              "type": "departure",
+              "stop": "38 км",
+              "time": "16:51"
+            },
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "16:58"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "17:43"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6826",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Курундус",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Курундус",
+              "time": "05:28"
+            },
+            {
+              "type": "departure",
+              "stop": "Геодезическая",
+              "time": "07:35"
+            },
+            {
+              "type": "departure",
+              "stop": "Шелковичиха",
+              "time": "07:39"
+            },
+            {
+              "type": "departure",
+              "stop": "Совхозная",
+              "time": "07:45"
+            },
+            {
+              "type": "departure",
+              "stop": "38 км",
+              "time": "07:49"
+            },
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "07:55"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "08:40"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6809",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Тогучин"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "11:12"
+            },
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "12:22"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "13:48"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": true
+        },
+        {
+          "train": "6843",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Изынский"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "09:14"
+            },
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "10:25"
+            },
+            {
+              "type": "arrival",
+              "stop": "Изынский",
+              "time": "11:08"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6844",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Изынский",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Изынский",
+              "time": "12:08"
+            },
+            {
+              "type": "departure",
+              "stop": "Шелковичиха",
+              "time": "13:04"
+            },
+            {
+              "type": "departure",
+              "stop": "Совхозная",
+              "time": "13:10"
+            },
+            {
+              "type": "departure",
+              "stop": "38 км",
+              "time": "13:14"
+            },
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "13:21"
+            },
+            {
+              "type": "departure",
+              "stop": "Иня",
+              "time": "13:49"
+            },
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Южный",
+              "time": "14:00"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "14:13"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6851",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Буготак"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "10:49"
+            },
+            {
+              "type": "departure",
+              "stop": "38 км",
+              "time": "11:39"
+            },
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "11:59"
+            },
+            {
+              "type": "arrival",
+              "stop": "Буготак",
+              "time": "12:32"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6874",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Буготак",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Буготак",
+              "time": "19:17"
+            },
+            {
+              "type": "departure",
+              "stop": "Новородниковый",
+              "time": "19:56"
+            },
+            {
+              "type": "departure",
+              "stop": "Совхозная",
+              "time": "20:08"
+            },
+            {
+              "type": "departure",
+              "stop": "38 км",
+              "time": "20:12"
+            },
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "20:19"
+            },
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Южный",
+              "time": "20:52"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "21:04"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6811",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Буготак"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "12:42"
+            },
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "13:52"
+            },
+            {
+              "type": "arrival",
+              "stop": "Буготак",
+              "time": "14:25"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6812",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Буготак",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Буготак",
+              "time": "14:43"
+            },
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "15:24"
+            },
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "15:53"
+            },
+            {
+              "type": "departure",
+              "stop": "Иня",
+              "time": "16:23"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "16:45"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6861",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Буготак – отмена курсирования;"
+          ],
+          "stopTimeObservations": [],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6862",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Буготак",
+            "Новосибирск – отмена курсирования."
+          ],
+          "stopTimeObservations": [],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6831",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Буготак"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "19:31"
+            },
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "20:41"
+            },
+            {
+              "type": "arrival",
+              "stop": "Буготак",
+              "time": "21:11"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6830",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06"
+            ]
+          },
+          "publishedEndpoints": [
+            "Восточная",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "06:20"
+            },
+            {
+              "type": "departure",
+              "stop": "Геодезическая",
+              "time": "06:32"
+            },
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "06:48"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "07:34"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6836",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06"
+            ]
+          },
+          "publishedEndpoints": [
+            "Восточная",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "08:04"
+            },
+            {
+              "type": "departure",
+              "stop": "Шелковичиха",
+              "time": "08:17"
+            },
+            {
+              "type": "departure",
+              "stop": "Совхозная",
+              "time": "08:23"
+            },
+            {
+              "type": "departure",
+              "stop": "38 км",
+              "time": "08:27"
+            },
+            {
+              "type": "departure",
+              "stop": "Крахаль",
+              "time": "08:33"
+            },
+            {
+              "type": "departure",
+              "stop": "Иня",
+              "time": "08:59"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "09:22"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6805",
+          "corridor": "kuzbass",
+          "calendar": {
+            "dates": [
+              "2021-08-02",
+              "2021-08-06"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Тогучин"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "12:03"
+            },
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "13:13"
+            },
+            {
+              "type": "arrival",
+              "stop": "Тогучин",
+              "time": "14:39"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6505",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Жеребцово"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "10:37"
+            },
+            {
+              "type": "arrival",
+              "stop": "Жеребцово",
+              "time": "11:50"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6506",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Жеребцово",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Жеребцово",
+              "time": "12:30"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "13:42"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6509",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Сокур"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "13:34"
+            },
+            {
+              "type": "arrival",
+              "stop": "Сокур",
+              "time": "15:08"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6522",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Жеребцово",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Жеребцово",
+              "time": "06:29"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "07:44"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6504",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Сокур",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Сокур",
+              "time": "11:02"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "12:35"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6514",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Жеребцово",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Жеребцово",
+              "time": "19:29"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "20:43"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6507",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Жеребцово"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "11:52"
+            },
+            {
+              "type": "arrival",
+              "stop": "Жеребцово",
+              "time": "13:04"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6523",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "dates": [
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Издревая"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "18:12"
+            },
+            {
+              "type": "departure",
+              "stop": "Новогодняя",
+              "time": "18:33"
+            },
+            {
+              "type": "arrival",
+              "stop": "Издревая",
+              "time": "18:49"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6503",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-04",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Сокур"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "09:02"
+            },
+            {
+              "type": "arrival",
+              "stop": "Сокур",
+              "time": "10:36"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6623",
+          "corridor": "south",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Черепаново"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "17:53"
+            },
+            {
+              "type": "departure",
+              "stop": "Иня",
+              "time": "18:19"
+            },
+            {
+              "type": "arrival",
+              "stop": "Черепаново",
+              "time": "20:36"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6629",
+          "corridor": "south",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Искитим"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "21:05"
+            },
+            {
+              "type": "arrival",
+              "stop": "Искитим",
+              "time": "22:29"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6617",
+          "corridor": "south",
+          "calendar": {
+            "dates": [
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Бердск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "06:00"
+            },
+            {
+              "type": "departure",
+              "stop": "Сибирская",
+              "time": "06:19"
+            },
+            {
+              "type": "arrival",
+              "stop": "Бердск",
+              "time": "06:46"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6635",
+          "corridor": "south",
+          "calendar": {
+            "dates": [
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Ложок"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "17:24"
+            },
+            {
+              "type": "arrival",
+              "stop": "Ложок",
+              "time": "18:53"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6639",
+          "corridor": "south",
+          "calendar": {
+            "dates": [
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Бердск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "19:20"
+            },
+            {
+              "type": "arrival",
+              "stop": "Бердск",
+              "time": "20:05"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6608",
+          "corridor": "south",
+          "calendar": {
+            "dates": [
+              "2021-08-02",
+              "2021-08-03",
+              "2021-08-04",
+              "2021-08-05",
+              "2021-08-06"
+            ]
+          },
+          "publishedEndpoints": [
+            "Бердск",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Бердск",
+              "time": "08:59"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "09:46"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6655",
+          "corridor": "south",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Искитим"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "13:03"
+            },
+            {
+              "type": "arrival",
+              "stop": "Искитим",
+              "time": "14:29"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6654",
+          "corridor": "south",
+          "calendar": {
+            "dates": [
+              "2021-07-31",
+              "2021-08-01",
+              "2021-08-07"
+            ]
+          },
+          "publishedEndpoints": [
+            "Искитим",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Искитим",
+              "time": "14:06"
+            },
+            {
+              "type": "departure",
+              "stop": "Иня",
+              "time": "15:17"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "15:39"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": true,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        }
+      ]
+    },
+    "summer": {
+      "url": "https://express-prigorod.ru/news/2022-04-04/-11-/",
+      "file": "summer.html",
+      "sha256": "469d7e4a4a43cce44752a1532dd7ec6a58e72821b7cbe12c2d64b2f9ac2ab1f5",
+      "observations": [
+        {
+          "train": "6531",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "effectiveFrom": "2022-04-11"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Сокур"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "08:13"
+            },
+            {
+              "type": "arrival",
+              "stop": "Сокур",
+              "time": "09:48"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6504",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "effectiveFrom": "2022-04-11"
+          },
+          "publishedEndpoints": [
+            "Сокур",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Сокур",
+              "time": "10:59"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "12:32"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6503",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "effectiveFrom": "2022-04-12"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Сокур"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "08:41"
+            },
+            {
+              "type": "arrival",
+              "stop": "Сокур",
+              "time": "10:16"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6505",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Жеребцово"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "10:48"
+            },
+            {
+              "type": "arrival",
+              "stop": "Жеребцово",
+              "time": "12:01"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6506",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Жеребцово",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Жеребцово",
+              "time": "12:24"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "13:36"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6511",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Жеребцово"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "15:42"
+            },
+            {
+              "type": "arrival",
+              "stop": "Жеребцово",
+              "time": "16:56"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6512",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Жеребцово",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Жеребцово",
+              "time": "17:35"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "18:49"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6515",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "effectiveFrom": "2022-04-30"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Жеребцово"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "19:02"
+            },
+            {
+              "type": "arrival",
+              "stop": "Жеребцово",
+              "time": "20:15"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6516",
+          "corridor": "zherebtsovo-via-inskaya",
+          "calendar": {
+            "effectiveFrom": "2022-04-30"
+          },
+          "publishedEndpoints": [
+            "Жеребцово",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Жеребцово",
+              "time": "20:36"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "21:49"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6809",
+          "corridor": "kuzbass",
+          "calendar": {
+            "effectiveFrom": "2022-04-11"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Тогучин"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "11:12"
+            },
+            {
+              "type": "arrival",
+              "stop": "Тогучин",
+              "time": "13:46"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6808",
+          "corridor": "kuzbass",
+          "calendar": {
+            "effectiveFrom": "2022-04-11"
+          },
+          "publishedEndpoints": [
+            "Тогучин",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Тогучин",
+              "time": "11:53"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "14:26"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6805",
+          "corridor": "kuzbass",
+          "calendar": {
+            "effectiveFrom": "2022-04-12"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Тогучин"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "12:14"
+            },
+            {
+              "type": "arrival",
+              "stop": "Тогучин",
+              "time": "14:48"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6803",
+          "corridor": "kuzbass",
+          "calendar": {
+            "effectiveFrom": "2022-04-18"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Буготак"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "07:54"
+            },
+            {
+              "type": "arrival",
+              "stop": "Буготак",
+              "time": "09:34"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6804",
+          "corridor": "kuzbass",
+          "calendar": {
+            "effectiveFrom": "2022-04-18"
+          },
+          "publishedEndpoints": [
+            "Буготак",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Буготак",
+              "time": "09:52"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "11:31"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6843",
+          "corridor": "kuzbass",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Изынский"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "09:20"
+            },
+            {
+              "type": "arrival",
+              "stop": "Изынский",
+              "time": "11:12"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6844",
+          "corridor": "kuzbass",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Изынский",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Изынский",
+              "time": "13:15"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "15:08"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6851",
+          "corridor": "kuzbass",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Буготак"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "10:16"
+            },
+            {
+              "type": "arrival",
+              "stop": "Буготак",
+              "time": "11:57"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6811",
+          "corridor": "kuzbass",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Буготак"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "12:35"
+            },
+            {
+              "type": "arrival",
+              "stop": "Буготак",
+              "time": "14:16"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6812",
+          "corridor": "kuzbass",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Буготак",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Буготак",
+              "time": "14:42"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "16:23"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6874",
+          "corridor": "kuzbass",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Буготак",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Буготак",
+              "time": "18:47"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "20:28"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6822",
+          "corridor": "kuzbass",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Восточная",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Восточная",
+              "time": "20:23"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "21:32"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6815",
+          "corridor": "kuzbass",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Буготак"
+          ],
+          "stopTimeObservations": [],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6816",
+          "corridor": "kuzbass",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Буготак",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6353",
+          "corridor": "west",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Коченево"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "10:40"
+            },
+            {
+              "type": "arrival",
+              "stop": "Коченево",
+              "time": "11:52"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6354",
+          "corridor": "west",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Коченево",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Коченево",
+              "time": "14:19"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "15:30"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6311",
+          "corridor": "west",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Коченево"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "11:14"
+            },
+            {
+              "type": "arrival",
+              "stop": "Коченево",
+              "time": "12:26"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6316",
+          "corridor": "west",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Коченево",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Коченево",
+              "time": "15:35"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "16:46"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6323",
+          "corridor": "west",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Коченево"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "16:09"
+            },
+            {
+              "type": "arrival",
+              "stop": "Коченево",
+              "time": "17:20"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6318",
+          "corridor": "west",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Коченево",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Коченево",
+              "time": "17:50"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "19:02"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6320",
+          "corridor": "west",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Дупленская",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Дупленская",
+              "time": "19:38"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "21:26"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6364",
+          "corridor": "west",
+          "calendar": {
+            "effectiveFrom": "2022-05-07"
+          },
+          "publishedEndpoints": [
+            "Коченево",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Коченево",
+              "time": "19:10"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6310",
+          "corridor": "west",
+          "calendar": {
+            "effectiveFrom": "2022-05-04"
+          },
+          "publishedEndpoints": [
+            "Каргат",
+            "Новосибирск. Отправление со станции Каргат в 14:57"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Каргат",
+              "time": "14:57"
+            },
+            {
+              "type": "departure",
+              "stop": "Оеш 16:17 (на 1 минуту раньше), далее следование на 1 минуту раньше до о.п. 3277 км, отправление со станции Коченево по расписанию, прибытие на станцию Новосибирск-Главный",
+              "time": "17:54"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6406",
+          "corridor": "east",
+          "calendar": {
+            "effectiveFrom": "2022-04-16"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Мошково"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "08:02"
+            },
+            {
+              "type": "arrival",
+              "stop": "Мошково",
+              "time": "09:16"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6405",
+          "corridor": "east",
+          "calendar": {
+            "effectiveFrom": "2022-04-16"
+          },
+          "publishedEndpoints": [
+            "Мошково",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Мошково",
+              "time": "09:57"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "11:09"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6456",
+          "corridor": "east",
+          "calendar": {
+            "effectiveFrom": "2022-04-16"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Ояш"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "10:20"
+            },
+            {
+              "type": "arrival",
+              "stop": "Ояш",
+              "time": "11:58"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6416",
+          "corridor": "east",
+          "calendar": {
+            "effectiveFrom": "2022-04-16"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Ояш"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "15:05"
+            },
+            {
+              "type": "arrival",
+              "stop": "Ояш",
+              "time": "16:42"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6415",
+          "corridor": "east",
+          "calendar": {
+            "effectiveFrom": "2022-04-16"
+          },
+          "publishedEndpoints": [
+            "Ояш",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Ояш",
+              "time": "17:04"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "18:40"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6412",
+          "corridor": "east",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Мошково"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "12:15"
+            },
+            {
+              "type": "arrival",
+              "stop": "Мошково",
+              "time": "13:28"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6411",
+          "corridor": "east",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Мошково",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Мошково",
+              "time": "14:17"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "15:30"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6609",
+          "corridor": "south",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Искитим"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "08:32"
+            },
+            {
+              "type": "arrival",
+              "stop": "Искитим",
+              "time": "09:56"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6610",
+          "corridor": "south",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Искитим",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Искитим",
+              "time": "10:16"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск",
+              "time": "11:41"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6657",
+          "corridor": "south",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Новосибирск",
+            "Искитим"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Новосибирск-Главный",
+              "time": "14:07"
+            },
+            {
+              "type": "arrival",
+              "stop": "Искитим",
+              "time": "15:28"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6658",
+          "corridor": "south",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Искитим",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Искитим",
+              "time": "16:27"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "17:52"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        },
+        {
+          "train": "6622",
+          "corridor": "south",
+          "calendar": {
+            "effectiveFrom": "2022-04-23"
+          },
+          "publishedEndpoints": [
+            "Искитим",
+            "Новосибирск"
+          ],
+          "stopTimeObservations": [
+            {
+              "type": "departure",
+              "stop": "Искитим",
+              "time": "18:41"
+            },
+            {
+              "type": "arrival",
+              "stop": "Новосибирск-Главный",
+              "time": "20:08"
+            }
+          ],
+          "completeStopList": false,
+          "temporaryWorks": false,
+          "publishedTruncation": false,
+          "reviewEndpointMismatch": false
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,239 @@
+{
+  "historical": {
+    "featureTypes": {
+      "buffer_stop": 311,
+      "halt": 213,
+      "other": 87,
+      "platform": 259,
+      "railway": 19,
+      "station": 80,
+      "stop": 47,
+      "switch": 1016
+    },
+    "railWaysByService": {
+      "unspecified": 644,
+      "spur": 1566,
+      "yard": 215,
+      "siding": 994,
+      "crossover": 103
+    },
+    "routeMemberRoleResolution": [
+      {
+        "role": "",
+        "state": "outside-or-unmapped",
+        "count": 20019
+      },
+      {
+        "role": "",
+        "state": "resolved",
+        "count": 1454
+      },
+      {
+        "role": "from",
+        "state": "outside-or-unmapped",
+        "count": 1
+      },
+      {
+        "role": "platform",
+        "state": "outside-or-unmapped",
+        "count": 32
+      },
+      {
+        "role": "platform",
+        "state": "resolved",
+        "count": 12
+      },
+      {
+        "role": "platform_entry_only",
+        "state": "outside-or-unmapped",
+        "count": 1
+      },
+      {
+        "role": "platform_exit_only",
+        "state": "outside-or-unmapped",
+        "count": 1
+      },
+      {
+        "role": "stop",
+        "state": "outside-or-unmapped",
+        "count": 312
+      },
+      {
+        "role": "stop",
+        "state": "resolved",
+        "count": 40
+      },
+      {
+        "role": "stop_entry_only",
+        "state": "outside-or-unmapped",
+        "count": 1
+      },
+      {
+        "role": "stop_entry_only",
+        "state": "resolved",
+        "count": 2
+      },
+      {
+        "role": "stop_exit_only",
+        "state": "outside-or-unmapped",
+        "count": 1
+      },
+      {
+        "role": "to",
+        "state": "outside-or-unmapped",
+        "count": 1
+      },
+      {
+        "role": "via",
+        "state": "outside-or-unmapped",
+        "count": 11
+      }
+    ],
+    "unresolvedAdjacentPairs": [
+      "Чик → Шагаловский",
+      "Шагаловский → Виктория",
+      "Чахлово → Киселёвка",
+      "Киселёвка → Болотная",
+      "Иня-Восточная → Клюквенный"
+    ],
+    "unresolvedStopAnchors": [
+      "Киселёвка",
+      "Клюквенный",
+      "Шагаловский"
+    ]
+  },
+  "comparison": {
+    "featureTypes": {
+      "buffer_stop": 386,
+      "halt": 175,
+      "other": 1,
+      "platform": 447,
+      "railway": 20,
+      "station": 96,
+      "stop": 434,
+      "switch": 1983
+    },
+    "railWaysByService": {
+      "unspecified": 880,
+      "spur": 1791,
+      "yard": 291,
+      "siding": 1133,
+      "crossover": 213
+    },
+    "routeMemberRoleResolution": [
+      {
+        "role": "",
+        "state": "outside-or-unmapped",
+        "count": 183
+      },
+      {
+        "role": "",
+        "state": "resolved",
+        "count": 8297
+      },
+      {
+        "role": "stop",
+        "state": "outside-or-unmapped",
+        "count": 55
+      },
+      {
+        "role": "stop",
+        "state": "resolved",
+        "count": 2948
+      },
+      {
+        "role": "stop_entry_only",
+        "state": "outside-or-unmapped",
+        "count": 2
+      },
+      {
+        "role": "stop_entry_only",
+        "state": "resolved",
+        "count": 153
+      },
+      {
+        "role": "stop_exit_only",
+        "state": "outside-or-unmapped",
+        "count": 1
+      },
+      {
+        "role": "stop_exit_only",
+        "state": "resolved",
+        "count": 154
+      }
+    ],
+    "unresolvedAdjacentPairs": [
+      "Болотная → Юрга 1"
+    ],
+    "unresolvedStopAnchors": [
+      "Юрга 1"
+    ]
+  },
+  "trainProgramme": {
+    "jan2022DayTypes": {
+      "weekday": 16,
+      "weekendOrHoliday": 15
+    },
+    "publishedWinterProgrammeDirectionalRuns": {
+      "weekday": 144,
+      "weekend": 100
+    },
+    "winterAnnouncementIdentifiedTrainNumbers": [
+      "6326",
+      "6523",
+      "7103",
+      "7131",
+      "7132",
+      "7133",
+      "7134",
+      "7301",
+      "7309",
+      "7310",
+      "7311",
+      "7312"
+    ],
+    "winterAnnouncementRowsWithBothEndpointTimes": 5,
+    "janOrdinaryWeekdayRowsWithBothTimesAndKnownCalendar": 4,
+    "janWeekendRowsWithBothTimesAndKnownCalendar": 0,
+    "fullyRecoveredScheduledStopTimePatterns": 0,
+    "noticeObservations": {
+      "july-works": {
+        "rows": 51,
+        "timeObservations": 200
+      },
+      "summer": {
+        "rows": 44,
+        "timeObservations": 83
+      }
+    }
+  },
+  "privateComparatorSummary": {
+    "2026-01": {
+      "sourceCaptionAnchors": 151,
+      "namesCompared": 125,
+      "within50M": 104,
+      "medianOffsetM": 15.89
+    },
+    "2026-06": {
+      "sourceCaptionAnchors": 159,
+      "namesCompared": 126,
+      "within50M": 106,
+      "medianOffsetM": 15.9
+    }
+  },
+  "files": {
+    "comparison-corridor-alignments.json": "be583c936036f6e5ee649f51327fcadf4f7adce332d386ac76795450511444e9",
+    "comparison-terminal-connections.json": "0cd5ba114897365adc18bc5f5dab59d1c69a56399ebf2b9b6f7b184ebe8c56bb",
+    "comparison-topology.json": "103a1d23ae53e39c6e2f62ab64f6e9058bbcd2c7a8ac1c4008f16509d2457159",
+    "corridors.json": "5c3f755c6e28e6782745ff9ad692d2553e7abb42eddfbe8a90921848cb556f2f",
+    "crossings.json": "68d38909e7aef0b5a54b240813dea9fa24fbd99a7b14096292a12c50c62bb60e",
+    "dated-observations.json": "9f485b34910060c2fdeb60e4ced033f69ec3e4fde3d4c6979f32aeda0b10f3fa",
+    "geometry-coverage.json": "10132226f251f8a2a76c01c6d22b1e67bbe66e83f9771628bb3670c3a1284392",
+    "historical-corridor-alignments.json": "d0e516383709758d903689310b2470e14042b3b3e963a4801a96f54e86f86800",
+    "historical-terminal-connections.json": "c2b81a4947500ab253a5cd3eb1ef8c93e117b0b9275bad3b1ac0ef0ab63ffeb3",
+    "historical-topology.json": "1400e5168d10b428523a12aefbc156e8bb2c1c240333a6a55187b34611dc7ca9",
+    "operator-sources.json": "b22a0a5444315b7bc31f5bb7a4a443dcf573b523369f42e6884d34aca063db1f",
+    "service-evidence.json": "1cee4d11fc6b53b6d310b6da45912fa4b651f809aff26eb159bb58bb848ec7d7",
+    "topology.schema.json": "b10f777119b775c38e348ff1c15d07af20875c2df53020b17333a071c02eee93"
+  }
+}

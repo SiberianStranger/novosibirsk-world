@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://siberianstranger.github.io/novosibirsk-world/research/rail-058-topology.schema.json",
+  "title": "Novosibirsk research rail topology, version 1",
+  "type": "object",
+  "required": ["schemaVersion", "dataEpoch", "license", "attribution", "copyright", "origin", "projection", "sources", "nodeColumns", "wayColumns", "nodes", "ways", "features", "routeRelations", "railJunctions"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "dataEpoch": {"type": "string", "format": "date-time"},
+    "license": {"const": "ODbL-1.0"},
+    "attribution": {"const": "© OpenStreetMap contributors"},
+    "copyright": {"const": "https://www.openstreetmap.org/copyright"},
+    "projection": {"const": "EPSG:32644"},
+    "origin": {
+      "type": "object",
+      "required": ["easting", "northing"],
+      "properties": {"easting": {"const": 622720}, "northing": {"const": 6099712}},
+      "additionalProperties": false
+    },
+    "sources": {"type": "object", "minProperties": 1},
+    "nodeColumns": {"const": ["longitude", "latitude", "worldX", "worldZ"]},
+    "wayColumns": {"const": ["version", "updated", "tags", "orderedNodeIds"]},
+    "nodes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "prefixItems": [
+          {"type": "number", "minimum": -180, "maximum": 180},
+          {"type": "number", "minimum": -90, "maximum": 90},
+          {"type": "number"},
+          {"type": "number"}
+        ],
+        "minItems": 4,
+        "maxItems": 4
+      }
+    },
+    "ways": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "prefixItems": [
+          {"type": "integer", "minimum": 1},
+          {"type": "string", "format": "date-time"},
+          {"$ref": "#/$defs/tags"},
+          {"type": "array", "items": {"$ref": "#/$defs/osmId"}, "minItems": 2}
+        ],
+        "minItems": 4,
+        "maxItems": 4
+      }
+    },
+    "features": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["version", "updated", "tags"],
+        "properties": {
+          "version": {"type": "integer", "minimum": 1},
+          "updated": {"type": "string", "format": "date-time"},
+          "tags": {"$ref": "#/$defs/tags"},
+          "node": {"$ref": "#/$defs/osmId"},
+          "nodes": {"type": "array", "items": {"$ref": "#/$defs/osmId"}},
+          "members": {"$ref": "#/$defs/members"}
+        },
+        "oneOf": [{"required": ["node"]}, {"required": ["nodes"]}, {"required": ["members"]}]
+      }
+    },
+    "routeRelations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["version", "updated", "tags", "members", "suburbanCandidate"],
+        "properties": {
+          "version": {"type": "integer", "minimum": 1},
+          "updated": {"type": "string", "format": "date-time"},
+          "tags": {"$ref": "#/$defs/tags"},
+          "members": {"$ref": "#/$defs/members"},
+          "suburbanCandidate": {"type": "boolean"}
+        }
+      }
+    },
+    "railJunctions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 3,
+        "uniqueItems": true,
+        "items": {"$ref": "#/$defs/osmId"}
+      }
+    }
+  },
+  "$defs": {
+    "osmId": {"type": "integer", "minimum": 1},
+    "tags": {"type": "object", "additionalProperties": {"type": "string"}},
+    "members": {
+      "type": "array",
+      "items": {"type": "object", "required": ["type", "ref", "role"], "properties": {
+        "type": {"enum": ["node","way","relation"]},
+        "ref": {"$ref": "#/$defs/osmId"},
+        "role": {"type": "string"}
+      }}
+    }
+  }
+}

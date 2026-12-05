@@ -1,0 +1,92 @@
+{
+  "launch": {
+    "url": "https://express-prigorod.ru/news/2021-07-09/-%C2%AB-%C2%BB-/",
+    "file": "launch.html",
+    "sha256": "e5b76f6d60da491447b96c95c05652f7175fa8dd3246ac7d548b7c2cafae73ae"
+  },
+  "winter": {
+    "url": "https://express-prigorod.ru/news/2021-12-03/-12-/",
+    "file": "winter.html",
+    "sha256": "75ad91b95305af67335c4a3b825fdb64aa9fc7c8cb68940d0bb8011d28ca5b7c"
+  },
+  "holiday": {
+    "url": "https://express-prigorod.ru/news/2021-12-27/-/",
+    "file": "holiday.html",
+    "sha256": "f6a21010981f23c6d729cd9c609c99fb7db0f39cf8c2d303ede6eecef6a7dd58"
+  },
+  "ridership": {
+    "url": "https://express-prigorod.ru/news/2022-01-20/-2021-195-/",
+    "file": "ridership.html",
+    "sha256": "558dfa0f0dfe8e51845a3eeaf6accd71bf549a0342953f18dd305bafd2d935d2"
+  },
+  "feb": {
+    "url": "https://express-prigorod.ru/news/2022-01-25/-/",
+    "file": "feb.html",
+    "sha256": "2097d3f1f7b872c627e2936dea22bfdc316278f2d5d48bea92cba106b1178408"
+  },
+  "summer": {
+    "url": "https://express-prigorod.ru/news/2022-04-04/-11-/",
+    "file": "summer.html",
+    "sha256": "469d7e4a4a43cce44752a1532dd7ec6a58e72821b7cbe12c2d64b2f9ac2ab1f5"
+  },
+  "five-directions": {
+    "url": "https://express-prigorod.ru/news/2022-04-04/-/",
+    "file": "five-directions.html",
+    "sha256": "3e692c6810aad59d8a41df1cef047b08d23862689cdd9e82f91061af118d08e5"
+  },
+  "october": {
+    "url": "https://express-prigorod.ru/news/2021-09-23/-2-/",
+    "file": "october.html",
+    "sha256": "3d996ee94fdb72da7eac38dc00c798ed1156c04233013ed3ed592ab6b891af78"
+  },
+  "september": {
+    "url": "https://express-prigorod.ru/news/2021-09-01/-4-/",
+    "file": "september.html",
+    "sha256": "3bb8c9d9692710eb82911f2412d88b4fd28d6433d89adf3cf2fc107b1d2686ab"
+  },
+  "july-works": {
+    "url": "https://express-prigorod.ru/news/2021-07-29/-30-/",
+    "file": "july-works.html",
+    "sha256": "193c77abde6f3a24ff35c45ee5ba6f42cc4e01db6c0b4fa0953fb59911f5b3b4"
+  },
+  "gzd": {
+    "url": "https://express-prigorod.ru/gzd/",
+    "file": "gzd.html",
+    "sha256": "a0834aad22eb4dee688da9afc45db91bec1b7aa6cf4bd52ea18bdeffbc6f9ebd"
+  },
+  "scheme": {
+    "url": "https://express-prigorod.ru/passazhiram/scheme/",
+    "file": "scheme.html",
+    "sha256": "4d9eb656803cc27308b74955ec48f00fad60b86570cdeb4502fbb884a08e8009"
+  },
+  "scheme-image": {
+    "url": "https://express-prigorod.ru/upload/%D0%A1%D1%85%D0%B5%D0%BC%D0%B0%20%D0%B7%D0%BE%D0%BD%20%D1%81%20%D0%AE%D1%80%D0%B3%D0%BE%D0%B9%20%D1%81%2029-03-26%20%D0%91%D0%95%D0%97%20%D0%9D%D0%9E%D0%92%D0%9E%D0%93%D0%A3%D0%A2%D0%9E%D0%92%D0%9E.jpg",
+    "file": "scheme-2026.jpg",
+    "sha256": "d410d1309cc4524917c13dbd62f2d3823a2ffea35e90a4992e62cbadded09e6f"
+  },
+  "archive-39": {
+    "url": "https://express-prigorod.ru/news/?page=39",
+    "file": "archive-39.html",
+    "sha256": "0668649ffae39f7e3f51e36a2ca084121521eaecfea7a9583f926462e876033d"
+  },
+  "archive-40": {
+    "url": "https://express-prigorod.ru/news/?page=40",
+    "file": "archive-40.html",
+    "sha256": "b4fa1274b1daa6682e8170eacfa1d10230b672aa3db8c5019c7a05a2b4c6b625"
+  },
+  "east-resumption-2026": {
+    "url": "https://express-prigorod.ru/news/2026-03-19/s-29-marta-vozobnovitsja-prjamoe-prigorodnoe-soobschenie-mezhdu-novosibirskoj-i-kemerovskoj-oblastjami/?page=5",
+    "file": "east-resumption-2026.html",
+    "sha256": "7b7a90f3066e55edb7cc6736fbb875a23c08ddad3eee8ff4fb58c87614102b34"
+  },
+  "tatarsk-service-2021": {
+    "url": "https://express-prigorod.ru/news/2021-07-04/-5-10-/",
+    "file": "tatarsk-service-2021.html",
+    "sha256": "68a1bb72a0adc367479fda38117816cd4c7bbc24e5db6060c64cc54822911703"
+  },
+  "earlier-newspaper": {
+    "url": "https://express-prigorod.ru/upload/files/newspaper/20191211-20191225.pdf",
+    "file": "timetable-newspaper-2019.pdf",
+    "sha256": "d6d1385c1d898817b1e95dd4902b08b2494e6b446a0485a1c8daf284ba21ae90"
+  }
+}

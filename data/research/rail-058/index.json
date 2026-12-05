@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "novosibirsk-commuter-rail-058",
+  "status": "research",
+  "historicalGeometryEpoch": "2022-01-31T16:59:59Z",
+  "comparisonGeometryEpoch": "2026-11-29T00:15:43Z",
+  "operatorTimezone": "Asia/Novosibirsk",
+  "projection": "EPSG:32644",
+  "origin": {"easting": 622720, "northing": 6099712},
+  "coverage": "Novosibirsk rail node and five commuter directions, city through services and fringe geometry",
+  "files": {
+    "topologySchema": "topology.schema.json",
+    "historicalTopology": "historical-topology.json",
+    "comparisonTopology": "comparison-topology.json",
+    "historicalCorridorAlignments": "historical-corridor-alignments.json",
+    "comparisonCorridorAlignments": "comparison-corridor-alignments.json",
+    "historicalTerminalConnections": "historical-terminal-connections.json",
+    "comparisonTerminalConnections": "comparison-terminal-connections.json",
+    "geometryCoverage": "geometry-coverage.json",
+    "corridorsAndStopNames": "corridors.json",
+    "crossings": "crossings.json",
+    "historicServiceFacts": "service-evidence.json",
+    "datedStopTimeObservations": "dated-observations.json",
+    "archivedOperatorSourceCatalog": "operator-sources.json",
+    "verification": "verification.json"
+  },
+  "documentation": "../../../docs/research/novosibirsk-commuter-rail-2022.md",
+  "attribution": {"geometry":"© OpenStreetMap contributors","licence":"ODbL-1.0","url":"https://www.openstreetmap.org/copyright"},
+  "confidence": {
+    "period-mapped": "Versioned OSM geometry returned for the historical snapshot date.",
+    "operator-timetable-fact": "Train number, date, calendar, stop or time explicitly given for the specified publication and scope.",
+    "operator-cartography-reference": "Station ordering on the March 2026 carrier diagram. Historical service requires period sources.",
+    "comparison-geometry": "Later OSM source for reviewing mismatches and omissions.",
+    "candidate-alignment": "Computed shared-node path between cartographic stop anchors, subject to operational validation.",
+    "unknown": "The archived evidence has no verified value."
+  }
+}

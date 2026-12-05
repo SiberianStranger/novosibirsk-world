@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "timezone": "Asia/Novosibirsk",
+  "calendar": {
+    "baseEffectiveFrom": "2021-12-12",
+    "researchThrough": "2022-01-31",
+    "winterServicePairs": {"weekday": 72, "weekend": 50},
+    "baseSource": "winter",
+    "exceptions": [{"start": "2021-12-31", "endInclusive": "2022-01-09", "apply": "weekend", "source": "holiday"}]
+  },
+  "sources": {
+    "launch": {"url":"https://express-prigorod.ru/news/2021-07-09/-%C2%AB-%C2%BB-/","published":"2021-07-09"},
+    "winter": {"url":"https://express-prigorod.ru/news/2021-12-03/-12-/","published":"2021-12-03"},
+    "holiday": {"url":"https://express-prigorod.ru/news/2021-12-27/-/","published":"2021-12-27"},
+    "ridership": {"url":"https://express-prigorod.ru/news/2022-01-20/-2021-195-/","published":"2022-01-20"},
+    "feb": {"url":"https://express-prigorod.ru/news/2022-01-25/-/","published":"2022-01-25"},
+    "summer": {"url":"https://express-prigorod.ru/news/2022-04-04/-11-/","published":"2022-04-04"},
+    "october": {"url":"https://express-prigorod.ru/news/2021-09-23/-2-/","published":"2021-09-23"},
+    "july-works": {"url":"https://express-prigorod.ru/news/2021-07-29/-30-/","published":"2021-07-29"},
+    "gzd": {"url":"https://express-prigorod.ru/gzd/","published":null}
+  },
+  "columns": ["train", "from", "to", "departure", "arrival", "regularDays", "status", "source", "fromDate", "throughDate", "confirmedSkippedStops", "throughFromTrain"],
+  "runs": [
+    ["7305","Новосибирск-Главный","Пригородный Простор","17:09","17:37","weekday","launch timetable","launch","2021-07-08","2021-12-11",["Левая Обь"],null],
+    ["7307","Новосибирск-Главный","Пригородный Простор","18:41","19:10","weekday","launch timetable","launch","2021-07-08","2021-12-11",["Левая Обь"],"6409"],
+    ["7306","Пригородный Простор","Новосибирск-Восточный","17:53","18:38","weekday","launch timetable","launch","2021-07-08","2021-12-11",["Левая Обь"],null],
+    ["7301","Новосибирск-Главный","Пригородный Простор","06:49","07:15","weekday","launch timetable","launch","2021-07-09","2021-12-11",["Левая Обь","Жилмассив","Западная площадка","Ипподром"],null],
+    ["7303","Новосибирск-Восточный","Пригородный Простор","08:46","09:33","weekday","launch timetable","launch","2021-07-09","2021-12-11",["Левая Обь"],null],
+    ["7302","Пригородный Простор","Новосибирск-Восточный","07:31","08:19","weekday","launch timetable","launch","2021-07-09","2021-12-11",["Левая Обь"],null],
+    ["7309","Новосибирск-Восточный","Пригородный Простор","07:07","08:00","weekday","winter graph","winter","2021-12-12",null,null,null],
+    ["7310","Пригородный Простор","Новосибирск-Восточный","08:16","09:04","weekday","winter graph","winter","2021-12-12",null,null,null],
+    ["7311","Новосибирск-Восточный","Пригородный Простор","17:42","18:29","weekday","winter graph","winter","2021-12-12",null,null,null],
+    ["7312","Пригородный Простор","Новосибирск-Главный","18:45","19:15","weekday","winter graph","winter","2021-12-12",null,null,null],
+    ["6326","Чулымская","Новосибирск-Восточный","05:15","07:56",null,"winter graph","winter","2021-12-12",null,null,null],
+    ["7301","Новосибирск-Главный","Пригородный Простор",null,null,"weekday","winter graph","winter","2021-12-12",null,null,null],
+    ["6523","Новосибирск-Главный","Издревая",null,null,null,"winter graph","winter","2021-12-12",null,null,null],
+    ["7103","Новосибирск-Главный","Черепаново",null,null,null,"winter graph","winter","2021-12-12",null,null,null],
+    ["7131","Новосибирск-Главный","Барабинск",null,null,null,"winter graph","winter","2021-12-12",null,null,null],
+    ["7133","Новосибирск-Главный","Барабинск",null,null,null,"winter graph","winter","2021-12-12",null,null,null],
+    ["7132","Барабинск","Новосибирск-Главный",null,null,null,"winter graph","winter","2021-12-12",null,null,null],
+    ["7134","Барабинск","Новосибирск-Главный",null,null,null,"winter graph","winter","2021-12-12",null,null,null],
+    ["6609","Новосибирск-Главный","Искитим",null,null,"weekday","autumn graph","october","2021-10-25","2021-12-11",null,null],
+    ["6610","Искитим","Новосибирск-Главный",null,null,"weekday","autumn graph","october","2021-10-25","2021-12-11",null,null],
+    ["6657","Новосибирск-Главный","Искитим",null,null,"weekday","autumn graph","october","2021-10-25","2021-12-11",null,null],
+    ["6658","Искитим","Новосибирск-Главный",null,null,"weekday","autumn graph","october","2021-10-25","2021-12-11",null,null],
+    ["6323","Новосибирск-Главный","Коченёво",null,null,"weekday","autumn graph","october","2021-10-25","2021-12-11",null,null],
+    ["6318","Коченёво","Новосибирск-Главный",null,null,"weekday","autumn graph","october","2021-10-25","2021-12-11",null,null],
+    ["6808","Тогучин","Новосибирск-Главный",null,null,"weekend","autumn graph","october","2021-10-25","2021-12-11",null,null],
+    ["6809","Новосибирск-Главный","Тогучин",null,null,"weekend","autumn graph","october","2021-10-25","2021-12-11",null,null],
+    ["6422","Новосибирск-Главный","Болотная","19:34","22:00",null,"temporary works","feb","2022-02-05","2022-02-05",null,null],
+    ["6314","Чулымская","Новосибирск-Главный","17:39","20:03",null,"temporary works","feb","2022-02-19","2022-02-19",null,null]
+  ],
+  "winterStopEvents": [
+    {"train":"7301","stop":"Ипподром","arrival":null,"departure":"07:10","fromDate":"2021-12-12","source":"winter"},
+    {"train":"6523","stop":"Иня","arrival":"18:28","departure":"18:29","fromDate":"2021-12-12","source":"winter"},
+    {"train":"7103","stop":"Иня","arrival":"17:17","departure":"17:18","fromDate":"2021-12-12","source":"winter"}
+  ],
+  "throughWorking": [
+    {"legs":["6407","7305"],"interchange":"Новосибирск-Главный","firstLegOrigin":"Болотная","start":"2021-07-09","source":"launch"},
+    {"legs":["6409","7307"],"interchange":"Новосибирск-Главный","firstLegOrigin":"Мошково","start":"2021-07-08","source":"launch"}
+  ],
+  "unknownFields": ["Full January 2022 train register", "Full per-train ordered stops and times", "Exact departure calendar for winter rows with null regularDays", "July-to-December adjustments to launch clocks", "Platform assignments", "Train circulation interworking beyond the documented cases"]
+}

@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "epoch": "2022-01-31T16:59:59Z",
+  "crossings": [
+    {
+      "id": "transsib-central-ob",
+      "status": "period-mapped",
+      "trackCount": 1,
+      "passengerRole": "western and through-city routes",
+      "historicalWays": [
+        {
+          "id": 25770565,
+          "version": 17,
+          "orderedNodeIds": [
+            281072377,
+            281072380
+          ],
+          "endpointCoordinates": [
+            [
+              82.9143568,
+              55.0065757,
+              -289.22,
+              2513.02
+            ],
+            [
+              82.9219243,
+              55.0128551,
+              175.49,
+              1801.11
+            ]
+          ],
+          "url": "https://www.openstreetmap.org/way/25770565"
+        }
+      ],
+      "periodEvidence": "https://vn.ru/news-dlya-proekta-gorodskaya-elektrichka-v-novosibirske-postroyat-eshche-odin-zheleznodorozhnyy-most-cherez-ob/"
+    },
+    {
+      "id": "komsomolsky-ob",
+      "status": "period-mapped",
+      "trackCount": 2,
+      "passengerRole": "freight bypass geometry; scheduled suburban service unverified",
+      "historicalWays": [
+        {
+          "id": 26703606,
+          "version": 12,
+          "orderedNodeIds": [
+            279890081,
+            279890080
+          ],
+          "endpointCoordinates": [
+            [
+              82.9900594,
+              54.9645687,
+              4684.61,
+              7051.37
+            ],
+            [
+              82.9802312,
+              54.9585289,
+              4074.51,
+              7741.19
+            ]
+          ],
+          "url": "https://www.openstreetmap.org/way/26703606"
+        },
+        {
+          "id": 100705117,
+          "version": 8,
+          "orderedNodeIds": [
+            1164108485,
+            1164104075
+          ],
+          "endpointCoordinates": [
+            [
+              82.9803137,
+              54.9584784,
+              4079.96,
+              7746.66
+            ],
+            [
+              82.9901652,
+              54.9645166,
+              4691.55,
+              7056.97
+            ]
+          ],
+          "url": "https://www.openstreetmap.org/way/100705117"
+        }
+      ],
+      "periodEvidence": "https://novosibirsk-history.ru/projects/obekty/komsomolskiy_most/"
+    }
+  ],
+  "metroCrossing": {
+    "id": "metromost",
+    "mode": "subway",
+    "geometrySource": "historical-topology.json",
+    "passengerServiceOwner": "Novosibirsk Metro",
+    "operatorMap": "https://nsk-metro.ru/map"
+  }
+}
