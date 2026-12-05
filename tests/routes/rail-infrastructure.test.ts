@@ -143,6 +143,9 @@ test('terrain earthwork mesh exposes both rail heads and preserves a marked leve
   const sleeperAxis = new Vector3().setFromMatrixColumn(transform, 0).normalize();
   const track = railway.sample(10, 1.2)!;
   assert.ok(Math.abs(sleeperAxis.dot(new Vector3(track.dx, 0, track.dz))) < 1e-6);
+  render.update(18,7,14,1);
+  assert.equal(render.root.getObjectByName('Railway sleepers'),ties,
+    'a streamed terrain revision does not rebuild the fixed track-only tile');
   render.dispose();
 });
 

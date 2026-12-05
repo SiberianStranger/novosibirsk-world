@@ -428,8 +428,12 @@ export function makeRailInfrastructure(infra: RailInfrastructure,
       const anchor = `${Math.floor(x / 64)},${Math.floor(z / 64)},${Math.floor(altitude / 45)}`;
       if (anchor === previous && revision === previousRevision) return;
       if (revision !== previousRevision) {
-        for (const tile of tiles.values()) dispose(tile.group);
-        tiles.clear();
+        // Platform access can follow newly loaded ground. Track and
+        // electrification already follow the fixed railway profile.
+        for (const [key,tile] of tiles) if (infra.platformTiles.has(key)) {
+          dispose(tile.group);
+          tiles.delete(key);
+        }
       }
       previous = anchor;
       previousRevision = revision;
