@@ -8,7 +8,7 @@ const away = (s, metres, forward) => ({
   z: s.z - metres * Math.sin(s.yaw) + forward * Math.cos(s.yaw),
 });
 
-module.exports = async function vehicleMotion({ probe, begin, pause, save, writeSave, importFile, evaluate, key, holdKey, capture, waitFor }) {
+module.exports = async function vehicleMotion({ probe, begin, pause, save, writeSave, importFile, evaluate, key, holdKey, capture, mouse, waitFor }) {
   const output = process.env.NSK_BROWSER_CAPTURES;
   const receipt = {};
   async function observe(name, predicate, timeout = 45000) {
@@ -85,6 +85,11 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
   await holdKey('KeyD', 'd', 68, () => observe('player remains fitted while banking', s =>
     s.aircraft.occupied && Math.abs(s.aircraft.roll) > .17 && s.playerPresentation.cockpit));
   await capture('mi2-pilot-bank');
+  // Restore a full-body walking distance before E after inspecting the glass up close.
+  await mouse('world', { wheel: -240 });
+  await mouse('world', { wheel: -240 });
+  await observe('camera has room for the full falling body', s => s.cameraDistance > 3.6);
+  await holdKey('ArrowUp', 'ArrowUp', 38, () => observe('fall view includes the feet', s => s.cameraPitch > .16));
 
   await evaluate(`(() => {
     const canvas = document.querySelector('#world');
