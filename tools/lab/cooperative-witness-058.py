@@ -15,6 +15,8 @@ from PIL import Image, ImageDraw
 
 AVENUE = ((192, 0), (966, 0), (966, 249), (192, 249))
 SQUARE = ((88, 0), (756, 0), (756, 246), (88, 246))
+SQUARE_PIERS = ((291, 70), (505, 70), (505, 245), (291, 245))
+SQUARE_OBLIQUE_SPAN = ((239.7, 108.3), (383.5, 32.1))
 AVENUE_PICKS = ((342, 73), (458, 162), (489, 72), (604, 162),
                 (633, 73), (747, 162), (779, 182), (820, 245))
 SQUARE_PICKS = ((228, 71), (285, 146), (336, 71), (391, 146),
@@ -35,9 +37,11 @@ SURVEYS = (
     ('square-2020', 3, SQUARE, ((300, 34), (882, 29), (883, 274), (299, 268)),
      SQUARE_PICKS, ((413, 94), (455, 164), (513, 94), (550, 166),
                      (605, 93), (650, 165), (698, 189), (749, 269))),
-    ('square-oblique-2025', 15, SQUARE, ((226, 125), (379, 50), (383, 244), (218, 251)),
-     SQUARE_PICKS, ((235, 152), (247, 184), (262, 134), (274, 174),
-                     (282, 125), (296, 167), (307, 177), (326, 237))),
+    # The projecting wing ledges do not share the window plane in this
+    # perspective. Register the two coplanar upper and lower pier edges.
+    ('square-oblique-2025', 15, SQUARE_PIERS, ((274.1, 132), (319.1, 113), (313.7, 233.2), (268.1, 239.2)),
+     SQUARE_PICKS, ((265.3, 135.2), (271, 177.5), (285.1, 126.9), (293.1, 170.4),
+                     (306.8, 117.9), (315, 162.8), (328.4, 176.4), (339.5, 231))),
 )
 
 
@@ -55,7 +59,8 @@ def score(name, photo_id, plane, registration, model, observed, source, output):
     matrix = homography(plane, registration)
     projected = np.asarray([matrix @ (x, y, 1) for x, y in model])
     predicted = projected[:, :2] / projected[:, 2:]
-    span = float(np.linalg.norm(np.subtract(registration[1], registration[0])))
+    span_left, span_right = SQUARE_OBLIQUE_SPAN if name == 'square-oblique-2025' else registration[:2]
+    span = float(np.linalg.norm(np.subtract(span_left, span_right)))
     residual = np.linalg.norm(predicted - observed, axis=1) / span
     image = Image.open(source / f'{photo_id:02}.jpg').convert('RGB')
     if image.width != 1200:

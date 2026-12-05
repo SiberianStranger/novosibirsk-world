@@ -9,6 +9,7 @@
     {"id":"coop-square-pedestrian","x":-39,"z":-208,"height":1.68,"heading":350,"pitch":21,"hfov":83,"grounded":true},
     {"id":"coop-square-left-oblique","x":-64.5,"z":-203,"height":1.68,"heading":64,"pitch":12,"hfov":76,"grounded":true},
     {"id":"coop-square-right-oblique","x":-11,"z":-208,"height":1.68,"heading":312,"pitch":12,"hfov":76,"grounded":true},
+    {"id":"coop-two-fronts-steep-oblique","x":15,"z":-208,"height":2.25,"heading":291,"pitch":8,"hfov":81,"grounded":true},
     {"id":"station-26-bcs-sovetskaya","x":-224,"z":-228,"height":1.68,"heading":298,"pitch":15,"hfov":83,"grounded":true},
     {"id":"station-28-bcs-magistral","x":-316,"z":-308,"height":1.68,"heading":6,"pitch":13,"hfov":81,"grounded":true},
     {"id":"station-30-railway-office","x":-442,"z":-334,"height":1.68,"heading":18,"pitch":11,"hfov":71,"grounded":true},
