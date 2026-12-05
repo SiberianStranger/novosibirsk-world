@@ -11,15 +11,15 @@ export interface CentreWork {mass:DetailBatch;detail:DetailBatch;h:number;m:{
   universitySign:T.Material;roof:T.Material
 };centre:(name:string)=>T.MeshStandardMaterial}
 
-function quad(batch:DetailBatch,mat:T.Material,positions:Vec[],uv=[0,1,1,1,0,0,1,0]){
+export function quad(batch:DetailBatch,mat:T.Material,positions:Vec[],uv=[0,1,1,1,0,0,1,0]){
   const mesh=new T.BufferGeometry();
   mesh.setAttribute('position',new T.Float32BufferAttribute(positions.flat(),3));mesh.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   mesh.setIndex([0,2,1,2,3,1]);mesh.computeVertexNormals();batch.add(mat,mesh,[0,0,0]);
 }
-function box(w:CentreWork,f:CentreFace,mat:T.Material,u:number,y:number,d:number,width:number,height:number,depth:number){
+export function box(w:CentreWork,f:CentreFace,mat:T.Material,u:number,y:number,d:number,width:number,height:number,depth:number){
   w.detail.box(mat,f.at(u,y,d),[width,height,depth],f.yaw);
 }
-function panel(w:CentreWork,f:CentreFace,mat:T.Material,u:number,y:number,d:number,width:number,height:number){
+export function panel(w:CentreWork,f:CentreFace,mat:T.Material,u:number,y:number,d:number,width:number,height:number){
   w.mass.add(mat,new T.PlaneGeometry(width,height),f.at(u,y,d),f.yaw);
 }
 // Rectangles are fractions of the rectified source image, measured from the upper left.
@@ -47,7 +47,7 @@ function elevation(w:CentreWork,f:CentreFace,mat:T.Material,relief:Relief[]=[],h
 function creases(positions:number[],width:number,top:number,bottom:number,depth:number):Relief[]{
   return positions.map(x=>({rect:[x-width/2,top,x+width/2,bottom],depth}));
 }
-function steps(w:CentreWork,f:CentreFace,u:number,width:number){
+export function steps(w:CentreWork,f:CentreFace,u:number,width:number){
   for(let n=0;n<3;n++)box(w,f,w.m.base,u,.07*(n+1),.74-n*.21,width,.14*(n+1),.35);
 }
 
@@ -138,39 +138,7 @@ export function cooperativeElevation(w:CentreWork,f:CentreFace,avenue:boolean){
   for(let i=0;i<=posts;i++)box(w,f,rail,(left-.5+(right-left)*i/posts)*f.span,w.h+.16,.045,.045,.34,.045);
 }
 
-export function universityElevation(w:CentreWork,faces:CentreFace[]){
-  const [end,right,centre,left,back,southStep,northJoin,northStep]=faces;
-  const broad=w.centre('university-front'),narrow=w.centre('university-end');
-  elevation(w,end,narrow,[...creases([.026,.115,.35,.456,.603,.72,.85,.974],.028,.17,.77,.22),
-    {rect:[0,.105,1,.150],depth:.48},{rect:[0,.751,1,.772],depth:.30}]);
-  const ornament=creases([.038,.106,.208,.256,.32,.366,.426,.495,.554,.622,.682,.743,.792,.894,.969],.018,.19,.766,.19);
-  ornament.push({rect:[0,.12,1,.147],depth:.42},{rect:[0,.766,1,.79],depth:.32});
-  // The two end wings stand forward of the recessed avenue section in the mapped footprint.
-  for(const [f,range] of [[left,[0,.218]],[centre,[northJoin?.span ? .255 : .218,.779]],[right,[.779,1]]] as const){
-    elevation(w,f,broad,ornament,[],range);
-  }
-  if(northJoin)elevation(w,northJoin,broad,ornament,[],[.218,.255]);
-  if(southStep)elevation(w,southStep,broad,[],[],[.774,.790]);
-  if(northStep)elevation(w,northStep,broad,[],[],[.208,.225]);
-  for(const a of [.264,.753])steps(w,centre,((a-.218)/.561-.5)*centre.span,2.55);
-  const signMid=-centre.span/2+.9+13.1/2;
-  panel(w,centre,w.m.universitySign,signMid,3.76,.65,13.1,.61);
-  if(back)elevation(w,back,narrow,[],[],[.16,.81]);
-}
-
-export function hallElevation(w:CentreWork,[front,side]:CentreFace[]){
-  const frontArt=w.centre('hall-front'),sideArt=w.centre('hall-side');
-  // Three small bays at either end and seven wide centre bays; the middle three contain doors.
-  const r=creases([.025,.214,.294,.38,.452,.538,.62,.706,.788,.976],.030,.14,.86,.34);
-  r.push({rect:[0,.072,1,.105],depth:.57},{rect:[0,.88,1,.91],depth:.20});
-  elevation(w,front,frontArt,r);
-  for(const u of [-.080,0,.079]){
-    steps(w,front,u*front.span,2.7);
-    box(w,front,w.m.trim,u*front.span,3.95,.63,2.74,.17,1.32);
-  }
-  elevation(w,side,sideArt,[...creases([.174,.313,.448,.579,.712,.849],.069,.145,.93,.45),
-    {rect:[0,.105,1,.151],depth:.70}]);
-  steps(w,side,.506*side.span-side.span/2,2.2);
+export function hallFlags(w:CentreWork,front:CentreFace){
   const flag=w.centre('oblast-flag.png');flag.side=T.DoubleSide;
   const russian=[0xf6f5ef,0x204eaa,0xbb3332].map(color=>new T.MeshStandardMaterial({color,side:T.DoubleSide,roughness:1}));
   for(const [i,u] of [-2.45,2.45].entries()){
@@ -214,16 +182,7 @@ export function telecomElevation(w:CentreWork,[north,end,rear]:CentreFace[]){
     panel(w,rear,w.m.glass,(i-5)*rear.span/11,5+j*5.35,.075,2.0,2.7);
 }
 
-export function decorateArcade(w:CentreWork,f:CentreFace){
-  const start=[-97.84,-230.11],finish=[-60.05,-216.68];
-  const dx=finish[0]-start[0],dz=finish[1]-start[1],length=Math.hypot(dx,dz),yaw=Math.atan2(-dz,dx);
-  for(const [fraction,name,span] of [[.43,'arcade-sign',12.5],[.805,'arcade-kitchen',11.3]] as const){
-    const x=start[0]+dx*fraction+Math.sin(yaw)*.69,z=start[1]+dz*fraction+Math.cos(yaw)*.69;
-    const height=name==='arcade-sign'?span*54/640:span*55/600;
-    w.detail.box(w.m.frame,[x,4.68,z],[span+.12,height+.08,.12],yaw);
-    w.mass.add(w.centre(name),new T.PlaneGeometry(span,height),[x+.072*Math.sin(yaw),4.68,z+.072*Math.cos(yaw)],yaw);
-  }
-  // Small semicircular crown and balcony fronts are visible in view 24 above the arcade.
+export function towerPilasters(w:CentreWork,f:CentreFace){
   for(const u of [-f.span*.37,f.span*.37]){
     box(w,f,w.m.trim,u,w.h*.54,.24,.64,w.h*.77,.50);
     box(w,f,w.m.trim,u,w.h-.54,.58,1.18,.49,1.14);
