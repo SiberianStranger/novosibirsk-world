@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { createTrams, readTramRide, tramBoarding, tramModels, tramTraction } from '../../packages/simulation/tram';
-import { route13OwnsTrack, tramDistanceAhead, tramLength, tramPoint, tramSample, tramStops, tramTurn, tramTrackPoints } from '../../packages/world/tram-track';
+import { createTrams, readTramRide, tramBoarding, tramConsist, tramModels, tramTraction } from '../../packages/simulation/tram';
+import { route13OwnsTrack, tramDistanceAhead, tramLength, tramPhysicalEdges, tramPoint, tramRailHead, tramSample,
+  tramServiceRoutes, tramStops, tramTurn, tramTrackPoints } from '../../packages/world/tram-track';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
 import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save';
@@ -11,6 +12,59 @@ const level = { height: () => 0, covered: () => true, open: () => true };
 const opera = { x: 407, z: -242 };
 const stoppedAtOpera = (fleet: ReturnType<typeof createTrams>) =>
   fleet.frames(opera).find(car => car.id === 'tram-3135')!;
+
+test('every scheduled tram has a finite, continuous circuit and direction-specific stops', () => {
+  assert.deepEqual([...tramServiceRoutes.keys()].sort(), ['10', '11', '13', '14', '15', '16', '18', '2', '3', '8']);
+  assert.equal(tramConsist.length, 21);
+  assert.ok(tramPhysicalEdges.some(edge => edge.way.service === 'yard'));
+  for (const route of tramServiceRoutes.values()) {
+    assert.ok(route.stops.length >= 22, route.id);
+    assert.ok(route.length > 10000 && route.length < 38000, route.id);
+    assert.equal(route.stops.filter(stop => stop.terminal).length, 2, route.id);
+    for (const [i, stop] of route.stops.entries()) {
+      if (i) assert.ok(stop.distance > route.stops[i - 1].distance, `${route.id} / ${stop.label}`);
+      const p = route.sample(stop.distance), ground = (x: number, z: number) => .003 * x - .006 * z;
+      const head = tramRailHead(ground, p);
+      for (const side of [-.760, .760]) assert.ok(head - ground(...tramPoint(p, side, 0)) > .05);
+    }
+    for (let d = 0; d < route.length; d += .43) {
+      const a = route.sample(d), b = route.sample(d + .43);
+      assert.ok(Math.hypot(b.x - a.x, b.z - a.z) < .9, `Route ${route.id} at ${d.toFixed(2)} m`);
+    }
+  }
+});
+
+test('every added line visits its stops and restores an ordinary saved passenger', t => {
+  for (const route of tramServiceRoutes.values()) {
+    if (route.id === '13') continue;
+    const fleet = createTrams(level, new Set([route.id]));
+    const origin = route.sample(route.stops[Math.floor(route.stops.length * .21)].distance);
+    let frame = fleet.frames(origin).find(car => car.route === route.id)!;
+    const spec = tramModels[frame.model], place = tramBoarding(frame, level)[1];
+    const [x, z] = tramPoint(frame, -spec.width / 2 - .44, place.door);
+    const [toX, toZ] = tramPoint(frame, -spec.width / 2 - .12, place.door);
+    assert.notEqual(fleet.board({ x, z, yaw: frame.yaw }, { x: toX, z: toZ }), undefined, route.id);
+    const snapshot = fleet.snapshot();
+    assert.ok(snapshot);
+    const save = readTramRide(snapshot);
+    assert.ok(save, route.id);
+    fleet.restore(save);
+    assert.deepEqual(fleet.snapshot(), save, route.id);
+    const visits = new Set<number>();
+    let travelled = 0;
+    for (let step = 0; step < 30 * 8200; ++step) {
+      fleet.step(1 / 30, frame, []);
+      if (step % 15) continue;
+      const now = fleet.riding()!;
+      travelled += route.ahead(frame.s, now.s);
+      if (now.doors) visits.add(now.stop.distance);
+      frame = now;
+      if (travelled > route.length && visits.size === route.stops.length) break;
+    }
+    t.diagnostic(JSON.stringify({ route: route.id, visits: visits.size, stops: route.stops.length, travelled }));
+    assert.equal(visits.size, route.stops.length, route.id);
+  }
+});
 
 test('January route track and stops form a continuous circuit in both directions', () => {
   assert.deepEqual(tramTrackPoints[0], tramTrackPoints.at(-1));

@@ -26,8 +26,7 @@ import {
   type SaveLocale,
 } from '../../../packages/simulation/save';
 import { StreetAudio } from '../../../packages/simulation/street-audio';
-import { tramDestination, tramSample } from '../../../packages/world/tram-track';
-import { tramBoarding } from '../../../packages/simulation/tram';
+import { tramBoarding, tramRouteForCar } from '../../../packages/simulation/tram';
 import { createSquare } from '../../../packages/render/square';
 import type { NorthCorridor } from '../../../packages/render/north-street-furniture';
 import { paintMinimap, paintInteriorMap, RegionalAtlas, easeMinimapScale, places, names, type MapMarker } from './atlas';
@@ -523,7 +522,7 @@ function refreshMovement() {
     ? streetLabel.update(activity.pocket ? city.pocket.data : region.localMap(pose.x, pose.z), pose.x, pose.z, performance.now()) : '';
   if (passenger.scene !== 'street') streetLabel.reset();
   const districtName = regionalLocation(region.manifest.anchors, [pose.x, pose.z], locale, locationKey);
-  const location = passenger.scene === 'tram' ? (locale === 'ru' ? 'Трамвай № 13' : 'Tram 13')
+  const location = passenger.scene === 'tram' ? `${locale === 'ru' ? 'Трамвай №' : 'Tram'} ${activity.tramRide?.frame.route ?? '13'}`
     : passenger.scene === 'bus' ? l.busInterior : passenger.scene === 'metro' ? l.metroInterior
     : passenger.scene === 'station' ? transitStopName(passenger.stop,locale)
     : locationKey === leninSquare ? l.location
@@ -569,13 +568,13 @@ function refreshMovement() {
   $('interact').dataset.rightCar = rightCar ? 'true' : '';
   const tram = activity.tramRide;
   const journey = tram ? {
-    route: `${locale === 'ru' ? 'Трамвай' : 'Tram'} 13 · ${tram.frame.number}`,
+    route: `${locale === 'ru' ? 'Трамвай' : 'Tram'} ${tram.frame.route} · ${tram.frame.number}`,
     stops: `${locale === 'ru' ? 'Следующая остановка' : 'Next stop'}  ${tram.next.label}`,
     status: tram.canExit ? tram.stop.access === 'historical-stop'
       ? (locale === 'ru' ? 'Двери открыты' : 'Doors open')
       : (locale === 'ru' ? 'Двери открыты. Посадочный край восстановлен.' : 'Doors open. Boarding edge reconstructed.') :
       `${Math.round(tram.frame.speed * 3.6)} ${l.kmh}`,
-    direction: `${tramDestination(tram.frame.s + 2,locale)}${tram.frame.evidence === 'reconstruction'
+    direction: `${tramRouteForCar(tram.frame.id).destination(tram.frame.s + 2, locale)}${tram.frame.evidence === 'reconstruction'
       ? (locale === 'ru' ? ' · Реконструкция выпуска' : ' · Reconstructed service assignment') : ''}`,
   } : !driving.occupied && journeyHud(passenger, city.network, locale, [actor.x, actor.z]);
   show('journey', Boolean(journey));
@@ -751,7 +750,7 @@ async function prepareSave(s: SaveSnapshot) {
   const vehicles = [s.driving, ...(s.parkedCars ?? []), s.passenger?.bus, s.passenger?.serviceBus, s.passenger?.ambientBus]
     .filter((v): v is NonNullable<typeof v> => v != null);
   await region.prepare([s, ...vehicles, ...(s.aircraft ? [s.aircraft] : []),
-    ...(s.tramRide ? [tramSample(s.tramRide.motion.s)] : [])]);
+    ...(s.tramRide ? [tramRouteForCar(s.tramRide.car).sample(s.tramRide.motion.s)] : [])]);
   return city.prepare(s, view);
 }
 function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.prepare>>) {

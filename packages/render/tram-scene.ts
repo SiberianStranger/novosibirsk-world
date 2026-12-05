@@ -2,10 +2,10 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { passengerCamera, type PassengerOrbit } from './passenger-camera';
 import { tramSeatBack, tramSeatTop } from './tram-seat';
-import { tramBoarding, tramModels, tramOccupiedSeats, tramSeats,
+import { tramBoarding, tramModels, tramOccupiedSeats, tramRouteForCar, tramSeats,
   type TramFrame, type TramRideFrame } from '../simulation/tram';
-import { tramGauge, tramPoint, tramRailRise, tramRouteYaw, tramSample,
-  tramLocal, tramStops, tramTrackPoints, tramWireHeight } from '../world/tram-track';
+import { tramGauge, tramPoint, tramRailHead, tramLocal, tramPhysicalEdges,
+  tramServiceRoutes, tramWireHeight } from '../world/tram-track';
 import type { StreetMap } from '../world/area';
 import type { Ktm5Asset } from './ktm5';
 
@@ -61,6 +61,18 @@ class Parts {
     const rotation = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), delta.normalize());
     const matrix = new T.Matrix4().compose(start.lerp(end, .5), rotation, new T.Vector3(1, 1, 1));
     this.add(mat, new T.CylinderGeometry(radius, radius, length, segments).applyMatrix4(matrix));
+  }
+  railHead(a: TrackPose, ay: number, b: TrackPose, by: number, lateral: number) {
+    const [a0, a1] = [lateral - .032, lateral + .032].map(offset => tramPoint(a, offset, 0));
+    const [b0, b1] = [lateral - .032, lateral + .032].map(offset => tramPoint(b, offset, 0));
+    const top = [a0, a1, b0, b1].map(([x, z], i) => [x, i < 2 ? ay : by, z]);
+    const bottom = top.map(([x, y, z]) => [x, y - .056, z]);
+    const vertices = [...top, ...bottom];
+    const geometry = new T.BufferGeometry();
+    const indices = [0, 2, 1, 1, 2, 3, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5];
+    geometry.setAttribute('position', new T.Float32BufferAttribute(indices.flatMap(i => vertices[i]), 3));
+    geometry.computeVertexNormals();
+    this.add(rail, geometry);
   }
   finish(parent: T.Group) {
     for (const [material, parts] of this.entries) {
@@ -133,14 +145,14 @@ function modelOf(entry: TramFrame, driver: T.Group, passenger: T.Group, ktm: Ktm
     }
   }
   if (early) shell.add(ktm.body.clone(true));
-  const sign = plate('13', '#1d2c30', early ? 1.36 : 1.69, .245);
+  const sign = plate(entry.route, '#1d2c30', early ? 1.36 : 1.69, .245);
   sign.mesh.position.set(0, headY, hl + .073);
   shell.add(sign.mesh);
   const number = plate(entry.number, early ? '#b82b2d' : '#315a9a', .53, .16);
   number.mesh.position.set(-hw - .014, 1.29, 4.8);
   number.mesh.rotation.y = -Math.PI / 2;
   shell.add(number.mesh);
-  const rearSign = plate('13', '#1d2c30', .45, .22);
+  const rearSign = plate(entry.route, '#1d2c30', .45, .22);
   rearSign.mesh.position.set(0, headY, -hl - .073);
   rearSign.mesh.rotation.y = Math.PI;
   shell.add(rearSign.mesh);
@@ -258,7 +270,7 @@ function modelOf(entry: TramFrame, driver: T.Group, passenger: T.Group, ktm: Ktm
     shell.position.set(frame.x, frame.y + frame.heave, frame.z);
     shell.rotation.set(-frame.grade + frame.pitch, frame.yaw, frame.roll, 'YXZ');
     inside.visible = close;
-    sign.set(`13   ${frame.destination}`);
+    sign.set(`${frame.route}   ${frame.destination}`);
     angle += frame.speed * dt / spec.wheelRadius;
     [frame.front,frame.rear].forEach((bogie,i) => {
       trucks[i].position.set(bogie.x,bogie.y,bogie.z);
@@ -271,12 +283,12 @@ function modelOf(entry: TramFrame, driver: T.Group, passenger: T.Group, ktm: Ktm
       item.group.position.z=item.pivot+(early ? item.sign*item.half*progress : 0);
       item.group.rotation.y=early ? 0 : item.sign*progress*1.42;
     }
-    const contact=tramSample(frame.s-1.8);
+    const contact=tramRouteForCar(frame.id).sample(frame.s-1.8);
     shell.updateMatrixWorld(true);
     panto.position.copy(shell.localToWorld(new T.Vector3(0,0,-1.8)));
     panto.rotation.y=frame.yaw;
     const [cx,cz]=tramLocal({x:panto.position.x,z:panto.position.z,yaw:frame.yaw},contact.x,contact.z);
-    const top=height(contact.x,contact.z)+tramRailRise+tramWireHeight-panto.position.y;
+    const top=tramRailHead(height, contact)+tramWireHeight-panto.position.y;
     const middle=(spec.roof+top)/2;
     for (const [i,side] of [-1,1].entries()) {
       const x=side*.53;
@@ -289,8 +301,10 @@ function modelOf(entry: TramFrame, driver: T.Group, passenger: T.Group, ktm: Ktm
   } };
 }
 
-type Segment = { a: number; b: number };
-type Chunk = { x: number; z: number; segments: Segment[]; signs: number[]; group?: T.Group; ready?: number };
+type TrackPose = { x: number; z: number; yaw: number };
+type Segment = { start: TrackPose; end: TrackPose; sleepers: TrackPose[]; poles: TrackPose[] };
+type Chunk = { x: number; z: number; segments: Segment[]; signs: TrackPose[]; group?: T.Group; ready?: string;
+  revision?: number };
 const chunkSize = 192;
 const keyOf = (x: number, z: number) => `${Math.floor(x/chunkSize)}/${Math.floor(z/chunkSize)}`;
 
@@ -310,73 +324,94 @@ export function createTramScene(map: StreetMap, driver: T.Group, passenger: T.Gr
     }
     return chunk;
   };
-  let s = 0;
-  const segments = new Set<string>();
-  for (let i=1; i<tramTrackPoints.length; ++i) {
-    const a=tramTrackPoints[i-1],b=tramTrackPoints[i];
-    const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
-    const whole=[a.join(','),b.join(',')].sort().join('/');
-    if (!segments.has(whole) && length>.02) {
-      segments.add(whole);
-      const count=Math.ceil(length/7);
-      for (let j=0;j<count;++j) {
-        const start=s+j*length/count, end=s+(j+1)*length/count;
-        const mid=tramSample((start+end)/2);
-        chunkAt(mid.x,mid.z).segments.push({a:start,b:end});
-      }
-    }
-    s+=length;
-  }
-  tramStops.forEach((stop, index) => {
-    const point=tramSample(stop.distance);
-    chunkAt(point.x,point.z).signs.push(index);
-  });
-  function prepare(chunk: Chunk) {
-    const active=chunk.segments.filter(item => {
-      const a=tramSample(item.a),b=tramSample(item.b);
-      return map.covered(a.x,a.z)&&map.covered(b.x,b.z);
+  const emittedEdges = new Set<string>();
+  const wayDistance = new Map<number, number>();
+  for (const { id, way, points: [[ax, az], [bx, bz]] } of tramPhysicalEdges) {
+    const length = Math.hypot(bx - ax, bz - az);
+    if (length <= .02 || emittedEdges.has(id)) continue;
+    emittedEdges.add(id);
+    const chainage = wayDistance.get(way.id) ?? 0;
+    const yaw = Math.atan2(bx - ax, bz - az);
+    const point = (at: number): TrackPose => ({
+      x: ax + (bx - ax) * at / length, z: az + (bz - az) * at / length, yaw,
     });
-    if (!active.length || chunk.ready===active.length) return;
+    const spaced = (start: number, end: number, gap: number) => {
+      const positions: TrackPose[] = [];
+      for (let at = Math.ceil((chainage + start) / gap) * gap; at < chainage + end; at += gap)
+        positions.push(point(at - chainage));
+      return positions;
+    };
+    const count = Math.ceil(length / 3);
+    for (let j = 0; j < count; ++j) {
+      const from = j * length / count, to = (j + 1) * length / count;
+      const mid = point((from + to) / 2);
+      chunkAt(mid.x,mid.z).segments.push({
+        start: point(from), end: point(to), sleepers: spaced(from, to, 2.4),
+        poles: way.service ? [] : spaced(from + .01, to, 42),
+      });
+    }
+    wayDistance.set(way.id, chainage + length);
+  }
+  const stopIds = new Set<string>();
+  for (const route of tramServiceRoutes.values()) for (const stop of route.stops) {
+    if (stopIds.has(stop.id)) continue;
+    stopIds.add(stop.id);
+    const pose = route.sample(stop.distance);
+    chunkAt(pose.x, pose.z).signs.push(pose);
+  }
+  function prepare(chunk: Chunk) {
+    const revision = map.regional?.revision ?? 0;
+    if (chunk.revision === revision) return;
+    chunk.revision = revision;
+    const active = chunk.segments.filter(({ start, end }) =>
+      map.covered(start.x, start.z) && map.covered(end.x, end.z));
+    const key = active.map(({ start }) => `${start.x}/${start.z}`).join('|');
+    if (chunk.ready === key) return;
     if (chunk.group) {
       root.remove(chunk.group);
       chunk.group.traverse(item => { if (item instanceof T.Mesh) item.geometry.dispose(); });
+      chunk.group = undefined;
     }
+    chunk.ready = key;
+    if (!active.length) return;
     const parts = new Parts();
-    const height = (x:number,z:number) => map.elevation(x,z)+tramRailRise;
-    for (const item of active) {
-      const a=tramSample(item.a),b=tramSample(item.b);
-      const ay=height(a.x,a.z),by=height(b.x,b.z);
-      for (const side of [-1,1]) {
-        const [x1,z1]=tramPoint({...a,yaw:tramRouteYaw(item.a)},side*tramGauge/2,0);
-        const [x2,z2]=tramPoint({...b,yaw:tramRouteYaw(item.b)},side*tramGauge/2,0);
-        parts.rod(rail,[x1,ay,z1],[x2,by,z2],.041,4);
+    const head = (pose: TrackPose) => tramRailHead(ground.height, pose);
+    function layRail(a: TrackPose, ay: number, b: TrackPose, by: number, depth = 0) {
+      const midpoint = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, yaw: a.yaw };
+      const y = head(midpoint);
+      if (depth < 4 && Math.abs(y - (ay + by) / 2) > .009) {
+        layRail(a, ay, midpoint, y, depth + 1);
+        layRail(midpoint, y, b, by, depth + 1);
+        return;
       }
-      parts.rod(wire,[a.x,ay+tramWireHeight,a.z],[b.x,by+tramWireHeight,b.z],.017,4);
-      for (let d=Math.ceil(item.a/2.4)*2.4;d<item.b;d+=2.4) {
-        const p=tramSample(d);
-        if (map.ground(p.x,p.z) === 'asphalt') continue;
-        const [x1,z1]=tramPoint(p,-1.14,0),[x2,z2]=tramPoint(p,1.14,0), y=height(p.x,p.z);
-        parts.rod(sleeper,[x1,y-.03,z1],[x2,y-.03,z2],.085,4);
+      for (const side of [-1, 1]) parts.railHead(a, ay, b, by, side * tramGauge / 2);
+      parts.rod(wire, [a.x, ay + tramWireHeight, a.z], [b.x, by + tramWireHeight, b.z], .017, 4);
+    }
+    for (const { start, end, sleepers, poles } of active) {
+      layRail(start, head(start), end, head(end));
+      for (const p of sleepers) {
+        if (map.ground(p.x, p.z) === 'asphalt') continue;
+        const [x1,z1] = tramPoint(p,-1.14,0), [x2,z2] = tramPoint(p,1.14,0), y = head(p);
+        parts.rod(sleeper,[x1,y-.065,z1],[x2,y-.065,z2],.075,4);
       }
-      for(let d=Math.ceil(item.a/42)*42;d<item.b;d+=42){
-        const p=tramSample(d),[x,z]=tramPoint(p,2.45,0);
-        if(!map.open(x,z,.21)) continue;
-        const y=height(x,z),head=height(p.x,p.z)+tramWireHeight;
-        parts.rod(support,[x,y,z],[x,head+.55,z],.099,7);
-        parts.rod(support,[x,head+.4,z],[p.x,head+.13,p.z],.037);
-        parts.rod(wire,[p.x,head+.13,p.z],[p.x,head,p.z],.018);
+      for (const p of poles) {
+        const [x,z] = tramPoint(p,2.45,0);
+        if (!map.open(x,z,.21)) continue;
+        const y = ground.height(x,z), top = head(p) + tramWireHeight;
+        parts.rod(support,[x,y,z],[x,top+.55,z],.099,7);
+        parts.rod(support,[x,top+.4,z],[p.x,top+.13,p.z],.037);
+        parts.rod(wire,[p.x,top+.13,p.z],[p.x,top,p.z],.018);
       }
     }
-    for (const index of chunk.signs) {
-      const p=tramSample(tramStops[index].distance), [x,z]=tramPoint(p,-2.66,2);
-      if (!map.open(x,z,.21)) continue;
-      const y=height(x,z);
+    for (const pose of chunk.signs) {
+      const [x,z] = tramPoint(pose,-2.66,2);
+      if (!map.covered(x,z) || !map.open(x,z,.21)) continue;
+      const y = ground.height(x,z);
       parts.rod(support,[x,y,z],[x,y+2.55,z],.052,7);
       parts.box(board,x,y+2.42,z,.36,.32,.06);
     }
-    chunk.group=new T.Group();
+    chunk.group = new T.Group();
     parts.finish(chunk.group);
-    chunk.ready=active.length;
     root.add(chunk.group);
   }
   function update(focus: {x:number;z:number}, frames: readonly TramFrame[], dt: number) {
@@ -398,6 +433,7 @@ export function createTramScene(map: StreetMap, driver: T.Group, passenger: T.Gr
         chunk.group.traverse(item => {if (item instanceof T.Mesh)item.geometry.dispose();});
         chunk.group=undefined;
         chunk.ready=undefined;
+        chunk.revision=undefined;
       }
     }
   }

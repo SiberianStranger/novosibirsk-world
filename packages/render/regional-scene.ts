@@ -10,7 +10,7 @@ import type { RegionalWorld } from '../world/regional-world';
 import { regionalGroundWays, roadContext, roadFaces, roadStrips } from '../world/regional-road';
 import { bridgeSections, roadBridgeSections, footbridgeStructure, foundationEdge, buildingDatum } from '../world/physical-terrain';
 import { rebuiltObSpan } from '../world/ob-bridges';
-import { route13OwnsTrack } from '../world/tram-track';
+import { tramNetworkOwnsTrack } from '../world/tram-track';
 import { aerialTerrain } from './aerial-terrain';
 import { clipRegionalTerrain, legacyGroundCover, regionalGroundCover, type GroundCover } from './terrain-coverage';
 import { regionalGreen } from './regional-green';
@@ -71,7 +71,7 @@ function groundTexture(tile:RegionalTile, aprons:Point[][], streets?:GroundWays)
     if (way.tunnel || (way.layer ?? 0)<0 || (way.bridge && way.deckHeightsM)) return;
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();line(way.points);ctx.stroke();
   };
-  for (const way of data.rail) if (!rebuiltObSpan(way.id) && !route13OwnsTrack(way.id)) stroke(way,'#776d66',1.65);
+  for (const way of data.rail) if (!rebuiltObSpan(way.id) && !tramNetworkOwnsTrack(way.id)) stroke(way,'#776d66',1.65);
   if (streets) {
     for (const [ways, pedestrian] of [[streets.paths, true],[streets.roads, false]] as const) {
       for (const way of ways) if (!rebuiltObSpan(way.id)) {

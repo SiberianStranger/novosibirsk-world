@@ -900,7 +900,7 @@ export function createCitySession(
       const present: PassengerPresentation = tramRide ? {
         ...legacyRide, scene: 'tram', vehiclePose: tramRide.frame, action: 'none', doorsOpen: tramRide.canExit,
         route: '13', direction: tramRide.frame.destination, stop: tramRide.stop.label,
-        state: { ...legacyRide.state, ...tramRide.cab, zone: 'onboard', routeId: 'tram-13' },
+        state: { ...legacyRide.state, ...tramRide.cab, zone: 'onboard', routeId: `tram-${tramRide.frame.route}` },
       } : legacyRide;
       return {
         aircraft: air.state, aircraftLandingBlocked: air.landingBlocked, driving: controlled, car, starterCar: starterVehicle().frame(),
