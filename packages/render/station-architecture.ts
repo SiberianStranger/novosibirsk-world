@@ -5,6 +5,7 @@ import { mainRailwayStationId, suburbanRailwayStationId } from '../world/station
 import { genericBuildingSurfaces, type WallStrip } from './generic-buildings';
 import { facadeProject, stationGrain, StationLettering, StationMesh, wallRect, type FaceProject } from './station-mesh';
 import { makeRailwayArchitecture, railStationFront } from './station-railway';
+import { measuredStationElevation, type StationElevation } from './station-facade-measurements';
 
 type Style = 'ribbon' | 'pilasters' | 'residence' | 'brick' | 'panel' | 'hotel' | 'shop' | 'glazed' | 'corner' | 'masonry' | 'railway';
 type Frontage = {
@@ -201,6 +202,75 @@ function drawRows(body: StationMesh, near: StationMesh, p: FaceProject, f: Front
   }
 }
 
+function measuredRows(body: StationMesh, near: StationMesh, distant: StationMesh, lettering: StationLettering,
+  p: FaceProject, f: Frontage, w: WallStrip, grade: number, elevation: StationElevation) {
+  const [x,,z]=p(0,0,0), [rx,,rz]=p(w.length,0,0), [ox,,oz]=p(0,0,1);
+  const reversed=(rx-x)*(oz-z)<(rz-z)*(ox-x);
+  const [from,to]=elevation.run ?? [0,1000];
+  const along=(x:number)=>w.length*(reversed?(to-x):(x-from))/(to-from);
+  const y=(t:number)=>grade+w.height*(1-t/1000);
+  const left=w.start*w.length, right=w.end*w.length;
+  const lower=grade+w.low, upper=grade+w.top;
+  const rectangle=(l:number,t:number,r:number,b:number)=>{
+    const a=along(l), c=along(r);
+    return [Math.max(left,Math.min(a,c)),Math.max(lower,y(b)),
+      Math.min(right,Math.max(a,c)),Math.min(upper,y(t))] as const;
+  };
+  for(const {vertical:[head,sill],openings} of elevation.courses){
+    for(const [l,r,lights=1,railing] of openings){
+      const [a,b,c,d]=rectangle(l,head,r,sill);
+      if(c-a<.045||d-b<.09)continue;
+      const centre=(a+c)/2, height=d-b, wide=c-a;
+      const pane=glazing[(Math.round(l*13+head*31))%glazing.length];
+      wallRect(distant,p,a,b,c,d,.018,pane);
+      wallRect(body,p,a,b,c,d,.024,f.trim);
+      const frame=Math.min(.053,wide*.095,height*.10);
+      wallRect(body,p,a+frame,b+frame,c-frame,d-frame,.028,pane);
+      for(let n=1;n<lights;n++){
+        const u=along(l+(r-l)*n/lights);
+        if(u>a+frame&&u<c-frame)wallRect(body,p,u-.019,b+frame,u+.019,d-frame,.034,f.trim);
+      }
+      if(railing && height>.4){
+        // Solid balcony fronts mask part of the tall opening only where the
+        // photo shows a balcony stack. Sash dimensions remain unchanged.
+        const deck=b+.04, depth=railing==='open'?.88:1.02;
+        body.box(p,centre,deck-.09,depth/2,wide+.13,.18,depth,f.trim);
+        wallRect(body,p,a,deck,c,deck+.48,depth,f.trim);
+        if(railing==='glazed')wallRect(body,p,a,deck+.49,c,d,depth+.023,0x616e71);
+        else for(let n=1;n<7;n++){
+          const u=a+wide*n/7;
+          wallRect(near,p,u-.018,deck+.48,u+.018,deck+.85,depth+.026,railDark);
+        }
+      }
+    }
+  }
+  for(const [l,r] of elevation.stripPiers??[]){
+    const [a,b,c,d]=rectangle(l,214,r,788);
+    if(c>a&&d>b)body.box(p,(a+c)/2,(b+d)/2,.10,c-a,d-b,.24,f.trim);
+  }
+  for(const {glass:[l,t,r,b],sign,label,tint=0x52534e} of elevation.shops??[]){
+    const [a,low,c,top]=rectangle(l,t,r,b);
+    if(c-a>.05&&top-low>.09){
+      wallRect(body,p,a,low,c,top,.048,0x394a4d);
+      wallRect(distant,p,a,low,c,top,.018,0x435257);
+      for(let x=l+23;x<r-2;x+=23){
+        const post=along(x);
+        if(post>a+.04&&post<c-.04)wallRect(body,p,post-.028,low,post+.028,top,.06,0x777f77);
+      }
+    }
+    if(!sign)continue;
+    const [sl,st,sr,sb]=sign;
+    const [sa,slo,sc,shi]=rectangle(sl,st,sr,sb);
+    if(sc-sa<.05||shi-slo<.05)continue;
+    wallRect(body,p,sa,slo,sc,shi,.065,tint);
+    wallRect(distant,p,sa,slo,sc,shi,.021,tint);
+    if(label&&sl>=from&&sr<=to&&Math.abs(sc-sa-Math.abs(along(sr)-along(sl)))<.03){
+      lettering.place(label,tint>0xc00000?'#313631':'#f2eee6',p,(sa+sc)/2,(slo+shi)/2,
+        (sc-sa)*.89,(shi-slo)*.92,.079);
+    }
+  }
+}
+
 function streetElevations(body: StationMesh, near: StationMesh, distant: StationMesh, lettering: StationLettering, surface: StationMesh,
   b: Building, grade: number, f: Frontage, w: WallStrip) {
   const probe = facadeProject(w.a,w.b);
@@ -229,9 +299,13 @@ function streetElevations(body: StationMesh, near: StationMesh, distant: Station
     railStationFront(body,near,lettering,p,b,w,grade,[x,z],facing,railMain);
     return;
   }
-  distantWindows(distant,p,f,w,b,grade);
-  drawRows(body,near,p,f,w,b,grade,facing);
-  drawStorefront(body,near,lettering,p,f,w,grade,facing);
+  const measured=measuredStationElevation(b.id,w.a,w.b);
+  if(measured)measuredRows(body,near,distant,lettering,p,f,w,grade,measured);
+  else {
+    distantWindows(distant,p,f,w,b,grade);
+    drawRows(body,near,p,f,w,b,grade,facing);
+    drawStorefront(body,near,lettering,p,f,w,grade,facing);
+  }
   const [l,r] = bounds, wide = r-l;
   if (f.style==='corner' && w.top>=b.height-.12 && wide>12) {
     const atCorner=(a:Point)=>Math.hypot(a[0]+1394.57,a[1]+819.06)<.05;

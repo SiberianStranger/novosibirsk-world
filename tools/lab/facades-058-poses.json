@@ -1,0 +1,25 @@
+{
+  "width": 1024,
+  "height": 700,
+  "poses": [
+    {"id":"coop-avenue-whole","x":15,"z":-265,"height":1.68,"heading":263,"pitch":9,"hfov":91,"grounded":true},
+    {"id":"coop-avenue-left-oblique","x":-4,"z":-218.4,"height":1.68,"heading":305,"pitch":12,"hfov":76,"grounded":true},
+    {"id":"coop-avenue-right-oblique","x":-19,"z":-309.2,"height":1.68,"heading":227,"pitch":14,"hfov":69,"grounded":true},
+    {"id":"coop-square-whole","x":-39.5,"z":-182,"height":1.68,"heading":0,"pitch":8,"hfov":76,"grounded":true},
+    {"id":"coop-square-pedestrian","x":-39,"z":-208,"height":1.68,"heading":350,"pitch":21,"hfov":83,"grounded":true},
+    {"id":"coop-square-left-oblique","x":-64.5,"z":-203,"height":1.68,"heading":64,"pitch":12,"hfov":76,"grounded":true},
+    {"id":"coop-square-right-oblique","x":-11,"z":-208,"height":1.68,"heading":312,"pitch":12,"hfov":76,"grounded":true},
+    {"id":"station-26-bcs-sovetskaya","x":-224,"z":-228,"height":1.68,"heading":298,"pitch":15,"hfov":83,"grounded":true},
+    {"id":"station-28-bcs-magistral","x":-316,"z":-308,"height":1.68,"heading":6,"pitch":13,"hfov":81,"grounded":true},
+    {"id":"station-30-railway-office","x":-442,"z":-334,"height":1.68,"heading":18,"pitch":11,"hfov":71,"grounded":true},
+    {"id":"station-34-house-fifteen","x":-472,"z":-312,"height":1.68,"heading":163,"pitch":11,"hfov":101,"grounded":true},
+    {"id":"station-38-red-brick","x":-711,"z":-433,"height":1.68,"heading":347,"pitch":9,"hfov":87,"grounded":true},
+    {"id":"station-39-housing","x":-953,"z":-489,"height":1.68,"heading":193,"pitch":12,"hfov":101,"grounded":true},
+    {"id":"station-44-hotel-front","x":-1364,"z":-659,"height":1.68,"heading":104,"pitch":19,"hfov":80,"grounded":true},
+    {"id":"station-43-hotel-oblique","x":-1367,"z":-740,"height":1.68,"heading":63,"pitch":19,"hfov":80,"grounded":true},
+    {"id":"station-47-suburban-portal","x":-1428,"z":-627,"height":1.68,"heading":309,"pitch":10,"hfov":76,"grounded":true},
+    {"id":"station-49-main-portal","x":-1469,"z":-714,"height":1.68,"heading":296,"pitch":10,"hfov":95,"grounded":true},
+    {"id":"station-48-main-oblique","x":-1452,"z":-658,"height":1.68,"heading":310,"pitch":11,"hfov":88,"grounded":true},
+    {"id":"station-50-chelyuskintsev","x":-1418,"z":-813,"height":1.68,"heading":78,"pitch":6,"hfov":83,"grounded":true}
+  ]
+}

@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import Rapier from 'rapier-rigid';
+import * as T from 'three';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { northStreetFurniture } from '../../packages/render/north-street-furniture';
+import { makeStationArchitecture } from '../../packages/render/station-architecture';
+import { facadeProject } from '../../packages/render/station-mesh';
+import { measuredStationElevation, stationElevationMeasurements } from '../../packages/render/station-facade-measurements';
 import { CityPhysicalTerrain } from '../../packages/simulation/city-physical-terrain';
 import { initRigidPhysics, RigidWorld, rigidVehicleFrame } from '../../packages/simulation/rigid-world';
 import type { Point } from '../../packages/world/area';
@@ -21,6 +25,63 @@ const nativeScene=()=>{
   const terrain=new CityPhysicalTerrain(physics,map,(x,z)=>map.legacyCovered(x,z));
   return {physics,terrain};
 };
+
+test('station elevation registrations resolve to the streamed building edges and share close and far window axes',async ()=>{
+  for(const [id, profiles] of Object.entries(stationElevationMeasurements)){
+    const building=district.world.buildings.find(b=>b.id==='way/'+id);
+    assert.ok(building,id);
+    for(const profile of profiles){
+      assert.ok(building.rings[0].some((a,i,ring)=>i+1<ring.length&&measuredStationElevation(building.id,a,ring[i+1])===profile),
+        `frame ${profile.reference} is not attached to its measured wall in ${id}`);
+    }
+  }
+  const prior=Object.getOwnPropertyDescriptor(globalThis,'document');
+  const context={
+    createImageData:(w:number,h:number)=>({data:new Uint8ClampedArray(w*h*4)}),
+    putImageData:()=>{}, measureText:(s:string)=>({width:s.length*18}), fillText:()=>{},
+  };
+  Object.defineProperty(globalThis,'document',{configurable:true,value:{createElement:()=>({getContext:()=>context})}});
+  try{
+    const architecture=await makeStationArchitecture(district.world,map,()=>undefined,new Set());
+    const hotel=district.world.buildings.find(b=>b.id==='way/89459496')!;
+    const a=hotel.rings[0][3], b=hotel.rings[0][4];
+    const elevation=measuredStationElevation(hotel.id,a,b)!;
+    assert.equal(elevation.reference,44);
+    const near=architecture.root.getObjectByName('Marins Park Hotel windows and structure') as T.Mesh;
+    const far=architecture.root.getObjectByName('Marins Park Hotel distant windows') as T.Mesh;
+    assert.ok(near&&far);
+    const grade=map.elevation(...hotel.rings[0][0]);
+    const project=facadeProject(a,b);
+    const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    const topCourse=elevation.courses[0];
+    assert.equal(topCourse.openings.length,11);
+    const y=grade+hotel.height*(1-(topCourse.vertical[0]+topCourse.vertical[1])/2000);
+    const surface=new T.Vector3(...project(length/2,y,0));
+    const outward=new T.Vector3(...project(length/2,y,1)).sub(surface);
+    const {midpoint:[ix,iz]}=elevation;
+    if((-1350-ix)*outward.x+(-674-iz)*outward.z<0)outward.negate();
+    const trace=(s:number, mesh:T.Mesh)=>{
+      const reverse=(b[0]-a[0])*outward.z<(b[1]-a[1])*outward.x;
+      const point=new T.Vector3(...project(length*(reverse?1-s:s),y,0)).addScaledVector(outward,1);
+      return new T.Raycaster(point,outward.clone().negate(),0,1.01).intersectObject(mesh).length>0;
+    };
+    for(const [i,[left,right]] of topCourse.openings.entries()){
+      const centre=(left+right)/2000;
+      assert.ok(trace(centre,near)&&trace(centre,far),`hotel opening ${i+1} exists at both distances`);
+      if(i+1<topCourse.openings.length){
+        const masonry=(right+topCourse.openings[i+1][0])/2000;
+        assert.ok(!trace(masonry,near)&&!trace(masonry,far),`hotel pier ${i+1} remains closed at both distances`);
+      }
+    }
+    architecture.update(...elevation.midpoint);
+    assert.ok(near.visible&&!far.visible);
+    architecture.update(ix-700,iz-700);
+    assert.ok(!near.visible&&far.visible);
+  }finally{
+    if(prior)Object.defineProperty(globalThis,'document',prior);
+    else Reflect.deleteProperty(globalThis,'document');
+  }
+});
 
 test('the street furniture keeps lamps when the station renderer owns the lane paint',()=>{
   const way=district.world.roads.find(w=>w.id==='way/132903876')!;

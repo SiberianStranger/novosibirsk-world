@@ -38,9 +38,9 @@ export function archWindow(body: StationMesh, p: FaceProject, u: number, foot: n
 
 function mainPortal(body: StationMesh, near: StationMesh, lettering: StationLettering, grade: number) {
   const p = railwayProject, center = 20.16;
-  // The square-facing part spans U -3.14 to 38.96. Its two tall pilasters
-  // flank a single glazed central arch and the two smaller entrance arches.
-  archWindow(body,p,center,grade+.63,17.60,grade+12.9,8.15,.074,1.16,15);
+  // Owner frame 49 registers the opening against the four corners of its
+  // 42.10 m portal. The glazing occupies about 30% of that width.
+  archWindow(body,p,center,grade+2.76,12.9,grade+8.34,7.38,.074,1.85,14);
   for (const [u, direction] of [[.72,-1],[36.7,1]]) {
     body.box(p,u,grade+12.35,.13,2.0,23.94,.45,white);
     body.box(p,u+direction*1.8,grade+12.1,.10,1.05,23.8,.27,0xd7d8cf);
@@ -50,8 +50,8 @@ function mainPortal(body: StationMesh, near: StationMesh, lettering: StationLett
     wallRect(body,p,u-.48,grade+25.03,u+.48,grade+27.68,.47,0xe6e5db);
     near.box(p,u+direction*.86,grade+29.67,.01,.05,2.15,.05,0x7c8180);
   }
-  for (const u of [4.91,33.36]) {
-    archWindow(body,p,u,grade+.43,3.14,grade+3.12,1.58,.072,.32,5);
+  for (const u of [1.95,33.95]) {
+    archWindow(body,p,u,grade+2.53,3.86,grade+4.92,1.29,.072,.42,5);
     for (let d=-1;d<=1;d++) wallRect(body,p,u+d*.83-.31,grade+6.10,u+d*.83+.31,grade+7.07,.079,0x5d7677);
   }
   for (const y of [grade+.56,grade+1.18,grade+24.64,grade+26.57,grade+27.1])
@@ -68,8 +68,34 @@ function mainPortal(body: StationMesh, near: StationMesh, lettering: StationLett
   body.box(p,center,grade+28.74,.13,4.5,1.02,.26,0x26353c);
   lettering.place('16:32','#d7e6ec',p,center,grade+28.72,3.2,.95,.273,'700 39px monospace');
 
+  // Three large arched lower court windows only. The smaller dark wall
+  // openings beside them belong to the court returns.
   const lower: FaceProject = (u,y,v) => railwayProject(u,y,v+.045);
-  for (const u of [10.2,17.15,24.1,31.05]) archWindow(body,lower,u,-3.98,3.18,-1.26,.8,.035,.21,5);
+  for (const u of [15.55,20.25,24.85]) archWindow(body,lower,u,-3.98,2.9,-1.84,1.03,.035,.21,5);
+
+  // The photograph shows two aligned tall rows and two thin registrations.
+  // Each wing has different counts and blind stair bays at the wider intervals.
+  const shorterWing = [41.1,43.4,45.75,49.62,52.2,54.75,57.4,62.9];
+  const longerWing = [-64.2,-62.3,-59.9,-57.8,-54.9,-52.7,-50.55,-48.3,-46.1,-43.94,
+    -40.1,-37.95,-35.8,-33.7,-31.55,-29.37,-27.15,-23.55,-21.35,-19.15,-17.02,-14.8,
+    -12.64,-9.3,-7.15,-5.0];
+  for(const axis of [...shorterWing,...longerWing]){
+    for(const [bottom,height,width] of [[1.28,1.10,.73],[3.28,4.67,1.30],[9.34,3.81,1.29],[16.18,.77,.83]]){
+      wallRect(body,p,axis-width/2-.13,grade+bottom-.09,axis+width/2+.13,grade+bottom+height+.10,.025,white);
+      wallRect(body,p,axis-width/2,grade+bottom,axis+width/2,grade+bottom+height,.040,dark);
+      if(height<2)continue;
+      wallRect(body,p,axis-.025,grade+bottom,axis+.025,grade+bottom+height,.046,0x647477);
+      for(const row of [.21,.43,.65,.84]){
+        const y=grade+bottom+height*row;
+        wallRect(body,p,axis-width/2,y-.022,axis+width/2,y+.022,.047,0x586668);
+      }
+      if(bottom<9)body.box(p,axis+width/2+.35,grade+9,.14,.41,11.3,.29,white);
+    }
+  }
+  for(const axis of [47.7,60.4,-56.4,-42.0,-25.3,-10.9]){
+    wallRect(body,p,axis-.40,grade+10.04,axis+.40,grade+12.94,.045,dark);
+    wallRect(body,p,axis-.34,grade+1.37,axis+.34,grade+2.41,.042,dark);
+  }
 }
 
 export function makeRailwayArchitecture(body: StationMesh, near: StationMesh, lettering: StationLettering,
@@ -100,6 +126,14 @@ export function makeRailwayArchitecture(body: StationMesh, near: StationMesh, le
         body.face([at(u,y-.055,.228),at(u,y+.065,.228),at(u+r*.64,y+r*.45,.228)],0x353536);
         wallRect(body,at,u-w*.34,grade+11.92,u+w*.34,grade+15.74,.036,0x653a36);
         for(let h=grade+12.16;h<grade+15.55;h+=.32) wallRect(near,at,u-w*.30,h,u+w*.30,h+.024,.042,0x8d6252);
+        const [,plane]=stationLocal((a[0]+c[0])/2,(a[1]+c[1])/2);
+        if(Math.abs(plane)<.60){
+          // In reference 47 the clock and paired blue lifts align with a
+          // single broad arch beneath the tower, inside its white shoulder.
+          wallRect(body,at,u-w*.342,grade+15.74,u+w*.342,grade+17.1,.04,0x4a788a);
+          for(const pane of [-.18,0,.18])wallRect(body,at,u+pane*w-.03,grade+15.74,u+pane*w+.03,grade+17.1,.045,0x8eaaab);
+          archWindow(body,at,u,grade+.95,w*.65,grade+6.78,1.81,.12,.68,5);
+        }
       }
       break;
     }
@@ -129,7 +163,7 @@ export function railStationFront(body: StationMesh, near: StationMesh, lettering
   p: FaceProject, b: Building, w: WallStrip, grade: number, mid: Point, courtSide: boolean, main: boolean) {
   const l=w.start*w.length,r=w.end*w.length,width=r-l, y=grade+w.top;
   const [u,v]=stationLocal(...mid);
-  if (main && Math.abs(v)<.85 && u>-4 && u<39) return;
+  if (main && Math.abs(v)<.08 && u>-67 && u<67) return;
   if (b.id==='way/1255699243' || b.id==='way/1255699244' || width<1.5) return;
   if (!main && b.id==='way/1255699239' && width>17 && courtSide) {
     const m=(l+r)/2;
