@@ -348,7 +348,8 @@ def main():
     parser.add_argument("--state", type=Path, help="Comment database folder, default: a sibling of the library")
     parser.add_argument("--three", type=Path, help="Path to the installed Three.js package")
     parser.add_argument("--port", type=int, default=8775, help="Loopback port or 0 for an available port")
-    parser.add_argument("--open", action="store_true", help="Open a browser tab")
+    parser.add_argument("--open", action=argparse.BooleanOptionalAction, default=False,
+                        help="Open a browser tab")
     args = parser.parse_args()
     library = args.library.resolve()
     state = (args.state or library.with_name(f"{library.name}-comments")).resolve()

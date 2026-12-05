@@ -10,6 +10,8 @@ python -B tools/viewer/assets/server.py --library C:/path/to/asset-library --ope
 
 Use `--port 0` if port 8775 is in use. With Windows launcher arguments, use `start-asset-viewer.bat --port 0`. Use `--three` to point to a separate installation of the Three.js package and `--state` to choose a different directory for the comments database.
 
+Pass `--no-open` to the Windows launcher to start the local server without opening a browser tab.
+
 ## Catalogue data
 
 The asset pipeline writes `catalogue.json` in the library root. The viewer reads schema version 1 and uses each asset's stable `id` for the URL fragment and comments. Use **Обновить каталог** after generating new variants. The viewer reads source evidence, licence and credit fields as recorded by the pipeline.
