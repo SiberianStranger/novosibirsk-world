@@ -24,7 +24,9 @@ function connectedWays(infra: RailInfrastructure, anchor: RailXZ, node: number, 
   const neighbors = new Map<number, { node: number; id: number }[]>();
   for (const way of infra.ways.values()) for (let i = 1; i < way.points.length; i++) {
     const a = way.points[i - 1], b = way.points[i];
-    if (Math.min(Math.hypot(a.x - anchor.x, a.z - anchor.z), Math.hypot(b.x - anchor.x, b.z - anchor.z)) > radius) continue;
+    const dx = b.x - a.x, dz = b.z - a.z, length2 = dx * dx + dz * dz;
+    const t = length2 ? Math.max(0, Math.min(1, ((anchor.x - a.x) * dx + (anchor.z - a.z) * dz) / length2)) : 0;
+    if (Math.hypot(a.x + dx * t - anchor.x, a.z + dz * t - anchor.z) > radius) continue;
     const na = way.nodes[i - 1], nb = way.nodes[i];
     const left = neighbors.get(na) ?? [], right = neighbors.get(nb) ?? [];
     left.push({ node: nb, id: way.id });
@@ -51,6 +53,22 @@ export function attachCityRailBridge(infra: RailInfrastructure) {
     { point: start, correction: start.y + railAboveDeck - (westBase ?? start.y), node: 3471802058, radius: 440 },
     { point: end, correction: end.y + railAboveDeck - (eastBase ?? end.y), node: 278013977, radius: 290 },
   ].map(a => ({ ...a, ways: connectedWays(infra, a.point, a.node, a.radius) }));
+  // The legacy right-bank bench is higher than the regional DEM along this
+  // short approach. Lift the connected formation while retaining the deck and
+  // road ownership. Both the wheels and rail renderer use this correction.
+  const rebuiltBeds = [
+    { wayId: 313826823, x: 244, z: 1402, radius: 186, rise: 1.38 },
+    // This protected level crossing retains its existing road surface.
+    { wayId: 93132155, x: 4481.19, z: 4035.78, radius: 116, rise: .36 },
+  ].map(bed => {
+    const way = infra.ways.get(bed.wayId);
+    let nearest = Infinity, node: number | undefined;
+    if (way) for (const [i, p] of way.points.entries()) {
+      const distance = Math.hypot(p.x - bed.x, p.z - bed.z);
+      if (distance < nearest) { nearest = distance; node = way.nodes[i]; }
+    }
+    return { ...bed, ways: node === undefined ? new Set<number>() : connectedWays(infra, bed, node, bed.radius) };
+  });
   const westApproach = approaches[0];
   const westStation = (x: number, z: number) => (x - start.x) * start.nz - (z - start.z) * start.nx;
   const westCorrections = new Map<number, number>();
@@ -84,10 +102,17 @@ export function attachCityRailBridge(infra: RailInfrastructure) {
       }
     }
     if (fitted === undefined) return;
+    let level = fitted;
+    for (const bed of rebuiltBeds) {
+      if (!bed.ways.has(id)) continue;
+      const t = Math.max(0, 1 - Math.hypot(x - bed.x, z - bed.z) / bed.radius);
+      level += bed.rise * t * t * (3 - 2 * t);
+    }
     for (const a of approaches) {
       if (!a.ways.has(id)) continue;
-      return fitted + applyApproach(a);
+      level += applyApproach(a);
     }
+    return level === fitted ? undefined : level;
   });
   return infra;
 }
