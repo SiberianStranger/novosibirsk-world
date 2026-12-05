@@ -110,6 +110,11 @@ test('ED4M and EP2K render as wire-independent vehicles with traversable EMU doo
       const sample = new THREE.Raycaster(new THREE.Vector3(door.side * 2.20, 2.03, door.z + dz), new THREE.Vector3(-door.side, 0, 0), 0, .63);
       assert.equal(sample.intersectObject(car.root, true).length, 0, `${id} ${door.id} open at ${dz}`);
     }
+    for (const door of doors) for (const step of door.steps) {
+      const overStep = new THREE.Raycaster(new THREE.Vector3(step.x, 1.52, door.z), new THREE.Vector3(0, -1, 0), 0, 1.9);
+      const tread = overStep.intersectObject(car.root, true)[0];
+      assert.ok(tread && Math.abs(tread.point.y - step.y) < .04, `${id} ${door.id} tread at ${step.x}`);
+    }
     car.update({ ...frame, body: origin });
     car.root.updateMatrixWorld(true);
     assert.ok(car.root.children[0]!.localToWorld(new THREE.Vector3(1, 0, 0)).y > .075);

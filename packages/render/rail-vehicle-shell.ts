@@ -117,18 +117,30 @@ export function buildReferenceRailVehicle(spec: RailStockSpec, batch: () => Shel
       shape.translate(0, 0, z - .03 * sign);
       body.addGeometry(red, shape);
       body.box(roof, 0, crown - .27, z, width * .76, .36, .105);
-      body.box(black, 0, 3.17, z + .012 * sign, width * .84, .90, .074);
+      const glassY = loco ? 3.25 : 3.18;
+      const glassH = loco ? .68 : .79;
+      body.box(black, 0, glassY, z + .012 * sign, width * .84, glassH + .14, .074);
       for (const side of [-1, 1]) {
         const x = side * width * .214;
-        body.box(tint, x, 3.17, z + .057 * sign, width * .382, .75, .031);
-        fittings.box(metal, x, 3.42, z + .077 * sign, width * .365, .025, .018);
-        bar(fittings, black, new THREE.Vector3(x, 2.89,z+.076*sign), new THREE.Vector3(x+side*.19,3.22,z+.076*sign), .024);
-        body.box(black, side * 1.16, 1.63, z + .13 * sign, .53,.25,.078);
-        round(fittings, whiteLamp, side*1.26, 1.63, z+.18*sign, .102,.042,'z');
-        round(fittings, marker, side*1.06, 1.63, z+.18*sign,.069,.043,'z');
+        body.box(tint, x, glassY, z + .057 * sign, width * .382, glassH, .031);
+        if (!loco) fittings.box(metal, x, glassY + .26, z + .077 * sign, width * .365, .025, .018);
+        bar(fittings, black, new THREE.Vector3(x,glassY-.26,z+.076*sign),
+          new THREE.Vector3(x+side*.19,glassY+.07,z+.076*sign), .024);
+        const lampY = loco ? 1.78 : 1.60;
+        body.box(loco ? metal : black, side * 1.16, lampY, z + .13 * sign, loco ? .64 : .53, loco ? .30 : .24,.078);
+        round(fittings, whiteLamp, side*1.26, lampY, z+.18*sign, loco ? .123 : .102,.042,'z');
+        round(fittings, marker, side*1.06, lampY, z+.18*sign,.069,.043,'z');
       }
       body.box(dark, 0, 1.61, z + .065 * sign, width, .41, .17);
-      body.box(orange, 0, .58, z + .14 * sign, width * .88, .31, .32);
+      const plough = new THREE.Shape();
+      plough.moveTo(-half*.90,.61); plough.lineTo(-half*.76,.86); plough.lineTo(-.56,.83);
+      plough.lineTo(-.46,.71); plough.lineTo(.46,.71); plough.lineTo(.56,.83);
+      plough.lineTo(half*.76,.86); plough.lineTo(half*.90,.61); plough.lineTo(half*.76,.30);
+      plough.lineTo(-half*.76,.30); plough.closePath();
+      const guard = new THREE.ExtrudeGeometry(plough, { depth: .16, bevelEnabled: false });
+      guard.rotateY(sign < 0 ? Math.PI : 0);
+      guard.translate(0,0,z+.14*sign);
+      body.addGeometry(loco ? red : orange, guard);
       body.box(dark, 0, .98, z + .13 * sign, .87, .38, .25);
       round(fittings, black, 0,crown-.29,z+.065*sign,.19,.12,'z',16);
       round(fittings, whiteLamp, 0,crown-.29,z+.136*sign,.126,.034,'z',16);
@@ -175,7 +187,19 @@ export function buildReferenceRailVehicle(spec: RailStockSpec, batch: () => Shel
   coupling.box(dark,.13,-.045,-.026,.19,.19,.19);
   if (spec.interior) {
     const c=spec.interior;
-    cabin.box(roof,0,floor-.025,0,width-.24,.05,2*end-.18);
+    const deckEnd = end - .09;
+    const deckHalfAtDoors = Math.abs(entries[0]!.steps.at(-1)!.x) + .012;
+    cabin.box(roof,0,floor-.025,0,deckHalfAtDoors*2,.05,deckEnd*2);
+    let last = -deckEnd;
+    for (const { z, width: aperture } of [...entries, { z: deckEnd, width: 0 }]) {
+      const stop = z - aperture / 2;
+      if (stop > last) {
+        const edge = half - .12;
+        for (const side of [-1,1])
+          cabin.box(roof,side*(edge+deckHalfAtDoors)/2,floor-.025,(last+stop)/2,edge-deckHalfAtDoors,.05,stop-last);
+      }
+      last = z + aperture / 2;
+    }
     cabin.box(cream,0,c.ceilingY+.031,0,width-.22,.062,2*end-.18);
     for (const side of [-1,1]) {
       for (let i=-6;i<=6;i++) cabin.box(cabinLight,side*.55,c.ceilingY-.016,i*1.48,.14,.031,1.16);
