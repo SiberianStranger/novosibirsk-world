@@ -10,6 +10,12 @@ import {initRigidPhysics} from '../../packages/simulation/rigid-world';
 import {sedan} from '../../packages/simulation/car-ground';
 import {makeRoadscape} from '../../packages/render/roadscape';
 import {northStreetFurniture} from '../../packages/render/north-street-furniture';
+import {createStreetTraffic} from '../../packages/render/street-props';
+import {createCitySession} from '../../packages/simulation/city-session';
+import {parkedNativeId,parkedSaveId} from '../../packages/simulation/car-takeover';
+import {fromTrafficLocal} from '../../packages/simulation/traffic-car-body';
+import {spawnWalker} from '../../packages/simulation/walk';
+import {loadStreamedSquare} from '../../packages/world/streamed-square';
 
 function district(){
   const square:Square=JSON.parse(readFileSync('apps/web/public/world/p2/cells/c-1_-1.json','utf8'));
@@ -20,6 +26,52 @@ function district(){
   }
   return square;
 }
+
+test('ordinary E transfers every authored parking bay to the same live native vehicle', async t => {
+  await initRigidPhysics();
+  const base = new URL('file:///siberian-kino/world/');
+  const district = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+    fetch: async input => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
+  });
+  const map = district.streetMap;
+  const network = JSON.parse(readFileSync('apps/web/public/world/p3/transit.json', 'utf8'));
+  const manifest = JSON.parse(readFileSync('apps/web/public/world/p2/manifest.json', 'utf8'));
+  const city = createCitySession(district, map, network, manifest.starterCar, district.runtimeRoads,
+    ground => new CityRigidPhysics(map, (x, z) => map.legacyCovered(x, z), undefined, ground.surfaceAt));
+  const { parked, simulation } = createStreetTraffic(district.world, (x, z, r) => !map.drivingOpen(x, z, r), city.physics);
+  const traffic = { trafficStep: simulation.step, trafficObstacles: simulation.obstacles, reseatTraffic: simulation.reseat,
+    syncPhysicalTraffic: simulation.syncPhysical, parkedTrafficCars: simulation.parkedStates, claimParkedTraffic: simulation.claimParked };
+  const polygon = district.world.surfaces.find(surface => surface.id === academyParkingId)!;
+  const bays = parked.flatMap((pose, index) => insideSurface(pose.x, pose.z, polygon) ? [index] : []);
+  assert.equal(bays.length, 8);
+  const actor = spawnWalker(map), motion = { side: 0, forward: 0, turn: 0, run: false };
+  const control = { throttle: 0, steer: 0, brake: 1 };
+  const step = (ticks: number) => {
+    for (let i = 0; i < ticks; i++) city.tick(actor, motion, control, 1 / 30, traffic);
+  };
+  try {
+    for (const index of bays) {
+      const bay = parked[index];
+      const foot = [-1, 1].map(side => fromTrafficLocal(bay, side * 1.52, .28)).find(point => map.open(point.x, point.z, .29));
+      assert.ok(foot, `walking access to ${index}`);
+      city.physics!.removePedestrian();
+      Object.assign(actor, foot);
+      delete actor.rigidFeet;
+      delete actor.rigidWalker;
+      step(20);
+      const id = parkedNativeId(index), native = city.physics!.engine.vehicles.find(vehicle => vehicle.id === id)!;
+      t.diagnostic(`parking slot ${index}, trim ${bay.model}, chassis ${native.body.handle}`);
+      assert.equal(city.carAction(actor, traffic), 'enter', JSON.stringify({ actor, bay }));
+      assert.equal(city.interact(actor, traffic), 'entered-car');
+      step(3);
+      assert.equal(city.driving().vehicleId, parkedSaveId(index));
+      assert.equal(city.physics!.engine.vehicles.find(vehicle => vehicle.id === id), native);
+      assert.equal(city.interact(actor, traffic), 'exited-car');
+    }
+  } finally {
+    city.physics!.engine.dispose();
+  }
+});
 
 test('the mapped walk, building and curb bound paving at the architecture university',()=>{
   const square=district(), building=square.buildings.find(b=>b.id==='way/29110443');

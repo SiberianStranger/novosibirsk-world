@@ -186,7 +186,9 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
   const { seeds, parked, signals: signalSites, simulation } = initial;
   const count = seeds.length + parked.length;
   const controls = { getObstacles: simulation.obstacles, cars: simulation.states,
-    claimTraffic: simulation.claim, restoreTrafficClaims: simulation.restoreClaims, isGreen: simulation.isGreen, isWalkGreen: simulation.isWalkGreen };
+    claimTraffic: simulation.claim, restoreTrafficClaims: simulation.restoreClaims,
+    parkedCars: simulation.parkedStates, claimParkedTraffic: simulation.claimParked,
+    restoreParkedTrafficClaims: simulation.restoreParkingClaims, isGreen: simulation.isGreen, isWalkGreen: simulation.isWalkGreen };
   const signals = addSignals(root, locateSignalPoles(world, signalSites, map), map);
 
   let fleet: ReturnType<typeof createZhiguliFleet> | undefined;
@@ -194,13 +196,13 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
     fleet = createZhiguliFleet(root, assets, driver, count + 1);
   }
   let time = 0, previous = 0;
-  function present(frustum: THREE.Frustum, cars: readonly { index: number; frame: DrivingFrame }[],
+  function present(frustum: THREE.Frustum, cars: readonly { index: number; frame: DrivingFrame; parked?: boolean }[],
     eye: THREE.Vector3, starter: DrivingFrame | (Pose & { groundHeight: number })) {
     signals(simulation.aspect);
     if (!fleet) return;
     const dt = time - previous;
     previous = time;
-    const acquired = new Map(cars.map(car => [car.index, car.frame]));
+    const acquired = new Map(cars.map(car => [car.parked ? seeds.length + car.index : car.index, car.frame]));
     const blink = Math.floor(time / .42) % 2 === 0;
     fleet.begin();
     fleet.place(frustum, eye, 0, starter, 'occupied' in starter && starter.occupied, false, dt);
@@ -209,7 +211,8 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
       if (live || pose.active) fleet!.place(frustum, eye, index + 1, live ?? pose, live?.occupied ?? true, blink, dt);
     });
     simulation.parkedStates().forEach((pose, index) => {
-      fleet!.place(frustum, eye, seeds.length + index + 1, pose, false, false, dt);
+      const slot = seeds.length + index, live = acquired.get(slot);
+      if (live || pose.active) fleet!.place(frustum, eye, slot + 1, live ?? pose, live?.occupied ?? false, false, dt);
     });
     fleet.end();
   }

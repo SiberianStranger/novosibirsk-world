@@ -12,9 +12,9 @@ import { humanJointMeasurements, ragdollDirections } from '../../packages/simula
 import { createRigidYard } from '../../packages/simulation/rigid-yard.ts';
 import { createChaseCamera } from '../../packages/render/chase-camera.ts';
 import { createDrivableCar } from '../../packages/render/drivable-car.ts';
-import type { DrivingFrame } from '../../packages/simulation/driving.ts';
+import { createDriving, type DrivingFrame } from '../../packages/simulation/driving.ts';
 import { advanceBailout, type BailoutPose } from '../../packages/simulation/bailout';
-import { RigidWorld, initRigidPhysics, rigidBus, rigidPose, rigidSedan, rigidSpeed, rigidStep, rigidVehicleFrame, rotate,
+import { RigidWorld, initRigidPhysics, rigidBus, rigidPose, rigidSedan, rigidVazProfiles, rigidSpeed, rigidStep, rigidVehicleFrame, rotate,
   zeroDrive, type Quaternion, type RigidVehicle, type Vector3 } from '../../packages/simulation/rigid-world.ts';
 
 const initAt = performance.now();
@@ -31,6 +31,147 @@ function testRoad() {
   world.addGround({ center: { x: 0, y: -0.5, z: 0 }, size: { x: 260, y: 1, z: 260 } });
   return world;
 }
+
+test('parked tyres hold under rear and side pedestrian force for 120 s and yield to a moving car', t => {
+  for (const side of [false, true]) {
+    const world = testRoad();
+    try {
+      const car = world.addVehicle('parked', { x: 0, y: 0, z: 0, yaw: 0 }, rigidVazProfiles[side ? 1 : 0]);
+      car.parkingBrake = true;
+      steps(world, 3);
+      const before = car.body.translation();
+      const walker = world.addPedestrian('walker', { x: side ? -2 : 0, y: 0, z: side ? 0 : -3, yaw: 0 });
+      walker.target = side ? { x: 2, y: 0, z: 0 } : { x: 0, y: 0, z: 2 };
+      steps(world, 120);
+      const after = car.body.translation();
+      const drift = Math.hypot(after.x - before.x, after.z - before.z);
+      t.diagnostic(`${side ? 'side' : 'rear'} push: ${drift.toFixed(4)} m`);
+      assert.ok(drift < .06);
+      assert.equal(rigidVehicleFrame(car).wheels.filter(wheel => wheel.planted).length, 4);
+      world.remove(walker);
+      const roof = car.body.translation();
+      const standing = world.addPedestrian('standing', { ...roof, y: roof.y + car.profile.height - car.profile.centerHeight, yaw: 0 });
+      steps(world, 12);
+      const loaded = car.body.translation();
+      assert.ok(Math.hypot(loaded.x - roof.x, loaded.z - roof.z) < .03);
+      assert.ok(standing.body.translation().y - loaded.y > 1, 'the roof physically carries the standing pedestrian');
+      world.remove(standing);
+      const moving = world.addVehicle('impact', { x: 0, y: 0, z: -14, yaw: 0 }, rigidVazProfiles[2]);
+      moving.body.setLinvel({ x: 0, y: 0, z: 8 }, true);
+      steps(world, 2);
+      assert.ok(car.body.translation().z - after.z > .20, 'the parked body moves under a substantially larger impulse');
+    } finally { world.dispose(); }
+  }
+});
+
+test('parked vehicles stay on dry positive and negative 20 percent grades after settling', t => {
+  for (const grade of [-.20, .20]) {
+    const world = new RigidWorld(), angle = Math.atan(grade);
+    try {
+      world.addGround({ center: { x: 0, y: -.5, z: 0 }, size: { x: 140, y: 1, z: 280 },
+        rotation: { x: Math.sin(angle / 2), y: 0, z: 0, w: Math.cos(angle / 2) } });
+      const car = world.addVehicle('parked', { x: 0, y: 0, z: 0, yaw: 0 }, rigidVazProfiles[2]);
+      car.parkingBrake = true;
+      steps(world, 5);
+      const settled = car.body.translation();
+      steps(world, 115);
+      const end = car.body.translation();
+      t.diagnostic(`grade ${grade}, initial settle ${settled.z.toFixed(4)} m, drift ${(end.z - settled.z).toFixed(4)} m`);
+      assert.ok(Math.hypot(end.x - settled.x, end.z - settled.z) < .035);
+      assert.equal(rigidVehicleFrame(car).wheels.filter(wheel => wheel.planted).length, 4);
+    } finally { world.dispose(); }
+  }
+});
+
+test('moving exit preserves native chassis motion and transfers momentum at 30, 80, 120 and 200 km/h', t => {
+  for (const kmh of [30, 80, 120, 200]) {
+    const world = testRoad();
+    try {
+      const native = world.addVehicle('exit', { x: 0, y: 0, z: 0, yaw: 0 }, rigidVazProfiles[0]);
+      const car = createDriving({ vehicle: { x: 0, z: 0, yaw: 0, model: 0, vehicleId: 'exit' }, isBlocked: () => false,
+        exitClear: (_id, landing, door) => world.clearVehicleExit(native,
+          { ...landing, y: landing.feet ?? 0 }, { ...door, y: door.feet ?? 0 }, landing.feet !== undefined),
+      });
+      steps(world, .5);
+      assert.ok(car.enter({ x: -1.55, z: 0 }));
+      native.body.setLinvel({ x: .3, y: 0, z: kmh / 3.6 }, true);
+      native.body.setAngvel({ x: 0, y: .32, z: 0 }, true);
+      const frame = rigidVehicleFrame(native);
+      car.observe({ ...frame, yaw: 0, speed: kmh / 3.6, lateralSpeed: .3, impact: 0, impactRecovery: 0, id: 'exit', steering: 0 }, rigidStep);
+      const departure = car.exit();
+      assert.ok(departure?.bailout, JSON.stringify(departure));
+      assert.equal(departure.side, -1);
+      assert.ok(Math.abs(departure.velocityZ - (kmh / 3.6 + .32 * .38)) < .0001);
+      assert.ok(Math.abs(departure.velocityX - (.3 + .32 * .26 - 1.25)) < .0001);
+      assert.equal(departure.angularVelocity.y, frame.spin.y);
+      assert.deepEqual(native.body.linvel(), frame.velocity);
+      assert.equal(car.snapshot().occupied, false);
+      assert.equal(car.snapshot().coasting, true);
+      assert.equal(car.snapshot().rigid!.velocity.z, frame.velocity.z);
+      t.diagnostic(`${kmh} km/h → ${departure.velocityZ.toFixed(4)} m/s longitudinal`);
+    } finally { world.dispose(); }
+  }
+});
+
+test('debug turbo accelerates to about 200 km/h without changing the normal forward limiter', t => {
+  for (const turbo of [false, true]) {
+    const world = new RigidWorld();
+    try {
+      world.addGround({ center: { x: 0, y: -.5, z: 1950 }, size: { x: 40, y: 1, z: 4100 } });
+      const car = world.addVehicle('turbo', { x: 0, y: 0, z: 0, yaw: 0 }, rigidVazProfiles[0]);
+      world.setVehicleDriver(car, true);
+      const driving = createDriving({ vehicle: { x: 0, z: 0, yaw: 0, model: 0, vehicleId: 'turbo' }, isBlocked: () => false });
+      assert.ok(driving.enter({ x: -1.55, z: 0 }));
+      const controls = { ...power, turbo };
+      car.input = controls;
+      for (let i = 0; i < 64 / rigidStep; i++) {
+        car.propulsion = driving.driveForce(controls, rigidStep);
+        world.step();
+        const frame = rigidVehicleFrame(car);
+        driving.observe({ ...frame, yaw: 0, speed: rigidSpeed(car), lateralSpeed: frame.velocity.x,
+          impact: 0, impactRecovery: 0, id: 'turbo', steering: 0 }, rigidStep);
+      }
+      const kmh = rigidSpeed(car) * 3.6;
+      t.diagnostic(`${turbo ? 'turbo' : 'ordinary'}: ${kmh.toFixed(3)} km/h`);
+      assert.ok(turbo ? kmh >= 193 && kmh <= 201 : kmh > 115 && kmh < 151);
+      assert.ok(rigidPose(car.body).upright > .985);
+    } finally { world.dispose(); }
+  }
+});
+
+test('the three production VAZ profiles clear a flat collider seam and a small one-wheel bump', t => {
+  for (const profile of rigidVazProfiles) {
+    for (const kmh of [30, 80, 120]) {
+      const world = new RigidWorld();
+      try {
+        const slab = new Float32Array([-12, 0, 0, -12, 0, 120, 12, 0, 120, 12, 0, 0]);
+        const triangles = new Uint32Array([0, 1, 2, 0, 2, 3]);
+        world.addTerrain(slab, triangles, { x: 0, y: 0, z: -112 });
+        world.addTerrain(slab, triangles, { x: 0, y: 0, z: 8 });
+        world.addGround({ center: { x: profile.track / 2, y: .030, z: 17 },
+          size: { x: .50, y: .06, z: .75 } });
+        const car = world.addVehicle('bump', { x: 0, y: 0, z: 0, yaw: 0 }, profile);
+        world.setVehicleDriver(car, true);
+        steps(world, .7);
+        car.body.setLinvel({ x: 0, y: 0, z: kmh / 3.6 }, true);
+        let minimumUpright = 1, largestLoad = 0, chassisImpulse = 0;
+        for (let i = 0; i < 700 && car.body.translation().z < 34; i++) {
+          world.step();
+          const frame = rigidVehicleFrame(car);
+          minimumUpright = Math.min(minimumUpright, frame.upright);
+          largestLoad = Math.max(largestLoad, ...frame.wheels.map(wheel => wheel.load));
+          chassisImpulse = Math.max(chassisImpulse, car.contactImpulse);
+        }
+        const after = rigidVehicleFrame(car);
+        t.diagnostic(JSON.stringify({ model: profile.model, kmh, minimumUpright, largestLoad, chassisImpulse,
+          recovered: after.wheels.filter(wheel => wheel.planted).length }));
+        assert.ok(after.position.z >= 34);
+        assert.ok(minimumUpright > .94);
+        assert.ok(after.wheels.every(wheel => wheel.planted));
+      } finally { world.dispose(); }
+    }
+  }
+});
 
 test('every starter wheel has visible finite mesh geometry before and after the first suspension solve', () => {
   const world = testRoad();
@@ -722,6 +863,27 @@ test('either side of the real starter admits a physical push and suppresses the 
       assert.equal(physics.engine.vehicles.find(entry => entry.id === native.id), native);
     } finally { physics.engine.dispose(); }
   }
+});
+
+test('an approaching second car blocks and interrupts a righting push before body contact', () => {
+  const world = testRoad();
+  try {
+    const target = world.addVehicle('rolled', { x: 0, y: .38, z: 0, yaw: 0 }, rigidVazProfiles[0]);
+    target.body.setRotation({ x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 }, true);
+    const walker = world.addPedestrian('walker', { x: 0, y: 0, z: 2.9, yaw: 0 });
+    steps(world, 1.1);
+    const approacher = world.addVehicle('approach', { x: 3.6, y: 0, z: 0, yaw: -Math.PI / 2 }, rigidVazProfiles[1]);
+    world.step();
+    approacher.body.setLinvel({ x: -8, y: 0, z: 0 }, true);
+    assert.equal(world.canPushOverturnedCar(target, walker.body.translation()), false);
+    approacher.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    assert.ok(world.pushOverturnedCar(target, walker.body.translation()));
+    approacher.body.setLinvel({ x: -8, y: 0, z: 0 }, true);
+    world.step();
+    assert.equal(target.righting, undefined);
+    assert.equal(walker.mode, 'standing');
+    assert.ok(walker.contactImpulse < 2);
+  } finally { world.dispose(); }
 });
 
 test('city bus bumpers rebound longitudinally while glancing contacts slide apart',t=>{

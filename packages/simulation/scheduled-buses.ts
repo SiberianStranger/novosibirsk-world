@@ -53,6 +53,7 @@ export interface ScheduledBusFrame {
   visit?: number;
   stopName?: string;
   physical?: NonNullable<CityRigidFrame>;
+  controlled?: boolean;
 }
 
 const extraFleetLimit = 14;
@@ -78,6 +79,9 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
     };
   }));
   const busId = (index: number) => `scheduled/${index}`;
+  let claimedSlot: number | undefined;
+  let claimedFrame: ScheduledBusFrame | undefined;
+  let busyDoors: ReadonlySet<number> | undefined;
   type Agent = (typeof agents)[number];
   const footprint = (agent: Agent, index: number) => {
     const trafficZones = occupiedTrafficZones(agent.route.path, agent.distance, agent.admitted);
@@ -144,6 +148,9 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
   const dormantFrames = agents.map((agent, index) => agent.route.dispatch ? frame(agent, index) : undefined);
   function reset() {
     clock = 0;
+    claimedSlot = undefined;
+    claimedFrame = undefined;
+    busyDoors = undefined;
     for (const [index, agent] of agents.entries()) {
       physics?.remove(busId(index));
       Object.assign(agent, { distance: agent.initial, speed: 0, live: false, cold: true, stop: 0, dwell: 0,
@@ -157,12 +164,14 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
   function step(dt: number, external: readonly DrivingObstacle[], observer?: DrivePoint,
     isGreen?: (phase: 0 | 1) => boolean, passenger?: AmbientBusSeat, doorOccupied?: ReadonlySet<number>) {
     if (!Number.isFinite(dt) || dt <= 0) return;
+    busyDoors = doorOccupied;
     dt = Math.min(dt, 0.125);
     clock += dt;
     const walkways = new Set(external.flatMap(body => body.crossing ? [body.crossing] : []));
     let extraActive = agents.filter(agent => agent.route.dispatch && agent.live).length;
     for (const [index, agent] of agents.entries()) {
       const id = busId(index);
+      if (index === claimedSlot) continue;
       agent.wait = undefined;
       agent.admitted = undefined;
       agent.requestedTurn = undefined;
@@ -512,6 +521,37 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       if (stoppedAtDoor(agent, slot)) return { slot, origin };
     }
   }
+  function atDriverDoor(person?: DrivePoint) {
+    if (!person || claimedSlot !== undefined) return;
+    for (const [slot, agent] of agents.entries()) {
+      if (!agent.live || busyDoors?.has(slot) || !nearBusDoor(person, agent.pose, 1)) continue;
+      const current = frame(agent, slot), body = current.physical;
+      if (current.opacity < .72 || Math.abs(current.speed) > .18 || body &&
+          (body.upright < .85 || Math.hypot(body.velocity.x, body.velocity.y, body.velocity.z) > .25 ||
+            Math.hypot(body.spin.x, body.spin.y, body.spin.z) > .18)) continue;
+      return { slot, frame: current };
+    }
+  }
+  function claim(slot: number) {
+    if (claimedSlot !== undefined || !agents[slot]?.live) return false;
+    claimedSlot = slot;
+    claimedFrame = frame(agents[slot], slot);
+    agents[slot].live = false;
+    return true;
+  }
+  function restoreClaim(slot: number) {
+    const agent = agents[slot];
+    if (!agent) return;
+    claimedSlot = slot;
+    claimedFrame = frame(agent, slot);
+    agent.live = false;
+  }
+  function presentClaim(slot: number, pose: DrivePose, speed: number, physical: CityRigidFrame | undefined,
+    signal: -1 | 0 | 1, open: boolean) {
+    if (slot !== claimedSlot || !claimedFrame) return;
+    claimedFrame = { ...claimedFrame, pose, speed, physical, signal, active: true, open, opacity: 1,
+      currentStop: open ? -1 : undefined, platformId: undefined, platform: undefined, controlled: true };
+  }
   function openDoors() {
     return agents.flatMap((agent, slot) => {
       const origin = servedStop(agent);
@@ -559,7 +599,9 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
   }
   return {
     step, reset, syncPhysical, atDoor, openDoors, rideDetails, startPose, capture, accepts, resume,
-    frames: () => agents.map((agent, index) => (!agent.live && dormantFrames[index]) || frame(agent, index)),
+    atDriverDoor, claim, restoreClaim, presentClaim, nativeId: busId, hasSlot: (slot: number) => Boolean(agents[slot]),
+    frames: () => agents.map((agent, index) => (index === claimedSlot && claimedFrame) ||
+      (!agent.live && dormantFrames[index]) || frame(agent, index)),
     inspect: () => agents.map(({ live, distance, speed, wait }, index) => {
       const id = busId(index);
       const reason: TrafficWait | undefined = wait ?? (live && Math.abs(speed) < .05 && physics?.hasVehicle(id)

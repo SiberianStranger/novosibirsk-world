@@ -78,7 +78,7 @@ interface Activity {
   trams?: readonly TramFrame[];
   tramRide?: TramRideFrame;
   starterCar?: DrivingFrame;
-  acquiredCars?: readonly { index: number; frame: DrivingFrame }[];
+  acquiredCars?: readonly { index: number; frame: DrivingFrame; parked?: boolean }[];
   departingDriver?: ReturnType<typeof presentDriverExit>;
   pedestrianFall?: PedestrianFall;
   pedestrianPhysics?: ReturnType<CityRigidPhysics['pedestrianFrame']>;
@@ -1274,6 +1274,9 @@ export async function createSquare(
     trafficCars: props.cars,
     claimTraffic: props.claimTraffic,
     restoreTrafficClaims: props.restoreTrafficClaims,
+    parkedTrafficCars: props.parkedCars,
+    claimParkedTraffic: props.claimParkedTraffic,
+    restoreParkedTrafficClaims: props.restoreParkedTrafficClaims,
     pedestrianObstacles: () => [...activeWalkerObstacles(),...managedPeople.streetObstacles()],
     streetCharacters: () => [...pedestrians.flatMap(npc => npc.admitted ? [{ id:ambientIds.get(npc)!,
       ...npc.contact.position, yaw:npc.yaw, speed:physicalPeople.has(ambientIds.get(npc)!)

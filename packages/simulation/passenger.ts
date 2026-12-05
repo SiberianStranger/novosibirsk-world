@@ -1,6 +1,6 @@
 import { busDoorAccess, busFootprint, busLanding, busSpaceOpen, createBusContact, createBusDriving,
   busLocalPoint, busDoorThreshold, busDoorHalfClearance, busPoint, nearBusDoor, planDriverEgress, readBusDriveState, urbanBus, type BusDriveState, type BusSignal } from './bus-driving';
-import type { DriveInput, DrivingObstacle, DrivingOptions } from './driving';
+import type { DriveInput, DrivePose, DrivingObstacle, DrivingOptions } from './driving';
 import type { CityRigidFrame, CityRigidPhysics } from './city-rigid-physics';
 import { readRigidVehicle, rigidVehicleCheckpoint, type RigidVehicleCheckpoint } from './rigid-checkpoint';
 import { projectingDistance } from './route-projection';
@@ -86,6 +86,8 @@ export interface MetroJourney {
   portal?: string;
 }
 export interface PassengerPresentation {
+  controlledBusSlot?: number;
+  separateServiceBus?: { pose: DrivePose | null; physical?: CityRigidFrame; speed: number };
   state: PassengerSnapshot;
   scene: 'street' | 'station' | 'bus' | 'metro' | 'tram';
   action: PassengerAction;
@@ -372,9 +374,14 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
   let serviceBody: RigidVehicleCheckpoint | undefined;
   let manual: ReturnType<typeof createBusDriving> | null = null;
   const physicalId = 'service/' + network.bus.id;
+  const manualSlot = () => manual?.scheduledSlot;
+  const manualId = () => {
+    const slot = manualSlot();
+    return slot === undefined ? physicalId : fleet!.nativeId(slot);
+  };
   const stopControls = { throttle: 0, steer: 0, brake: 1 };
   let appliedControls: DriveInput = stopControls;
-  const aboardService = () => state.mode === 'bus' && !ambientSeat;
+  const aboardService = () => state.mode === 'bus' && !ambientSeat && !manual;
   let walkExit: PassengerWalkExit | undefined;
   const ambientRide = () => ambientSeat && fleet?.rideDetails(ambientSeat);
   const snapshot = (): PassengerSnapshot => ({ ...state,
@@ -464,13 +471,17 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
   const scheduledPose = busPoseAt(-network.bus.dwell);
   const scheduledBus = createBusContact(scheduledPose, ground.isBlocked);
   const busSpeed = () => {
-    const frame = physics?.frame(physicalId);
+    const frame = physics?.frame(manualId());
     if (frame) return Math.hypot(frame.velocity.x, frame.velocity.z);
     const body = manual?.body ?? scheduledBus.body;
     return Math.hypot(body.velocityX, body.velocityZ);
   };
-  const busStable = () => {
+  const serviceSpeed = () => {
     const frame = physics?.frame(physicalId);
+    return frame ? Math.hypot(frame.velocity.x, frame.velocity.z) : Math.hypot(scheduledBus.body.velocityX, scheduledBus.body.velocityZ);
+  };
+  const busStable = () => {
+    const frame = physics?.frame(manualId());
     if (frame && (frame.upright < 0.65 || Math.abs(frame.velocity.y) > 0.45 || Math.abs(frame.spin.y) > 0.20)) return false;
     return busSpeed() < 0.35 && Math.abs((manual?.body ?? scheduledBus.body).yawRate) < 0.2;
   };
@@ -479,9 +490,8 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     return scheduledBus.moving() || Math.hypot(scheduledPose.x - nominal.x, scheduledPose.z - nominal.z) > 1e-6 ||
       Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) > 1e-6;
   };
-  const liveBus = () => {
+  const liveServiceBus = () => {
     const phase = busPhase();
-    if (manual) return manual.frame();
     if (phase > network.bus.travelSeconds + 5) return null;
     const frame = physics?.frame(physicalId);
     if (frame) return { x: frame.position.x, z: frame.position.z, yaw: frame.yaw };
@@ -489,6 +499,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     const nominal = busPoseAt(phase);
     return offCourse(nominal) ? { ...scheduledPose } : nominal;
   };
+  const liveBus = () => manual?.frame() ?? liveServiceBus();
   const streetBusStopped = () => busStable() && (manual ? !manual.frame().occupied : busPhase() < 0 ||
     (busPhase() >= network.bus.travelSeconds && busPhase() <= network.bus.travelSeconds + 5));
   const onRoad = ground.isRoad ?? (ground.surfaceAt && ((x: number, z: number) => ground.surfaceAt!(x, z) === 'asphalt'));
@@ -567,6 +578,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       if (nearBusDoor(person, bus, 1)) return 'drive-bus';
       if (nearBusDoor(person, bus, -1)) return 'board';
     }
+    if (!manual && fleet?.atDriverDoor(person)) return 'drive-bus';
     if (fleet?.atDoor(person)) return 'board';
     if (!manual && near(person, curb(network.bus.stops[0]), 2.7) && waiting('bus')) return 'wait';
     return 'none';
@@ -606,15 +618,25 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     let position: PassengerPoint | undefined;
     const cannotExit = () => ({ result: 'cannot-exit-bus' as const, snapshot: snapshot() });
     if (result === 'drive-bus') {
-      const pose = liveBus()!;
+      const scheduled = !manual ? fleet?.atDriverDoor(person) : undefined;
+      const local = liveBus();
+      const scheduledSource = scheduled && (!local || !streetBusStopped() || !nearBusDoor(person, local, 1)) ? scheduled : undefined;
+      const pose = scheduledSource?.frame.pose ?? local;
+      if (!pose) return { result: 'none', snapshot: snapshot() };
       if (state.zone === 'street' && (!person || !busDoorAccess(person, pose, 1, ground.isBlocked, obstacles)))
         return { result: 'none', snapshot: snapshot() };
       if (manual) manual.occupy();
       else {
-        const driverExit = planDriverEgress(pose, ground.isBlocked, obstacles, onRoad);
+        const driverExit = planDriverEgress(pose, ground.isBlocked, obstacles, onRoad, Boolean(scheduledSource));
         if (!driverExit) return { result: 'none', snapshot: snapshot() };
+        const body = scheduledSource?.frame.physical;
+        const rigid = body && { y: body.position.y, orientation: body.rotation, velocity: body.velocity,
+          angularVelocity: body.spin, steering: body.steering };
+        if (scheduledSource && !fleet!.claim(scheduledSource.slot)) return { result: 'none', snapshot: snapshot() };
         manual = createBusDriving({ ...pose, speed: 0, steer: 0, remainder: 0, signal: 0, occupied: true,
-          driverExit, handover: 0 }, ground, network.bus.id);
+          driverExit, handover: 0, ...(scheduledSource ? { scheduledSlot: scheduledSource.slot } : {}),
+          ...(rigid ? { rigid } : {}) }, ground, scheduledSource ? fleet!.nativeId(scheduledSource.slot) : network.bus.id);
+        if (body) manual.observe(body, stopControls);
       }
       state = { ...initial, clock: state.clock };
     } else if (result === 'exit-bus') {
@@ -674,6 +696,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
           yaw: -Math.PI / 2 * side });
       }
     }
+    if (result === 'drive-bus' || result === 'exit-bus') publishControlledBus();
     return { result, position, snapshot: snapshot() };
   }
 
@@ -715,12 +738,12 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     manual?.advanceDriver(dt, obstacles);
     if (manual && physics) {
       appliedControls = stopControls;
-      const stateBus = manual.snapshot();
-      if (stateBus.occupied || physics.near(stateBus) || (physics.hasVehicle(physicalId) && !physics.hibernateParked(physicalId)))
-        physics.drive(physicalId, stateBus, appliedControls, 'bus',undefined,!stateBus.occupied);
+      const stateBus = manual.snapshot(), id = manualId();
+      if (stateBus.occupied || physics.near(stateBus) || (physics.hasVehicle(id) && !physics.hibernateParked(id)))
+        physics.drive(id, stateBus, appliedControls, 'bus', undefined, false, !stateBus.occupied);
     }
     let busDelta = 0;
-    if (!manual) {
+    if (!manual || manualSlot() !== undefined) {
       const currentPhase = busPhase();
       const next = phaseAt(busClock + dt);
       const base = busPoseAt(currentPhase), target = busPoseAt(next);
@@ -734,14 +757,14 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
           serviceBody = undefined;
           busClock += dt;
         } else {
-          const registration = { ...scheduledPose, ...serviceBody, speed: busSpeed() };
+          const registration = { ...scheduledPose, ...serviceBody, speed: serviceSpeed() };
           busDistance ??= distanceAtPhase(currentPhase);
           const remaining = busLength - busDistance;
           if (currentPhase < 0 || currentPhase >= end || remaining < 0.65) {
             physics.drive(physicalId, registration, stopControls, 'bus',undefined,true);
             if (currentPhase >= end && !aboardService()) busPhysicalElapsed = currentPhase + dt;
           } else {
-            const lookAhead = 4.5 + 0.52 * busSpeed();
+            const lookAhead = 4.5 + 0.52 * serviceSpeed();
             const goal = busPath.at(busDistance + lookAhead);
             const speed = Math.min(8.6, Math.sqrt(2 * 1.25 * remaining));
             physics.guide(physicalId, registration, { ...goal, speed }, 'bus');
@@ -881,7 +904,8 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     if ((value.serviceBus !== undefined && (!savedService || bus || !ride || value.mode !== 'bus' ||
         ground.isLoaded && !ground.isLoaded(savedService.x, savedService.z))) ||
         (value.bus !== undefined && !bus) || !Number.isFinite(clock) || clock < 0 || clock > value.clock + 1e-6 ||
-        (bus && (!busSpaceOpen(bus, ground.isBlocked, []) ||
+        (bus && (bus.scheduledSlot !== undefined && (!fleet?.hasSlot(bus.scheduledSlot) || fleetBus?.slot === bus.scheduledSlot) ||
+          !busSpaceOpen(bus, ground.isBlocked, []) ||
           ground.isBlocked(bus.driverExit.x, bus.driverExit.z, 0.28) ||
           (bus.occupied && value.zone !== 'street')))) return false;
     let { elapsed, x, z, metroOrigin } = value;
@@ -940,7 +964,7 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     busClock = clock;
     busDistance = busPhysicalElapsed = undefined;
     serviceBody = savedService;
-    manual = bus ? createBusDriving(bus, ground, network.bus.id) : null;
+    manual = bus ? createBusDriving(bus, ground, bus.scheduledSlot === undefined ? network.bus.id : fleet!.nativeId(bus.scheduledSlot)) : null;
     scheduledBus.reset(serviceBody ? { x: serviceBody.x, z: serviceBody.z, yaw: serviceBody.yaw } : busPoseAt(busPhase()));
     return true;
   }
@@ -985,8 +1009,11 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
       busDoorsOpen: streetBusStopped(), busSignal: bus?.signal ?? 0, driverExit: manual?.driverPosition() ?? null,
       driverHandover: bus?.handover ?? 1,
       busSpeed: manual || offCourse(busPoseAt(busPhase())) ? busSpeed() : 0,
-      busPhysical: physics?.frame(physicalId),
-      passengerBusPhysical: scene === 'bus' ? fleetTrip?.frame.physical ?? (!fleetTrip ? physics?.frame(physicalId) : undefined) : undefined,
+      busPhysical: physics?.frame(manualId()),
+      ...(bus?.scheduledSlot !== undefined ? { controlledBusSlot: bus.scheduledSlot, separateServiceBus: {
+        pose: liveServiceBus(), physical: physics?.frame(physicalId), speed: serviceSpeed(),
+      } } : {}),
+      passengerBusPhysical: scene === 'bus' ? fleetTrip?.frame.physical ?? (!fleetTrip ? physics?.frame(manualId()) : undefined) : undefined,
       ...(fleetTrip ? { ambientJourney: { start: fleetTrip.start, target: fleetTrip.target } } : {}),
       ...(ambientSeat ? { ambientBusSlot: ambientSeat.slot } : {}),
       ...(scene === 'station' ? { metroBerthOrigin: berthOrigin() } : {}),
@@ -1002,25 +1029,41 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
 
   function busObstacles(): DrivingObstacle[] {
     const bus = liveBus(), driver = manual?.driverPosition();
-    return [...(bus ? (physics?.hasVehicle(physicalId) ? busFootprint(bus) : manual?.obstacles() ?? scheduledBus.obstacles()) : []),
+    const separate = manualSlot() === undefined ? undefined : liveServiceBus();
+    return [...(bus ? (physics?.hasVehicle(manualId()) ? busFootprint(bus) : manual?.obstacles() ?? scheduledBus.obstacles()) : []),
+      ...(separate ? busFootprint(separate) : []),
       ...(driver ? [{ ...driver, radius: 0.3 }] : [])];
   }
   const driveBus = (dt: number, controls: DriveInput, obstacles: readonly DrivingObstacle[]) => {
     if (physics && manual) {
       const stateBus = manual.snapshot();
       appliedControls = stateBus.handover >= 1 ? controls : stopControls;
-      physics.drive(physicalId, stateBus, appliedControls, 'bus',undefined,!stateBus.occupied);
+      physics.drive(manualId(), stateBus, appliedControls, 'bus');
       return manual.frame();
     }
     const driver = manual?.driverPosition();
-    return manual?.step(dt, controls, driver ? [...obstacles, { ...driver, radius: 0.3 }] : obstacles);
+    const result = manual?.step(dt, controls, driver ? [...obstacles, { ...driver, radius: 0.3 }] : obstacles);
+    publishControlledBus();
+    return result;
   };
 
+  function publishControlledBus() {
+    const slot = manualSlot(), frame = manual?.frame();
+    if (slot !== undefined && frame) fleet!.presentClaim(slot, frame, frame.speed, frame.physical, manual!.snapshot().signal,
+      !frame.occupied && streetBusStopped() && Boolean(busLanding(frame, -1, urbanBus.passengerDoor,
+        ground.isBlocked, fleet!.obstacles(), onRoad)));
+  }
+
   function syncPhysical() {
+    if (manual) {
+      const frame = physics?.frame(manualId());
+      if (frame) manual.observe(frame, appliedControls);
+      publishControlledBus();
+      if (manualSlot() === undefined) return;
+    }
     const frame = physics?.frame(physicalId);
     if (!frame) return;
-    if (manual) manual.observe(frame, appliedControls);
-    else {
+    {
       Object.assign(scheduledPose, { x: frame.position.x, z: frame.position.z, yaw: frame.yaw });
       serviceBody = rigidVehicleCheckpoint(frame);
       scheduledBus.restoreMotion(frame.speed);
@@ -1043,9 +1086,14 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     enterBusOnFoot, exitBusOnFoot, enterMetroOnFoot, exitMetroOnFoot, isMetroStreetAnchor: (person: PassengerPoint) => Boolean(streetEntrance(person)),
     ambientReservation: () => ambientSeat,
     ambientDoorSlot: (person: PassengerPoint) => ambientSeat?.slot ??
-      (state.zone === 'street' ? boardingAmbient(person)?.slot : undefined),
+      (state.zone === 'street' ? fleet?.atDriverDoor(person)?.slot ?? boardingAmbient(person)?.slot : undefined),
     ambientOrigin: () => ambientSeat && fleet?.startPose(ambientSeat),
     resumeAmbient: () => {
+      const slot = manualSlot();
+      if (slot !== undefined) {
+        fleet!.restoreClaim(slot);
+        publishControlledBus();
+      }
       if (!savedAmbient) return;
       fleet!.resume(savedAmbient, state.zone === 'arrived');
       savedAmbient = undefined;

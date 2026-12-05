@@ -3,10 +3,11 @@ import {
   powertrain, starterCar, suspension, tireForces, type DrivingDynamics, type DrivingSurface, type DrivingTelemetry,
 } from './car-physics';
 import type { CityRigidFrame, CityRigidPhysics } from './city-rigid-physics';
-import { ambientNativeId, canTakeTrafficCar, driverDoorReach, driverSide, type SteeringSide } from './car-takeover';
+import { ambientNativeId, boardingSpeed, canTakeTrafficCar, driverDoorReach, driverSide, parkedNativeId, type SteeringSide } from './car-takeover';
 import { laneOffsetAt, laneSweep, laneSweepBlocker, shiftedLanePose } from './lane-manoeuvre';
 import { projectingDistance } from './route-projection';
 import type { RigidCheckpoint } from './rigid-checkpoint';
+import { rotate, type Vector3 } from './rigid-world';
 import { sampleCarGround, type CarGroundContact } from './car-ground';
 import { isVazModel, vazProfiles, type VazModel } from './vaz-profiles';
 import { attachContactBody, canAdvanceFootprint, contactImpulse, createVehicleContact, overlapContact,
@@ -44,6 +45,7 @@ export interface DrivingSnapshot extends DrivePose {
   vehicleId: string;
   speed: number;
   occupied: boolean;
+  coasting?: true;
   steeringSide?: SteeringSide;
   dynamics?: DrivingDynamics;
   rigid?: RigidCheckpoint;
@@ -53,11 +55,22 @@ export interface DrivingFrame extends DrivingSnapshot {
   telemetry: Readonly<DrivingTelemetry>;
   physical?: NonNullable<CityRigidFrame>;
 }
-export interface DriveInput { throttle: number; steer: number; brake: number; handbrake?: number }
+export type ParkedTrafficFrame = DrivePose & { active: boolean; speed: number; model?: VazModel; physical?: CityRigidFrame };
+export interface DriveInput { throttle: number; steer: number; brake: number; handbrake?: number; turbo?: boolean }
+export interface CarExit extends DrivePose {
+  rigidFeet: number;
+  velocityX: number;
+  velocityY: number;
+  velocityZ: number;
+  angularVelocity: Vector3;
+  side: -1 | 1;
+  bailout: boolean;
+}
+type ExitPoint = DrivePoint & { feet?: number };
 export interface DrivingOptions {
   vehicle: DrivePose & { vehicleId: string; model?: VazModel };
   isBlocked(x: number, z: number, radius: number): boolean;
-  exitClear?(vehicleId: string, landing: DrivePoint, door: DrivePoint): boolean;
+  exitClear?(vehicleId: string, landing: ExitPoint, door: ExitPoint): boolean;
   isAccessBlocked?(x: number, z: number, radius: number): boolean;
   isRoad?(x: number, z: number): boolean;
   surfaceAt?(x: number, z: number): DrivingSurface;
@@ -156,7 +169,8 @@ export function createDriving(options: DrivingOptions) {
   function restore(value: DrivingSnapshot, obstacles: readonly DrivingObstacle[] = []) {
     if (!value || value.vehicleId !== options.vehicle.vehicleId || typeof value.occupied !== 'boolean' ||
         ![value.x, value.z, value.yaw, value.speed].every(Number.isFinite) ||
-        Math.abs(value.speed) > starterCar.maxSpeed || (!value.occupied && value.speed !== 0)) return false;
+        Math.abs(value.speed) > starterCar.maxSpeed || (!value.occupied && value.speed !== 0) ||
+        (value.coasting !== undefined && (value.coasting !== true || value.occupied))) return false;
     if (value.model !== undefined && (!isVazModel(value.model) || value.model !== options.vehicle.model)) return false;
     const model = options.vehicle.model;
     const dynamics = value.dynamics === undefined ? initialDynamics(value.speed, model) : readDrivingDynamics(value.dynamics);
@@ -171,6 +185,7 @@ export function createDriving(options: DrivingOptions) {
       if (!options.isLoaded(value.x, value.z) || value.rigid.y < terrain.height - 3) return false;
     } else if (!validPose({ ...value, yaw }, obstacles, terrain)) return false;
     state = { vehicleId: value.vehicleId, x: value.x, z: value.z, yaw, speed: value.speed, occupied: value.occupied, dynamics,
+      ...(value.coasting ? { coasting: true } : {}),
       ...(model === undefined ? {} : { model }),
       ...(options.steeringSide ? { steeringSide: options.steeringSide } : {}),
       ...(value.rigid ? { rigid: value.rigid } : {}) };
@@ -186,7 +201,8 @@ export function createDriving(options: DrivingOptions) {
     const rigid = state.rigid, q = rigid?.orientation;
     const upright = physical?.upright ?? (q ? 1 - 2 * (q.x ** 2 + q.z ** 2) : 1);
     const speed = rigid ? Math.hypot(rigid.velocity.x, rigid.velocity.z) : Math.hypot(state.speed, state.dynamics.lateralSpeed);
-    if (state.occupied || upright < .62 || speed > .45 ||
+    if (state.occupied || upright < .85 || speed > boardingSpeed ||
+        rigid && (Math.abs(rigid.velocity.y) > .50 || Math.hypot(rigid.angularVelocity.x, rigid.angularVelocity.y, rigid.angularVelocity.z) > .40) ||
         vehicleId !== state.vehicleId || !Number.isFinite(person.x) || !Number.isFinite(person.z)) return false;
     if (options.steeringSide) return driverDoorReach(person, state, options.steeringSide, isAccessBlocked);
     const dx = person.x - state.x, dz = person.z - state.z;
@@ -207,40 +223,48 @@ export function createDriving(options: DrivingOptions) {
   function enter(person: DrivePoint, vehicleId = state.vehicleId) {
     if (!canEnter(person, vehicleId)) return false;
     state.occupied = true;
+    delete state.coasting;
     state.dynamics.remainder = 0;
     return true;
   }
 
-  function exit(obstacles: readonly DrivingObstacle[] = []): DrivePoint | null {
+  function exit(obstacles: readonly DrivingObstacle[] = []): CarExit | null {
+    if (!state.occupied) return null;
     const overturned = physical && physical.upright < .65;
-    if (physical && (Math.hypot(physical.velocity.x,physical.velocity.y,physical.velocity.z) > .48 ||
-      Math.hypot(physical.spin.x,physical.spin.y,physical.spin.z) > .26 ||
-      !overturned && physical.wheels.filter(wheel => wheel.planted).length < 2)) return null;
-    if (!state.occupied || Math.hypot(state.speed, state.dynamics.lateralSpeed) > 0.45 ||
-        Math.abs(state.dynamics.yawRate) > 0.22) return null;
-    const driver = options.steeringSide ? driverSide(options.steeringSide) : -1;
-    const sides = overturned || !options.steeringSide ? [driver,-driver] : [driver];
-    const exits = sides.map(side => ({x:side*1.49,z:0}));
+    const { x, z, yaw, speed, dynamics } = state;
+    const cos = Math.cos(yaw), sin = Math.sin(yaw);
+    const velocity = physical?.velocity ?? state.rigid?.velocity ?? {
+      x: sin * speed + cos * dynamics.lateralSpeed, y: 0, z: cos * speed - sin * dynamics.lateralSpeed,
+    };
+    const spin = physical?.spin ?? state.rigid?.angularVelocity ?? { x: 0, y: dynamics.yawRate, z: 0 };
+    const bailout = Math.hypot(velocity.x, velocity.y, velocity.z) > 1.15 || Math.hypot(spin.x, spin.y, spin.z) > .45 ||
+      Boolean(physical && !overturned && physical.wheels.filter(wheel => wheel.planted).length < 2);
+    const driver: -1 | 1 = options.steeringSide ? (driverSide(options.steeringSide) < 0 ? -1 : 1) : -1;
+    const sides = [driver, -driver];
+    const exits = sides.map(side => ({x:side*1.54,z:0}));
     if (overturned) {
       // A roof or door can lie against a wall. Rear and front openings remain useful.
       for (const end of [-1,1]) for (const side of [0,driver,-driver])
         exits.push({x:side*1.03,z:end*2.85});
       for (const side of sides) exits.push({x:side*2.12,z:0});
     }
-    const cos=Math.cos(state.yaw),sin=Math.sin(state.yaw);
     for (const offset of exits) {
       const dx=cos*offset.x+sin*offset.z,dz=-sin*offset.x+cos*offset.z;
-      const landing={x:state.x+dx,z:state.z+dz,radius:.3};
-      const door={x:state.x+.75*dx,z:state.z+.75*dz,radius:.26};
+      const side: -1 | 1 = (offset.x || driver) < 0 ? -1 : 1;
+      const floor = ground.elevationAt(x + dx, z + dz);
+      const seat = physical ? rotate(physical.rotation, { x: side * .38, y: .76 - physical.centerHeight, z: .26 })
+        : { x: side * .38 * cos + .26 * sin, y: 0, z: .26 * cos - side * .38 * sin };
+      const feet = bailout ? Math.max(floor + .20, (physical?.position.y ?? floor + .60) + seat.y - .42) : floor;
+      const landing={x:x+dx,z:z+dz,radius:.3,...(bailout ? {feet} : {})};
+      const door={x:x+.60*dx,z:z+.60*dz,radius:.26,...(bailout ? {feet} : {})};
       if (!open(door,obstacles,isAccessBlocked) || !open(landing,obstacles,isAccessBlocked) ||
           options.exitClear && !options.exitClear(state.vehicleId,landing,door)) continue;
       state.occupied = false;
-      state.speed = 0;
-      state.dynamics = initialDynamics();
-      contact = groundAt(state);
-      telemetry = createDrivingTelemetry(state, ground, contact);
-      pendingImpact = 0;
-      return { x: landing.x, z: landing.z };
+      if (bailout) state.coasting = true;
+      return { x: landing.x, z: landing.z, yaw: Math.atan2(dx, dz), rigidFeet: feet, side, bailout, angularVelocity: spin,
+        velocityX: bailout ? velocity.x + spin.y * seat.z - spin.z * seat.y + side * cos * 1.25 : 0,
+        velocityY: bailout ? velocity.y + spin.z * seat.x - spin.x * seat.z + .60 : 0,
+        velocityZ: bailout ? velocity.z + spin.x * seat.y - spin.y * seat.x - side * sin * 1.25 : 0 };
     }
     return null;
   }
@@ -336,11 +360,12 @@ export function createDriving(options: DrivingOptions) {
     if (!Number.isFinite(dt) || dt <= 0) return snapshot();
     contactObstacles = obstacles;
     const dyn = state.dynamics;
+    if (state.coasting && Math.hypot(state.speed, dyn.lateralSpeed) < .85) delete state.coasting;
     if (!state.occupied && state.speed === 0 && dyn.lateralSpeed === 0 && dyn.yawRate === 0 && pendingImpact === 0) return snapshot();
     const controls = state.occupied ? {
       throttle: clamp(input.throttle, -1, 1), steer: clamp(input.steer, -1, 1),
       brake: clamp(input.brake, 0, 1), handbrake: clamp(input.handbrake ?? 0, 0, 1),
-    } : { throttle: 0, steer: 0, brake: 1, handbrake: 1 };
+    } : { throttle: 0, steer: 0, brake: state.coasting ? 0 : 1, handbrake: state.coasting ? 0 : 1 };
     telemetry.impact = pendingImpact;
     pendingImpact = 0;
     dyn.remainder += Math.min(dt, 0.25);
@@ -413,6 +438,7 @@ export function createDriving(options: DrivingOptions) {
     state.z = frame.position.z;
     state.yaw = frame.yaw;
     state.speed = c(frame.speed, starterCar.maxSpeed);
+    if (state.coasting && Math.hypot(frame.velocity.x, frame.velocity.y, frame.velocity.z) < .85) delete state.coasting;
     state.rigid = { y: frame.position.y, orientation: frame.rotation, velocity: frame.velocity,
       angularVelocity: frame.spin, steering: frame.steering };
     Object.assign(dyn, { steeringAngle: frame.steering, lateralSpeed: c(frame.lateralSpeed, starterCar.maxSpeed), yawRate: c(frame.spin.y, 6),
@@ -538,8 +564,9 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
   });
   const trafficId = ambientNativeId;
   const claimed = new Set<number>();
-  const parkedId = (index: number) => `parked/${index}`;
-  const parkedFootprint = (index: number) => (physics?.hasVehicle(parkedId(index)) ?
+  const parkedId = parkedNativeId;
+  const claimedParking = new Set<number>();
+  const parkedFootprint = (index: number) => claimedParking.has(index) ? [] : (physics?.hasVehicle(parkedId(index)) ?
     vehicleFootprint(parkedPoses[index]) : parkedContacts[index].obstacles())
     .map(disc => ({ ...disc, trafficId: parkedId(index) }));
   const parkedFootprints = parkedContacts.map((_contact, index) => parkedFootprint(index));
@@ -665,6 +692,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
       }
       let parkingMoved = false;
       parkedContacts.forEach((contact, index) => {
+        if (claimedParking.has(index)) return;
         const parked = parkedPoses[index], id = parkedId(index);
         physics?.demote(id);
         if (physics?.guide(id, { ...parked, speed: contact.longitudinalRecoil() }, undefined)) {
@@ -939,6 +967,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
       footprints[index] = trafficFootprint(car, index);
     });
     parkedPoses.forEach((pose, index) => {
+      if (claimedParking.has(index)) return;
       const frame = physics.frame(parkedId(index));
       if (!frame) return;
       Object.assign(pose, { x: frame.position.x, z: frame.position.z, yaw: frame.yaw });
@@ -979,6 +1008,18 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
     footprints[index] = [];
     return true;
   }
+  function claimParked(index: number) {
+    if (!parkedPoses[index] || claimedParking.has(index)) return false;
+    claimedParking.add(index);
+    parkedFootprints[index] = [];
+    return true;
+  }
+  function restoreParkingClaims(indices: readonly number[]) {
+    for (const index of claimedParking) parkedContacts[index].reset(parked[index]);
+    claimedParking.clear();
+    for (const index of indices) if (parkedPoses[index]) claimedParking.add(index);
+    parkedPoses.forEach((_, index) => { parkedFootprints[index] = parkedFootprint(index); });
+  }
 
   return {
     step,
@@ -996,7 +1037,12 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
     states: () => cars.map((_, index) => vehicleState(index)),
     claim,
     restoreClaims,
-    parkedStates: () => parkedPoses.map((pose, index) => ({ ...pose, ...(physics ? { physical: physics.frame(parkedId(index)) } : {}) })),
+    claimParked,
+    restoreParkingClaims,
+    parkedStates: () => parkedPoses.map((pose, index) => ({
+      ...pose, active: !claimedParking.has(index), speed: parkedContacts[index].longitudinalRecoil(),
+      ...(physics ? { physical: physics.frame(parkedId(index)) } : {}),
+    })),
     obstacles: () => [...footprints.flat(), ...parkedFootprints.flat()],
   };
 }

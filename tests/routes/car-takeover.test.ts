@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { ambientNativeId, ambientSaveId, canTakeTrafficCar, driverDoorReach, driverExitDuration, planTrafficDriverExit } from '../../packages/simulation/car-takeover';
+import { ambientNativeId, ambientSaveId, canTakeTrafficCar, driverDoorReach, driverExitDuration, parkedNativeId, parkedSaveId, planTrafficDriverExit } from '../../packages/simulation/car-takeover';
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import { createCitySession } from '../../packages/simulation/city-session';
 import { createJunctionTraffic, type TrafficPath } from '../../packages/simulation/driving';
@@ -33,10 +33,15 @@ function harness(native: boolean, fast = false, red: boolean = false) {
   const sim = createJunctionTraffic([
     { path: route(214), distance: red ? 12 : 20, cruise: 10, speed: red ? 9 : fast ? 4 : 0, steeringSide: 'left' },
     { path: route(224), distance: red ? 12 : 20, cruise: 10, speed: red ? 9 : fast ? 4 : 0, steeringSide: 'right' },
-  ], [], undefined, city.physics);
+  ], [
+    { x: 198, z: -350, yaw: 0, model: 0 },
+    { x: 192, z: -350, yaw: 0, model: 1 },
+    { x: 186, z: -350, yaw: 0, model: 2 },
+  ], undefined, city.physics);
   const traffic = {
     trafficStep: sim.step, trafficObstacles: sim.obstacles, reseatTraffic: sim.reseat, trafficCars: sim.states,
     claimTraffic: sim.claim, restoreTrafficClaims: sim.restoreClaims, syncPhysicalTraffic: sim.syncPhysical,
+    parkedTrafficCars: sim.parkedStates, claimParkedTraffic: sim.claimParked, restoreParkedTrafficClaims: sim.restoreParkingClaims,
   };
   const actor = spawnWalker(streetMap);
   const step = (seconds: number, controls = brake) => {
@@ -44,6 +49,47 @@ function harness(native: boolean, fast = false, red: boolean = false) {
   };
   return { city, traffic, actor, step };
 }
+
+test('every parking model shares the E prompt, native body and portable ownership', async () => {
+  await initRigidPhysics();
+  const { city, traffic, actor, step } = harness(true);
+  try {
+    step(1);
+    for (const index of [0, 1, 2]) {
+      const frame = traffic.parkedTrafficCars()[index], id = parkedNativeId(index);
+      const original = city.physics!.engine.vehicles.find(vehicle => vehicle.id === id)!;
+      city.physics!.removePedestrian();
+      Object.assign(actor, fromTrafficLocal(frame, -1.58, .28));
+      delete actor.rigidWalker;
+      delete actor.rigidFeet;
+      step(.2);
+      if (index === 0) {
+        original.body.setLinvel({ x: 0, y: 0, z: 1.6 }, true);
+        assert.equal(city.carAction(actor, traffic), undefined);
+        assert.equal(city.interact(actor, traffic), 'none');
+        original.body.setLinvel({ x: 0, y: 0, z: .55 }, true);
+      }
+      assert.equal(city.carAction(actor, traffic), 'enter');
+      assert.equal(city.interact(actor, traffic), 'entered-car');
+      step(.2);
+      assert.equal(city.driving().vehicleId, parkedSaveId(index));
+      assert.equal(city.driving().model, index);
+      assert.equal(city.physics!.engine.vehicles.find(vehicle => vehicle.id === id), original);
+      assert.equal(traffic.parkedTrafficCars()[index].active, false);
+      assert.equal(city.interact(actor, traffic), 'exited-car');
+    }
+    const save = parseSave(exportSave(createSnapshot({ ...actor, ...city.saveCars(), passenger: city.passenger(),
+      worldRelease: 'parking', locale: 'en' })));
+    const prepared = city.prepare(save, traffic);
+    assert.ok(prepared);
+    city.restore(prepared, actor, traffic);
+    step(.3);
+    assert.ok(traffic.parkedTrafficCars().every(frame => !frame.active));
+    assert.equal(city.activity(actor).acquiredCars.filter(car => car.parked).length, 3);
+  } finally {
+    city.physics!.engine.dispose();
+  }
+});
 
 test('driver door reach mirrors with steering side and respects a blocked doorway', () => {
   const car = { x: 5, z: 8, yaw: Math.PI / 3 };
