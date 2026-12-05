@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        client: [city, yard]
+        client: [city, city-full, yard]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -25,12 +25,12 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - run: npm ci
-      - if: matrix.client == 'city'
+      - if: matrix.client != 'yard'
         run: |
           npm run build
           node tools/lab/ci-browser.cjs docs/play vehicle-motion
         env:
-          NSK_CHARACTER_ONLY: '1'
+          NSK_CHARACTER_ONLY: ${{ matrix.client == 'city' && '1' || '0' }}
           NSK_BROWSER_CAPTURES: ${{ runner.temp }}/character-captures
       - if: matrix.client == 'yard'
         run: |
