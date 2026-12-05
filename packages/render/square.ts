@@ -36,7 +36,7 @@ import { createCityPeople } from '../simulation/people-city';
 import { createPeopleRenderer } from './city-people';
 import { createMaturePedestrian } from './mature-pedestrian';
 import { createChaseCamera } from './chase-camera';
-import { carDriverGeometry, loadZhiguli } from './zhiguli';
+import { carCockpit, carDriverGeometry, loadZhiguli } from './zhiguli';
 import { bakeBusDriver, createPassengerScene } from './passenger-scene';
 import { driverDoorReach, planTrafficDriverExit, type presentDriverExit } from '../simulation/car-takeover';
 import { vehicleFootprint, type DrivePose, type DrivingFrame, type DrivingObstacle } from '../simulation/driving';
@@ -962,9 +962,16 @@ export async function createSquare(
     const belowStreet=ride?.scene==='station'||ride?.scene==='metro';
     const pocket = !!activity?.pocket;
     const aircraft = activity?.aircraft;
-    if (aircraft) airframe.update(aircraft,dt);
+    if (aircraft) {
+      airframe.update(aircraft, dt);
+      if (aircraft.occupied) airframe.root.updateMatrixWorld();
+    }
     if (!aircraft?.occupied) pilotCamera.reset();
     const isDriving = !!activity?.driving.occupied || !!aircraft?.occupied;
+    const atCarWheel = activity?.driving.occupied && activity.driving.vehicleId !== options.network.bus.id;
+    const vehicleSeat = aircraft?.occupied ? {
+      ...airframe.pilotSeat, carrier: airframe.root.matrixWorld, pilot: true as const,
+    } : atCarWheel ? carCockpit(activity.driving) : undefined;
     const activeMap = pocket ? options.pocket : map;
     root.visible = !belowStreet && !pocket;
     if (root.visible) {
@@ -1018,7 +1025,7 @@ export async function createSquare(
     }
     flightFog.density=outdoorFog.density*1400/far;
     scene.fog = belowStreet || survey?.span ? null : airRange ? flightFog : outdoorFog;
-    actor.root.visible = !title && !isDriving;
+    actor.root.visible = !title && (!isDriving || !!vehicleSeat);
     blob.visible = !title && !isDriving && !interior && !p.vehicleRide;
     const animationAt = frameProfile.stamp();
     const elevation = activeMap.elevation(p.x, p.z);
@@ -1039,9 +1046,9 @@ export async function createSquare(
       actor.root.position.set(seat.x, seat.motion ? (seat.floor ?? elevation) + .002 : activeMap.elevation(seat.x, seat.z) + .01, seat.z);
       actor.root.rotation.set(0, seat.yaw, 0);
     }
-    actor.update(dt, seat?.speed ?? speed, animationTime, seat?.yaw ?? p.yaw, p.squatting && !seat, seat, physical?.mantle);
+    actor.update(dt, seat?.speed ?? speed, animationTime, seat?.yaw ?? p.yaw, p.squatting && !seat, seat, physical?.mantle, vehicleSeat);
     const exitingDriver = activity?.departingDriver;
-    if (exitingDriver?.reach && !interior && !physical?.airborne && !p.squatting && !fall) {
+    if (exitingDriver?.reach && !isDriving && !interior && !physical?.airborne && !p.squatting && !fall) {
       actor.root.rotation.set(0, exitingDriver.reachYaw, 0);
       grip.set(exitingDriver.x, map.elevation(exitingDriver.x, exitingDriver.z) + exitingDriver.height + 1.12, exitingDriver.z);
       actor.reachForDoor(grip, exitingDriver.reach, exitingDriver.reachArm);
@@ -1215,6 +1222,7 @@ export async function createSquare(
       for (const npc of pedestrians) npc.admitted=false;
     },
     stats: () => ({
+      playerPresentation: { visible: actor.root.visible, cockpit: actor.cockpitErrors(), fall: actor.fallPose() },
       people: { ...managedPeople.stats(), ...peopleRenderer.stats(), crossingAndAmbient: pedestrians.length },
       northFurniture: northFurniture?.stats(),
       calls: renderer.info.render.calls,

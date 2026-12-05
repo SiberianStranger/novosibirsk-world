@@ -89,7 +89,8 @@ export function createPedestrianFallPose(root: T.Group, model: T.Object3D, matur
     apply(fall: PedestrianFall | undefined) {
       if (!fall) return;
       if (fall.directions) {
-        const weight = fall.recovering ? 1 - T.MathUtils.smoothstep(fall.age,0,.6) : 1;
+        const weight = fall.recovering ? 1 - T.MathUtils.smoothstep(fall.age,0,.6)
+          : fall.airborneBailout ? T.MathUtils.smoothstep(fall.age, .025, .22) : 1;
         for (const { key, bone, bindAxis, baseline } of targets) {
           baseline.copy(bone.quaternion);
           const aim = fall.directions[key];

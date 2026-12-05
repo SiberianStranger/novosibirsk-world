@@ -1,6 +1,7 @@
 import Rapier, { type Collider, type ColliderDesc, type DynamicRayCastVehicleController, type RigidBody } from 'rapier-rigid';
 import { findMantle, mantleDuration, mantleFeet, mantleLandingClear, type Mantle } from './ledge-mantle';
 import { createHumanRagdoll, ragdollDirections, removeRagdoll, type HumanRagdoll } from './human-ragdoll';
+import type { BailoutPose } from './bailout';
 import { clamp, starterCar } from './car-physics';
 import { sedan } from './car-ground';
 import { urbanBus } from './bus-driving';
@@ -85,6 +86,7 @@ export type RigidPedestrian = {
   age: number; quiet: number; target: Vector3; yaw: number; impactImpulse: number; contactImpulse: number; grounded: boolean;
   airborne: boolean; launched: boolean; unsupported: number; stepTime: number; stepY: number;
   heading: number; before: Vector3; mantle?: Mantle; jumpStart?: { y:number; apex:number }; ragdoll?: HumanRagdoll; lastDirections?: Record<string,Vector3>; recoveryFloor?: number;
+  bailoutSeed?: BailoutPose;
 };
 type Route = { points: readonly { x: number; z: number }[]; speed: number; next: number };
 export const pedestrianHalfHeight = 0.82;
@@ -476,6 +478,7 @@ export class RigidWorld {
     p.heading = p.yaw;
     p.lastDirections = undefined;
     p.recoveryFloor = undefined;
+    p.bailoutSeed = undefined;
     p.mode = 'standing';
     p.age = 0;
   }
@@ -488,7 +491,7 @@ export class RigidWorld {
   private recover(p: RigidPedestrian) {
     if (p.mode === 'falling') {
       if (!p.ragdoll) {
-        p.ragdoll = createHumanRagdoll(this.world, p.body);
+        p.ragdoll = createHumanRagdoll(this.world, p.body, p.bailoutSeed);
         for (const body of p.ragdoll.bodies.values()) this.owners.set(body.collider(0).handle,p);
         p.body = p.ragdoll.pelvis;
       }

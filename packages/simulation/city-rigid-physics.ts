@@ -244,7 +244,13 @@ export class CityRigidPhysics {
         ? 0.28 + Math.abs(rotate(saved.orientation, vector(0, 1, 0)).y) * (pedestrianHalfHeight - 0.28) : pedestrianHalfHeight;
       const height = saved ? saved.y - oldExtent :
         walkerFeetHeight(legacyFlight, this.map.elevation(position.x, position.z));
-      this.person = this.engine.addPedestrian('player', { ...this.local(vector(position.x, height, position.z)), yaw: position.yaw });
+      // A saved seeded ragdoll reports the pelvis centre. Its first
+      // reconstruction adds the same ten-centimetre offset to the capsule.
+      const pelvisOffset = saved?.bailout && saved.mode === 'falling'
+        ? rotate(saved.orientation, vector(0, .10, 0)) : vector(0, 0, 0);
+      this.person = this.engine.addPedestrian('player', {
+        ...this.local(vector(position.x - pelvisOffset.x, height - pelvisOffset.y, position.z - pelvisOffset.z)), yaw: position.yaw,
+      });
       if (saved) {
         this.person.body.setLinvel(saved.velocity, true);
         if (saved.mode !== 'standing') {
@@ -254,6 +260,7 @@ export class CityRigidPhysics {
         }
         this.person.mode = saved.mode;
         this.person.age = saved.age;
+        if (saved.mode === 'falling') this.person.bailoutSeed = saved.bailout;
       } else {
         this.person.body.setLinvel(vector(position.velocityX ?? 0, walkerVerticalSpeed(legacyFlight), position.velocityZ ?? 0), true);
         this.person.grounded = priorFlight === 0;
@@ -295,7 +302,8 @@ export class CityRigidPhysics {
     return { position, rotation, mantle, foot: vector(position.x + foot.x, position.y + foot.y, position.z + foot.z),
       recoveryFloor: this.person.recoveryFloor === undefined ? undefined : this.origin.y + this.person.recoveryFloor,
       directions: this.person.ragdoll ? ragdollDirections(this.person.ragdoll) : this.person.lastDirections,
-      velocity: body.linvel(), angularVelocity: body.angvel(), mode, age, contactImpulse, grounded, airborne };
+      velocity: body.linvel(), angularVelocity: body.angvel(), mode, age, contactImpulse, grounded, airborne,
+      bailoutSeed: this.person.bailoutSeed };
   }
 
   pedestrianSupportedBy(id: string) {
