@@ -18,7 +18,9 @@ Rain strokes animate in a camera-local volume. The pool of dust and exhaust adva
 
 ## Integration and verification
 
-`createSquare().environment` exposes `get()`, `set(patch, { immediate })` and `stats()`. Portable saves should store time, weather and clock state. Graphics quality is a device preference. The survey-only browser hook `window.nskSetSurveyEnvironment` applies a preset and optionally draws fixed timesteps for temporal checks.
+`createSquare().environment` exposes `get()`, `set(patch, { immediate })` and `stats()`. Settings contains the time slider, cloud and precipitation mode, clock switch and device lighting quality. Moving the time slider pauses the game clock at the chosen minute. A portable save carries the time, mode and clock state. Graphics quality is a device preference. Older saves use the default midday sky. The survey-only browser hook `window.nskSetSurveyEnvironment` applies a preset and can draw fixed timesteps for temporal checks.
+
+The ordinary `settings-058` replay opened the pause menu, exported midnight rain with the game clock stopped, and restored that scene while retaining the new local high-lighting setting. The frame used night illumination in the ordinary walking view. [Integrated browser recording](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47577486835).
 
 Run the environment unit tests through `npm test`. Run `tools/lab/weather-browser.cjs` with a regular Vite server and the existing Playwright package. The script captures named day, dawn, dusk, night, rain and fog images and checks moving shadow refreshes and the metro boundary. The game screenshots and JSON are written under the ignored `local/screenshots/058-weather` directory. Run a matched profile against the same camera and target integrated GPU to accept performance. Results from a software backend establish WebGL compatibility and fixture behaviour.
 
