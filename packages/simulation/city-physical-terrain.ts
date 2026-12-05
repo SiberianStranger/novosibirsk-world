@@ -14,6 +14,8 @@ import { landmarkLocal, landmarkWorld, memorialApron, memorialApronHeight, memor
 import type { RigidWorld, Vector3 } from './rigid-world';
 import { hasStationCorridor, stationCourtCut, stationCourtDimensions, stationCourtHeight,
   stationCourtQuads, stationCourtRailQuads } from '../world/station-corridor';
+import { historicBridgeExcluded, obBridgeChunks, obBridgeSection, obBridgeUnderside, obDeckAt, rebuiltObSpan,
+  type BridgeSection } from '../world/ob-bridges';
 
 type RegionBridge = BridgeWay & Way & { deckHeightsM?: number[] };
 type PhysicalBuilding = StreetMap['data']['buildings'][number];
@@ -159,10 +161,11 @@ export class CityPhysicalTerrain {
       const px = bx + (i % nodes) * spacing, pz = bz + Math.floor(i / nodes) * spacing;
       if(this.academy?.onIsland(px,pz))return .029;
       if(this.hasRailwayCourt && stationCourtHeight(px,pz)!==undefined)return stationCourtDimensions.top;
-      return metroStreetLevel(px, pz) === undefined ? Math.min(0.155, this.map.elevation(px, pz)) : 0;
+      return metroStreetLevel(px, pz) === undefined ? Math.min(0.155, this.map.terrainElevation(px, pz)) : 0;
     });
     const grid = terrainTriangles({ nodes, spacing, heights, data: { bounds: { minX: bx, minZ: bz } } },
-      (u, v) => !this.legacy(u, v) || this.water.some(water => insideSurface(u, v, water)) && !this.map.drivingOpen(u, v, 0));
+      (u, v) => !this.legacy(u, v) || this.water.some(water => insideSurface(u, v, water)) &&
+        (Boolean(obDeckAt(u,v))||!this.map.drivingOpen(u,v,0)));
     const bounds = { minX: bx, minZ: bz, maxX: bx + cellSize, maxZ: bz + cellSize };
     const cuts = metroCutouts.filter(cut => intersects(cut.bounds, bounds));
     if (this.hasRailwayCourt && intersects(stationCutout.bounds,bounds)) cuts.push(stationCutout);
@@ -174,7 +177,7 @@ export class CityPhysicalTerrain {
       const [u, v] = house.rings[0][0];
       return !metroRebuiltBuildingIds.has(house.id)&&Math.floor(u / cellSize) === x && Math.floor(v / cellSize) === z;
     });
-    this.walls(mesh, houses, (u, v) => this.map.elevation(u, v));
+    this.walls(mesh, houses, (u, v) => this.map.terrainElevation(u, v));
     this.install(mesh, result, origin);
     return result;
   }
@@ -224,7 +227,7 @@ export class CityPhysicalTerrain {
     });
     this.walls(mesh, houses, (x, z) => tile.terrain(x, z), tile.spacing);
     for (const way of [...tile.data.roads, ...tile.data.paths]) {
-      if (!way.bridge || !way.deckHeightsM) continue;
+      if (!way.bridge || !way.deckHeightsM || rebuiltObSpan(way.id) || historicBridgeExcluded(way.id)) continue;
       let left = 0, right = 0;
       bridgeSections(way, (segment, t, x, z) => Math.max(tile.terrain(x, z), tile.deckAt(way, segment, t, x, z)) + 0.035,
         (x, y, z, ox, oz, i) => {
@@ -302,6 +305,43 @@ export class CityPhysicalTerrain {
     return result;
   }
 
+  private obSpan(chunk:typeof obBridgeChunks[number],origin:Vector3) {
+    const {bridge,sections,from,to}=chunk,result:BodyRegion={colliders:[],triangles:0};
+    const mesh=new Mesh(sections[0].x,sections[0].z);
+    const at=(p:BridgeSection,u:number,v:number)=>mesh.point(p.x+p.nx*u,p.y+v,p.z+p.nz*u);
+    const edge=bridge.width/2,road=bridge.carriageway/2;
+    const top=(a:BridgeSection,b:BridgeSection,l:number,r:number,v:number)=>mesh.quad(at(a,l,v),at(b,l,v),at(b,r,v),at(a,r,v));
+    const wall=(a:BridgeSection,b:BridgeSection,u:number,low:number,high:number)=>mesh.quad(at(a,u,low),at(b,u,low),at(b,u,high),at(a,u,high));
+    for(let i=1;i<sections.length;i++){
+      const a=sections[i-1],b=sections[i];
+      if(bridge.lanes) {
+        top(a,b,-road,road,0);
+        top(a,b,-edge,-road,.115);
+        top(a,b,road,edge,.115);
+        for(const dir of [-1,1]){
+          wall(a,b,dir*road,0,.115);
+          wall(a,b,dir*(edge-.14),.1,1.18);
+          if(bridge.median)wall(a,b,dir*(bridge.median/2-.12),0,.52);
+        }
+      }else{
+        top(a,b,-edge,edge,3.98);
+        for(const dir of [-1,1])wall(a,b,dir*edge,-.46,3.98);
+      }
+      const da=obBridgeUnderside(bridge,a.s), db=obBridgeUnderside(bridge,b.s);
+      mesh.quad(at(a,-edge,-da),at(a,edge,-da),at(b,edge,-db),at(b,-edge,-db));
+    }
+    this.install(mesh,result,origin);
+    for(const pier of bridge.piers){
+      if(pier.s<from||pier.s>=to)continue;
+      const p=obBridgeSection(bridge,pier.s),top=p.y-.68;
+      if(top<=pier.foot)continue;
+      const yaw=Math.atan2(-p.nz,p.nx);
+      result.colliders.push(this.physics.addGround({ center:{x:p.x-origin.x,y:(top+pier.foot)/2-origin.y,z:p.z-origin.z},
+        size:{x:pier.width,y:top-pier.foot,z:pier.depth},rotation:{x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)} }));
+    }
+    return result;
+  }
+
   private railwayCourt(origin: Vector3) {
     const result: BodyRegion = { colliders: [], triangles: 0 }, mesh = new Mesh(-1500,-700);
     for (const points of [...stationCourtQuads().map(face=>face.points),...stationCourtRailQuads()]) {
@@ -339,7 +379,11 @@ export class CityPhysicalTerrain {
     const metro = atMetro(focus) || vehicles.some(atMetro);
     const atCourt = ({x,z}: Vector3) => Math.hypot(x+1493,z+703)<163;
     const court = this.hasRailwayCourt && (atCourt(focus) || vehicles.some(atCourt));
-    const signature = `${minX},${maxX},${minZ},${maxZ},${landmarks},${metro},${court},${this.region?.revision ?? 0},${[...this.tiles.keys()].sort()},${[...extra.keys()].sort()}`;
+    const chunks=obBridgeChunks.filter(chunk=>{
+      const near=({x,z}:Vector3,r:number)=>x>=chunk.bounds.minX-r&&x<=chunk.bounds.maxX+r&&z>=chunk.bounds.minZ-r&&z<=chunk.bounds.maxZ+r;
+      return near(focus,activeDistance)||vehicles.some(point=>near(point,continuationDistance));
+    });
+    const signature = `${minX},${maxX},${minZ},${maxZ},${landmarks},${metro},${court},${this.region?.revision ?? 0},${[...this.tiles.keys()].sort()},${[...extra.keys()].sort()},${chunks.map(chunk=>chunk.id)}`;
     if (signature === this.last) return;
     this.last = signature;
     this.stats.rebuilds++;
@@ -357,6 +401,7 @@ export class CityPhysicalTerrain {
     }
     if (landmarks) retain('landmarks', () => this.landmarks(origin));
     if (metro) retain('metro', () => this.metro(origin));
+    for(const chunk of chunks)retain('ob/'+chunk.id,()=>this.obSpan(chunk,origin));
     if (court) retain('railway-court', () => this.railwayCourt(origin));
     for (const tile of this.tiles.values()) {
       retain(tile.id,()=>this.tileSurface(tile,origin));

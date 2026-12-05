@@ -6,6 +6,7 @@ import type { RegionalTile, RegionWay } from '../world/regional-tile';
 import type { RegionalWorld } from '../world/regional-world';
 import { roadFaces } from '../world/regional-road';
 import { bridgeSections, footbridgeStructure, foundationEdge, buildingDatum, terrainTriangles } from '../world/physical-terrain';
+import { rebuiltObSpan } from '../world/ob-bridges';
 import { aerialTerrain } from './aerial-terrain';
 import { regionalGreen } from './regional-green';
 import { streetGroundColors, withGroundGrain, withLanePaint, type StreetGroundTextures } from './street-ground-material';
@@ -58,7 +59,7 @@ function groundTexture(tile:RegionalTile, aprons:Point[][], detailedRoads:boolea
     if (way.tunnel || (way.layer ?? 0)<0 || (way.bridge && way.deckHeightsM)) return;
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();line(way.points);ctx.stroke();
   };
-  for (const way of data.rail) stroke(way,'#776d66',1.65);
+  for (const way of data.rail) if(!rebuiltObSpan(way.id))stroke(way,'#776d66',1.65);
   if (!detailedRoads) {
     for (const way of data.paths) stroke(way,coverColors[wayCover(way,true)],way.width);
     for (const way of data.roads) stroke(way,coverColors[wayCover(way,false)],way.width);
@@ -189,7 +190,7 @@ function streets(tile:RegionalTile,group:T.Group,cover:Record<keyof typeof cover
 function structures(tile:RegionalTile,group:T.Group,wall:T.Material,roof:T.Material,deck:T.Material) {
   const b=tile.data.bounds,bridges=new Faces([b.minX,b.minZ]);
   for (const way of [...tile.data.roads,...tile.data.paths]) {
-    if (!way.bridge || !way.deckHeightsM) continue;
+    if (!way.bridge || !way.deckHeightsM || rebuiltObSpan(way.id)) continue;
     let prevL=0,prevR=0;
     bridgeSections(way,(i,t,x,z)=>Math.max(tile.terrain(x,z),tile.deckAt(way,i,t,x,z))+.035,
       (x,y,z,nx,nz,j)=>{

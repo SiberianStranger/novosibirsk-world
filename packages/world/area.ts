@@ -4,6 +4,7 @@ import { metroBuildingOpenings, metroRebuiltBuildingIds, metroStationOpening,
   metroStreetLevel, touchesMetroParapet } from './metro-entrances';
 import { theatreGardenPaths } from './theatre-paths';
 import { hasStationCorridor, stationCourtHeight } from './station-corridor';
+import { bridgeWalkDeck, historicBridgeExcluded, obBridgeUnderside, obDeckAt, obDeckHeight, rebuiltObSpan } from './ob-bridges';
 import { containsGroundBox, curbExtraWidth, landmarkLocal, memorialApron, memorialApronHeight, memorialDais,
   memorialSurfaces, memorialRaisedSolids, memorialFigureSolids, memorialPlacement, operaDoorWallX, operaLampPlinths, operaLanding,
   operaPavement, operaPierPlinths, operaPlacement, plazaPavingId, streetLevels } from './street-levels';
@@ -213,7 +214,8 @@ export class StreetMap {
       .map(surface => ({ surface, box: polyBounds(surface.rings[0]) }));
     this.rivers = data.surfaces.filter(surface => surface.kind === 'water' && surface.water === 'river')
       .map(surface => ({ surface, box: polyBounds(surface.rings[0]) }));
-    this.bridges = [...data.roads, ...data.paths].filter(way => way.bridge);
+    this.bridges = [...data.roads, ...data.paths].filter(way => way.bridge &&
+      !historicBridgeExcluded(way.id) && !rebuiltObSpan(way.id));
   }
   covered(x: number, z: number, r = 0): boolean {
     return this.legacyCovered(x, z, r) || Boolean(this.regional?.covered(x, z, r));
@@ -253,10 +255,15 @@ export class StreetMap {
     return this.openAt(x, z, r, 'car', false);
   }
   cameraOpen(x: number, y: number, z: number, radius: number) {
-    return this.openAt(x,z,radius,'walker',true,y-radius,2*radius) && y-radius >= this.elevation(x,z)-.015;
+    const deck=obDeckAt(x,z);
+    if(deck && y+radius>deck.section.y-obBridgeUnderside(deck.bridge,deck.section.s) &&
+      y-radius<obDeckHeight(deck)-.015)return false;
+    return this.openAt(x,z,radius,'walker',true,y-radius,2*radius) &&
+      y-radius>=this.supportElevation(x,z,y-radius)-.015;
   }
   walkingOpen(x: number, z: number, feetLimit: number, r = 0.28): boolean {
-    return this.openAt(x, z, r, 'walker',true,feetLimit) && (feetLimit === Infinity || this.elevation(x, z) <= feetLimit + 1e-6);
+    return this.openAt(x,z,r,'walker',true,feetLimit) &&
+      (feetLimit===Infinity || this.supportElevation(x,z,feetLimit)<=feetLimit+1e-6);
   }
   private openAt(x: number, z: number, r: number, mode: 'planar' | 'car' | 'walker', requireCoverage = true, feetLimit = Infinity, bodyHeight = 1.64): boolean {
     if(touchesMetroParapet(x,z,r))return false;
@@ -264,13 +271,15 @@ export class StreetMap {
     if(mode==='car' && metroStreetLevel(x,z)!==undefined)return false;
     if(mode==='car' && this.hasRailwayCourt && stationCourtHeight(x,z)!==undefined)return false;
     if (!Number.isFinite(x) || !Number.isFinite(z) || (requireCoverage && !this.covered(x, z, r))) return false;
+    const deck=bridgeWalkDeck(x,z,feetLimit,r);
+    const deckAccess=deck&&(mode!=='car'||deck.road);
     if (requireCoverage && this.regional && !this.legacyCovered(x, z, r)) {
-      if (!this.regional.open(x, z, r)) return false;
+      if (!deckAccess && !this.regional.open(x, z, r)) return false;
     }
     const inRiver = this.rivers.some(({ surface, box }) =>
       x >= box.minX - r && x <= box.maxX + r && z >= box.minZ - r && z <= box.maxZ + r &&
       (insideSurface(x, z, surface) || r > 0 && nearSurfaceEdge(x, z, r, surface)));
-    if (inRiver && !this.bridges.some(way => way.points.slice(1).some((point, i) =>
+    if (inRiver && !deckAccess && !this.bridges.some(way => way.points.slice(1).some((point, i) =>
       segmentDistance(x, z, way.points[i], point) <= Math.max(0, way.width / 2 - r)))) return false;
     // Inner granite dais. The OSM outline also contains low walkable paving.
     if (this.memorial) {
@@ -318,6 +327,14 @@ export class StreetMap {
     return true;
   }
   elevation(x: number, z: number) {
+    const deck=obDeckAt(x,z);
+    return deck?obDeckHeight(deck):this.terrainElevation(x,z);
+  }
+  supportElevation(x:number,z:number,feet:number) {
+    const deck=bridgeWalkDeck(x,z,feet);
+    return deck?obDeckHeight(deck):this.terrainElevation(x,z);
+  }
+  terrainElevation(x: number, z: number) {
     const entrance=metroStreetLevel(x,z);
     if(entrance!==undefined)return entrance;
     const court=this.hasRailwayCourt ? stationCourtHeight(x,z) : undefined;
@@ -340,6 +357,8 @@ export class StreetMap {
       Math.abs(x - memorialPlacement.x) < 17 && Math.abs(z - memorialPlacement.z) < 24;
   }
   ground(x: number, z: number): 'grass' | 'paving' | 'asphalt' {
+    const deck=obDeckAt(x,z);
+    if(deck)return deck.road?'asphalt':'paving';
     if (this.hasRailwayCourt && stationCourtHeight(x,z)!==undefined) return 'paving';
     if (this.regional && !this.legacyCovered(x, z)) return this.regional.ground(x, z);
     if (this.groundRoad(x, z)) return 'asphalt';

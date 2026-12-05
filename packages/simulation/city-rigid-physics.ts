@@ -162,7 +162,8 @@ export class CityRigidPhysics {
     if (current) return current;
     if (!this.map.covered(value.x, value.z)) return undefined;
     const profile = kind === 'bus' ? rigidBus : rigidSedan;
-    const ground = this.map.elevation(value.x, value.z);
+    const supportHint=value.rigid?value.rigid.y-profile.centerHeight+.24:Infinity;
+    const ground=this.map.supportElevation(value.x,value.z,supportHint);
     let y = value.rigid ? value.rigid.y - profile.centerHeight : ground;
     // A legacy checkpoint can contain a stationary, upright chassis buried below the city road.
     // Only repair that unsupported pose on a flat, driveable legacy footprint.
@@ -171,7 +172,7 @@ export class CityRigidPhysics {
         this.map.legacyCovered(value.x, value.z, profile.length / 2) && this.map.drivingOpen(value.x, value.z, profile.width / 2)) {
       const sin = Math.sin(value.yaw), cos = Math.cos(value.yaw);
       const supports = [-profile.wheelbase / 2, profile.wheelbase / 2].flatMap(z => [-profile.track / 2, profile.track / 2]
-        .map(x => this.map.elevation(value.x + x * cos + z * sin, value.z - x * sin + z * cos)));
+        .map(x => this.map.supportElevation(value.x + x * cos + z * sin, value.z - x * sin + z * cos,supportHint)));
       if (supports.every(height => Math.abs(height - ground) < 0.075)) y = ground;
     }
     const car = this.engine.addVehicle(id, { ...this.local(vector(value.x, y, value.z)), yaw: value.yaw }, profile);

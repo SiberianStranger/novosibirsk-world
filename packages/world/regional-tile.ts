@@ -1,4 +1,5 @@
 import { insideSurface, polyBounds, segmentDistance, type Point, type Square, type Surface, type Way } from './area';
+import { bridgeApproachGround, rebuiltObSpan } from './ob-bridges';
 
 export const TILE_SIZE = 2048;
 const STEP = 32;
@@ -97,6 +98,11 @@ export class RegionalTile {
       }
     }
     this.filterBuiltUpGround();
+    if(bounds.maxX>1950&&bounds.minX<4600&&bounds.maxZ>4680&&bounds.minZ<6550)
+      for(let i=0;i<this.heights.length;i++){
+        const x=bounds.minX+(i%this.nodes)*this.spacing,z=bounds.minZ+Math.floor(i/this.nodes)*this.spacing;
+        this.heights[i]=bridgeApproachGround(x,z,this.heights[i],this.spacing);
+      }
     this.resolveOverpasses();
   }
 
@@ -220,7 +226,8 @@ export class RegionalTile {
     const roadBelow=segments.some(s=>!s.path && !s.way.bridge && segmentDistance(x,z,s.a,s.b)<=s.radius);
     for (const s of segments) {
       if (roadBelow && this.deckOffsets.has(s.way)) continue;
-      if (!s.way.bridge || !s.way.deckHeightsM || segmentDistance(x,z,s.a,s.b)>s.radius) continue;
+      if (!s.way.bridge || !s.way.deckHeightsM || rebuiltObSpan(s.way.id) ||
+        segmentDistance(x,z,s.a,s.b)>s.radius) continue;
       const t=clamp(((x-s.a[0])*(s.b[0]-s.a[0])+(z-s.a[1])*(s.b[1]-s.a[1]))/s.length2,0,1);
       height=Math.max(height,this.deckAt(s.way,s.i,t,x,z));
     }
@@ -229,7 +236,7 @@ export class RegionalTile {
   open(x: number,z: number,r: number) {
     const bin=this.bin(x,z);
     if (!bin) return true;
-    if (bin.water.some(s=>insideSurface(x,z,s)) && !bin.ways.some(s=>s.way.bridge &&
+    if (bin.water.some(s=>insideSurface(x,z,s)) && !bin.ways.some(s=>s.way.bridge && !rebuiltObSpan(s.way.id) &&
       segmentDistance(x,z,s.a,s.b)<=Math.max(0,s.radius-r))) return false;
     return !bin.buildings.some(s=>insideSurface(x,z,s) || r>0 && s.rings.some(ring=>
       ring.some((a,i)=>segmentDistance(x,z,a,ring[(i+1)%ring.length])<r)));
