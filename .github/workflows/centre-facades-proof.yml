@@ -1,0 +1,36 @@
+name: Central facade close views
+on:
+  push:
+    branches: [work/056-facades-proof]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run build
+      - name: Close views and both obliques
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/close-views
+        run: node tools/lab/ci-browser.cjs docs/play architecture-survey centre-facades-056-poses.json
+      - name: Movement at normal player height
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/walk
+        run: node tools/lab/ci-browser.cjs docs/play facade-walk
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: centre-facades-056
+          path: |
+            ${{ runner.temp }}/close-views
+            ${{ runner.temp }}/walk
+          if-no-files-found: ignore
+          retention-days: 7
