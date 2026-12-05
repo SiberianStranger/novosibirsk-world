@@ -1,0 +1,151 @@
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+
+const [library, output] = process.argv.slice(2);
+if (!library || !output) throw new Error('Usage: node test_browser.cjs LIBRARY OUTPUT_DIRECTORY');
+const python = process.env.ASSET_VIEWER_PYTHON || 'python';
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+
+async function start(state) {
+  const process = spawn(python, ['-B', path.join(__dirname, 'server.py'), '--library', library,
+    '--state', state, '--port', '0'], { windowsHide: true });
+  process.stderr.pipe(globalThis.process.stderr);
+  const url = await new Promise((resolve, reject) => {
+    let text = '';
+    const deadline = setTimeout(() => { process.kill(); reject(new Error('Viewer server did not start')); }, 10000);
+    process.stdout.on('data', chunk => {
+      text += chunk;
+      const match = text.match(/Local URL: (http:\/\/127\.0\.0\.1:\d+\/)/);
+      if (match) {
+        clearTimeout(deadline);
+        resolve(match[1]);
+      }
+    });
+    process.once('error', error => { clearTimeout(deadline); reject(error); });
+    process.once('exit', code => { clearTimeout(deadline); reject(new Error(`Server exited ${code}`)); });
+  });
+  return {
+    pid: process.pid, url,
+    stop: () => new Promise(resolve => {
+      if (process.exitCode !== null || process.signalCode !== null) return resolve();
+      process.once('exit', resolve);
+      process.kill();
+    }),
+  };
+}
+
+async function ready(page) {
+  await page.locator('#stage[data-model-state="ready"]').waitFor({ timeout: 30000 });
+  const canvas = page.locator('#model-stage canvas');
+  await canvas.waitFor();
+  assert.equal(await canvas.count(), 1);
+  return canvas;
+}
+
+async function main() {
+  await fs.mkdir(output, { recursive: true });
+  const state = await fs.mkdtemp(path.join(output, 'comments-'));
+  const restoreState = await fs.mkdtemp(path.join(output, 'restored-'));
+  let server;
+  let browser;
+  const failures = [];
+  try {
+    server = await start(state);
+    browser = await chromium.launch({
+      executablePath: process.env.CHROME_BIN || undefined, headless: true,
+      args: ['--disable-extensions', '--no-first-run', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+    });
+    const page = await browser.newPage({ viewport: { width: 1460, height: 960 }, acceptDownloads: true });
+    page.on('pageerror', error => failures.push(error.message));
+    page.on('console', message => {
+      if (message.type() === 'error') failures.push(message.text());
+    });
+    await page.route('**/*', route => {
+      const url = route.request().url();
+      if (/^https?:/.test(url) && !url.startsWith('http://127.0.0.1:')) {
+        failures.push(`Unexpected external request: ${url}`);
+        return route.abort();
+      }
+      return route.continue();
+    });
+    await page.goto(`${server.url}#old-soviet-chair`);
+    const canvas = await ready(page);
+    assert.equal(await page.locator('#asset-id').textContent(), 'old-soviet-chair');
+    assert.match(await page.locator('#stats').textContent(), /1\s?128/);
+    const before = digest(await canvas.screenshot());
+    const box = await canvas.boundingBox();
+    await page.mouse.move(box.x + box.width * .55, box.y + box.height * .43);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * .72, box.y + box.height * .49, { steps: 8 });
+    await page.mouse.up();
+    assert.notEqual(digest(await canvas.screenshot()), before, 'Orbit changes rendered pixels');
+    await page.screenshot({ path: path.join(output, 'actual-model.png') });
+    await page.locator('#mode-texture').click();
+    await page.locator('#texture-canvas').waitFor();
+    assert.match(await page.locator('#texture-info').textContent(), /\d+ × \d+ px/);
+    await page.screenshot({ path: path.join(output, 'actual-texture.png') });
+    await page.locator('#mode-model').click();
+    await page.locator('#variant').selectOption({ label: 'Исходник, GLB' });
+    await ready(page);
+
+    const comment = 'Проверка каталога: советский стул, исходник и GLB.';
+    await page.locator('#comment-body').fill(comment);
+    await page.locator('#comment-form button').click();
+    await page.locator('#comment-list').getByText(comment).waitFor();
+    await page.reload();
+    await page.locator('#comment-list').getByText(comment).waitFor();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('link', { name: 'Скачать комментарии' }).click(),
+    ]);
+    const backup = path.join(state, 'browser-backup.json');
+    await download.saveAs(backup);
+    const first = JSON.parse(await fs.readFile(backup, 'utf8'));
+    assert.equal(first.comments.length, 1);
+    assert.equal(first.comments[0].body, comment);
+    await page.goto('about:blank');
+    await server.stop();
+    server = await start(state);
+    await page.goto(`${server.url}#old-soviet-chair`);
+    await page.locator('#comment-list').getByText(comment).waitFor();
+    await page.goto('about:blank');
+    await server.stop();
+    server = await start(restoreState);
+    await page.goto(`${server.url}#old-soviet-chair`);
+    await page.locator('#import').setInputFiles(backup);
+    await page.locator('#comment-list').getByText(comment).waitFor();
+    assert.match(await page.locator('#notice').textContent(), /Добавлено комментариев: 1/);
+    await page.locator('#import').setInputFiles(backup);
+    await page.locator('#notice').getByText(/Добавлено комментариев: 0/).waitFor();
+    assert.equal(await page.locator('#comment-list li').count(), 1);
+
+    await page.locator('#search').fill('VAZ-2101');
+    await page.locator('.result[data-id="vaz-2101"]').click();
+    await ready(page);
+    assert.match(await page.locator('#source').textContent(), /CC[ -]BY/i);
+    assert.match(await page.locator('#stats').textContent(), /12\s?196/);
+    await page.screenshot({ path: path.join(output, 'actual-lod0.png') });
+    await page.locator('#variant').selectOption('optimized-car-game-lod2');
+    await ready(page);
+    assert.match(await page.locator('#stats').textContent(), /1\s?552/);
+    await page.screenshot({ path: path.join(output, 'actual-lod2.png') });
+    assert.deepEqual(failures.filter(message => !message.includes('favicon.ico')), []);
+    const result = { serverPid: server.pid, assets: ['old-soviet-chair', 'vaz-2101'],
+      orbitChangedPixels: true, embeddedTexture: true, original: true, lod: true,
+      commentRefresh: true, commentRestart: true, commentImport: true, importIdempotent: true };
+    await fs.writeFile(path.join(output, 'browser-check.json'), JSON.stringify(result, null, 2));
+    console.log(JSON.stringify(result));
+  } finally {
+    await browser?.close();
+    await server?.stop();
+  }
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
