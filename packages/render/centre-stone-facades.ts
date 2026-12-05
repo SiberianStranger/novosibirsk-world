@@ -1,8 +1,10 @@
 import * as T from 'three';
 import { box, hallFlags, panel, quad, steps, type CentreFace, type CentreWork } from './centre-elevations';
 
-type Rect = readonly [left: number, top: number, right: number, bottom: number];
-type Opening = { bounds: Rect; art?: Rect; door?: boolean };
+export type FacadeRect = readonly [left: number, top: number, right: number, bottom: number];
+type Rect = FacadeRect;
+export type FacadeOpening = { bounds: Rect; art?: Rect; door?: boolean; material?: T.Material; void?: boolean };
+type Opening = FacadeOpening;
 type Column = readonly [left: number, right: number];
 type Course = readonly [top: number, bottom: number];
 const sash = new T.MeshStandardMaterial({name:'Recessed sash frames', color:0x8b8a80, roughness:.68});
@@ -10,7 +12,7 @@ const balconyStone = new T.MeshStandardMaterial({name:'Carved balcony stone', co
 
 // Pixel coordinates describe the elevations in the material passport. Every face
 // converts its own horizontal run to metres, including the two recessed corners.
-class StoneFacade {
+export class StoneFacade {
   constructor(
     readonly work: CentreWork, readonly face: CentreFace,
     readonly stone: T.MeshStandardMaterial, readonly art: T.MeshStandardMaterial,
@@ -46,8 +48,8 @@ class StoneFacade {
     (silhouette ? this.work.mass : this.work.detail).add(material, geometry, center, this.face.yaw);
   }
 
-  wall(openings: readonly Opening[], top = 0) {
-    const [left, right] = this.run, bottom = this.size[1];
+  wall(openings: readonly Opening[], top = 0, bottom = this.size[1]) {
+    const [left, right] = this.run;
     const visible = openings.filter(({bounds: [a, t, b, s]}) => a >= left && b <= right && t >= top && s <= bottom);
     const rows = [...new Set([top, bottom, ...visible.flatMap(({bounds}) => [bounds[1], bounds[3]])])].sort((a, b) => a - b);
     const stone = (a: number, t: number, b: number, s: number) => {
@@ -71,7 +73,8 @@ class StoneFacade {
       quad(this.work.mass, this.stone, [f.at(u, high, a), f.at(u, high, b), f.at(u, low, a), f.at(u, low, b)],
         [0, high / 1.9, this.front / 2.8, high / 1.9, 0, low / 1.9, this.front / 2.8, low / 1.9]);
     }
-    for (const {bounds, art = bounds, door} of visible) {
+    for (const {bounds, art = bounds, door, material, void: empty} of visible) {
+      if (empty) continue;
       const [a, t, b, s] = bounds, f = this.face, d = this.front, back = .026;
       const p = (x: number, y: number, depth: number) => f.at(this.u(x), this.y(y), depth);
       const sideUV = [0, this.y(t) / 1.9, (d - back) / 2.8, this.y(t) / 1.9,
@@ -82,7 +85,9 @@ class StoneFacade {
       quad(this.work.mass, this.stone, [p(b, t, back), p(b, t, d), p(b, s, back), p(b, s, d)], sideUV);
       quad(this.work.mass, this.stone, [p(a, t, d), p(b, t, d), p(a, t, back), p(b, t, back)], flatUV);
       quad(this.work.mass, this.stone, [p(a, s, back), p(b, s, back), p(a, s, d), p(b, s, d)], flatUV);
-      this.patch(bounds, art, back);
+      if (material) {
+        quad(this.work.mass, material, [p(a,t,back),p(b,t,back),p(a,s,back),p(b,s,back)]);
+      } else this.patch(bounds, art, back);
       if (!door) {
         const left = this.u(a), right = this.u(b), top = this.y(t), bottom = this.y(s), rim = .050;
         const frame = (x0: number, x1: number, y0: number, y1: number) => {

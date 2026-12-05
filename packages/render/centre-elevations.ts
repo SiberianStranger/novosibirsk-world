@@ -99,45 +99,6 @@ export function gosbankElevation(w:CentreWork,[front,south,connector,returnWall]
   }
 }
 
-export function cooperativeElevation(w:CentreWork,f:CentreFace,avenue:boolean){
-  const image=avenue?'coop-avenue':'coop-square',atlas=w.centre(image);
-  const bays=avenue?[[.195,.261],[.750,.813]]:[[.106,.223],[.709,.825]];
-  const y0=avenue ? .102 : .135,y1=avenue ? .705 : .684,top=avenue ? .165 : .115;
-  const left=avenue ? .171 : .089,right=avenue ? .835 : .849;
-  const holes:Rect[]=[[0,0,left,top],[right,0,1,top],...bays.map(([a,b]):Rect=>[a,y0,b,y1])];
-  const piers=avenue?[.340,.404,.469,.531,.595,.656]:[.366,.489,.614];
-  elevation(w,f,atlas,creases(piers,avenue ? .018 : .023,.18,.68,.23),holes);
-  for(const [a,b] of bays){
-    const widths=avenue?[0,.19,.50,.80,1]:[0,.25,.74,1];
-    const depth=avenue?[.12,.69,.91,.67,.12]:[.12,.77,.77,.12];
-    const files=avenue?['oriel-a-left','oriel-a-front','oriel-a-centre-right','oriel-a-right']:
-      ['oriel-s-left','oriel-s-front','oriel-s-right'];
-    const at=(i:number,t:number)=>f.at((a+(b-a)*widths[i]-.5)*f.span,(1-t)*w.h,depth[i]);
-    for(let i=0;i<files.length;i++){
-      quad(w.mass,w.centre(files[i]),[at(i,y0),at(i+1,y0),at(i,y1),at(i+1,y1)]);
-      if(i===0 || i===files.length-1){
-        const run=(b-a)*f.span*(widths[i+1]-widths[i]),rise=depth[i+1]-depth[i];
-        const angle=-Math.atan2(rise,run),width=Math.hypot(run,rise),start=(a+(b-a)*widths[i]-.5)*f.span;
-        const bar=(s:number,t:number,bw:number,bh:number)=>{
-          const centre=f.at(start+s*run+.025*Math.sin(angle),(1-(y0+t*(y1-y0)))*w.h,depth[i]+s*rise+.025*Math.cos(angle));
-          w.detail.box(w.m.frame,centre,[bw,bh,.045],f.yaw+angle);
-        };
-        for(const s of [.09,.92])bar(s,.5,.045,(y1-y0)*w.h*.96);
-        for(const t of (avenue?[.135,.188,.485,.64]:[.395,.555]))bar(.505,t,width*.83,.065);
-      }
-      quad(w.detail,w.m.trim,[f.at((a+(b-a)*widths[i]-.5)*f.span,(1-y0)*w.h,.05),f.at((a+(b-a)*widths[i+1]-.5)*f.span,(1-y0)*w.h,.05),at(i,y0),at(i+1,y0)]);
-    }
-    const u=((a+b)/2-.5)*f.span;
-    box(w,f,w.m.trim,u,(1-y1)*w.h,.43,(b-a)*f.span,.14,.90);
-    steps(w,f,u,(b-a)*f.span*.72);
-  }
-  // Continuous rail over the higher central attic; the white sky in the cutout is excluded.
-  const rail=w.m.steel;
-  box(w,f,rail,0,w.h+.32,.05,(right-left)*f.span,.045,.05);
-  const posts=Math.round((right-left)*f.span/1.3);
-  for(let i=0;i<=posts;i++)box(w,f,rail,(left-.5+(right-left)*i/posts)*f.span,w.h+.16,.045,.045,.34,.045);
-}
-
 export function hallFlags(w:CentreWork,front:CentreFace){
   const flag=w.centre('oblast-flag.png');flag.side=T.DoubleSide;
   const russian=[0xf6f5ef,0x204eaa,0xbb3332].map(color=>new T.MeshStandardMaterial({color,side:T.DoubleSide,roughness:1}));
