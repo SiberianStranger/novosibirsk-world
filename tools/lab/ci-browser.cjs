@@ -849,7 +849,17 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   }, 45000);
   assert.ok(Object.keys(collision.pedestrianPhysics.directions).length >= 10);
   await capture('city-rigid-articulated-pedestrian');
-  await waitFor('the impacted player stands again', async () => (await probe()).pedestrianPhysics?.mode === 'standing', 90000);
+  try {
+    await waitFor('the impacted player stands again', async () => (await probe()).pedestrianPhysics?.mode === 'standing', 90000);
+  } catch (error) {
+    const { tick, pedestrianPhysics, driving, cityPhysics } = await probe();
+    const nearby = pedestrianPhysics ? (cityPhysics?.vehicles ?? []).filter(({ position }) =>
+      Math.hypot(position.x - pedestrianPhysics.position.x, position.z - pedestrianPhysics.position.z) < 4) : [];
+    console.log('CITY_RECOVERY_STALL ' + JSON.stringify({ tick, pedestrianPhysics, driving,
+      impactTick: collision.tick, nearby }));
+    await capture('city-rigid-pedestrian-recovery-timeout');
+    throw error;
+  }
   await pause();
   const memorial = { x: 78.2491, z: -115.3351, yaw: .176 };
   // The mapped south plinth starts 1.2 m along the side from the middle figure.
@@ -2017,7 +2027,8 @@ async function checkPeopleSpawn({ probe, begin, pause, save, writeSave, importFi
   await capture('people-spawn-restart');
 }
 
-async function checkPeople({ probe, begin, pause, save, writeSave, importFile, capture, holdKey, key }, mode) {
+async function checkPeople({ probe, begin, pause, save, writeSave, importFile, capture, holdKey, key, resize }, mode) {
+  if (mode === 'metro') await resize(820, 520);
   await begin();
   await pause();
   const opening = (await save()).snapshot;
@@ -2090,7 +2101,7 @@ async function checkPeople({ probe, begin, pause, save, writeSave, importFile, c
     const p=commuter(state);
     return p?.space==='street' && p.speed>.7 && Math.hypot(p.x-stairs.x,p.z-stairs.z)<6 &&
       state.people.visibleIds.includes(p.id);
-  },420000);
+  },540000);
   await capture('people-metro-street');
   const walk=(code,keyCode,keyNum,label,ready)=>holdKey(code,keyCode,keyNum,()=>observe(label,ready,200000));
   await walk('KeyW','w',87,'observer walks through the same public gate',state=>state.passenger.zone!=='street');

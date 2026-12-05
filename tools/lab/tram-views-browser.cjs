@@ -1,5 +1,4 @@
 const assert = require('node:assert/strict');
-const { Matrix4, Vector3 } = require('three');
 
 const models = {
   '71-619K': { width: 2.50, length: 15.33 },
@@ -14,21 +13,26 @@ const views = [
   { name:'ktm5-rear', id:'tram-ktm5-reconstruction', model:'71-605', x:4254.957,z:-162.127,yaw:-.784074 },
 ];
 
+function transform(matrix, [x,y,z,w]) {
+  return [0,1,2,3].map(row => matrix[row]*x + matrix[row+4]*y + matrix[row+8]*z + matrix[row+12]*w);
+}
+
 function outline(probe, car) {
-  const view = new Matrix4().fromArray(probe.cameraView);
-  const projection = new Matrix4().fromArray(probe.cameraProjection);
   const dimensions = models[car.model];
   const s = Math.sin(car.yaw), c = Math.cos(car.yaw), points=[];
   for (const x of [-dimensions.width/2,dimensions.width/2]) {
     for (const z of [-dimensions.length/2,dimensions.length/2]) {
       for (const y of [.33,3.15]) {
-        points.push(new Vector3(car.x+x*c+z*s,car.y+y,car.z-x*s+z*c).applyMatrix4(view));
+        points.push(transform(probe.cameraView, [car.x+x*c+z*s,car.y+y,car.z-x*s+z*c,1]));
       }
     }
   }
-  points.push(new Vector3(car.x-1.8*s,car.y+5.8,car.z-1.8*c).applyMatrix4(view));
-  assert.ok(points.every(point=>point.z < -1),'Tram outline is in front of the normal camera');
-  const projected=points.map(point=>point.applyMatrix4(projection));
+  points.push(transform(probe.cameraView, [car.x-1.8*s,car.y+5.8,car.z-1.8*c,1]));
+  assert.ok(points.every(([, ,z])=>z < -1),'Tram outline is in front of the normal camera');
+  const projected=points.map(point=>{
+    const [x,y,,w]=transform(probe.cameraProjection,point);
+    return {x:x/w,y:y/w};
+  });
   const xs=projected.map(point=>point.x), ys=projected.map(point=>point.y);
   const width=Math.max(...xs)-Math.min(...xs), height=Math.max(...ys)-Math.min(...ys);
   assert.ok(projected.every(point=>Math.abs(point.x)<1 && Math.abs(point.y)<1),
