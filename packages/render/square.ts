@@ -1111,9 +1111,18 @@ export async function createSquare(
       const pose = seat?.kind === 'street'
         ? { ...p, x: seat.x, z: seat.z, yaw: seat.yaw }
         : busAtWheel ? { ...p, cameraDistance: p.cameraDistance + 3.2 } : p;
-      const eyeGround = activity?.car.occupied ? activity.car.telemetry.groundHeight : elevation + (busAtWheel ? 0.9 : 0);
-      const shot = chase.step({ pose, elevation: eyeGround - seatedCameraDepth(seat) * .26, airborne, crouched:p.squatting, driving: activity?.driving }, dt,
-        (x, z, radius, y) => activeMap.cameraOpen(x, y, z, radius));
+      const cameraFeet = physical && !p.vehicleRide ? physical.foot.y : feet;
+      const support = physical?.grounded && !p.vehicleRide ? Math.max(elevation, cameraFeet) : elevation;
+      const rise = Math.max(0, cameraFeet - support);
+      // A roof is a standing surface. Only soften the last part of a jump or fall.
+      const followHeight = support + Math.max(0, rise - 2);
+      const eyeGround = activity?.car.occupied ? activity.car.telemetry.groundHeight : followHeight + (busAtWheel ? 0.9 : 0);
+      const elevatedView = !isDriving && followHeight-elevation > .45;
+      const shot = chase.step({ pose, elevation: eyeGround - seatedCameraDepth(seat) * .26,
+        airborne: Math.min(2,rise), crouched:p.squatting, driving: activity?.driving }, dt,
+      (x, z, radius, y) => elevatedView
+        ? y-radius >= cameraAirspace.floor(x,z) && !cameraAirspace.blocked(x,z,y,radius)
+        : activeMap.cameraOpen(x, y, z, radius));
       camera.position.set(...shot.eye);
       target.set(...shot.target);
       if (aircraft && !isDriving) shortenParkedMi2Orbit(camera.position,target,aircraft);

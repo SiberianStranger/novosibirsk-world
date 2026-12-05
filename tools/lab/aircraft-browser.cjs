@@ -56,7 +56,10 @@ module.exports = async function checkAircraft({probe,begin,key,holdKey,pause,sav
   const moving=await probe();
   await key('KeyE','e',69);
   await until('exit into free fall','!window.nskProbe().aircraft.occupied && window.nskProbe().pedestrianPhysics?.foot.y>40');
-  await until('native ragdoll','window.nskProbe().pedestrianPhysics?.mode==="falling"');
+  await until('native ragdoll in the camera view',`(() => {
+    const p=window.nskProbe(), body=p.pedestrianPhysics;
+    return body?.mode==='falling' && body.foot.y>15 && Math.abs(p.cameraPosition[1]-body.foot.y)<7;
+  })()`);
   await capture('04-bailout');
   await until('standing after impact','window.nskProbe().pedestrianPhysics?.mode==="standing" && window.nskProbe().pedestrianPhysics.grounded');
   const after=await record('recovered');
@@ -72,13 +75,19 @@ module.exports = async function checkAircraft({probe,begin,key,holdKey,pause,sav
   assert.ok(Math.abs(landed.aircraft.y-9.77)<.04);
   await capture('05-roof-touchdown');
   await key('KeyE','e',69);
-  await until('standing on roof','!window.nskProbe().aircraft.occupied && window.nskProbe().pedestrianPhysics?.grounded');
+  await until('standing on roof with the camera above it',`(() => {
+    const p=window.nskProbe(), body=p.pedestrianPhysics;
+    return !p.aircraft.occupied && body?.grounded && Math.abs(body.foot.y-9.77)<.06 && p.cameraPosition[1]>body.foot.y+1;
+  })()`);
   const outside=await record('roof exit');
   assert.ok(!outside.aircraft.running && Math.abs(outside.pedestrianPhysics.foot.y-9.77)<.06);
   await capture('05-exit-on-foot');
   await pause();const parked=await save();await importFile(parked.filename);
   assert.equal((await record('parked save restored')).aircraft.occupied,false);
-  await until('restored roof support','Math.abs(window.nskProbe().pedestrianPhysics?.foot.y-9.77)<.06');
+  await until('restored roof support and camera',`(() => {
+    const p=window.nskProbe();
+    return Math.abs(p.pedestrianPhysics?.foot.y-9.77)<.06 && p.cameraPosition[1]>10.77;
+  })()`);
   await pause();
   // Start the regional leg just before a real tile boundary. Cross it using normal cyclic.
   const leg={...saved.snapshot.aircraft,x:-1500,z:1900,y:260,yaw:0,pitch:0,roll:0,velocityX:0,velocityY:0,velocityZ:0};
