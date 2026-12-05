@@ -120,7 +120,7 @@ test('native courtyard support matches the model from four positions across each
   } finally { terrain.clear(); physics.dispose(); }
 });
 
-test('the two integrated station building passages clear pedestrians at the actual footprint edges',()=>{
+test('station building passages clear pedestrians at the actual footprint edges',()=>{
   const {physics,terrain}=nativeScene();
   try {
     for (const [id, opening] of metroBuildingOpenings) {
@@ -136,10 +136,11 @@ test('the two integrated station building passages clear pedestrians at the actu
           if (!part.arch || (part.to-part.from)*length < .6) continue;
           const mid=(part.from+part.to)/2, px=a[0]+mid*dx, pz=a[1]+mid*dz;
           const nx=dz/length, nz=-dx/length;
-          assert.ok(map.walkingOpen(px,pz,1,.06),id);
+          const floor=map.elevation(px,pz);
+          assert.ok(map.walkingOpen(px,pz,floor,.06),JSON.stringify({id,px,pz,floor}));
           const ray=(y:number)=>physics.world.castRay(new Rapier.Ray(
             {x:px-nx*.16,y,z:pz-nz*.16},{x:nx,y:0,z:nz}),.32,true);
-          assert.equal(ray(1.2),null,`Native wall crosses the walking opening at ${id}`);
+          assert.equal(ray(floor+1.2),null,`Native wall crosses the walking opening at ${id}`);
           assert.ok(ray(opening.top+.2),`Lintel is missing at ${id}`);
           tested++;
         }

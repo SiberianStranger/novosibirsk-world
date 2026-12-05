@@ -69,7 +69,10 @@ function advance(p: ReturnType<typeof createPassenger>, seconds: number, motion?
 test('passenger HUD uses real portals, next stops, countdown and doors in both languages', () => {
   const p = createPassenger(network);
   const newest = metroEntrances(network, 'en');
-  assert.equal(newest.length, 6);
+  assert.deepEqual(newest.map(({ id }) => id).sort(), [
+    'krasny-1', 'krasny-2-south', 'krasny-2-west', 'krasny-3', 'krasny-4', 'krasny-5', 'krasny-6', 'krasny-6-corner',
+    'lenin-1-bank', 'lenin-1-west', 'lenin-2', 'lenin-3', 'lenin-4',
+  ].map(id => 'metro-' + id));
   assert.equal(new Set(newest.map(({ id }) => id)).size, newest.length);
   assert.ok(newest.some(({ label }) => label.includes('Exit 6') || label.includes('Entrance 6')));
   const bank = network.metro.stops[0].portals!.find(({ id }) => id === 'lenin-1-west')!;

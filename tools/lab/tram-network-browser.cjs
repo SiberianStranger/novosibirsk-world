@@ -27,10 +27,24 @@ module.exports = async function checkTramNetwork({ begin, pause, save, writeSave
   await holdKey(...walk, () => waitFor('walk through the real route 2 door', async () =>
     (await probe()).tramRide?.frame.id === carId, 25000));
   await capture('tram-2-boarded');
+  const boarded = await probe();
+  let reportAt = 0, latest;
   const moving = await waitFor('route 2 departs in the city', async () => {
-    const ride = (await probe()).tramRide;
+    const state = await probe();
+    const ride = state.tramRide;
+    assert.equal(ride?.frame.id, carId, 'the passenger remains aboard until departure');
+    const simulated = state.passenger.clock - boarded.passenger.clock;
+    latest = { simulated, track: ride.frame.s, speed: ride.frame.speed, doors: ride.frame.doors,
+      nearTrams: state.trams.map(({ id, x, z, speed }) => ({ id, x, z, speed })),
+      nearbyBuses: state.buses.filter(bus => Math.hypot(bus.pose.x - ride.frame.x, bus.pose.z - ride.frame.z) < 35),
+      region: state.regional.resident };
+    if (Date.now() - reportAt > 15000) {
+      console.log('TRAM2_DEPARTURE ' + JSON.stringify(latest));
+      reportAt = Date.now();
+    }
+    assert.ok(simulated < 85, 'route 2 stays at the berth for 85 simulated seconds');
     return ride?.frame.id === carId && ride.frame.speed > 2 && ride;
-  }, 100000);
+  }, 240000).catch(error => { throw new Error(error.message + ' ' + JSON.stringify(latest), { cause: error }); });
   assert.equal(moving.frame.route, '2');
   await pause();
   const checkpoint = await save();

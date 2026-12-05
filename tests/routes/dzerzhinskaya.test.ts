@@ -274,6 +274,9 @@ test('ordinary city movement joins the Sibirskaya street, central passage, Krasn
   move(0,15.25);
   move(0,.22,()=>city.passenger().zone==='street');
   assert.equal(city.passenger().zone,'street');
-  const [ex,ez]=base.metro.stops[1].position;
-  assert.ok(Math.hypot(actor.x-ex,actor.z-ez)<1.3);
+  const exits=base.metro.stops[1].portals!;
+  const exit=exits.find(portal=>portal.id==='krasny-6')!;
+  const threshold=metroPortalStreetGate(exit,exits)!;
+  assert.ok(Math.hypot(actor.x-threshold.x,actor.z-threshold.z)<.22,
+    JSON.stringify({actor:[actor.x,actor.z],threshold}));
 });
