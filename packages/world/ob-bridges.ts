@@ -1,7 +1,8 @@
 import type { Point } from './area';
 
 export type ObBridgeId = 'oktyabrsky' | 'dimitrovsky' | 'bugrinsky' | 'metro' | 'transsib' |
-  'rechnoi-north-on' | 'rechnoi-north-off' | 'rechnoi-south-on' | 'rechnoi-south-off';
+  'rechnoi-north-on' | 'rechnoi-north-off' | 'rechnoi-south-on' | 'rechnoi-south-off' |
+  'voskhod-on' | 'voskhod-off' | 'zyryanovskaya-on' | 'zyryanovskaya-off';
 type Node = [x: number, z: number, height: number];
 export type BridgeSection = { x:number; z:number; y:number; nx:number; nz:number; s:number };
 export type BridgePier = { s:number; width:number; depth:number; foot:number };
@@ -11,6 +12,7 @@ export type BridgeRoad = {
   readonly piers:readonly BridgePier[]; readonly girderDepth:number;
   readonly arch?:readonly [number,number]; readonly median?:number;
   readonly ramp?:boolean;
+  readonly surfaceRange?:readonly [number,number];
 };
 
 type BaseBridge = Omit<BridgeRoad,'piers'|'abutments'|'arch'> & {
@@ -28,8 +30,7 @@ const definitions: BaseBridge[] = [
       [397.4,3120,.6],[456.725,3048.79,6.7],[571.6,2906.6,15.8],[667,2788.2,20.8],
       [801,2622.4,24.6],[952,2434.9,24.6],[1009,2363.7,23.55],[1073,2284.2,21.27],
       [1123.75,2221.305,18.35],[1134.6,2201.2,16.93],[1174.7,2147.6,13.2],
-      [1214.83,2088.77,9.15],[1238.39,2056.73,7.25],
-      [1262.18,2029.16,5.45],[1306.55,1978.18,2.65],[1353.7,1909.4,.055],
+      [1214.83,2088.77,7.4],[1238.39,2056.73,3.82],
     ],
     abutments:[5,12],supports:[0,128,256,384,512,640,768,896,971,1020],footing:-8,
     columnWidth:15.9,columnDepth:4.1,
@@ -81,12 +82,14 @@ const definitions: BaseBridge[] = [
     // OSM way 25770565 v17, surveyed plan ends. Vertical ordinates are in the
     // game datum. Approach pieces continue onto 25770563 and 26026821.
     line:[
-      [-497.53,2825.42,-35.7],[-387.71,2663.05,-30.2],[-303.29,2536.50,-26.0],
-      [-289.22,2513.02,-25.2],[175.49,1801.11,0.64],[208.71,1750.35,.73],
-      [215.79,1735.50,.76],[220.66,1722.97,.67],[226.08,1706.92,.43],[230.81,1689.34,.22],
-      [233.23,1676.17,.08],[235.65,1659.63,.03],[238.66,1627.13,.03],
+      [-497.53,2825.42,-35.7],[-387.71,2663.05,-26.1],[-303.29,2536.50,-19.0],
+      [-289.22,2513.02,-17.8],[-136.8,2279.51,-8.4],[-68.5,2174.90,1.1],
+      [-12.4,2088.94,6.93],[93.4,1926.86,7.56],[175.49,1801.11,6.25],
+      [208.71,1750.35,4.72],[215.79,1735.50,4.13],[220.66,1722.97,3.59],
+      [226.08,1706.92,2.86],[230.81,1689.34,2.10],[233.23,1676.17,1.55],
+      [235.65,1659.63,.87],[238.66,1627.13,.03],
     ],
-    abutments:[3,4],supports:[0,74.9,174.9,274.9,374.9,474.9,574.9,674.9,774.9,850.05],
+    abutments:[3,8],supports:[0,74.9,174.9,274.9,374.9,474.9,574.9,674.9,774.9,850.05],
     footing:-54,columnWidth:10.65,columnDepth:5.15,
   },
 ];
@@ -112,20 +115,38 @@ definitions.push(
   ]),
   riverRamp('rechnoi-south-off','Южный спуск: съезд',7.7,[
     [1137.64,2206.27,17.23],[1163.5,2190.57,14.84],[1172.4,2188.52,14.0],
-    [1181.15,2188.66,13.17],[1191.46,2190.68,12.18],[1200.41,2193.73,11.29],
-    [1213.99,2202.97,9.78],[1216.24,2205.1,9.48],[1227.1,2215.4,8.07],
-    [1232.96,2221.21,7.28],[1255.27,2236.39,4.77],[1271.7,2255.3,2.28],[1289.44,2275.67,.055],
+    [1181.15,2188.66,12.92],[1191.46,2190.68,11.88],[1200.41,2193.73,10.82],
+    [1213.99,2202.97,8.88],[1216.24,2205.1,8.48],[1227.1,2215.4,6.90],
+    [1232.96,2221.21,6.15],[1255.27,2236.39,4.77],[1271.7,2255.3,2.28],[1289.44,2275.67,.055],
   ]),
   riverRamp('rechnoi-south-on','Южный спуск: въезд',7.7,[
-    [1255.27,2236.39,4.77],[1243.97,2221.88,5.72],
-    [1239.23,2214.28,6.21],[1225.26,2190.25,7.76],[1215.93,2169.17,9.25],
-    [1210.61,2153.92,10.48],[1208.8,2139.54,10.88],[1209.25,2127.38,10.68],[1211.73,2103.91,9.88],
+    [1255.27,2236.39,4.77],[1243.97,2221.88,6.09],
+    [1239.23,2214.28,6.73],[1225.26,2190.25,8.11],[1215.93,2169.17,9.25],
+    [1210.61,2153.92,10.18],[1208.8,2139.54,10.25],[1209.25,2127.38,9.92],[1211.73,2103.91,8.70],
+  ]),
+  riverRamp('voskhod-on','Восход: въезд на мост',10.5,[
+    [1260.59,1998.12,.055],[1253.98,2009.36,.055],[1251.24,2019.49,.055],
+    [1248.43,2025.21,.56],[1246.64,2028.84,.92],[1234.37,2053.76,3.68],
+    [1210.43,2085.95,7.42],[1197.87,2104.38,9.05],[1186.16,2121.57,10.70],
+  ]),
+  riverRamp('voskhod-off','Восход: съезд с моста',10.5,[
+    [1190.23,2135.49,12.30],[1211.73,2103.91,8.72],[1219.23,2091.59,7.57],
+    [1242.41,2059.7,3.97],[1260.03,2045.65,1.53],[1265.30,2041.10,.90],
+    [1268.45,2038.38,.51],[1273.36,2034.14,.055],[1284.77,2025.39,.055],
+  ]),
+  riverRamp('zyryanovskaya-on','Зыряновская: въезд на мост',7.4,[
+    [1303.83,2054.66,.055],[1281.73,2039.77,.055],[1273.36,2034.14,.055],
+    [1261.60,2026.41,.055],[1251.24,2019.49,.055],[1248.43,2025.21,.56],[1246.64,2028.84,.92],
+  ]),
+  riverRamp('zyryanovskaya-off','Зыряновская: съезд с моста',7.4,[
+    [1242.41,2059.7,3.97],[1260.03,2045.65,1.53],[1270.26,2052.71,.98],
+    [1282.9,2061.45,.39],[1293.57,2068.81,.055],
   ]),
 );
 
 const routeOsmIds: Readonly<Record<string, ObBridgeId>> = {
   'way/23523374':'oktyabrsky','way/245938154':'oktyabrsky',
-  'way/23363923':'oktyabrsky','way/245938152':'oktyabrsky',
+  'way/23363923':'voskhod-off','way/245938152':'voskhod-on',
   'way/23523364':'oktyabrsky','way/245938153':'oktyabrsky',
   'way/92875816':'oktyabrsky','way/92875856':'oktyabrsky',
   'way/23329634':'dimitrovsky','way/245939299':'dimitrovsky',
@@ -138,6 +159,8 @@ const routeOsmIds: Readonly<Record<string, ObBridgeId>> = {
   'way/25770565':'transsib','way/25770563':'transsib','way/26026821':'transsib',
   'way/23363918':'rechnoi-north-on','way/245938151':'rechnoi-north-off',
   'way/23363919':'rechnoi-south-off','way/23363920':'rechnoi-south-on',
+  'way/23363922':'voskhod-off','way/23363926':'voskhod-off','way/42015788':'voskhod-on',
+  'way/42015786':'zyryanovskaya-on',
 };
 
 const lateCrossing = new Set([
@@ -206,7 +229,13 @@ function approachProfile(config:BaseBridge) {
       if(!inBolshevistskayaClearance(config,s,at))
         piers.push({s:at,width:config.id==='metro'?6.1:9.1,depth:2.58,foot:-.55});
   }
-  return { ...rest,abutments:[west,east] as const,piers,arch:arch&&[west+arch[0],west+arch[1]] as const };
+  // Directed paths continue through the common pavement without adding a
+  // second deck collider over the same lane.
+  const surfaceRange:readonly [number,number]|undefined = config.id==='zyryanovskaya-on'?[s[0],s[4]]:
+    config.id==='zyryanovskaya-off'?[s[1],s.at(-1)!]:
+    config.id==='voskhod-on'?[s[0],s[5]]:
+    config.id==='voskhod-off'?[s[2],s.at(-1)!]:undefined;
+  return { ...rest,abutments:[west,east] as const,piers,surfaceRange,arch:arch&&[west+arch[0],west+arch[1]] as const };
 }
 export const obBridges: readonly BridgeRoad[]=definitions.map(approachProfile);
 export const obRoadBridges=obBridges.filter(bridge=>bridge.lanes>0&&!bridge.ramp);
@@ -225,6 +254,7 @@ for(const bridge of obBridges) {
   // appears in the sampled visual and collision triangles.
   const slopes=bridge.line.map((_,i)=>{
     const a=grades[i-1],b=grades[i];
+    if(bridge.id==='oktyabrsky'&&b===undefined)return a;
     if(a===undefined||b===undefined||a*b<=0)return 0;
     return 2*a*b/(a+b);
   });
@@ -287,6 +317,7 @@ export function obDeckAt(x:number,z:number,radius=0,feetLimit=Infinity) {
   for(const bridge of obDriveDecks){
     const probe=obBridgeProbe(bridge,x,z);
     if(!probe||probe.distance>bridge.width/2-radius+.005)continue;
+    if(bridge.surfaceRange&&(probe.s<bridge.surfaceRange[0]||probe.s>bridge.surfaceRange[1]))continue;
     const section=obBridgeSection(bridge,probe.s);
     if(bridge.ramp)section.y=obRampHeight(x,z,section.y);
     if(section.y>feetLimit+.33||deck&&section.y<=deck.section.y)continue;
@@ -300,14 +331,18 @@ export function bridgeWalkDeck(x:number,z:number,feet:number,radius=0) {
 }
 
 const oktyabrsky=obRoadBridges.find(bridge=>bridge.id==='oktyabrsky')!;
-
 export function obRampHeight(x:number,z:number,height:number) {
+  if(x>1227&&x<1262&&z>2215&&z<=2236.39&&height>4.4&&height<7.8){
+    const t=Math.min(1,(z-2215)/5);
+    const shared=4.77+(2236.39-z)*.091;
+    height+=(shared-height)*t*t*(3-2*t);
+  }
   const main=obBridgeProbe(oktyabrsky,x,z);
   if(!main||main.distance>=oktyabrsky.carriageway/2+6)return height;
   const road=obBridgeSection(oktyabrsky,main.s).y;
   if(Math.abs(road-height)>3.2)return height;
-  const t=Math.max(0,1-(main.distance-oktyabrsky.carriageway/2)/6);
-  const weight=Math.min(1,t*t*(3-2*Math.min(1,t)));
+  const t=Math.max(0,Math.min(1,1-(main.distance-oktyabrsky.carriageway/2)/6));
+  const weight=t*t*(3-2*t);
   return height+weight*(road-height);
 }
 
@@ -319,6 +354,7 @@ export function obSideOpening(bridge:BridgeRoad,p:BridgeSection,side:number) {
   for(const ramp of obRampDecks){
     const x=p.x+side*p.nx*bridge.width/2,z=p.z+side*p.nz*bridge.width/2;
     const probe=obBridgeProbe(ramp,x,z,2.5);
+    if(probe&&ramp.surfaceRange&&(probe.s<ramp.surfaceRange[0]-2.5||probe.s>ramp.surfaceRange[1]+2.5))continue;
     if(probe&&probe.distance<ramp.width/2+2.0&&Math.abs(obBridgeSection(ramp,probe.s).y-p.y)<3.2)
       return true;
   }
@@ -353,7 +389,7 @@ export function obBridgeSamples(bridge:BridgeRoad,from=0,to=obBridgeLength(bridg
   for(let i=0;i<=count;i++)breaks.push(from+(to-from)*i/Math.max(1,count));
   const samples=[...new Set(breaks)].sort((a,b)=>a-b).map(s=>obBridgeSection(bridge,s));
   if(bridge.lanes&&!bridge.ramp&&from===0)samples.unshift(...landApron(bridge,0,-1).reverse());
-  if(bridge.lanes&&!bridge.ramp&&to===domain.length)samples.push(...landApron(bridge,to,1));
+  if(bridge.lanes&&!bridge.ramp&&bridge.id!=='oktyabrsky'&&to===domain.length)samples.push(...landApron(bridge,to,1));
   return samples;
 }
 

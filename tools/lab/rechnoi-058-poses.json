@@ -1,0 +1,12 @@
+{
+  "width": 1100,
+  "height": 670,
+  "poses": [
+    {"id":"krylova-66-front-door","x":-147.60,"z":-1253.90,"height":1.64,"heading":351,"pitch":5,"hfov":70,"grounded":true},
+    {"id":"krylova-66-corner-door","x":-162.78,"z":-1262.62,"height":1.66,"heading":95,"pitch":4,"hfov":76,"grounded":true},
+    {"id":"voskhod-separate-approaches","x":774,"z":2720,"height":193,"heading":41,"pitch":-16,"hfov":83,"grounded":true},
+    {"id":"bolshevistskaya-below-metro","x":1115.9,"z":2301.0,"height":1.62,"heading":57,"pitch":8,"hfov":81,"grounded":true},
+    {"id":"transsib-in-the-river","x":435,"z":1770,"height":168,"heading":235,"pitch":-16,"hfov":81,"grounded":true},
+    {"id":"transsib-east-approach","x":201,"z":1881,"height":33,"heading":288,"pitch":-10,"hfov":77,"grounded":true}
+  ]
+}

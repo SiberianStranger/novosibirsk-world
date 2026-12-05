@@ -12,7 +12,7 @@ import { readRigidCheckpoint } from '../../packages/simulation/rigid-checkpoint'
 import { initRigidPhysics, rigidVazProfiles } from '../../packages/simulation/rigid-world';
 import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save';
 import { spawnWalker } from '../../packages/simulation/walk';
-import { StreetMap, type Point } from '../../packages/world/area';
+import { insideSurface, StreetMap, type Point } from '../../packages/world/area';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { historicBridgeExcluded, obBridgeLength, obBridgeProbe, obBridgeSamples, obBridgeSection,
   obBridgeUnderside, obBridges, obDeckAt, obRoadBridges, waterfrontBridgeCrossings, type BridgeRoad } from '../../packages/world/ob-bridges';
@@ -57,7 +57,8 @@ test('bridge design uses one surveyed carriageway profile, vertical clearance an
       for(let i=1;i<samples.length;i++){
         const grade=Math.abs(samples[i].y-samples[i-1].y)/Math.max(.0001,samples[i].s-samples[i-1].s);
         if(!b.ramp)counts.maxGrade=Math.max(counts.maxGrade,grade);
-        else assert.ok(grade<.13,JSON.stringify({id:b.id,s:samples[i].s,grade}));
+        else if(!b.surfaceRange||samples[i-1].s>=b.surfaceRange[0]&&samples[i].s<=b.surfaceRange[1])
+          assert.ok(grade<.13,JSON.stringify({id:b.id,s:samples[i].s,grade}));
       }
       if(b.lanes&&!b.ramp)assert.ok(obDeckAt(...[samples[12].x,samples[12].z] as Point)?.bridge===b);
       else if(!b.lanes)assert.equal(obDeckAt(samples[55].x,samples[55].z),undefined);
@@ -157,7 +158,7 @@ for(const bridge of obRoadBridges)for(const dir of [1,-1]) {
         }
         if(car&&tick>90&&tick%12===0) {
           const onBridge=probe.s>=0&&probe.s<=total;
-          const surface=onBridge?obBridgeSection(bridge,probe.s).y:map.terrainElevation(pos.x,pos.z);
+          const surface=onBridge?obBridgeSection(bridge,probe.s).y:map.elevation(pos.x,pos.z);
           maxSupportError=Math.max(maxSupportError,Math.abs(car.position.y-profile.centerHeight-surface));
           planted+=car.wheels.filter(w=>w.planted).length;
           steadySamples++;
@@ -267,6 +268,28 @@ test('active railway and covered metro track floors continue through the approac
   } finally{physics.engine.dispose();}
 });
 
+test('the active rail deck clears the locally rendered river through all river spans',async t=>{
+  await initRigidPhysics();
+  const {map,region,physics}=create();
+  const rail=obBridges.find(bridge=>bridge.id==='transsib')!;
+  const [start,end]=rail.abutments;
+  const samples=obBridgeSamples(rail,start,end,12);
+  const legacyWater=district.world.surfaces.filter(surface=>surface.kind==='water');
+  try{
+    await region.prepare(samples);
+    let clearance=Infinity,wet=0;
+    for(const p of samples){
+      const tile=region.tileAt(p.x,p.z);
+      const legacy=map.legacyCovered(p.x,p.z)&&legacyWater.some(surface=>insideSurface(p.x,p.z,surface));
+      const water=legacy?0:tile?.data.surfaces.some(surface=>surface.kind==='water'&&insideSurface(p.x,p.z,surface))
+        ?tile.terrain(p.x,p.z):undefined;
+      if(water!==undefined){wet++;clearance=Math.min(clearance,p.y-water);}
+    }
+    assert.ok(wet>40&&clearance>5,JSON.stringify({wet,clearance}));
+    t.diagnostic(JSON.stringify({wet,clearance}));
+  } finally{physics.engine.dispose();}
+});
+
 for(const ramp of obBridges.filter(bridge=>bridge.ramp)){
   test(`native VAZ-2101 uses the directed ${ramp.id} connection`,async t=>{
     await initRigidPhysics();
@@ -299,6 +322,19 @@ for(const ramp of obBridges.filter(bridge=>bridge.ramp)){
         assert.ok(probe,JSON.stringify({ramp:ramp.id,progress,pos}));
         progress=probe.s;
         if(progress>previous+.45){previous=progress;stalled=0;}else stalled++;
+        if(stalled===690){
+          const body=physics.engine.vehicles.find(v=>v.id===nativeId)!.body,world=physics.engine.world;
+          const contacts=[];
+          for(let i=0;i<body.numColliders();i++){
+            const collider=body.collider(i);
+            world.contactPairsWith(collider,other=>{
+              world.contactPair(collider,other,manifold=>{
+                if(manifold.numSolverContacts())contacts.push({i,shape:other.shapeType(),at:other.translation(),normal:manifold.normal()});
+              });
+            });
+          }
+          t.diagnostic(JSON.stringify({origin:physics.report().origin,contacts,wheels:car?.wheels,drive:city.drivingTelemetry()}));
+        }
         assert.ok(stalled<690,JSON.stringify({ramp:ramp.id,progress,pos,speed:car?.speed}));
         if(tick%120===0){
           region.update(pos.x,pos.z);
@@ -323,7 +359,7 @@ for(const ramp of obBridges.filter(bridge=>bridge.ramp)){
         const theta=Math.atan2(tx-pos.x,tz-pos.z)-(car?.yaw??yaw);
         const steer=-Math.max(-1,Math.min(1,1.45*Math.atan2(Math.sin(theta),Math.cos(theta))));
         const speed=car?.speed??0,limit=onRamp?7.4:6.8;
-        city.tick(actor,walk,{steer,throttle:speed<limit?.57:0,brake:speed>limit+.95?.23:0},1/60,traffic);
+        city.tick(actor,walk,{steer,throttle:speed<limit?.91:0,brake:speed>limit+.95?.23:0},1/60,traffic);
       }
       assert.ok(progress>=end-.1,JSON.stringify({ramp:ramp.id,progress,end}));
       assert.ok(reloaded);
@@ -368,10 +404,12 @@ for(const id of ['krasny-6','garina-4']){
   });
 }
 
-test('the ordinary driver travels underneath the real Bolshevistskaya crossing',async t=>{
+for(const {direction,from,to} of [
+  {direction:'southbound',from:[1105.98,2294.39] as const,to:[1153.71,2324.99] as const},
+  {direction:'northbound',from:[1195.92,2338.67] as const,to:[1108.01,2280.28] as const},
+])test(`the ordinary driver travels ${direction} underneath the real Bolshevistskaya crossing`,async t=>{
   await initRigidPhysics();
   const {map,region,physics}=create();
-  const from=[1105.98,2294.39] as const,to=[1153.71,2324.99] as const;
   const length=Math.hypot(to[0]-from[0],to[1]-from[1]);
   const dx=(to[0]-from[0])/length,dz=(to[1]-from[1])/length;
   const [x,z]=from,yaw=Math.atan2(dx,dz),vehicleId='starter-car',nativeId='owned/'+vehicleId;
@@ -385,7 +423,7 @@ test('the ordinary driver travels underneath the real Bolshevistskaya crossing',
     const ready=city.prepare(createSnapshot({...save,...actor,driving:{x,z,yaw,model:0,speed:0,vehicleId,occupied:true}}));
     assert.ok(ready);city.restore(ready,actor,traffic);
     let progress=0,minHeight=Infinity,maxHeight=-Infinity;
-    for(let i=0;i<840&&progress<length-.38;i++){
+    for(let i=0;i<Math.ceil(length*10+360)&&progress<length-.38;i++){
       const car=physics.frame(nativeId);
       if(car){
         progress=(car.position.x-x)*dx+(car.position.z-z)*dz;
@@ -423,5 +461,72 @@ test('a person can walk through the Krasny Prospekt 66 doors and use the normal 
     assert.equal(result,'enter-metro',JSON.stringify({result,minimum,progress}));
     assert.ok(minimum<-1.8);
     t.diagnostic(JSON.stringify({progress,minimum}));
+  } finally{physics.engine.dispose();}
+});
+
+const oktyabrsky=obRoadBridges.find(bridge=>bridge.id==='oktyabrsky')!;
+const approachPoint=(s:number,offset:number):Point=>{
+  const point=obBridgeSection(oktyabrsky,s);
+  return [point.x+point.nx*offset,point.z+point.nz*offset];
+};
+const leftOutbound:Point[]=[approachPoint(13,-4.8),[0,3602.86],[-171.56,3811.40],[-222.98,3875.14],[-243.34,3907.04]];
+const leftFork:Point[]=[[-258.25,3920.35],[-286,3940.16]];
+const leftInbound:Point[]=[[-282.15,4049.7],[-267.32,3994.76],[-257.76,3967.97],[-228.49,3912.91],[-210.44,3882.95],
+  [-161.24,3819.56],[0,3619.28],approachPoint(36,4.8)];
+const leftConnections:Record<string,Point[]>={
+  'bridge to Nemirovicha-Danchenko':[...leftOutbound,[-270.67,3965.16],[-281,3992.46],[-297.12,4054.05],[-300.95,4079.95]],
+  'bridge to Bluchera':[...leftOutbound,...leftFork,[-315.77,3950.86],[-333.70,3955.77],[-355.96,3962.30],[-400.49,3966.65],[-439,3973.2]],
+  'bridge to Marksa':[...leftOutbound,...leftFork,[-324.49,3963.88],[-343.27,3973.50],[-351.90,3980.36],[-358.89,3988.94],
+    [-364.63,4000.31],[-367.22,4013.97],[-369.51,4027.54],[-376.08,4050.03],[-384.91,4068.50],[-401.75,4092.73]],
+  'Nemirovicha-Danchenko to bridge':[[-287.09,4096],[-286.45,4081.52],...leftInbound],
+  'Marksa to bridge through the square':[[-401.75,4092.73],[-388.72,4083.06],[-383.27,4079.19],[-363.32,4066.48],
+    [-355.45,4062.64],[-336.79,4059.11],[-330.27,4059.54],[-297.12,4054.05],...leftInbound],
+  'Bluchera to bridge through the square':[[-446.08,3990.34],[-423.17,3988.14],[-412.95,3989.22],[-405.00,3991.29],
+    [-395.53,3995.62],[-387.73,4002.34],[-381.27,4010.48],[-375.04,4020.75],[-369.51,4027.54],
+    [-363.08,4038.24],[-358.08,4045.02],[-348.32,4052.94],[-336.79,4059.11],[-330.27,4059.54],
+    [-297.12,4054.05],...leftInbound],
+};
+for(const [name,points] of Object.entries(leftConnections))test(`native left-bank connection ${name}`,async t=>{
+  await initRigidPhysics();
+  const {map,region,physics}=create();
+  const [start,next]=points,[x,z]=start;
+  const yaw=Math.atan2(next[0]-x,next[1]-z),vehicleId='starter-car',nativeId='owned/'+vehicleId;
+  const city=createCitySession({...district,streetMap:map},pocket,network,
+    {id:vehicleId,position:start,headingDeg:180-yaw*180/Math.PI},district.runtimeRoads??[],()=>physics);
+  const traffic={trafficStep(){},trafficObstacles:()=>[],reseatTraffic(){}};
+  const actor=Object.assign(spawnWalker(map),{x,z,yaw,cameraYaw:yaw});
+  let distance=0;
+  const legs=points.slice(1).map((b,i)=>{
+    const a=points[i],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz),s=distance;
+    distance+=length;
+    return {a,dx,dz,length,s};
+  });
+  const clamp=(n:number)=>Math.max(0,Math.min(1,n));
+  try{
+    await region.prepare(points.map(([x,z])=>({x,z})));
+    const ready=city.prepare(createSnapshot({...save,...actor,driving:{x,z,yaw,model:0,speed:0,vehicleId,occupied:true}}));
+    assert.ok(ready);city.restore(ready,actor,traffic);
+    let progress=0,max=0,stall=0,plant=0,count=0,maxError=0;
+    for(let i=0;i<distance*17+930&&progress<distance-1;i++){
+      const car=physics.frame(nativeId),pos=car?.position??actor;
+      let closest=Infinity;
+      for(const leg of legs){
+        const u=clamp(((pos.x-leg.a[0])*leg.dx+(pos.z-leg.a[1])*leg.dz)/leg.length**2);
+        const d=Math.hypot(pos.x-leg.a[0]-leg.dx*u,pos.z-leg.a[1]-leg.dz*u);
+        if(d<closest){closest=d;progress=leg.s+u*leg.length;}
+      }
+      if(progress>max+.5){max=progress;stall=0;}else stall++;
+      assert.ok(stall<600,JSON.stringify({name,progress,closest,pos,speed:car?.speed}));
+      if(i%120===0){region.update(pos.x,pos.z);await region.settled();}
+      if(car&&i%12===0){plant+=car.wheels.filter(w=>w.planted).length;count+=4;maxError=Math.max(maxError,closest);}
+      const aim=Math.min(distance,progress+7.5),leg=legs.find(segment=>segment.s+segment.length>=aim)??legs.at(-1)!;
+      const u=clamp((aim-leg.s)/leg.length),tx=leg.a[0]+leg.dx*u,tz=leg.a[1]+leg.dz*u;
+      const theta=Math.atan2(tx-pos.x,tz-pos.z)-(car?.yaw??yaw);
+      const steer=-Math.max(-1,Math.min(1,1.55*Math.atan2(Math.sin(theta),Math.cos(theta))));
+      const speed=car?.speed??0;
+      city.tick(actor,{side:0,forward:0,turn:0,run:false},{steer,throttle:speed<9?.68:0,brake:speed>11?.24:0},1/60,traffic);
+    }
+    assert.ok(progress>=distance-1.1&&maxError<3.1&&plant>count*.92,JSON.stringify({name,progress,distance,maxError,plant,count}));
+    t.diagnostic(JSON.stringify({name,progress,maxError,plant,count}));
   } finally{physics.engine.dispose();}
 });

@@ -160,6 +160,7 @@ export function makeObBridges(asphaltTexture:T.Texture) {
   const metro=finish(0xc6c9c2,.065,.63,.13),bolt=finish(0x76736b,.08,.58),line=finish(0xece8d5,.08),
     yellow=finish(0xc4a653,.06),light=finish(0xffecc1,.36);
   const truss=finish(0x5c6668,.048,.60,.39),ballast=finish(0x665e52,.075),sleeper=finish(0x756d63,.05);
+  const embankment=stone('Railway embankment material',[128,116,93],1.85,true);
   const lods:{near?:T.Group;far:T.Group;parent:T.Group;detail:()=>T.Group;bounds:ReturnType<typeof obBridgeBounds>}[]=[];
   for(const bridge of obBridges) {
     const group=new T.Group();group.name=bridge.name;root.add(group);
@@ -188,6 +189,7 @@ export function makeObBridges(asphaltTexture:T.Texture) {
         const edge=bridge.width/2,road=bridge.carriageway/2;
         for(let i=1;i<sections.length;i++){
           const a=sections[i-1],b=sections[i],shaft=(a.s+b.s)/2;
+          if(bridge.surfaceRange&&(shaft<bridge.surfaceRange[0]||shaft>bridge.surfaceRange[1]))continue;
           const bridgeBody=shaft>=from&&shaft<=to;
           const depth=bridgeBody?bridge.girderDepth:.77;
           if(bridge.lanes){
@@ -217,6 +219,13 @@ export function makeObBridges(asphaltTexture:T.Texture) {
           }else{
             ribbon(mesh,iron,a,b,-edge,edge);
             for(const side of [-1,1])ribbon(mesh,concrete,a,b,side*1.4,side*edge,.02);
+            if(!bridgeBody)for(const side of [-1,1]){
+              const leftBank=shaft<from;
+              const rise=(p:BridgeSection)=>leftBank?7+13*Math.min(1,p.s/from):Math.max(.15,p.y+.13);
+              const run=(p:BridgeSection)=>side*(edge+rise(p)*1.42);
+              mesh.quad(embankment,face(a,side*edge,-.28),face(a,run(a),-rise(a)),
+                face(b,run(b),-rise(b)),face(b,side*edge,-.28));
+            }
           }
           if(!bridge.lanes){
             const centers=bridge.id==='metro'?[-1.865,1.865]:[0];

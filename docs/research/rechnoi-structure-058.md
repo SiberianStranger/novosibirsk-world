@@ -15,6 +15,8 @@ The plan coordinates use the city UTM 44N origin. Map data is attributed to Open
 
 The city planning sheet is a comparative source for the right bank. Proposed roads in that sheet are distinct from the mapped movements above. The through lanes of Bolshevistskaya remain at their own level. The metro bridge approach uses a longer span over the street, since a standard pier was occupying the historical southbound lane in the previous game. [Municipal planning sheet, 2021](https://nskpravo.info/upload/iblock/00b/2021%20578.pdf#page=8)
 
+The shared road deck ends where the two Voskhod carriageways split. The inbound and outbound centre lines then follow separate profiles. Zyryanovskaya turns use the same surface at their junction and the native terrain once they reach street level. At the south ramp fork, both branches match the common ramp height across their merge.
+
 ## Railway and metro
 
 - The central Trans-Siberian bridge carries one active track of 1,520 mm gauge. OSM way `25770565` version 17 (17 August 2021) uses nodes `281072377` and `281072380` with map coordinates [-289.22, 2513.02] and [175.49, 1801.11]. Approach tracks connect to `25770563` and `26026821`. Footage from May 2021 shows the working bridge while the neighboring fourth road bridge is under construction. The state archive and the rail museum distinguish the replaced working spans from the conserved original truss next to the park. Span spacing, upright and brace distribution, visible piers, sleepers, gauge and overhead supply inform the authored geometry. [OSM object history](https://api.openstreetmap.org/api/0.6/way/25770565/history.json) · [State archive](https://archportal.nso.ru/upload/iblock/218/218cf4a6ac06c59999f6d7011e235b8b.pdf#page=22) · [Contractor footage, May 2021](https://www.youtube.com/watch?v=hwvejPQz-oQ) · [Second-track proposal, July 2021](https://vn.ru/news-dlya-proekta-gorodskaya-elektrichka-v-novosibirske-postroyat-eshche-odin-zheleznodorozhnyy-most-cherez-ob/)
@@ -39,10 +41,21 @@ The production city session exercises the VAZ-2101 with ordinary throttle, brake
 
 | Movement | Recorded distance | Planted wheel samples |
 | --- | ---: | ---: |
-| North Bolshevistskaya to bridge | 388.47 m | 995 / 1,000 |
-| Voskhod to north Bolshevistskaya | 393.01 m | 1,012 / 1,012 |
-| Bridge to south Bolshevistskaya | 201.42 m | 468 / 468 |
-| South Bolshevistskaya to Voskhod | 156.15 m | 449 / 472 |
+| North Bolshevistskaya to bridge | 388.45 m | 992 / 992 |
+| Voskhod to north Bolshevistskaya | 393.06 m | 1,008 / 1,008 |
+| Bridge to south Bolshevistskaya | 201.40 m | 472 / 472 |
+| South Bolshevistskaya to Voskhod | 156.23 m | 364 / 364 |
+| Voskhod to bridge | 156.50 m | 368 / 368 |
+| Bridge to Voskhod | 158.09 m | 352 / 356 |
+| Zyryanovskaya to bridge approach | 85.28 m | 219 / 224 |
+| Bridge approach to Zyryanovskaya | 74.86 m | 140 / 144 |
+| Bridge to Nemirovicha-Danchenko | 578.79 m | 1,336 / 1,336 |
+| Bridge to Bluchera | 606.73 m | 1,396 / 1,396 |
+| Bridge to Marksa | 651.70 m | 1,494 / 1,496 |
+| Nemirovicha-Danchenko to bridge | 608.17 m | 1,200 / 1,200 |
+| Marksa to bridge via the square | 691.50 m | 1,384 / 1,384 |
+| Bluchera to bridge via the square | 757.17 m | 1,532 / 1,532 |
 | Bolshevistskaya below the metro approach | 56.32 m | Chassis centre between 0.482 and 0.583 m in the game datum |
+| Northbound Bolshevistskaya below the metro approach | 105.16 m | Chassis centre between 0.483 and 0.569 m in the game datum |
 
-The straight Oktyabrsky routes also crossed 2,197.47 m and 2,197.68 m. A native pedestrian descended the Krasny Prospekt 66 stair to a recorded foot elevation of −1.95 m and entered the metro using the standard action. Two VAZ nose-first runs into the Krasny Prospekt 66 and Garina 4 facades reached 3.0 and 3.2 m/s and stopped at the doors. These are local test results. A full junction loop beyond the sampled endpoints, browser viewpoints matched to the owner's screenshots and Windows coverage still require integration verification. [Route tests](../../tests/routes/ob-bridges.test.ts) · [Metro geometry tests](../../tests/routes/metro-geometry.test.ts)
+Both through-bridge directions passed with the shorter common deck. A native pedestrian descended the Krasny Prospekt 66 stair to a recorded foot elevation of −1.95 m and entered the metro using the standard action. Two VAZ nose-first runs into the Krasny Prospekt 66 and Garina 4 facades reached 3.0 and 3.2 m/s and stopped at the doors. A 52-point check of the active rail deck over water found a minimum 7.23 m gap above the rendered river. The linked camera positions are available for browser and Windows comparisons. [Route tests](../../tests/routes/ob-bridges.test.ts) · [Metro geometry tests](../../tests/routes/metro-geometry.test.ts) · [Camera positions](../../tools/lab/rechnoi-058-poses.json)

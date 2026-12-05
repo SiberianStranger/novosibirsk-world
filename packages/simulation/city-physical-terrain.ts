@@ -365,6 +365,8 @@ export class CityPhysicalTerrain {
     const wall=(a:BridgeSection,b:BridgeSection,u:number,low:number,high:number)=>mesh.quad(at(a,u,low),at(b,u,low),at(b,u,high),at(a,u,high));
     for(let i=1;i<sections.length;i++){
       const a=sections[i-1],b=sections[i];
+      if(bridge.surfaceRange&&(a.s<bridge.surfaceRange[0]||b.s>bridge.surfaceRange[1]))continue;
+      if(bridge.ramp&&a.y<=.065&&b.y<=.065)continue;
       if(bridge.lanes) {
         top(a,b,-road,road,0);
         if(bridge.ramp)continue;
