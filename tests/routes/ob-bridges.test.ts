@@ -17,6 +17,7 @@ import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { historicBridgeExcluded, obBridgeLength, obBridgeProbe, obBridgeSamples, obBridgeSection,
   obBridgeUnderside, obBridges, obDeckAt, obRoadBridges, waterfrontBridgeCrossings, type BridgeRoad } from '../../packages/world/ob-bridges';
 import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
+import { entranceRuns, streetMetroMouths } from '../../packages/world/metro-entrances';
 
 const base=new URL('https://bridge-test.invalid/world/');
 const fetchLocal:typeof fetch=async input=>new Response(await readFile('apps/web/public'+new URL(input instanceof Request?input.url:input).pathname));
@@ -49,14 +50,17 @@ test('bridge design uses one surveyed carriageway profile, vertical clearance an
   try {
     const counts={piers:0,samples:0,maxGrade:0,closestUnderside:Infinity};
     for(const b of obBridges) {
-      assert.ok(b.piers.length>=6,b.id);
+      if(!b.ramp)assert.ok(b.piers.length>=6,b.id);
       counts.piers+=b.piers.length;
       const samples=obBridgeSamples(b,0,obBridgeLength(b),5);
       counts.samples+=samples.length;
-      for(let i=1;i<samples.length;i++)counts.maxGrade=Math.max(counts.maxGrade,
-        Math.abs(samples[i].y-samples[i-1].y)/Math.max(.0001,samples[i].s-samples[i-1].s));
-      if(b.lanes)assert.ok(obDeckAt(...[samples[12].x,samples[12].z] as Point)?.bridge===b);
-      else assert.equal(obDeckAt(samples[55].x,samples[55].z),undefined);
+      for(let i=1;i<samples.length;i++){
+        const grade=Math.abs(samples[i].y-samples[i-1].y)/Math.max(.0001,samples[i].s-samples[i-1].s);
+        if(!b.ramp)counts.maxGrade=Math.max(counts.maxGrade,grade);
+        else assert.ok(grade<.13,JSON.stringify({id:b.id,s:samples[i].s,grade}));
+      }
+      if(b.lanes&&!b.ramp)assert.ok(obDeckAt(...[samples[12].x,samples[12].z] as Point)?.bridge===b);
+      else if(!b.lanes)assert.equal(obDeckAt(samples[55].x,samples[55].z),undefined);
     }
     assert.ok(counts.maxGrade<.112,JSON.stringify(counts));
     for(const {point,feet} of waterfrontBridgeCrossings) {
@@ -233,4 +237,191 @@ test('physical rays distinguish a deck over water from the much lower water and 
     assert.ok(rail&&Math.abs(rail.timeOfImpact-(brug.width/2-.14-6))<.12,
       'the outer railing blocks horizontal movement above the sidewalk');
   } finally { physics.engine.dispose(); }
+});
+
+test('active railway and covered metro track floors continue through the approaches',async()=>{
+  await initRigidPhysics();
+  const {region,physics}=create(),scene=makeObBridges(new T.Texture());
+  try{
+    for(const id of ['transsib','metro'] as const){
+      const bridge=obBridges.find(bridge=>bridge.id===id)!;
+      const stations=[8,bridge.abutments[0]+5,bridge.abutments[1]-5,obBridgeLength(bridge)-8];
+      const trackCenters=id==='transsib'?[0]:[-1.865,1.865];
+      for(const s of stations){
+        const p=obBridgeSection(bridge,s);
+        await region.prepare([{x:p.x,z:p.z}]);
+        physics.begin(p);physics.step(1/60);
+        scene.update(p.x,p.y,p.z);scene.root.updateMatrixWorld(true);
+        const group=scene.root.getObjectByName(bridge.name)!;
+        const o=physics.report().origin;
+        for(const c of trackCenters)for(const rail of [c-.76,c+.76]){
+          const x=p.x+p.nx*rail,z=p.z+p.nz*rail;
+          const native=physics.engine.world.castRay(new Rapier.Ray({x:x-o.x,y:p.y+1-o.y,z:z-o.z},{x:0,y:-1,z:0}),1.5,true);
+          assert.ok(native&&Math.abs(native.timeOfImpact-1)<.10,JSON.stringify({id,s,native:native?.timeOfImpact}));
+          const ray=new T.Raycaster(new T.Vector3(x,p.y+1,z),new T.Vector3(0,-1,0),0,1.5);
+          const hits=ray.intersectObject(group,true);
+          assert.ok(hits.some(h=>Math.abs(h.point.y-p.y-.20)<.10),JSON.stringify({id,s,rail}));
+        }
+      }
+    }
+  } finally{physics.engine.dispose();}
+});
+
+for(const ramp of obBridges.filter(bridge=>bridge.ramp)){
+  test(`native VAZ-2101 uses the directed ${ramp.id} connection`,async t=>{
+    await initRigidPhysics();
+    const {map,region,physics}=create();
+    const total=obBridgeLength(ramp);
+    const first=obBridgeSection(ramp,0);
+    const second=obBridgeSection(ramp,1);
+    const onRamp=ramp.id.endsWith('-on');
+    const distanceBack=7;
+    const x=first.x-first.nz*distanceBack,z=first.z+first.nx*distanceBack;
+    const yaw=Math.atan2(second.x-first.x,second.z-first.z);
+    const vehicleId='starter-car',nativeId='owned/'+vehicleId;
+    const city=createCitySession({...district,streetMap:map},pocket,network,
+      {id:vehicleId,position:[x,z],headingDeg:180-yaw*180/Math.PI},district.runtimeRoads??[],()=>physics);
+    const traffic={trafficStep(){},trafficObstacles:()=>[],reseatTraffic(){}};
+    const walk={side:0,forward:0,turn:0,run:false};
+    const actor=Object.assign(spawnWalker(map),{x,z,yaw,cameraYaw:yaw});
+    const driving={x,z,yaw,model:0 as const,speed:0,vehicleId,occupied:true};
+    try{
+      await region.prepare([{x,z}]);
+      const ready=city.prepare(createSnapshot({...save,...actor,driving}));
+      assert.ok(ready,ramp.id);
+      city.restore(ready,actor,traffic);
+      let progress=-distanceBack,previous=-distanceBack,stalled=0,plant=0,sample=0;
+      const end=total+4.5;
+      let reloaded=false;
+      for(let tick=0;tick<total*17+800;tick++){
+        const car=physics.frame(nativeId),pos=car?.position??actor;
+        const probe=obBridgeProbe(ramp,pos.x,pos.z,14);
+        assert.ok(probe,JSON.stringify({ramp:ramp.id,progress,pos}));
+        progress=probe.s;
+        if(progress>previous+.45){previous=progress;stalled=0;}else stalled++;
+        assert.ok(stalled<690,JSON.stringify({ramp:ramp.id,progress,pos,speed:car?.speed}));
+        if(tick%120===0){
+          region.update(pos.x,pos.z);
+          await region.settled();
+        }
+        if(car&&tick%12===0&&progress>5&&progress<total-5){
+          assert.ok(probe.distance<ramp.width/2-.38,JSON.stringify({ramp:ramp.id,progress,pos}));
+          plant+=car.wheels.filter(wheel=>wheel.planted).length;
+          sample+=4;
+        }
+        if(car&&!reloaded&&progress>total*.55){
+          const restored=parseSave(exportSave(createSnapshot({...save,...actor,...city.saveCars()})));
+          const prepared=city.prepare(restored,traffic);
+          assert.ok(prepared,ramp.id+' checkpoint');
+          city.restore(prepared,actor,traffic);
+          reloaded=true;
+        }
+        if(progress>=end)break;
+        const desired=progress+7,target=obBridgeSection(ramp,desired);
+        const extension=desired-target.s;
+        const tx=target.x+extension*target.nz,tz=target.z-extension*target.nx;
+        const theta=Math.atan2(tx-pos.x,tz-pos.z)-(car?.yaw??yaw);
+        const steer=-Math.max(-1,Math.min(1,1.45*Math.atan2(Math.sin(theta),Math.cos(theta))));
+        const speed=car?.speed??0,limit=onRamp?7.4:6.8;
+        city.tick(actor,walk,{steer,throttle:speed<limit?.57:0,brake:speed>limit+.95?.23:0},1/60,traffic);
+      }
+      assert.ok(progress>=end-.1,JSON.stringify({ramp:ramp.id,progress,end}));
+      assert.ok(reloaded);
+      assert.ok(plant>sample*.94,JSON.stringify({ramp:ramp.id,plant,sample}));
+      t.diagnostic(JSON.stringify({ramp:ramp.id,distance:progress+distanceBack,plant,sample,reloaded}));
+    } finally { physics.engine.dispose(); }
+  });
+}
+
+for(const id of ['krasny-6','garina-4']){
+  test(`a native VAZ cannot enter the ${id} pedestrian stair from the street`,async t=>{
+    await initRigidPhysics();
+    const {map,region,physics}=create();
+    const site=streetMetroMouths.find(mouth=>mouth.id===id)!;
+    const [run]=entranceRuns(site);
+    const start=6;
+    const x=run.a[0]-run.tx*start,z=run.a[1]-run.tz*start,yaw=Math.atan2(run.tx,run.tz);
+    const vehicleId='starter-car',nativeId='owned/'+vehicleId;
+    const city=createCitySession({...district,streetMap:map},pocket,network,
+      {id:vehicleId,position:[x,z],headingDeg:180-yaw*180/Math.PI},district.runtimeRoads??[],()=>physics);
+    const traffic={trafficStep(){},trafficObstacles:()=>[],reseatTraffic(){}};
+    const walk={side:0,forward:0,turn:0,run:false};
+    const actor=Object.assign(spawnWalker(map),{x,z,yaw,cameraYaw:yaw});
+    const driving={x,z,yaw,model:0 as const,speed:0,vehicleId,occupied:true};
+    try{
+      await region.prepare([{x,z}]);
+      const ready=city.prepare(createSnapshot({...save,...actor,driving}));
+      assert.ok(ready,id);
+      city.restore(ready,actor,traffic);
+      let maxSpeed=0,maxForward=-Infinity,minHeight=Infinity;
+      for(let tick=0;tick<280;tick++){
+        city.tick(actor,walk,{throttle:tick>20?.51:0,steer:0,brake:0},1/60,traffic);
+        const car=physics.frame(nativeId)!;
+        maxSpeed=Math.max(maxSpeed,car.speed);
+        maxForward=Math.max(maxForward,(car.position.x-run.a[0])*run.tx+(car.position.z-run.a[1])*run.tz);
+        minHeight=Math.min(minHeight,car.position.y);
+      }
+      assert.ok(maxSpeed>2&&maxForward>-3.4&&maxForward<.35&&minHeight>.22,
+        JSON.stringify({id,maxSpeed,maxForward,minHeight}));
+      t.diagnostic(JSON.stringify({id,maxSpeed,maxForward,minHeight}));
+    } finally{physics.engine.dispose();}
+  });
+}
+
+test('the ordinary driver travels underneath the real Bolshevistskaya crossing',async t=>{
+  await initRigidPhysics();
+  const {map,region,physics}=create();
+  const from=[1105.98,2294.39] as const,to=[1153.71,2324.99] as const;
+  const length=Math.hypot(to[0]-from[0],to[1]-from[1]);
+  const dx=(to[0]-from[0])/length,dz=(to[1]-from[1])/length;
+  const [x,z]=from,yaw=Math.atan2(dx,dz),vehicleId='starter-car',nativeId='owned/'+vehicleId;
+  const city=createCitySession({...district,streetMap:map},pocket,network,
+    {id:vehicleId,position:[x,z],headingDeg:180-yaw*180/Math.PI},district.runtimeRoads??[],()=>physics);
+  const traffic={trafficStep(){},trafficObstacles:()=>[],reseatTraffic(){}};
+  const walk={side:0,forward:0,turn:0,run:false};
+  const actor=Object.assign(spawnWalker(map),{x,z,yaw,cameraYaw:yaw});
+  try{
+    await region.prepare([{x,z},{x:to[0],z:to[1]}]);
+    const ready=city.prepare(createSnapshot({...save,...actor,driving:{x,z,yaw,model:0,speed:0,vehicleId,occupied:true}}));
+    assert.ok(ready);city.restore(ready,actor,traffic);
+    let progress=0,minHeight=Infinity,maxHeight=-Infinity;
+    for(let i=0;i<840&&progress<length-.38;i++){
+      const car=physics.frame(nativeId);
+      if(car){
+        progress=(car.position.x-x)*dx+(car.position.z-z)*dz;
+        minHeight=Math.min(minHeight,car.position.y);
+        maxHeight=Math.max(maxHeight,car.position.y);
+      }
+      city.tick(actor,walk,{steer:0,throttle:(car?.speed??0)<9?.56:0,brake:0},1/60,traffic);
+    }
+    assert.ok(progress>=length-.38&&minHeight>.32&&maxHeight<.95,JSON.stringify({progress,length,minHeight,maxHeight}));
+    t.diagnostic(JSON.stringify({progress,minHeight,maxHeight}));
+  } finally {physics.engine.dispose();}
+});
+
+test('a person can walk through the Krasny Prospekt 66 doors and use the normal metro action',async t=>{
+  await initRigidPhysics();
+  const {map,region,physics}=create();
+  const site=streetMetroMouths.find(mouth=>mouth.id==='krasny-6')!;
+  const [run]=entranceRuns(site);
+  const x=run.a[0]-run.tx*1.9,z=run.a[1]-run.tz*1.9,yaw=Math.atan2(run.tx,run.tz);
+  const city=createCitySession({...district,streetMap:map},pocket,network,
+    {id:'starter-car',position:[51,25],headingDeg:180},district.runtimeRoads??[],()=>physics);
+  const traffic={trafficStep(){},trafficObstacles:()=>[],reseatTraffic(){}};
+  const actor=Object.assign(spawnWalker(map),{x,z,yaw,cameraYaw:yaw});
+  try{
+    await region.prepare([{x,z}]);
+    const ready=city.prepare(createSnapshot({...save,...actor}));
+    assert.ok(ready);city.restore(ready,actor,traffic);
+    let result:string='none',minimum=Infinity,progress=0;
+    for(let tick=0;tick<1100&&result==='none';tick++){
+      city.tick(actor,{side:0,forward:1,turn:0,run:false},{steer:0,throttle:0,brake:0},1/60,traffic);
+      minimum=Math.min(minimum,actor.rigidFeet??0);
+      progress=(actor.x-run.a[0])*run.tx+(actor.z-run.a[1])*run.tz;
+      if(progress>run.length-1.65)result=city.interact(actor,traffic);
+    }
+    assert.equal(result,'enter-metro',JSON.stringify({result,minimum,progress}));
+    assert.ok(minimum<-1.8);
+    t.diagnostic(JSON.stringify({progress,minimum}));
+  } finally{physics.engine.dispose();}
 });

@@ -1,6 +1,7 @@
 import type { Point } from './area';
 
-export type ObBridgeId = 'oktyabrsky' | 'dimitrovsky' | 'bugrinsky' | 'metro';
+export type ObBridgeId = 'oktyabrsky' | 'dimitrovsky' | 'bugrinsky' | 'metro' | 'transsib' |
+  'rechnoi-north-on' | 'rechnoi-north-off' | 'rechnoi-south-on' | 'rechnoi-south-off';
 type Node = [x: number, z: number, height: number];
 export type BridgeSection = { x:number; z:number; y:number; nx:number; nz:number; s:number };
 export type BridgePier = { s:number; width:number; depth:number; foot:number };
@@ -9,6 +10,7 @@ export type BridgeRoad = {
   readonly carriageway:number; readonly line:readonly Node[]; readonly abutments:readonly [number,number];
   readonly piers:readonly BridgePier[]; readonly girderDepth:number;
   readonly arch?:readonly [number,number]; readonly median?:number;
+  readonly ramp?:boolean;
 };
 
 type BaseBridge = Omit<BridgeRoad,'piers'|'abutments'|'arch'> & {
@@ -64,18 +66,67 @@ const definitions: BaseBridge[] = [
   {
     id:'metro',name:'Метромост',width:10.4,lanes:0,carriageway:0,girderDepth:2.8,
     line:[
-      [325.11,3397.4,2.2],[517.7,3099.0,15.1],[594,3002.4,21.2],[676,2898.6,24.1],
-      [937,2566.5,25.7],[1069,2398.8,24.8],[1190.3,2244.7,23.5],[1255.46,2161.94,22],
-      [1310.5,2112.82,19.76],
+      [-204.38,3924.29,-33.1],[-171.5,3899.5,-31.9],[-115.91,3855.43,-28.5],
+      [-72.72,3818.79,-25.7],[-35.19,3777.38,-22.6],[129.10,3575.04,-11.8],
+      [322.95,3335.91,1.9],[516.48,3097.88,15.1],[594,3002.4,21.2],[676,2898.6,24.1],
+      [918.85,2592.96,25.7],[1078.96,2397.81,24.8],[1166.76,2291.86,21.6],
+      [1238.51,2205.62,14.9],[1310.5,2117.8,7.1],[1355.39,2062.06,1.2],
+      [1372.8,2033.73,-1.26],[1392.96,1993.14,-4.78],
     ],
-    abutments:[1,7],supports:[0,128,256,384,512,640,768,896,933,966,999,1032],footing:-9,
+    abutments:[7,13],supports:[0,128,256,384,512,640,768,896,929,962,995,1028,1061],footing:-9,
     columnWidth:7.7,columnDepth:4.2,
   },
+  {
+    id:'transsib',name:'Железнодорожный мост через Обь',width:6.5,lanes:0,carriageway:0,girderDepth:1.7,
+    // OSM way 25770565 v17, surveyed plan ends. Vertical ordinates are in the
+    // game datum. Approach pieces continue onto 25770563 and 26026821.
+    line:[
+      [-497.53,2825.42,-35.7],[-387.71,2663.05,-30.2],[-303.29,2536.50,-26.0],
+      [-289.22,2513.02,-25.2],[175.49,1801.11,0.64],[208.71,1750.35,.73],
+      [215.79,1735.50,.76],[220.66,1722.97,.67],[226.08,1706.92,.43],[230.81,1689.34,.22],
+      [233.23,1676.17,.08],[235.65,1659.63,.03],[238.66,1627.13,.03],
+    ],
+    abutments:[3,4],supports:[0,74.9,174.9,274.9,374.9,474.9,574.9,674.9,774.9,850.05],
+    footing:-54,columnWidth:10.65,columnDepth:5.15,
+  },
 ];
+
+function riverRamp(id:ObBridgeId,name:string,width:number,line:Node[]):BaseBridge {
+  return {id,name,line,width,carriageway:width,lanes:1,ramp:true,girderDepth:.78,
+    abutments:[0,line.length-1],supports:[],footing:0,columnWidth:0,columnDepth:0};
+}
+
+// Signed direction follows the original one-way OSM records. The recessed
+// Bolshevistskaya through lanes stay on the terrain underneath these profiles.
+definitions.push(
+  riverRamp('rechnoi-north-on','Северный спуск: въезд',8.3,[
+    [797.02,2084.51,.055],[833.01,2093.59,.055],[892.03,2106.56,1.25],[1001.3,2132.3,5.1],
+    [1058.96,2145.36,8.4],[1082.14,2156.11,10.7],[1112.3,2177.83,14.7],
+    [1118.9,2184.82,15.75],[1125.19,2205.72,17.48],[1118.99,2218.05,18.34],
+  ]),
+  riverRamp('rechnoi-north-off','Северный спуск: съезд',8.3,[
+    [1186.16,2121.57,11.58],[1167.73,2136.3,12.85],[1156.84,2144.01,12.60],
+    [1146.62,2146.81,12.08],[1129.82,2147.14,11.04],[1107.97,2144.68,9.74],
+    [1080.42,2139.82,8.17],[961.33,2112.49,1.85],[954.95,2111.03,1.52],
+    [911.42,2102.19,.45],[893.49,2098.55,.20],[819.5,2082.27,.055],
+  ]),
+  riverRamp('rechnoi-south-off','Южный спуск: съезд',7.7,[
+    [1137.64,2206.27,17.23],[1163.5,2190.57,14.84],[1172.4,2188.52,14.0],
+    [1181.15,2188.66,13.17],[1191.46,2190.68,12.18],[1200.41,2193.73,11.29],
+    [1213.99,2202.97,9.78],[1216.24,2205.1,9.48],[1227.1,2215.4,8.07],
+    [1232.96,2221.21,7.28],[1255.27,2236.39,4.77],[1271.7,2255.3,2.28],[1289.44,2275.67,.055],
+  ]),
+  riverRamp('rechnoi-south-on','Южный спуск: въезд',7.7,[
+    [1255.27,2236.39,4.77],[1243.97,2221.88,5.72],
+    [1239.23,2214.28,6.21],[1225.26,2190.25,7.76],[1215.93,2169.17,9.25],
+    [1210.61,2153.92,10.48],[1208.8,2139.54,10.88],[1209.25,2127.38,10.68],[1211.73,2103.91,9.88],
+  ]),
+);
 
 const routeOsmIds: Readonly<Record<string, ObBridgeId>> = {
   'way/23523374':'oktyabrsky','way/245938154':'oktyabrsky',
   'way/23363923':'oktyabrsky','way/245938152':'oktyabrsky',
+  'way/23523364':'oktyabrsky','way/245938153':'oktyabrsky',
   'way/92875816':'oktyabrsky','way/92875856':'oktyabrsky',
   'way/23329634':'dimitrovsky','way/245939299':'dimitrovsky',
   'way/412895608':'dimitrovsky','way/412895612':'dimitrovsky',
@@ -83,6 +134,10 @@ const routeOsmIds: Readonly<Record<string, ObBridgeId>> = {
   'way/1285409372':'bugrinsky','way/1285409375':'bugrinsky','way/1285409376':'bugrinsky',
   'way/1285409377':'bugrinsky','way/1285409378':'bugrinsky',
   'way/25673074':'metro','way/807109415':'metro',
+  'way/25673079':'metro','way/807109416':'metro',
+  'way/25770565':'transsib','way/25770563':'transsib','way/26026821':'transsib',
+  'way/23363918':'rechnoi-north-on','way/245938151':'rechnoi-north-off',
+  'way/23363919':'rechnoi-south-off','way/23363920':'rechnoi-south-on',
 };
 
 const lateCrossing = new Set([
@@ -116,24 +171,47 @@ function stationing(line:readonly Node[]) {
   return along;
 }
 
+// The street crosses this viaduct below its track. A regular pier cannot
+// occupy either ninety-degree road crossing. Reserve a longer clear span
+// using the centre lines of the two independently surveyed carriageways.
+const bolshewThroughLanes:readonly (readonly [Point,Point])[]=[
+  [[1105.98,2294.39],[1153.71,2324.99]],
+  [[1195.92,2338.67],[1108.01,2280.28]],
+];
+function inBolshevistskayaClearance(config:BaseBridge,along:number[],s:number) {
+  if(config.id!=='metro')return false;
+  const i=along.findIndex((end,index)=>index>0&&end>=s);
+  if(i<1)return false;
+  const a=config.line[i-1],b=config.line[i],t=(s-along[i-1])/(along[i]-along[i-1]);
+  const x=a[0]+t*(b[0]-a[0]),z=a[1]+t*(b[1]-a[1]);
+  return bolshewThroughLanes.some(([[ax,az],[bx,bz]])=>{
+    const dx=bx-ax,dz=bz-az,l=dx*dx+dz*dz;
+    const t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/l));
+    return Math.hypot(x-ax-t*dx,z-az-t*dz)<10.1;
+  });
+}
+
 function approachProfile(config:BaseBridge) {
   const {abutments,arch,supports,footing,columnWidth,columnDepth,...rest}=config;
   const s=stationing(config.line), west=s[abutments[0]], east=s[abutments[1]];
   const piers=supports.flatMap((offset,i) => {
     const at=west+offset;
-    if(at>east+22)return [];
+    if(at>east+22||inBolshevistskayaClearance(config,s,at))return [];
     const edge=i===0||i===supports.length-1;
     return [{s:at,width:edge?config.width-1.2:columnWidth,depth:edge?columnDepth*1.25:columnDepth,foot:footing}];
   });
   if(config.id==='oktyabrsky'||config.id==='metro'){
     const spacing=config.id==='metro'?33:45;
     for(let at=east+22;at<Math.min(s.at(-1)!-65,east+235);at+=spacing)
-      piers.push({s:at,width:config.id==='metro'?6.1:9.1,depth:2.58,foot:-.55});
+      if(!inBolshevistskayaClearance(config,s,at))
+        piers.push({s:at,width:config.id==='metro'?6.1:9.1,depth:2.58,foot:-.55});
   }
   return { ...rest,abutments:[west,east] as const,piers,arch:arch&&[west+arch[0],west+arch[1]] as const };
 }
 export const obBridges: readonly BridgeRoad[]=definitions.map(approachProfile);
-export const obRoadBridges=obBridges.filter(bridge=>bridge.lanes>0);
+export const obRoadBridges=obBridges.filter(bridge=>bridge.lanes>0&&!bridge.ramp);
+const obRampDecks=obBridges.filter(bridge=>bridge.ramp);
+const obDriveDecks=[...obRoadBridges,...obRampDecks];
 
 type Domain = {
   along:number[]; length:number; bounds:{minX:number;minZ:number;maxX:number;maxZ:number};
@@ -204,22 +282,48 @@ export function obBridgeProbe(bridge:BridgeRoad,x:number,z:number,extension=0) {
   return best<Infinity?{s,lateral,distance:raw}:undefined;
 }
 
-export function obDeckAt(x:number,z:number,radius=0) {
-  for(const bridge of obRoadBridges){
+export function obDeckAt(x:number,z:number,radius=0,feetLimit=Infinity) {
+  let deck:{bridge:BridgeRoad;section:BridgeSection;lateral:number;road:boolean}|undefined;
+  for(const bridge of obDriveDecks){
     const probe=obBridgeProbe(bridge,x,z);
     if(!probe||probe.distance>bridge.width/2-radius+.005)continue;
     const section=obBridgeSection(bridge,probe.s);
-    return {bridge,section,lateral:probe.lateral,road:Math.abs(probe.lateral)+radius<=bridge.carriageway/2+.005};
+    if(bridge.ramp)section.y=obRampHeight(x,z,section.y);
+    if(section.y>feetLimit+.33||deck&&section.y<=deck.section.y)continue;
+    deck={bridge,section,lateral:probe.lateral,road:Math.abs(probe.lateral)+radius<=bridge.carriageway/2+.005};
   }
+  return deck;
 }
 
 export function bridgeWalkDeck(x:number,z:number,feet:number,radius=0) {
-  const deck=obDeckAt(x,z,radius);
-  return deck&&(!Number.isFinite(feet)||feet>=deck.section.y-.33)?deck:undefined;
+  return obDeckAt(x,z,radius,feet);
+}
+
+const oktyabrsky=obRoadBridges.find(bridge=>bridge.id==='oktyabrsky')!;
+
+export function obRampHeight(x:number,z:number,height:number) {
+  const main=obBridgeProbe(oktyabrsky,x,z);
+  if(!main||main.distance>=oktyabrsky.carriageway/2+6)return height;
+  const road=obBridgeSection(oktyabrsky,main.s).y;
+  if(Math.abs(road-height)>3.2)return height;
+  const t=Math.max(0,1-(main.distance-oktyabrsky.carriageway/2)/6);
+  const weight=Math.min(1,t*t*(3-2*Math.min(1,t)));
+  return height+weight*(road-height);
 }
 
 export const obDeckHeight = (deck:NonNullable<ReturnType<typeof obDeckAt>>) =>
   deck.section.y+(Math.abs(deck.lateral)>deck.bridge.carriageway/2?.115:0);
+
+export function obSideOpening(bridge:BridgeRoad,p:BridgeSection,side:number) {
+  if(bridge.id!=='oktyabrsky')return false;
+  for(const ramp of obRampDecks){
+    const x=p.x+side*p.nx*bridge.width/2,z=p.z+side*p.nz*bridge.width/2;
+    const probe=obBridgeProbe(ramp,x,z,2.5);
+    if(probe&&probe.distance<ramp.width/2+2.0&&Math.abs(obBridgeSection(ramp,probe.s).y-p.y)<3.2)
+      return true;
+  }
+  return false;
+}
 
 export function obBridgeUnderside(bridge:BridgeRoad, s:number) {
   const [start,end]=bridge.abutments;
@@ -248,8 +352,8 @@ export function obBridgeSamples(bridge:BridgeRoad,from=0,to=obBridgeLength(bridg
   const count=Math.ceil((to-from)/spacing), breaks=domain.along.filter(s=>s>from&&s<to);
   for(let i=0;i<=count;i++)breaks.push(from+(to-from)*i/Math.max(1,count));
   const samples=[...new Set(breaks)].sort((a,b)=>a-b).map(s=>obBridgeSection(bridge,s));
-  if(bridge.lanes&&from===0)samples.unshift(...landApron(bridge,0,-1).reverse());
-  if(bridge.lanes&&to===domain.length)samples.push(...landApron(bridge,to,1));
+  if(bridge.lanes&&!bridge.ramp&&from===0)samples.unshift(...landApron(bridge,0,-1).reverse());
+  if(bridge.lanes&&!bridge.ramp&&to===domain.length)samples.push(...landApron(bridge,to,1));
   return samples;
 }
 

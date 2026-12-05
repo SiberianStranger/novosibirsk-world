@@ -5,7 +5,7 @@ import type { Collider } from 'rapier-rigid';
 import polygonClipping from 'polygon-clipping';
 import { ShapeUtils, Vector2 } from 'three';
 import { insideSurface, OPERA_ID, polyBounds, type Point, type StreetMap, type Surface, type Way } from '../world/area';
-import { metroBuildingOpenings, metroParapets, metroRebuiltBuildingIds, metroStationOpeningEdge,
+import { metroBuildingOpenings, metroEntrancePosts, metroParapets, metroPavilions, metroRebuiltBuildingIds, metroStationOpeningEdge,
   metroStreetLevel, metroStreetTreads, mouthRings, streetMetroMouths } from '../world/metro-entrances';
 import { bridgeSections, roadBridgeSections, footbridgeStructure, foundationEdge, buildingDatum, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
 import { landmarkLocal, landmarkWorld, memorialApron, memorialApronHeight, memorialSolids, memorialFigureSolids,
@@ -15,7 +15,7 @@ import type { RigidWorld, Vector3 } from './rigid-world';
 import { parkMonument, winterWaterfrontBuildingIds } from '../world/waterfront';
 import { hasStationCorridor, stationCourtCut, stationCourtDimensions, stationCourtHeight,
   stationCourtQuads, stationCourtRailQuads } from '../world/station-corridor';
-import { closedObCrossingWater, historicBridgeExcluded, obBridgeChunks, obBridgeSection, obBridgeUnderside, obDeckAt, rebuiltObSpan,
+import { closedObCrossingWater, historicBridgeExcluded, obBridgeChunks, obBridgeSection, obBridgeUnderside, obDeckAt, obRampHeight, obSideOpening, rebuiltObSpan,
   type BridgeSection } from '../world/ob-bridges';
 
 type RegionBridge = BridgeWay & Way & { deckHeightsM?: number[] };
@@ -245,7 +245,9 @@ export class CityPhysicalTerrain {
     const water = tile.data.surfaces.filter(surface => surface.kind === 'water');
     const grid = terrainTriangles(tile, (x, z) => this.legacy(x, z) || !tile.covers(x, z) || closedObCrossingWater(x,z) ||
       water.some(surface => insideSurface(x, z, surface)));
-    this.installArrays(grid.vertices, grid.indices, minX, minZ, result, origin, true);
+    const cuts = metroCutouts.filter(cut => intersects(cut.bounds, tile.data.bounds));
+    if (cuts.length) this.cutMetroOpenings(grid, cuts, result, minX, minZ, origin);
+    else this.installArrays(grid.vertices, grid.indices, minX, minZ, result, origin, true);
     const mesh = new Mesh(minX, minZ);
     const houses = tile.localBuildings ?? tile.data.buildings.filter(house => {
       const [x, z] = house.rings[0][0];
@@ -330,6 +332,17 @@ export class CityPhysicalTerrain {
     };
     for (const site of streetMetroMouths) {
       for (const step of metroStreetTreads(site)) box(step.x, step.y - 0.104, step.z, step.width, 0.21, step.depth, step.yaw);
+      for (const post of metroEntrancePosts(site)) box(post.x,post.y,post.z,post.width,post.height,post.depth,post.yaw);
+    }
+    for(const {buildingId,ring,height} of metroPavilions.values()){
+      const opening=metroBuildingOpenings.get(buildingId)!;
+      for(let i=1;i<ring.length;i++){
+        const a=ring[i-1],b=ring[i],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
+        for(const {from,to,arch} of metroStationOpeningEdge(opening,a,b)){
+          const width=length*(to-from),bottom=arch?opening.top:-.15,t=(from+to)/2;
+          if(width>.01)box(a[0]+dx*t,(bottom+height)/2,a[1]+dz*t,width,height-bottom,.15,Math.atan2(-dz,dx));
+        }
+      }
     }
     for (const { a, b, lintel } of metroParapets) {
       const dx = b[0] - a[0], dz = b[1] - a[1];
@@ -343,7 +356,10 @@ export class CityPhysicalTerrain {
   private obSpan(chunk:typeof obBridgeChunks[number],origin:Vector3) {
     const {bridge,sections,from,to}=chunk,result:BodyRegion={colliders:[],triangles:0};
     const mesh=new Mesh(sections[0].x,sections[0].z);
-    const at=(p:BridgeSection,u:number,v:number)=>mesh.point(p.x+p.nx*u,p.y+v,p.z+p.nz*u);
+    const at=(p:BridgeSection,u:number,v:number)=>{
+      const x=p.x+p.nx*u,z=p.z+p.nz*u;
+      return mesh.point(x,(bridge.ramp?obRampHeight(x,z,p.y):p.y)+v,z);
+    };
     const edge=bridge.width/2,road=bridge.carriageway/2;
     const top=(a:BridgeSection,b:BridgeSection,l:number,r:number,v:number)=>mesh.quad(at(a,l,v),at(b,l,v),at(b,r,v),at(a,r,v));
     const wall=(a:BridgeSection,b:BridgeSection,u:number,low:number,high:number)=>mesh.quad(at(a,u,low),at(b,u,low),at(b,u,high),at(a,u,high));
@@ -351,17 +367,21 @@ export class CityPhysicalTerrain {
       const a=sections[i-1],b=sections[i];
       if(bridge.lanes) {
         top(a,b,-road,road,0);
+        if(bridge.ramp)continue;
         if(a.s<from||b.s>to)continue;
-        top(a,b,-edge,-road,.115);
-        top(a,b,road,edge,.115);
         for(const dir of [-1,1]){
+          if(bridge.ramp||obSideOpening(bridge,a,dir)||obSideOpening(bridge,b,dir))continue;
+          top(a,b,dir<0?-edge:road,dir<0?-road:edge,.115);
           wall(a,b,dir*road,0,.115);
           wall(a,b,dir*(edge-.14),.1,1.18);
           if(bridge.median)wall(a,b,dir*(bridge.median/2-.12),0,.52);
         }
-      }else{
+      }else if(bridge.id==='metro'){
+        top(a,b,-edge,edge,0);
         top(a,b,-edge,edge,3.98);
         for(const dir of [-1,1])wall(a,b,dir*edge,-.46,3.98);
+      }else{
+        top(a,b,-edge,edge,0);
       }
       const da=obBridgeUnderside(bridge,a.s), db=obBridgeUnderside(bridge,b.s);
       mesh.quad(at(a,-edge,-da),at(a,edge,-da),at(b,edge,-db),at(b,-edge,-db));

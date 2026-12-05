@@ -1,5 +1,6 @@
 import polygonClipping from 'polygon-clipping';
 import { insideRing, insideSurface, OPERA_ID, polyBounds, type Building, type Point } from '../world/area';
+import { metroBuildingOpenings, metroStationOpeningEdge } from '../world/metro-entrances';
 type Bounds = ReturnType<typeof polyBounds>;
 type Volume = {
   building: Building;
@@ -187,12 +188,18 @@ function clippedWalls(owner: Volume, a: Point, b: Point, sign: number, ringIndex
     }
   }
   const stops = [...new Set([0, length, ...covers.flatMap(c => [c.start, c.end])])].sort((x, y) => x - y);
+  const entrance=metroBuildingOpenings.get(owner.building.id);
+  const segments=entrance&&metroStationOpeningEdge(entrance,a,b);
   const emit = (start: number, end: number, low: number, top: number) => {
-    if (top - low > tiny)
+    for(const segment of segments??[{from:0,to:1,arch:false}]){
+      const from=Math.max(start/length,segment.from),to=Math.min(end/length,segment.to);
+      const sill=segment.arch?Math.max(low,entrance!.top):low;
+      if(to-from<=tiny||top-sill<=tiny)continue;
       out.push({
-        index: owner.index, kind: owner.building.kind, a, b, length, start: start / length, end: end / length,
-        low, top, base: owner.low, height: owner.height
+        index: owner.index, kind: owner.building.kind, a, b, length, start: from, end: to,
+        low:sill, top, base: owner.low, height: owner.height
       });
+    }
   };
   for (let i = 1; i < stops.length; i++) {
     const start = stops[i - 1], end = stops[i];

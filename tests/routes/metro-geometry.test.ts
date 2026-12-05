@@ -68,7 +68,8 @@ test('street entrances provide numbered branches, real descending treads and a m
  const mouths=streetMetroMouths.filter(s=>s.station===0);assert.deepEqual([...new Set(mouths.map(s=>s.number))].sort(),['1','2','3','4']);
  for(const e of streetMetroMouths.filter(site=>!site.dzerzhinsky)){const g=makeMetroMouth(e);assert.ok(g.children.length);
   if(e.kind==='building'){assert.equal(mouthRings(e).length,0);continue;}
-  const [a,b]=e.line;const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2;const floor=streetStairHeight(e,x,z)!;assert.ok(floor<-.3);
+  const [a,b]=e.line;const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2;const floor=streetStairHeight(e,x,z)!;
+  assert.ok(floor<-(e.drop??3)*.1,e.id);
   const hits=ray(g,new T.Vector3(x,2,z),new T.Vector3(0,-1,0));assert.ok(hits.length&&Math.abs(hits[0].point.y-floor)<.18);
   const p=createPassenger(net),last=e.line.at(-1)!;
   assert.equal(p.interact({x:last[0],z:last[1]}).result,'enter-metro');
