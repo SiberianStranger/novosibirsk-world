@@ -23,6 +23,7 @@ export interface FlightInput {
 export const neutralFlight: FlightInput = { cyclicForward: 0, cyclicRight: 0, collective: 0, pedals: 0 };
 export interface Airspace {
   ready(x: number, z: number, radius: number): boolean;
+  roof?(x:number,z:number,radius:number,ceiling:number):number | undefined;
   floor(x: number, z: number): number;
   blocked(x: number, z: number, y: number, radius: number): boolean;
   landable(x: number, z: number, radius: number): boolean;
@@ -54,76 +55,106 @@ export function clearAircraft(space: Airspace, s: AircraftState, x: number, y: n
     !space.blocked(tailX, tailZ, y + 2.8, type.tailRadius);
 }
 
-/** Assisted cyclic and collective: centred controls arrest drift and hold a hover.
- * The fixed city tick integrates tilt, rotor spin-up, acceleration and velocity. */
+// World Y is the level wheel plane. Rotate around the cabin centre, so
+// compression/contact depends on attitude instead of burying the nose gear.
+export const cabinPivot = 1.6;
+export function gearClearance(pitch:number,roll:number) {
+  const cp=Math.cos(pitch), sp=Math.sin(pitch), cr=Math.cos(roll), sr=Math.abs(Math.sin(roll));
+  const drop=(width:number,z:number,r:number)=>z*sp + (width*sr+(cabinPivot-r)*cr)*cp+r-cabinPivot;
+  return Math.max(0,drop(.105,2.30,.20),drop(1.54,-.67,.30),drop(.12,-7.80,1.35)-1.35,
+    mi2.rotorRadius*Math.sqrt(Math.max(0,1-(cp*cr)**2))-cabinPivot-(mi2.hubHeight-cabinPivot)*cp*cr);
+}
+export function landingHeight(space:Airspace,x:number,z:number,y:number,radius=1.7) {
+  return space.roof?.(x,z,radius,y+.4) ?? space.floor(x,z);
+}
 export function helicopter(s: AircraftState, space: Airspace, type: HelicopterType = mi2) {
   let landingBlocked = false;
+  let pitchRate=0,rollRate=0,yawRate=0;
+  let wheelsLoaded=s.grounded;
   const clearanceRadius = Math.max(type.rotorRadius,type.tailOffset+type.tailRadius);
-  const nearDoor = (x: number, z: number) => {
-    const door = aircraftDoor(s);
-    return s.grounded && Math.hypot(x - door.x, z - door.z) <= 2;
+  const nearDoor = (x:number,z:number,feet?:number) => {
+    const door=aircraftDoor(s);
+    return s.grounded && (feet===undefined || Math.abs(feet-s.y)<1) && Math.hypot(x-door.x,z-door.z)<=2;
   };
   function toggleEngine() {
     if (s.occupied && (!s.running || s.grounded)) s.running = !s.running;
   }
-  function exit(clear: (x: number, z: number) => boolean) {
-    if (!s.grounded || Math.hypot(s.velocityX, s.velocityZ) > .3) return;
-    for (const side of [1, -1]) {
-      const p = aircraftDoor(s, side);
-      if (space.landable(p.x, p.z, .35) && clear(p.x,p.z) && Math.abs(space.floor(p.x,p.z)-s.y)<.5) {
-        s.occupied = s.running = false;
-        s.velocityX = s.velocityY = s.velocityZ = s.pitch = s.roll = 0;
-        return { ...p, yaw: s.yaw };
-      }
-    }
-  }
-  function step(dt: number, input: FlightInput) {
-    landingBlocked = false;
-    s.rpm = clamp(s.rpm + (s.running ? .26 : -.33) * dt, 0, 1);
+  function exit(clear:(x:number,z:number)=>boolean) {
     if (!s.occupied) return;
-    const power = clamp((s.rpm - .78) / .22, 0, 1);
-    const lift = axis(input.collective) * power;
-    const canTilt = !s.grounded;
-    const ease = 1 - Math.exp(-2.5 * dt);
-    s.pitch += ((canTilt ? axis(input.cyclicForward) * .42 : 0) - s.pitch) * ease;
-    s.roll += ((canTilt ? axis(input.cyclicRight) * .4 : 0) - s.roll) * ease;
-    const yaw = angle(s.yaw - (canTilt ? axis(input.pedals) * power * 1.05 * dt : 0));
-    const a = Math.sin(yaw), c = Math.cos(yaw);
-    const forward = Math.sin(s.pitch) * 13 * power, right = Math.sin(s.roll) * 12 * power;
-    const drag = canTilt && Math.abs(input.cyclicForward) + Math.abs(input.cyclicRight) > .01 ? .095 : 1.5;
-    const decay = Math.exp(-drag * dt);
-    s.velocityX = decay * s.velocityX + (a * forward - c * right) * dt;
-    s.velocityZ = decay * s.velocityZ + (c * forward + a * right) * dt;
-    const scale = Math.min(1, type.maxSpeed / Math.max(.01, Math.hypot(s.velocityX, s.velocityZ)));
-    s.velocityX *= scale;
-    s.velocityZ *= scale;
-    s.velocityY += ((lift * (lift < 0 ? 5 : 8) - (1 - power) * 7) - s.velocityY) * (1 - Math.exp(-1.7 * dt));
-    const x = s.x + s.velocityX * dt, z = s.z + s.velocityZ * dt;
-    if (space.ready(x, z, clearanceRadius) &&
-        clearAircraft(space, s, x, s.y, z, yaw, type) && space.floor(x,z) <= s.y + .38) {
-      s.x = x; s.z = z; s.yaw = yaw;
-    } else {
-      s.velocityX = s.velocityZ = 0;
-    }
-    const terrain = space.floor(s.x, s.z);
-    const y = clamp(s.y + s.velocityY * dt, terrain, 4000);
-    if (clearAircraft(space, s, s.x, y, s.z,s.yaw,type)) s.y = y;
-    else {
-      landingBlocked = s.velocityY < 0;
-      s.velocityY = 0;
-    }
-    // A failed landing holds the machine clear of water or unavailable support.
-    if (s.y <= terrain + 1 && (!space.ready(s.x,s.z,clearanceRadius) || !space.landable(s.x,s.z,1.7))) {
-      landingBlocked = true;
-      s.y = Math.max(s.y,terrain + 1);
-      s.velocityY = Math.max(0,s.velocityY);
-    }
-    s.grounded = s.y <= terrain + .002;
-    if (s.grounded) {
-      s.y = terrain;
-      s.velocityY = Math.max(0,s.velocityY);
-      s.velocityX = s.velocityZ = 0;
+    const bailout=!s.grounded || Math.hypot(s.velocityX,s.velocityZ)>1.5;
+    for(const side of [1,-1]) {
+      const p=aircraftDoor(s,side),roof=space.roof?.(p.x,p.z,.35,s.y+.4);
+      const floor=roof??space.floor(p.x,p.z);
+      if (!bailout && (Math.abs(floor-s.y)>.55 || roof===undefined &&
+          (!space.landable(p.x,p.z,.35) || !clear(p.x,p.z)))) continue;
+      if (bailout && side===1 && space.blocked(p.x,p.z,s.y+1,.35)) continue;
+      s.occupied=s.running=false;
+      return {...p,yaw:s.yaw,feet:bailout?s.y+.72:floor,bailout,
+        velocityX:s.velocityX,velocityZ:s.velocityZ,velocityY:s.velocityY};
     }
   }
-  return { state: s, nearDoor, toggleEngine, exit, step, get landingBlocked() { return landingBlocked; } };
+  function step(dt:number, input:FlightInput) {
+    landingBlocked=false;
+    s.rpm=clamp(s.rpm+(s.running?.26:-.22)*dt,0,1);
+    if(!s.occupied) input=neutralFlight;
+    const power=clamp((s.rpm-.65)/.35,0,1)**2;
+    const cyclic=axis(input.cyclicForward),lateral=axis(input.cyclicRight);
+    const speed=Math.hypot(s.velocityX,s.velocityZ);
+    const altitude=s.y-landingHeight(space,s.x,s.z,s.y);
+    const free=clamp((altitude-.38)/5,0,1);
+    // Damped angular motion. Loaded wheels resist tipping but allow taxiing.
+    const servo=(error:number,rate:number)=>rate+(22*error-7.2*rate)*dt;
+    pitchRate=servo(power*cyclic*(.145+.80*free)-s.pitch,pitchRate);
+    rollRate=servo(power*lateral*(.16+1.12*free)-s.roll,rollRate);
+    s.pitch=clamp(s.pitch+pitchRate*dt,-1.08,1.08);
+    s.roll=clamp(s.roll+rollRate*dt,-1.42,1.42);
+    const forwardSpeed=s.velocityX*Math.sin(s.yaw)+s.velocityZ*Math.cos(s.yaw);
+    const turn=Math.sin(s.roll)*clamp(forwardSpeed/14,-1,1)*.87;
+    yawRate+=(-power*(axis(input.pedals)*1.24+turn)*(s.grounded?.38:1)-yawRate)*(1-Math.exp(-5*dt));
+    const yaw=angle(s.yaw+yawRate*dt),a=Math.sin(yaw),c=Math.cos(yaw);
+    const up=Math.cos(s.pitch)*Math.cos(s.roll),collective=axis(input.collective);
+    // Partial collective compensation holds a cruise attitude. Steep banks
+    // spend lift on turning and require active collective to limit sink.
+    if(collective>0 || altitude>2.5) wheelsLoaded=false;
+    else if(s.grounded) wheelsLoaded=true;
+    const g=9.81, trim=wheelsLoaded ? 8.15 : g/Math.max(.57,up);
+    const thrust=power*clamp(trim+(collective>0?6.9:4.9)*collective-s.velocityY*.83,0,23);
+    const forward=thrust*Math.sin(s.pitch)*Math.cos(s.roll), right=thrust*Math.sin(s.roll);
+    const damping=.029+.0037*speed+(!cyclic&&!lateral&&s.occupied&&!s.grounded ? .31+.68/(1+.08*speed*speed) : 0);
+    const drag=Math.exp(-damping*dt);
+    s.velocityX=s.velocityX*drag+(a*forward-c*right)*dt;
+    s.velocityZ=s.velocityZ*drag+(c*forward+a*right)*dt;
+    const scale=Math.min(1,type.maxSpeed/Math.max(.01,Math.hypot(s.velocityX,s.velocityZ)));
+    s.velocityX*=scale;s.velocityZ*=scale;
+    s.velocityY+=(thrust*up-g-.009*s.velocityY*Math.abs(s.velocityY))*dt;
+    const x=s.x+s.velocityX*dt,z=s.z+s.velocityZ*dt;
+    const loaded=space.ready(x,z,clearanceRadius);
+    if(loaded && clearAircraft(space,s,x,s.y,z,yaw,type) && space.floor(x,z)<=s.y+.38) {
+      s.x=x;s.z=z;s.yaw=yaw;
+    } else {
+      // A wall absorbs only the component directed into it.
+      if(loaded && clearAircraft(space,s,x,s.y,s.z,yaw,type)) s.x=x; else s.velocityX=0;
+      if(loaded && clearAircraft(space,s,s.x,s.y,z,yaw,type)) s.z=z; else s.velocityZ=0;
+    }
+    const roof=space.roof?.(s.x,s.z,1.7,s.y+.4);
+    const support=roof??space.floor(s.x,s.z), contact=support+gearClearance(s.pitch,s.roll);
+    const next=Math.min(4000,s.y+s.velocityY*dt);
+    const unsafe=next<support+1 && (!space.ready(s.x,s.z,clearanceRadius) ||
+      roof===undefined && !space.landable(s.x,s.z,1.7));
+    const y=Math.max(next,unsafe?support+1:contact);
+    if(clearAircraft(space,s,s.x,y,s.z,s.yaw,type)) s.y=y;
+    else {landingBlocked=true;s.velocityY=0;}
+    if(unsafe) {landingBlocked=true;s.velocityY=Math.max(0,s.velocityY);}
+    s.grounded=!landingBlocked && s.y<=contact+.002 && s.velocityY<=0;
+    if(s.y>=4000) s.velocityY=Math.min(0,s.velocityY);
+    if(s.grounded) {
+      wheelsLoaded=true;
+      s.velocityY=0;
+      const v=Math.hypot(s.velocityX,s.velocityZ);
+      const friction=(s.running?.065:.38)*Math.max(0,g-thrust*up);
+      const ratio=Math.max(0,1-friction*dt/Math.max(1e-8,v));
+      s.velocityX*=ratio;s.velocityZ*=ratio;
+    }
+  }
+  return {state:s,nearDoor,toggleEngine,exit,step,get landingBlocked(){return landingBlocked;}};
 }

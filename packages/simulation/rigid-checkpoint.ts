@@ -35,7 +35,7 @@ function vector(value: unknown, limit: number) {
 
 export function readRigidCheckpoint(value: unknown): RigidCheckpoint | undefined {
   const data = record(value);
-  if (!data || !number(data.y, 1500) || !number(data.steering, 0.65)) return undefined;
+  if (!data || !number(data.y, 4010) || !number(data.steering, 0.65)) return undefined;
   const orientation = record(data.orientation), velocity = vector(data.velocity, 145), angularVelocity = vector(data.angularVelocity, 75);
   if (!orientation || !number(orientation.x, 1.001) || !number(orientation.y, 1.001) ||
       !number(orientation.z, 1.001) || !number(orientation.w, 1.001) || !velocity || !angularVelocity) return undefined;

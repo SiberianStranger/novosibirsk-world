@@ -1,4 +1,4 @@
-import { helicopter, clearAircraft, neutralFlight, operaApron, parkedMi2, type FlightInput } from './aircraft';
+import { gearClearance, landingHeight, helicopter, clearAircraft, neutralFlight, operaApron, parkedMi2, type FlightInput } from './aircraft';
 import { cityAirspace } from '../world/airspace';
 import { frameProfile } from '../diagnostics/frame-profile';
 import { insideSurface, polyBounds, roadLookup, StreetMap, type Point, type Surface, type Way } from '../world/area';
@@ -152,6 +152,7 @@ export function createCitySession(
     driving = next;
   }
   const blockAccess = (x: number, z: number, radius: number) => !surface.open(x, z, radius);
+  let bailoutTime = 0;
   let pedestrianImpact = 0;
   let pedestrianRecovery = 0;
   let pedestrianFall: PedestrianFall | undefined;
@@ -239,8 +240,9 @@ export function createCitySession(
     if (aircraft && (!terrainAirspace.ready(aircraft.x,aircraft.z,8.6) ||
         !clearAircraft(terrainAirspace,aircraft,aircraft.x,aircraft.y,aircraft.z) ||
         aircraft.y < terrainAirspace.floor(aircraft.x,aircraft.z)-.05 ||
-        aircraft.grounded && (!terrainAirspace.landable(aircraft.x,aircraft.z,1.7) ||
-          Math.abs(aircraft.y-terrainAirspace.floor(aircraft.x,aircraft.z))>.15))) return null;
+        aircraft.grounded && ((terrainAirspace.roof?.(aircraft.x,aircraft.z,1.7,aircraft.y+.4)===undefined &&
+          !terrainAirspace.landable(aircraft.x,aircraft.z,1.7)) ||
+          Math.abs(aircraft.y-landingHeight(terrainAirspace,aircraft.x,aircraft.z,aircraft.y)-gearClearance(aircraft.pitch,aircraft.roll))>.15))) return null;
     const active = aircraft?.occupied ? aircraft : bus?.occupied ? bus : car;
     if (active.occupied) {
       if (ride.zone !== 'street' || save.jumpElapsed > 0 ||
@@ -326,6 +328,7 @@ export function createCitySession(
     scheduledBuses.reset();
     passenger.resumeAmbient();
     actor.squatting = passenger.snapshot().squatting === true;
+    bailoutTime = 0;
     pedestrianImpact = pedestrianRecovery = 0;
     pedestrianFall = undefined;
     riding.reset();
@@ -414,7 +417,17 @@ export function createCitySession(
       if (!exit) return 'cannot-exit-aircraft';
       // Look back at the cabin from the chosen door. The walking camera then
       // starts outside the aircraft, including when the opposite door is used.
-      Object.assign(actor,exit,{cameraYaw: Math.atan2(air.state.x-exit.x,air.state.z-exit.z)});
+      const {x,z,yaw,feet,velocityX,velocityY,velocityZ,bailout}=exit;
+      Object.assign(actor,{x,z,yaw,velocityX,velocityZ,rigidFeet:feet,cameraYaw: Math.atan2(air.state.x-x,air.state.z-z)});
+      if(physics) {
+        actor.rigidWalker={y:feet+.82,orientation:{x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)},
+          velocity:{x:velocityX,y:velocityY,z:velocityZ},angularVelocity:{x:0,y:0,z:0},steering:0,mode:'standing',age:0};
+      }
+      if(bailout) {
+        bailoutTime=.32;
+        actor.jumpElapsed=1e-8;
+        if(!physics) {actor.flightBase=feet; actor.dropping=true;}
+      }
       return 'exited-aircraft';
     }
     if (handover && handover.elapsed < driverExitDuration) return 'none';
@@ -433,7 +446,7 @@ export function createCitySession(
         (Math.abs(body.velocity.y) > 0.85 || body.foot.y > surface.elevation(actor.x, actor.z) + 0.18) : actor.jumpElapsed > 0;
       if (airborne || actor.vehicleRide || actor.dropping || pedestrianFall || actor.squatting) return 'none';
     }
-    if (oldRide.zone === 'street' && !passenger.busFrame()?.occupied && air.nearDoor(actor.x,actor.z)) {
+    if (oldRide.zone === 'street' && !passenger.busFrame()?.occupied && air.nearDoor(actor.x,actor.z,actor.rigidFeet??surface.elevation(actor.x,actor.z))) {
       air.state.occupied = true;
       removeStreetBody(actor);
       clearFlight(actor);
@@ -492,15 +505,14 @@ export function createCitySession(
   }
 
   function tick(actor: Walker, motion: Motion, controls: DriveInput, dt: number, traffic: Traffic, flight: FlightInput = neutralFlight) {
-    const priorYaw = air.state.yaw;
-    if (air.state.occupied || air.state.rpm > 0) {
+    if (air.state.occupied || air.state.rpm > 0 || !air.state.grounded || air.state.velocityX || air.state.velocityZ || Math.abs(air.state.pitch)+Math.abs(air.state.roll)>.0001) {
       roadContacts = air.state.occupied && air.state.y < airspace.floor(air.state.x,air.state.z)+5 ?
         [...traffic.trafficObstacles(),...ownedObstacles(),...passenger.busObstacles(),...scheduledBuses.obstacles(),
           ...(traffic.pedestrianObstacles?.() ?? [])] : [];
       air.step(dt,flight);
     }
     if (air.state.occupied) {
-      Object.assign(actor,{ x: air.state.x, z: air.state.z, yaw: air.state.yaw, cameraYaw: angle(actor.cameraYaw + angle(air.state.yaw-priorYaw)) });
+      Object.assign(actor,{ x: air.state.x, z: air.state.z, yaw: air.state.yaw });
       motion = {side:0,forward:0,turn:0,run:false};
     }
     if (advanceHandover(actor, dt)) {
@@ -624,6 +636,17 @@ export function createCitySession(
       if (!crouched && magnitude > 0.025) actor.yaw = Math.atan2(vx, vz);
       attempted = { x: actor.x + vx * dt, z: actor.z + vz * dt };
       const person = world.pedestrian(actor, { x: vx, y: 0, z: vz }, !!motion.jump && !crouched, priorFlight);
+      if(bailoutTime>0) {
+        bailoutTime=Math.max(0,bailoutTime-dt);
+        const v=person.body.linvel();
+        person.target={x:v.x,y:0,z:v.z};
+        if(!bailoutTime || person.grounded && priorFlight>dt) {
+          bailoutTime=0;
+          person.body.lockRotations(false,true);
+          person.body.setAngvel({x:1.5*Math.cos(actor.yaw),y:.3,z:-1.5*Math.sin(actor.yaw)},true);
+          person.mode='falling';person.age=person.quiet=0;
+        }
+      }
       if (motion.jump && !crouched && person.launched && priorFlight === 0)
         actor.flightBase = surface.elevation(actor.x, actor.z);
     } else {
@@ -717,7 +740,7 @@ export function createCitySession(
   return {
     network, surface, pocket, surfaceAt, travelPose, carAction, prepare, restore, interact, tick, physics,
     aircraft: () => air.state, aircraftEngine: () => air.toggleEngine(),
-    aircraftNear: (actor: Walker) => air.nearDoor(actor.x,actor.z),
+    aircraftNear: (actor: Walker) => air.nearDoor(actor.x,actor.z,actor.rigidFeet??surface.elevation(actor.x,actor.z)),
     carNear: (actor: Walker) => Boolean(accessibleParked(actor)),
     starterDriving: () => starterVehicle().snapshot(),
     saveCars: () => ({ driving: driving.snapshot(), parkedCars: [...parked.values()].map(car => car.snapshot()) }),

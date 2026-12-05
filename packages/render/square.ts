@@ -1,3 +1,4 @@
+import { flightCamera } from './flight-camera';
 import {podorozhnikKiosk,kioskCollisionBoxes} from '../world/centre-kiosk';
 import { makeMi2, shortenParkedMi2Orbit } from './mi2';
 import { parkedMi2, operaApron, type AircraftState } from '../simulation/aircraft';
@@ -907,6 +908,7 @@ export async function createSquare(
   scene.add(peopleRoot);
   const peopleRenderer=createPeopleRenderer(peopleRoot,Math.max(0,Math.min(8,16-pedestrians.length)));
   const chase = createChaseCamera();
+  const pilotCamera=flightCamera();
   const surveyOrtho = survey ? new T.OrthographicCamera(-1,1,1,-1,.05,3000) : null;
   const target = new T.Vector3();
   const outdoorFog = scene.fog;
@@ -946,6 +948,7 @@ export async function createSquare(
     const pocket = !!activity?.pocket;
     const aircraft = activity?.aircraft;
     if (aircraft) airframe.update(aircraft,dt);
+    if (!aircraft?.occupied) pilotCamera.reset();
     const isDriving = !!activity?.driving.occupied || !!aircraft?.occupied;
     const activeMap = pocket ? options.pocket : map;
     root.visible = !belowStreet && !pocket;
@@ -1072,15 +1075,13 @@ export async function createSquare(
       camera.rotation.set(pitch, -heading, 0, 'YXZ');
     } else if (aircraft?.occupied && !title) {
       chase.reset();
-      const arm = 10 + p.cameraDistance * 2;
-      const pitch = T.MathUtils.clamp(p.cameraPitch+.25,-.23,1.35);
+      const {arm,pitch,yaw}=pilotCamera.update(dt,p,aircraft);
       target.set(aircraft.x,aircraft.y+2.25,aircraft.z);
-      const dx=-Math.sin(p.cameraYaw)*Math.cos(pitch), dz=-Math.cos(p.cameraYaw)*Math.cos(pitch), dy=Math.sin(pitch);
-      let distance=1.5;
+      const dx=-Math.sin(yaw)*Math.cos(pitch), dz=-Math.cos(yaw)*Math.cos(pitch), dy=Math.sin(pitch);
+      let distance=arm;
       for (let d=2;d<=arm;d+=.6) {
         const x=target.x+d*dx,y=target.y+d*dy,z=target.z+d*dz;
-        if (y < cameraAirspace.floor(x,z)+.35 || cameraAirspace.blocked(x,z,y,.2)) break;
-        distance=d;
+        if (y < cameraAirspace.floor(x,z)+.35 || cameraAirspace.blocked(x,z,y,.2)) { distance=d-.6; break; }
       }
       camera.position.set(target.x+dx*distance,target.y+dy*distance,target.z+dz*distance);
       camera.lookAt(target);

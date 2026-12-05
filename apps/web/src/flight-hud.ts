@@ -1,14 +1,14 @@
 import type { AircraftState } from '../../../packages/simulation/aircraft';
 
 export const flightLabels = {
-  ru: { enter:'Сесть в Ми-2', exit:'Выйти из Ми-2', denied:'Для выхода посадите Ми-2 на свободное место',
+  ru: { enter:'Сесть в Ми-2', exit:'Выйти из Ми-2', denied:'Обе двери перекрыты',
     blocked:'Под вертолётом препятствие. Сместитесь в сторону.',
     start:'Запуск', stop:'Остановить', up:'Подъём', down:'Снижение', left:'Влево', right:'Вправо',
-    rotor:'Винт', m:'м', kmh:'км/ч', keys:'I — двигатели, W/S и A/D — наклон, Q/X — разворот, пробел/Shift — подъём и снижение' },
-  en: { enter:'Board Mi-2', exit:'Leave Mi-2', denied:'Land the Mi-2 on clear ground to exit',
+    rotor:'Винт', m:'м', kmh:'км/ч', keys:'I — двигатели, W/S и A/D — наклон, Z/X — разворот, Shift/Ctrl — вверх и вниз, стрелки — камера, E — выход или прыжок' },
+  en: { enter:'Board Mi-2', exit:'Leave Mi-2', denied:'Both doors obstructed',
     blocked:'Landing obstructed. Move sideways to clear ground.',
     start:'Start', stop:'Stop', up:'Climb', down:'Descend', left:'Yaw left', right:'Yaw right',
-    rotor:'Rotor', m:'m', kmh:'km/h', keys:'I engines, W/S and A/D cyclic, Q/X yaw, Space/Shift climb and descend' },
+    rotor:'Rotor', m:'m', kmh:'km/h', keys:'I engines, W/S and A/D cyclic, Z/X yaw, Shift/Ctrl climb and descend, arrows orbit, E exit or jump' },
 };
 export function flightReadout(s:AircraftState, floor:number, locale:'en'|'ru') {
   const l=flightLabels[locale];

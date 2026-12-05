@@ -105,6 +105,12 @@ export class CityPhysicalTerrain {
       }
       const [x, z] = house.rings[0][0];
       const base = spacing ? buildingDatum(house.rings[0],elevation,spacing,house.id) : elevation(x,z), top = base + Math.max(house.height, house.baseHeight + 0.10);
+      // Use the same roof plane as the airspace and keep inner courtyards open.
+      const roof = spacing ? top : Math.max(house.height,house.baseHeight+.1)+.17;
+      const loops=house.rings.map(r=>r.map(([u,v])=>new Vector2(u,v)));
+      const faces=ShapeUtils.triangulateShape(loops[0],loops.slice(1));
+      const vertices=loops.flat().map(p=>mesh.point(p.x,roof,p.y));
+      for(const [a,b,c] of faces) mesh.indices.push(vertices[c],vertices[b],vertices[a]);
       for (const original of house.rings) {
         const ring = house.id === OPERA_ID ? original.map(point => {
           const local = landmarkLocal(operaPlacement, ...point);

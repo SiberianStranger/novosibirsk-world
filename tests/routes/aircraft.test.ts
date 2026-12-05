@@ -28,14 +28,14 @@ test('Mi-2 clears the Opera footprint and flies a return circuit on its own dyna
   run(3,{collective:1}); assert.equal(s.y,floor);
   flight.toggleEngine();run(4.5);assert.equal(s.rpm,1);
   run(9,{collective:1});run(3);assert.ok(s.y-floor>63);
-  assert.equal(flight.exit(()=>true),undefined);
-  run(3,{cyclicForward:1});run(4);
+  assert.ok(!s.grounded && s.occupied);
+  run(3,{cyclicForward:1});run(16);
   assert.ok(Math.hypot(s.x-operaApron.x,s.z-operaApron.z)>17);
   const save=createSnapshot({...spawnWalker(map),x:s.x,z:s.z,yaw:s.yaw,aircraft:s,locale:'en',worldRelease:'aircraft-test'});
   assert.deepEqual(parseSave(JSON.stringify(save)).aircraft,{...s});
-  run(3,{cyclicForward:-1});run(4);
-  assert.ok(Math.hypot(s.x-operaApron.x,s.z-operaApron.z)<1.2);
-  run(1,{pedals:-1});assert.ok(s.yaw>.8);
+  run(178/60,{cyclicForward:-1});run(16);
+  assert.ok(Math.hypot(s.x-operaApron.x,s.z-operaApron.z)<1.2,JSON.stringify(s));
+  run(1,{pedals:-1});assert.ok(s.yaw>.8,JSON.stringify(s));
   run(20,{collective:-1});
   assert.ok(s.grounded && flight.exit(()=>true));
   assert.equal(s.running,false);
@@ -108,17 +108,87 @@ test('Mi-2 flies 3.1 km out of the detailed district and returns to the Opera ap
       tick++;
       exitedDistrict ||= !streets.legacyCovered(s.x,s.z);
     }
-    assert.ok(stop(),'flight leg exceeded its time limit');
+    assert.ok(stop(),'flight leg exceeded its time limit '+JSON.stringify({flight,s}));
   }
   await advance({collective:1},()=>s.y>138,25);
-  await advance({pedals:1},()=>s.yaw<=-Math.PI/2,3);
+  await advance({pedals:1},()=>s.yaw<=-Math.PI/2+.24,3);
+  await advance({},()=>Math.abs(s.yaw+Math.PI/2)<.009,3);
   await advance({cyclicForward:1},()=>s.x<operaApron.x-3100,105);
   assert.ok(exitedDistrict && region.metrics.fetched>0);
   const hovering = () => Math.hypot(s.velocityX,s.velocityZ)<.04;
-  await advance({},hovering,9);
-  await advance({cyclicForward:-1},()=>s.x+.69*s.velocityX>=operaApron.x,105);
-  await advance({},hovering,9);
+  await advance({},hovering,18);
+  await advance({cyclicForward:-1},()=>s.x>=operaApron.x-119.4,105);
+  await advance({},hovering,18);
   await advance({collective:-1},()=>s.grounded,38);
-  assert.ok(air.exit(()=>true) && Math.hypot(s.x-operaApron.x,s.z-operaApron.z)<3);
+  assert.ok(air.exit(()=>true) && Math.hypot(s.x-operaApron.x,s.z-operaApron.z)<3,JSON.stringify(s));
   assert.equal(region.metrics.failures,0);
+});
+
+import { createCitySession } from '../../packages/simulation/city-session';
+import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
+import { initRigidPhysics, zeroDrive } from '../../packages/simulation/rigid-world';
+import { flightCamera } from '../../packages/render/flight-camera';
+
+test('cyclic loads the wheels, skids on contact, then banks and turns under a free orbit',()=>{
+  const s=parkedMi2(0),air=helicopter(s,{ready:()=>true,blocked:()=>false,landable:()=>true,floor:()=>0});
+  s.occupied=true;air.toggleEngine();
+  const run=(ticks:number,f:Partial<FlightInput>)=>{while(ticks--)air.step(1/60,{...neutralFlight,...f});};
+  run(270,{});run(180,{cyclicForward:1});
+  assert.ok(s.grounded && s.pitch>.1 && s.velocityZ>2,JSON.stringify(s));
+  run(400,{collective:1});run(160,{cyclicForward:1});
+  const camera=flightCamera(),p=spawnWalker(map),heading=s.yaw;
+  const initial=camera.update(1/60,p,s),before=s.velocityZ;
+  run(1,{});assert.ok(s.velocityZ>before*.95);
+  for(let i=0;i<115;i++) {run(1,{cyclicRight:1,pedals:1,collective:1});camera.update(1/60,p,s);}
+  assert.ok(s.roll>1.1 && Math.abs(s.yaw-heading)>2.5,JSON.stringify(s));
+  assert.equal(camera.update(1/60,p,s).yaw,initial.yaw);
+  p.cameraYaw+=.7;assert.ok(Math.abs(camera.update(1/60,p,s).yaw-initial.yaw)>.04);
+  run(900,{collective:-1});assert.ok(s.grounded);
+});
+
+test('ordinary city controls fly to a mapped roof, disembark, reboard and bail into Rapier',async()=>{
+  await initRigidPhysics();
+  const json=(name:string)=>JSON.parse(readFileSync('apps/web/public/world/'+name+'.json','utf8'));
+  const actor=spawnWalker(map);
+  const district={world:map.data,streetMap:map,update:()=>({center:'c0_-1'})} as Parameters<typeof createCitySession>[0];
+  const native=new CityRigidPhysics(map,()=>true,undefined,()=> 'asphalt');
+  const game=createCitySession(district,map,json('p3/transit'),json('p2/manifest').starterCar,[],()=>native);
+  const traffic={trafficStep(){},trafficObstacles:()=>[],reseatTraffic(){}};
+  const s=game.aircraft();
+  const tick=(f:Partial<FlightInput>={},forward=0)=>game.tick(actor,{side:0,forward,turn:0,run:false},zeroDrive,1/60,traffic,{...neutralFlight,...f});
+  const run=(n:number,f:Partial<FlightInput>={})=>{while(n--)tick(f);};
+  try {
+    Object.assign(actor,aircraftDoor(s));run(12);
+    assert.equal(game.interact(actor,traffic),'entered-aircraft');game.aircraftEngine();
+    run(690,{collective:1});run(195,{cyclicForward:1});run(840);
+    const roof=space.roof?.(s.x,s.z,2.6,s.y+.4);
+    assert.ok(roof && roof>5,JSON.stringify(s));
+    run(900,{collective:-1});
+    assert.ok(s.grounded && Math.abs(s.y-roof)<.01,JSON.stringify(s));
+    assert.equal(game.interact(actor,traffic),'exited-aircraft');run(60);
+    assert.ok(native.pedestrianFrame()?.grounded && Math.abs(actor.rigidFeet!-roof)<.04,JSON.stringify(native.pedestrianFrame()));
+    assert.equal(game.interact(actor,traffic),'entered-aircraft');game.aircraftEngine();
+    run(520,{collective:1});run(55,{cyclicForward:1});
+    const altitude=s.y,v=s.velocityZ;
+    assert.equal(game.interact(actor,traffic),'exited-aircraft');tick();
+    const release=native.pedestrianFrame()!;
+    assert.ok(release.foot.y>altitude && Math.abs(release.velocity.z-v)<.3,JSON.stringify(release));
+    let fell=false,rose=false;
+    for(let i=0;i<750;i++) {tick();const mode=native.pedestrianFrame()?.mode;fell ||= mode==='falling';rose ||= mode==='rising';}
+    assert.ok(fell && rose && native.pedestrianFrame()?.grounded && s.y<altitude-5 && !s.occupied,
+      JSON.stringify({fell,rose,s,p:native.pedestrianFrame()}));
+  } finally {native.engine.dispose();}
+});
+
+test('touchdown keeps longitudinal speed, with forward cyclic still applied',()=>{
+  const s=parkedMi2(0),air=helicopter(s,{ready:()=>true,blocked:()=>false,landable:()=>true,floor:()=>0});
+  s.occupied=true;air.toggleEngine();
+  const advance=(n:number,collective:number,cyclicForward:number)=>{
+    while(n--)air.step(1/60,{...neutralFlight,collective,cyclicForward});
+  };
+  advance(415,1,0);advance(100,0,1);
+  let before=0;
+  for(let i=0;i<600&&!s.grounded;i++){before=s.velocityZ;advance(1,-1,1);}
+  assert.ok(s.grounded && before>8 && s.velocityZ>.96*before && s.pitch>.1,JSON.stringify(s));
+  const z=s.z;advance(120,0,1);assert.ok(s.z-z>16 && s.grounded,JSON.stringify({s,z,before}));
 });

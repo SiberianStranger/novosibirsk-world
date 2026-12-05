@@ -1017,7 +1017,7 @@ document.addEventListener('keydown', (e) => {
       if (!e.repeat) city.aircraftEngine();
       return;
     }
-    if (['KeyQ','KeyX','Space','ShiftLeft','ShiftRight'].includes(e.code)) {
+    if (['KeyZ','KeyX','Space','ShiftLeft','ShiftRight','ControlLeft','ControlRight','KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) {
       e.preventDefault();
       keys.add(e.code);
       return;
@@ -1216,7 +1216,7 @@ $('walk-slow').onlostpointercapture = () => (walkHeld = false);
 $('interact').onclick = () => (interactQueued = true);
 $('seat-action').onclick = () => (seatQueued = true);
 $('air-engine').onclick = () => city.aircraftEngine();
-for (const [id, key] of [['air-up','Space'],['air-down','ShiftLeft'],['air-left','KeyQ'],['air-right','KeyX'],['accelerate', 'KeyW'], ['reverse', 'KeyS'], ['brake', 'Space']] as const) {
+for (const [id, key] of [['air-up','ShiftLeft'],['air-down','ControlLeft'],['air-left','KeyZ'],['air-right','KeyX'],['accelerate', 'KeyW'], ['reverse', 'KeyS'], ['brake', 'Space']] as const) {
   const button = $(id);
   button.onpointerdown = (e) => {
     e.preventDefault();
@@ -1325,6 +1325,11 @@ function frame(time: number) {
         }
       }
       const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
+      if (city.aircraft().occupied) {
+        actor.cameraYaw=angle(actor.cameraYaw+1.85*tickLength*(+keys.has('ArrowLeft')- +keys.has('ArrowRight')));
+        actor.cameraPitch=Math.max(-.17,Math.min(.95,actor.cameraPitch+
+          tickLength*(+keys.has('ArrowUp')- +keys.has('ArrowDown'))));
+      }
       const input = {
         forward:
           +keys.has('KeyW') -
@@ -1357,9 +1362,9 @@ function frame(time: number) {
         brake: Number(keys.has('Space')),
         handbrake: Number(shiftHeld),
       }, tickLength, view, {
-        cyclicForward: input.forward, cyclicRight: input.side,
-        collective: Number(keys.has('Space')) - Number(shiftHeld),
-        pedals: Number(keys.has('KeyX')) - Number(keys.has('KeyQ')) + input.turn,
+        cyclicForward: +keys.has('KeyW')- +keys.has('KeyS')+stickY, cyclicRight: input.side,
+        collective: Number(shiftHeld) - Number(keys.has('ControlLeft') || keys.has('ControlRight')),
+        pedals: Number(keys.has('KeyX')) - Number(keys.has('KeyZ')),
       });
       vehicleImpact = Math.max(vehicleImpact, city.drivingTelemetry().impact);
       lastSpeed = speed;
