@@ -5,6 +5,7 @@ import { createTrams, readTramRide, tramBoarding, tramModels, tramTraction } fro
 import { tramDistanceAhead, tramLength, tramPoint, tramSample, tramStops, tramTurn, tramTrackPoints } from '../../packages/world/tram-track';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
+import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save';
 
 const level = { height: () => 0, covered: () => true, open: () => true };
 const opera = { x: 407, z: -242 };
@@ -71,7 +72,11 @@ test('open right-hand doors admit a passenger, support seating and crouching, an
   assert.notEqual(fleet.presentation()?.cab.seat,undefined);
   for(let i=0;i<120*24;++i)fleet.step(1/120,frame,[]);
   assert.ok(fleet.riding()!.speed>1);
-  const save = readTramRide(JSON.parse(JSON.stringify(fleet.snapshot())));
+  const snapshot = createSnapshot({
+    worldRelease:'lenin-square-p1.1',x,z,yaw:0,cameraYaw:0,cameraPitch:0,cameraDistance:3.8,
+    jumpElapsed:0,sprintRemaining:0,sprintRecovery:0,tick:4,locale:'ru',tramRide:fleet.snapshot(),
+  });
+  const save = parseSave(exportSave(snapshot)).tramRide;
   assert.ok(save);
   const restored=createTrams(level);
   restored.restore(save);
@@ -138,5 +143,5 @@ test('the historical route has resident terrain on both sides of the district bo
   t.diagnostic(JSON.stringify({inDistrict,inRegion,tiles:travelled.size,inaccessible,uncovered}));
   assert.deepEqual(uncovered, []);
   assert.ok(inDistrict>0 && inRegion>0);
-  assert.ok(inaccessible.length <= 8, inaccessible.join(', '));
+  assert.deepEqual(inaccessible, []);
 });

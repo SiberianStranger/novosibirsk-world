@@ -371,6 +371,7 @@ export function createSnapshot(state: SaveState & Pick<Walker, "vehicleRide">): 
     aircraft: state.aircraft,
     parkedCars: state.parkedCars,
     passenger: state.passenger,
+    tramRide: state.tramRide,
     tick: state.tick,
     locale: state.locale,
     format: SAVE_FORMAT,

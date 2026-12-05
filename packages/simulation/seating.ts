@@ -3,7 +3,7 @@ import { urbanBus } from './bus-driving';
 import { angle } from './walk';
 import { dzerzhinskyBenchZ, type MetroStationKind } from '../world/metro-dzerzhinskaya';
 
-export type SeatKind = 'street' | 'station' | 'bus' | 'metro' | 'tram';
+export type SeatKind = 'street' | 'station' | 'bus' | 'metro';
 type Pose = { x: number; z: number; yaw: number };
 export interface Seat extends Pose {
   kind: SeatKind;

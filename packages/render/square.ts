@@ -39,6 +39,7 @@ import { createChaseCamera } from './chase-camera';
 import { carDriverGeometry, loadZhiguli } from './zhiguli';
 import { bakeBusDriver, createPassengerScene } from './passenger-scene';
 import { createTramScene } from './tram-scene';
+import { bakeSeatedPassenger } from './bus-driver';
 import type { TramFrame, TramRideFrame } from '../simulation/tram';
 import { driverDoorReach, planTrafficDriverExit, type presentDriverExit } from '../simulation/car-takeover';
 import { vehicleFootprint, type DrivePose, type DrivingFrame, type DrivingObstacle } from '../simulation/driving';
@@ -790,7 +791,7 @@ export async function createSquare(
   const seatedDriver = bakeBusDriver(busDriver.root, drivingPose);
   const transport = createPassengerScene(options.network, busDriver.root,
     (dt, speed) => busDriver.update(dt, speed), seatedDriver);
-  const trams = createTramScene(map, seatedDriver);
+  const trams = createTramScene(map, seatedDriver, bakeSeatedPassenger(busDriver.root, drivingPose));
   performance.measure('nsk:assembly:passenger-geometry', { start: transitStarted, end: performance.now() });
   await yieldToBrowser();
   transport.root.name = 'Public transport';
@@ -1050,7 +1051,7 @@ export async function createSquare(
     }
     const tramCab = activity?.tramRide?.cab;
     const tramSeat: SeatedPose | undefined = tramCab && tramCab.seat !== undefined
-      ? { x: tramCab.x, z: tramCab.z, yaw: tramCab.yaw, kind: 'tram', motion: 'seatedIdle', time: .5, weight: 1, speed: 0 } : undefined;
+      ? { x: tramCab.x, z: tramCab.z, yaw: tramCab.yaw, kind: 'bus', motion: 'seatedIdle', time: .5, weight: 1, speed: 0 } : undefined;
     actor.update(dt, seat?.speed ?? tramSeat?.speed ?? speed, animationTime,
       seat?.yaw ?? tramCab?.yaw ?? p.yaw, p.squatting && !seat && !tramSeat, seat ?? tramSeat, physical?.mantle);
     const exitingDriver = activity?.departingDriver;
