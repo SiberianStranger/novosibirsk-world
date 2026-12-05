@@ -5,12 +5,13 @@ import test from 'node:test';
 import Rapier from 'rapier-rigid';
 import * as T from 'three';
 import { makeObBridges } from '../../packages/render/ob-bridges';
-import { createDrivingGround } from '../../packages/simulation/city-session';
+import { createCitySession, createDrivingGround } from '../../packages/simulation/city-session';
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
-import { rigidVehicleCheckpoint } from '../../packages/simulation/rigid-checkpoint';
-import type { DrivingSnapshot } from '../../packages/simulation/driving';
-import { initRigidPhysics, rigidSedan } from '../../packages/simulation/rigid-world';
+import type { PassengerNetwork } from '../../packages/simulation/passenger';
+import { readRigidCheckpoint } from '../../packages/simulation/rigid-checkpoint';
+import { initRigidPhysics, rigidVazProfiles } from '../../packages/simulation/rigid-world';
 import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save';
+import { spawnWalker } from '../../packages/simulation/walk';
 import { StreetMap, type Point } from '../../packages/world/area';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { historicBridgeExcluded, obBridgeLength, obBridgeProbe, obBridgeSamples, obBridgeSection,
@@ -22,6 +23,8 @@ const fetchLocal:typeof fetch=async input=>new Response(await readFile('apps/web
 const district=await loadStreamedSquare(new URL('p2/manifest.json',base),{fetch:fetchLocal});
 const manifest=JSON.parse(readFileSync('apps/web/public/world/region/manifest.json','utf8')) as RegionalManifest;
 const save=parseSave(readFileSync('tests/fixtures/p1.nsk-save.json','utf8'));
+const network=JSON.parse(readFileSync('apps/web/public/world/p3/transit.json','utf8')) as PassengerNetwork;
+const pocket=new StreetMap(JSON.parse(readFileSync('apps/web/public/world/p3/metro-krasnyi-6.json','utf8')));
 const idle={throttle:0,steer:0,brake:1};
 
 const create=()=>{
@@ -109,20 +112,32 @@ test('near and far bridge surfaces both carry the same span shape in the game re
 });
 
 for(const bridge of obRoadBridges)for(const dir of [1,-1]) {
-  test(`native complete ${bridge.id} crossing ${dir===1?'toward right bank':'toward left bank'}`,async t=>{
+  test(`native complete VAZ-2101 ${bridge.id} crossing ${dir===1?'toward right bank':'toward left bank'}`,async t=>{
     await initRigidPhysics();
     const {map,region,physics}=create();
     const total=obBridgeLength(bridge),start=dir===1?-11:total+11,end=dir===1?total+11:-11;
     const p=track(bridge,start,dir),ahead=track(bridge,start+dir,dir);
-    const seed={...p,yaw:Math.atan2(ahead.x-p.x,ahead.z-p.z),speed:0};
-    let registration:Pick<DrivingSnapshot,'x'|'z'|'yaw'|'speed'|'rigid'>=seed;
+    const seed={...p,yaw:Math.atan2(ahead.x-p.x,ahead.z-p.z),speed:0,model:0 as const,vehicleId:'starter-car'};
+    const nativeId='owned/'+seed.vehicleId, profile=rigidVazProfiles[seed.model];
+    const city=createCitySession({...district,streetMap:map},pocket,network,
+      {id:seed.vehicleId,position:[seed.x,seed.z],headingDeg:180-seed.yaw*180/Math.PI},district.runtimeRoads??[],()=>physics);
+    const traffic={trafficStep(){},trafficObstacles:()=>[],reseatTraffic(){}};
+    const walk={side:0,forward:0,turn:0,run:false};
+    const actor=Object.assign(spawnWalker(map),{x:seed.x,z:seed.z,yaw:seed.yaw,cameraYaw:seed.yaw});
+    const initial=createSnapshot({...save,...actor,driving:{...seed,occupied:true}});
     region.update(seed.x,seed.z);await region.settled();
+    const ready=city.prepare(initial);
+    assert.ok(ready,'the production driver save can start on the ordinary approach road');
+    city.restore(ready,actor,traffic);
     const tiles=new Set<string>(),maxFrames=240+Math.ceil(total*11);
+    const gears=new Set<number>();
     let nextUpdate=0,progress=0,best=0,stalled=0,maxLaneError=0,maxSupportError=0,planted=0,steadySamples=0,saved=false;
+    let mass=0,peakPropulsion=0;
     const lane=dir*(bridge.carriageway+(bridge.median??0))/4;
     try {
       for(let tick=0;tick<maxFrames;tick++) {
-        const car=physics.frame('ob-sedan'),pos=car?.position??registration;
+        const car=physics.frame(nativeId),pos=car?.position??actor;
+        let resumed=false;
         const probe=obBridgeProbe(bridge,pos.x,pos.z,36);
         assert.ok(probe,JSON.stringify({id:bridge.id,dir,pos,progress}));
         progress=(probe.s-start)*dir;
@@ -139,37 +154,57 @@ for(const bridge of obRoadBridges)for(const dir of [1,-1]) {
         if(car&&tick>90&&tick%12===0) {
           const onBridge=probe.s>=0&&probe.s<=total;
           const surface=onBridge?obBridgeSection(bridge,probe.s).y:map.terrainElevation(pos.x,pos.z);
-          maxSupportError=Math.max(maxSupportError,Math.abs(car.position.y-rigidSedan.centerHeight-surface));
+          maxSupportError=Math.max(maxSupportError,Math.abs(car.position.y-profile.centerHeight-surface));
           planted+=car.wheels.filter(w=>w.planted).length;
           steadySamples++;
           assert.ok(car.position.y>surface+.19,JSON.stringify({id:bridge.id,dir,progress,pos,surface}));
         }
         if(car&&!saved&&progress>Math.abs(end-start)*.52) {
-          const physical=rigidVehicleCheckpoint(car);
-          const exported=createSnapshot({...save,x:physical.x,z:physical.z,yaw:physical.yaw,
-            driving:{...physical,vehicleId:'starter-car',occupied:true,speed:car.speed}});
+          const checkpoint=city.saveCars();
+          const exported=createSnapshot({...save,...actor,...checkpoint});
           const restored=parseSave(exportSave(exported));
-          assert.deepEqual(restored.driving?.rigid,physical.rigid);
-          registration=restored.driving!;
-          physics.remove('ob-sedan');
-          const onDeck=map.supportElevation(physical.x,physical.z,physical.rigid.y-rigidSedan.centerHeight+.23);
+          assert.equal(restored.driving?.model,0);
+          assert.ok(checkpoint.driving.rigid && checkpoint.driving.dynamics);
+          assert.deepEqual(restored.driving.rigid,readRigidCheckpoint(checkpoint.driving.rigid));
+          assert.deepEqual(restored.driving.dynamics,checkpoint.driving.dynamics);
+          const prepared=city.prepare(restored,traffic);
+          assert.ok(prepared,'the production city can restore the moving VAZ on the bridge');
+          city.restore(prepared,actor,traffic);
+          assert.ok(!physics.hasVehicle(nativeId),'real city load clears the old native chassis');
+          const physical=checkpoint.driving.rigid;
+          const onDeck=map.supportElevation(car.position.x,car.position.z,physical.y-profile.centerHeight+.23);
           assert.ok(Math.abs(onDeck-obBridgeSection(bridge,probe.s).y)<.08);
-          saved=true;
+          saved=resumed=true;
         }
         if((probe.s-end)*dir>=0)break;
         const target=track(bridge,probe.s+dir*12,dir);
         const yaw=car?.yaw??seed.yaw,angle=Math.atan2(target.x-pos.x,target.z-pos.z)-yaw;
         const steer=Math.max(-1,Math.min(1,1.48*Math.atan2(Math.sin(angle),Math.cos(angle))));
-        physics.begin(pos);
-        const drive=tick<40?idle:{steer,throttle:(car?.speed??0)<13 ? .68 : 0,brake:0};
-        physics.drive('ob-sedan',registration,drive);
-        physics.step(1/60);
+        const drive=tick<40?idle:{steer:-steer,throttle:(car?.speed??0)<13 ? .68 : 0,brake:0};
+        city.tick(actor,walk,drive,1/60,traffic);
+        if(tick%12===0||resumed){
+          const native=physics.engine.vehicles.find(vehicle=>vehicle.id===nativeId);
+          assert.ok(native&&native.profile.model===0&&native.driverLoaded);
+          mass=native.body.mass();
+          assert.ok(Math.abs(mass-native.profile.mass)<.05 && mass>profile.mass);
+          peakPropulsion=Math.max(peakPropulsion,native.propulsion??0);
+          gears.add(city.drivingTelemetry().gear);
+        }
+        if(resumed&&car){
+          const next=physics.frame(nativeId);
+          assert.ok(next);
+          assert.ok(Math.hypot(next.position.x-car.position.x,next.position.z-car.position.z)<.32);
+          assert.ok(Math.abs(next.position.y-car.position.y)<.13&&Math.abs(next.speed-car.speed)<.38);
+        }
       }
       assert.ok(progress>=Math.abs(end-start)-.1,JSON.stringify({id:bridge.id,dir,progress,total}));
       assert.ok(saved&&region.metrics.failures===0);
+      assert.ok(peakPropulsion>0&&gears.has(1)&&[...gears].some(gear=>gear>=2),
+        JSON.stringify({id:bridge.id,dir,gears:[...gears],peakPropulsion}));
       assert.ok(planted/Math.max(1,steadySamples*4)>.97,JSON.stringify({id:bridge.id,dir,planted,steadySamples,maxSupportError}));
       assert.ok(maxSupportError<.45,JSON.stringify({id:bridge.id,dir,maxSupportError}));
-      t.diagnostic(JSON.stringify({id:bridge.id,dir,travelledM:progress,maxLaneError,maxSupportError,planted,steadySamples,tiles:[...tiles]}));
+      t.diagnostic(JSON.stringify({id:bridge.id,dir,model:0,mass,gears:[...gears],peakPropulsion,
+        travelledM:progress,maxLaneError,maxSupportError,planted,steadySamples,tiles:[...tiles]}));
     } finally { physics.engine.dispose(); }
   });
 }
