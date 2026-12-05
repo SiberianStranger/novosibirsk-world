@@ -538,7 +538,7 @@ async function main() {
         const cpu=async()=>Object.fromEntries((await send('Performance.getMetrics')).metrics.map(({name,value})=>[name,value]));
         if (aerialSurface) await send('Performance.enable');
         const start=aerialSurface ? await cpu() : null;
-        await require('./surface-browser.cjs')({ ...session, waitFor });
+        await require('./surface-browser.cjs')({ ...session, waitFor, aerialSurface });
         if(start) {
           const end=await cpu();
           console.log('AERIAL_057_BUDGET '+JSON.stringify({memory:await memory.report(),

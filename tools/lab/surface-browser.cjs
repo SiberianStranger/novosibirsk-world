@@ -3,7 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 
 module.exports = async function checkSurfaces({probe, begin, holdKey, pause, save, writeSave, importFile,
-  evaluate, capture, resize, waitFor, simulatedTime}) {
+  evaluate, capture, resize, waitFor, simulatedTime, aerialSurface = false}) {
   const report = [];
   await resize(900, 600);
   await begin();
@@ -80,7 +80,7 @@ module.exports = async function checkSurfaces({probe, begin, holdKey, pause, sav
     }
   }
   try {
-    if(process.env.NSK_SURFACE_057==='1'){
+    if(aerialSurface){
       await replayRiverAndSquare();
       return;
     }
