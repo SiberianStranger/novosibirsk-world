@@ -155,6 +155,11 @@ function aircraftSnapshot(value: unknown): AircraftState | undefined {
   const s = { id:mi2.id, x:n('x',WORLD_COORDINATE_LIMIT), z:n('z',WORLD_COORDINATE_LIMIT), y:n('y',4000),
     yaw:n('yaw',Math.PI), pitch:n('pitch',1.08), roll:n('roll',1.42), rpm:inRange(r.rpm,0,1,'aircraft.rpm'),
     velocityX:n('velocityX',56),velocityZ:n('velocityZ',56),velocityY:n('velocityY',40),
+    ...(r.rollRate===undefined?{}:{rollRate:n('rollRate',.53)}),
+    ...(r.pitchRate===undefined?{}:{pitchRate:n('pitchRate',8)}),
+    ...(r.yawRate===undefined?{}:{yawRate:n('yawRate',1.2)}),
+    ...(r.lateralCyclic===undefined?{}:{lateralCyclic:n('lateralCyclic',1)}),
+    ...(r.heldCyclic===undefined?{}:{heldCyclic:inRange(r.heldCyclic,0,4,'aircraft.heldCyclic')}),
     occupied:r.occupied,grounded:r.grounded,running:r.running };
   if (!s.occupied && s.running ||
       Math.hypot(s.velocityX,s.velocityZ)>mi2.maxSpeed+.01)
