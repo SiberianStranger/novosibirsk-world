@@ -36,7 +36,8 @@ const create=()=>{
 function track(bridge:BridgeRoad,s:number,dir:number) {
   const offset=dir*(bridge.carriageway+(bridge.median??0))/4;
   const p=obBridgeSection(bridge,s);
-  return { x:p.x+p.nx*offset,z:p.z+p.nz*offset };
+  const extension=s-p.s;
+  return { x:p.x+p.nx*offset+p.nz*extension,z:p.z+p.nz*offset-p.nx*extension };
 }
 
 test('bridge design uses one surveyed carriageway profile, vertical clearance and historic road ownership',async t=>{
@@ -111,7 +112,7 @@ for(const bridge of obRoadBridges)for(const dir of [1,-1]) {
   test(`native complete ${bridge.id} crossing ${dir===1?'toward right bank':'toward left bank'}`,async t=>{
     await initRigidPhysics();
     const {map,region,physics}=create();
-    const total=obBridgeLength(bridge),start=dir===1?4:total-4,end=dir===1?total-6:6;
+    const total=obBridgeLength(bridge),start=dir===1?-11:total+11,end=dir===1?total+11:-11;
     const p=track(bridge,start,dir),ahead=track(bridge,start+dir,dir);
     const seed={...p,yaw:Math.atan2(ahead.x-p.x,ahead.z-p.z),speed:0};
     let registration:Pick<DrivingSnapshot,'x'|'z'|'yaw'|'speed'|'rigid'>=seed;
@@ -122,7 +123,7 @@ for(const bridge of obRoadBridges)for(const dir of [1,-1]) {
     try {
       for(let tick=0;tick<maxFrames;tick++) {
         const car=physics.frame('ob-sedan'),pos=car?.position??registration;
-        const probe=obBridgeProbe(bridge,pos.x,pos.z);
+        const probe=obBridgeProbe(bridge,pos.x,pos.z,36);
         assert.ok(probe,JSON.stringify({id:bridge.id,dir,pos,progress}));
         progress=(probe.s-start)*dir;
         const lateral=Math.abs(probe.lateral-lane);
@@ -136,7 +137,8 @@ for(const bridge of obRoadBridges)for(const dir of [1,-1]) {
           nextUpdate=progress+30;
         }
         if(car&&tick>90&&tick%12===0) {
-          const surface=obBridgeSection(bridge,probe.s).y;
+          const onBridge=probe.s>=0&&probe.s<=total;
+          const surface=onBridge?obBridgeSection(bridge,probe.s).y:map.terrainElevation(pos.x,pos.z);
           maxSupportError=Math.max(maxSupportError,Math.abs(car.position.y-rigidSedan.centerHeight-surface));
           planted+=car.wheels.filter(w=>w.planted).length;
           steadySamples++;

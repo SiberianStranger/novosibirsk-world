@@ -316,6 +316,7 @@ export class CityPhysicalTerrain {
       const a=sections[i-1],b=sections[i];
       if(bridge.lanes) {
         top(a,b,-road,road,0);
+        if(a.s<from||b.s>to)continue;
         top(a,b,-edge,-road,.115);
         top(a,b,road,edge,.115);
         for(const dir of [-1,1]){
