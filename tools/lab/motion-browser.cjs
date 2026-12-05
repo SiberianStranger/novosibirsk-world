@@ -19,9 +19,9 @@ async function checkMotion({ probe, begin, pause, save, writeSave, importFile, k
   await pause();
   const base = (await save()).snapshot;
   const { rigidWalker, ...street } = base;
-  // Begin each sequence at the same open surface. Camera and facing are
-  // ordinary save settings, and no diagnostic command advances the player.
-  const checkpoint = { ...street, cameraDistance: 2.85, cameraPitch: -0.13,
+  // The centre of the paved apron gives the sprint room in every tested
+  // direction. Camera and facing are ordinary save settings.
+  const checkpoint = { ...street, x: 63, z: -143.2, cameraDistance: 3.35, cameraPitch: 0.18,
     velocityX: 0, velocityZ: 0, jumpElapsed: 0, sprintRemaining: 0, sprintRecovery: 0 };
   const filename = await writeSave('motion-square', checkpoint);
   const hold = (keys, action) => keys.length
