@@ -1,0 +1,33 @@
+name: Verify 0.5.8 tram departure
+on:
+  push:
+    branches: [qa/058-tram-departure]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  departure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v7
+        with:
+          name: checked-web
+          path: downloaded
+          run-id: 47570694878
+          github-token: ${{ github.token }}
+      - run: GITHUB_SHA=8a67bb36d4428a0f6fcd3f8ca7f3927abb7adbcd node tools/lab/ci-web-files.cjs verify downloaded/play downloaded/web-manifest.json
+      - run: node tools/lab/ci-browser.cjs downloaded/play tram-network
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/proof
+          NSK_TITLE_TIMEOUT_MS: 150000
+      - uses: actions/upload-artifact@v6
+        if: "!cancelled()"
+        with:
+          name: tram-departure-proof
+          path: ${{ runner.temp }}/proof
+          retention-days: 3
