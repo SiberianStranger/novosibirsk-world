@@ -132,6 +132,8 @@ export function streetBus(route: string, destination?: string, driverTemplate?: 
   const rubber = matte(0x272729), panel = matte(0x343b3b), metal = matte(0x9b9b91);
   const upholstery = matte(0x334d69, .12), bars = matte(0xd4a63b, .24);
   const headlight = matte(0xbad9d3, .3), taillight = matte(0x7d2529, .2);
+  headlight.emissive.setHex(0xffe7c1);
+  headlight.userData.nightEmission = 1.5;
   const indicator = [matte(0xab742e, .11), matte(0xab742e, .11)];
   const wheels: THREE.Mesh[] = [];
   const half = urbanBus.length / 2, sideX = urbanBus.width / 2;

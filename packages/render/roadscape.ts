@@ -221,7 +221,7 @@ const mix = (a: Vec, b: Vec, t: number): Vec => [
   THREE.MathUtils.lerp(a[0], b[0], t), THREE.MathUtils.lerp(a[1], b[1], t), THREE.MathUtils.lerp(a[2], b[2], t),
 ];
 
-export function makeRoadscape(world: Square) {
+export function makeRoadscape(world: Square, addLamp?: (lamp: import('./weather/night-lights').StreetLamp) => void) {
   const roads = roadIndex(world);
   const root = new THREE.Group();
   root.name = 'Central roadscape';
@@ -229,7 +229,12 @@ export function makeRoadscape(world: Square) {
   const structures = new DetailBatch(), wiring = new DetailBatch();
   const pole = new THREE.MeshStandardMaterial({ color: 0x8a8e88, roughness: 0.86 });
   const footing = new THREE.MeshStandardMaterial({ color: 0xc0c0b4, roughness: 0.98 });
-  const lamp = new THREE.MeshStandardMaterial({ color: 0xe4ddca, roughness: 0.49 });
+  const lamp = new THREE.MeshStandardMaterial({ color: 0xe4ddca, roughness: 0.49, emissive: 0xffbb64, emissiveIntensity: 0 });
+  lamp.userData.nightEmission = 2.0;
+  function lampLens(position: Vec, size: Vec) {
+    structures.box(lamp, position, size);
+    addLamp?.({ position: [position[0], position[1] - size[1] / 2 - .07, position[2]] });
+  }
   const blue = new THREE.MeshBasicMaterial({ color: 0x265c91 });
   const white = new THREE.MeshBasicMaterial({ color: 0xe5e6d9 });
   const cable = new THREE.MeshBasicMaterial({ color: 0x444944 });
@@ -266,7 +271,7 @@ export function makeRoadscape(world: Square) {
     rod(structures, pole, atHeight(point, height - 0.72), elbow, 0.064, 0.049);
     rod(structures, pole, elbow, tip, 0.049, 0.032);
     structures.box(pole, tip, [0.55, 0.105, 0.23]);
-    structures.box(lamp, [tip[0], tip[1] - 0.062, tip[2]], [0.41, 0.028, 0.17]);
+    lampLens([tip[0], tip[1] - 0.062, tip[2]], [0.41, 0.028, 0.17]);
   }
 
   const supports = [-283,-232,-187,-144,-101,-55,-12,32,78,125,171];
@@ -341,7 +346,7 @@ export function makeRoadscape(world: Square) {
       const tip: Vec = [x + direction * 0.75, 14.9, z];
       rod(structures, pole, atHeight(point, 14.9), tip, 0.048);
       structures.box(pole, tip, [0.44, 0.14, 0.39]);
-      structures.box(lamp, [tip[0], tip[1] - 0.08, tip[2]], [0.37, 0.03, 0.30]);
+      lampLens([tip[0], tip[1] - 0.08, tip[2]], [0.37, 0.03, 0.30]);
     }
   }
   for (const [id, axis, stations, side] of [
@@ -358,7 +363,7 @@ export function makeRoadscape(world: Square) {
       mast(base, 7.6, 0);
       rod(structures, pole, atHeight(base, 7.18), atHeight(head, 8.03), 0.056, 0.038);
       structures.box(pole, atHeight(head, 8.03), [0.21,0.11,0.55]);
-      structures.box(lamp, atHeight(head, 7.96), [0.16,0.03,0.42]);
+      lampLens(atHeight(head, 7.96), [0.16,0.03,0.42]);
     }
   }
   const aerial = wiring.finish('Trolley contact lines, spans and separate plaza garlands');

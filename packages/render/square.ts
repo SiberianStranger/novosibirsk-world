@@ -5,6 +5,8 @@ import { parkedMi2, operaApron, type AircraftState } from '../simulation/aircraf
 import { cityAirspace } from '../world/airspace';
 import { frameProfile, createGpuTimer, observeDrawCalls } from '../diagnostics/frame-profile';
 import * as T from 'three';
+import { createEnvironment } from './weather/environment';
+import type { VehicleEffectPose } from './weather/night-lights';
 import { kalininaIsland } from '../world/kalinina-island';
 import { northStreetFurniture, type NorthCorridor } from './north-street-furniture';
 import { plazaEntranceWalk } from '../world/metro-entrances';
@@ -221,11 +223,18 @@ function drawWay(batch: Batch, way: Way, y: number, curb?: Batch) {
     if (curb) flat(curb,[roadJointRing(x,z,half+lip),cap],streetLevels.curb,3);
   }
 }
+const facadeLightMaps = new WeakMap<T.Texture, T.Texture>();
 function facade(seed: number, base: string): T.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 256;
   const ctx = c.getContext('2d')!;
+  const glass = document.createElement('canvas');
+  glass.width = c.width;
+  glass.height = c.height;
+  const mask = glass.getContext('2d')!;
+  mask.fillStyle = 'black';
+  mask.fillRect(0, 0, glass.width, glass.height);
   const random = rng(seed);
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, 512, 256);
@@ -255,6 +264,14 @@ function facade(seed: number, base: string): T.CanvasTexture {
       ctx.fillStyle = random() > 0.5 ? '#bbb8ad' : '#e0d6bc';
       ctx.fillRect(x + 27, y + 22, 3, 73);
       ctx.fillRect(x, y + 44, 58, 3);
+      const occupied = (seed + floor * 13 + bay * 11) % 9;
+      if (occupied < 5) {
+        mask.fillStyle = occupied < 2 ? '#9a9b8a' : occupied < 4 ? '#f0c585' : '#d89a5d';
+        mask.fillRect(x, y + 22, 58, 73);
+        mask.fillStyle = 'black';
+        mask.fillRect(x + 27, y + 22, 3, 73);
+        mask.fillRect(x, y + 44, 58, 3);
+      }
       ctx.fillStyle = '#5e625c';
       ctx.fillRect(x - 6, y + 100, 70, 3);
     }
@@ -263,6 +280,10 @@ function facade(seed: number, base: string): T.CanvasTexture {
   t.wrapS = t.wrapT = T.RepeatWrapping;
   t.colorSpace = T.SRGBColorSpace;
   t.anisotropy = 4;
+  const light = new T.CanvasTexture(glass);
+  light.wrapS = light.wrapT = T.RepeatWrapping;
+  light.colorSpace = T.SRGBColorSpace;
+  facadeLightMaps.set(t, light);
   return t;
 }
 type YieldIfBusy = () => Promise<void> | undefined;
@@ -273,7 +294,11 @@ async function addBuildings(group: T.Group, world: Square, loader: T.TextureLoad
     new T.MeshLambertMaterial({ map: photo(loader, 'nsk-brick.webp', true), side: T.DoubleSide }),
   );
   const walls = ['#c6ad87', '#c1bbaa', '#ae8672', '#bcc0bc', '#cbae92'].map(
-    (col, i) => new Batch(new T.MeshLambertMaterial({ map: facade(i + 729, col), side: T.DoubleSide })),
+    (col, i) => {
+      const map = facade(i + 729, col);
+      return new Batch(new T.MeshLambertMaterial({ map, side: T.DoubleSide, emissiveMap: facadeLightMaps.get(map),
+        emissive: 0xffe6c8, emissiveIntensity: 0, userData: { nightEmission: .63 } }));
+    },
   );
   const roofs = new Batch(new T.MeshLambertMaterial({ color: 0x858982, side: T.DoubleSide }));
   const trim = new Batch(new T.MeshLambertMaterial({ color: 0xbfb8a8, side: T.DoubleSide }));
@@ -324,6 +349,8 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
     curb = new Batch(mat(0xcfc6ad)),
     walk = new Batch(mat(0xf0ede4, paving)),
     paint = new Batch(withFilteredRoadPaint(mat(0xd8d4c0),.13));
+  street.material.userData.wetDarkening = .26;
+  parked.material.userData.wetDarkening = .21;
   if (world.buildings.some(b => b.id === OPERA_ID)) {
     const {x,z,yaw,width,depth} = operaApron;
     const corners: Point[] = [[-1,-1],[-1,1],[1,1],[1,-1]].map(([i,j]) => [
@@ -642,24 +669,7 @@ export async function createSquare(
   sky.mapping = T.EquirectangularReflectionMapping;
   scene.background = sky;
   scene.backgroundIntensity = 1.04;
-  scene.fog = new T.FogExp2(0xc8d5d4, 0.0019);
-  scene.add(new T.HemisphereLight(0xe5f2ff, 0xb8a992, 1.65));
-  const sun = new T.DirectionalLight(0xffe1b2, 2.05);
-  sun.position.set(-45, 115, -52);
-  sun.target.position.set(150, 0, -130);
-  scene.add(sun, sun.target);
-  sun.castShadow = true;
-  Object.assign(sun.shadow.camera, {
-    left: -198,
-    right: 198,
-    top: 174,
-    bottom: -174,
-    near: 1,
-    far: 530,
-  });
-  sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.bias = -0.00055;
-  sun.shadow.normalBias = 0.08;
+  const environment = createEnvironment(scene, renderer);
   const root = new T.Group();
   scene.add(root);
   const streetTextures={grass:photo(loader,'grass.jpg',true),asphalt:photo(loader,'asphalt.jpg',true),paving:photo(loader,'paving.jpg',true)};
@@ -674,7 +684,7 @@ export async function createSquare(
     bankPaving,yieldIfBusy) : undefined;
   if(shoreTerrain)root.add(shoreTerrain.root);
   await assembledStep('district-ground');
-  root.add(makeRoadscape(world));
+  root.add(makeRoadscape(world, environment.addLamp));
   await assembledStep('roadscape');
   const detail = makeDistrictDetail(world, loader);
   root.add(detail.root, makePlazaLandscape(world), makeOperaStreetDetails(world, map));
@@ -965,8 +975,12 @@ export async function createSquare(
   const pilotCamera=flightCamera();
   const surveyOrtho = survey ? new T.OrthographicCamera(-1,1,1,-1,.05,3000) : null;
   const target = new T.Vector3();
-  const outdoorFog = scene.fog;
-  const flightFog = new T.FogExp2(outdoorFog.color, outdoorFog.density);
+  environment.registerOutdoorMaterials(root);
+  environment.registerOutdoorMaterials(pocketRoot);
+  environment.registerOutdoorMaterials(transport.root);
+  environment.registerOutdoorMaterials(trams.root);
+  const effects: VehicleEffectPose[] = [];
+  const environmentFocus = new T.Vector3();
   const underground = new T.Color(0x202728);
   const trafficFrustum = new T.Frustum();
   const projectionView = new T.Matrix4();
@@ -1068,8 +1082,6 @@ export async function createSquare(
       camera.near=.15*far/1400;
       camera.updateProjectionMatrix();
     }
-    flightFog.density=outdoorFog.density*1400/far;
-    scene.fog = belowStreet || survey?.span ? null : airRange ? flightFog : outdoorFog;
     actor.root.visible = !title && (!isDriving || !!vehicleSeat);
     blob.visible = !title && !isDriving && !interior && !p.vehicleRide;
     const animationAt = frameProfile.stamp();
@@ -1242,6 +1254,42 @@ export async function createSquare(
     regional?.drawn.clear();
     station?.update(activeCamera.position.x,activeCamera.position.z);
     shoreTerrain?.update(activeCamera.position.x,activeCamera.position.y,activeCamera.position.z);
+    const weatherAt = frameProfile.stamp();
+    const outdoors = !belowStreet && !survey?.metro;
+    effects.length = 0;
+    if (outdoors && activity && !survey && altitude < 160) {
+      const addCarEffect = (car: DrivingFrame) => {
+        const y = car.telemetry.groundHeight;
+        effects.push({ id: car.vehicleId, x: car.x, y, z: car.z, yaw: car.yaw, speed: car.speed,
+          focus: car.occupied, running: car.occupied || Math.abs(car.speed) > .15,
+          dusty: activeMap.ground(car.x, car.z) === 'grass',
+          slipping: car.physical?.wheels.some(wheel => wheel.planted && wheel.slip > .16) ?? false });
+      };
+      addCarEffect(activity.car);
+      if (activity.starterCar && activity.starterCar !== activity.car &&
+          activity.starterCar.vehicleId !== activity.car.vehicleId) addCarEffect(activity.starterCar);
+      const controlledBus = ride?.busPose, controlledBody = ride?.busPhysical?.id;
+      if (controlledBus) effects.push({ id: controlledBody ?? 'bus/player', ...controlledBus,
+        y: activeMap.elevation(controlledBus.x, controlledBus.z), speed: ride.busSpeed, bus: true,
+        focus: ride.scene === 'bus' || Math.hypot(controlledBus.x - p.x, controlledBus.z - p.z) < 7 });
+      for (const [index, bus] of activity.scheduledBuses.entries()) {
+        const { x, z, yaw } = bus.pose, body = bus.physical?.id;
+        if (!bus.active || (controlledBus && (body && body === controlledBody ||
+            Math.hypot(x - controlledBus.x, z - controlledBus.z) < 1.0))) continue;
+        if (Math.hypot(x - activeCamera.position.x, z - activeCamera.position.z) > 85) continue;
+        effects.push({ id: body ?? 'bus/' + index, x, y: activeMap.elevation(x, z), z, yaw, speed: bus.speed, bus: true });
+      }
+      if (root.visible) for (const [index, car] of props.cars().entries()) {
+        if (!car.active || activity.acquiredCars?.some(owned => owned.index === index) ||
+            Math.hypot(car.x - activeCamera.position.x, car.z - activeCamera.position.z) > 72) continue;
+        effects.push({ id: 'traffic/' + index, x: car.x, y: map.elevation(car.x, car.z), z: car.z,
+          yaw: car.yaw, speed: car.speed, dusty: map.ground(car.x, car.z) === 'grass' });
+      }
+    }
+    environmentFocus.set(survey?.x ?? p.x, survey ? activeCamera.position.y - survey.height : elevation, survey?.z ?? p.z);
+    environment.draw({ camera: activeCamera, focus: environmentFocus, dt, outdoor: outdoors, advance: dt > 0 && (!title || !!survey),
+      survey: !!survey?.span, altitude, fogRange: airRange, canvasHeight: canvas.height, vehicles: effects });
+    frameProfile.record('environmentPresentation', weatherAt);
     const profile = frameProfile.current();
     if (profile) {
       if (gpuTimer === undefined) gpuTimer = createGpuTimer(renderer.getContext()) ?? null;
@@ -1260,6 +1308,7 @@ export async function createSquare(
     }
   }
   return {
+    environment,
     get streetSeats() { return streetSeats; },
     stopShelters: () => shelters.placements,
     syncPhysicalTraffic: props.syncPhysical,
@@ -1300,6 +1349,7 @@ export async function createSquare(
       for (const npc of pedestrians) npc.admitted=false;
     },
     stats: () => ({
+      environment: environment.stats(),
       playerPresentation: { visible: actor.root.visible, cockpit: actor.cockpitErrors(), fall: actor.fallPose() },
       people: { ...managedPeople.stats(), ...peopleRenderer.stats(), crossingAndAmbient: pedestrians.length },
       northFurniture: northFurniture?.stats(),
