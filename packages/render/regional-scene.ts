@@ -144,7 +144,7 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
 }
 const facadeTints=[[1.0,1.0,1.0],[.91,.88,.82],[1.06,.96,.89],[.91,.97,1.04],[.84,.91,.88],[1.13,1.07,1.00]];
 
-function streets(tile:RegionalTile,group:T.Group,pavement:T.Material,track:T.Material,path:T.Material,marked:(lanes:number)=>T.Material) {
+function streets(tile:RegionalTile,group:T.Group,pavement:T.Material,track:T.Material,path:T.Material,marked:(lanes:number)=>T.Material,legacy:StreetMap) {
   const b=tile.data.bounds, origin:Point=[b.minX,b.minZ];
   const roadGroups=new Map<T.Material,Faces>();
   const paths=new Set(tile.data.paths);
@@ -159,7 +159,7 @@ function streets(tile:RegionalTile,group:T.Group,pavement:T.Material,track:T.Mat
     roadFaces(tile,way,(polygon,uv)=>{
       const indices=polygon.map(([x,z])=>road.vertex(x,tile.terrain(x,z),z,...(material===pavement || material===path ? [x/3,z/3] as Point : uv(x,z))));
       for(let i=2;i<indices.length;i++) road.triangle(indices[0],indices[i-1],indices[i]);
-    });
+    },(x,z)=>legacy.legacyCovered(x,z));
   }
   for(const [material,faces] of roadGroups) faces.add(group,material);
 }
@@ -234,7 +234,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
   function setNear(tile:RegionalTile,item:{group:T.Group;near?:T.Group},close:boolean) {
     if (close) {
       const near=new T.Group();
-      streets(tile,near,pavement,track,path,marked);
+      streets(tile,near,pavement,track,path,marked,world.legacy);
       near.add(regionalGreen(tile,world.legacy,trunk,crown));
       item.group.add(near); item.near=near;
     } else if (item.near) {

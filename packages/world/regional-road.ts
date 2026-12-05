@@ -20,7 +20,8 @@ function clip(points: Point[], distance: (point: Point) => number) {
   return output;
 }
 
-export function roadFaces(tile: RegionalTile, way: RegionWay, emit: (polygon: Point[], uv:(x:number,z:number)=>Point) => void) {
+export function roadFaces(tile: RegionalTile, way: RegionWay, emit: (polygon: Point[], uv:(x:number,z:number)=>Point) => void,
+  omitGroundCell?: (x:number,z:number)=>boolean) {
   if (way.tunnel || (way.layer ?? 0) < 0 || way.bridge) return;
   const points = way.points.filter((p, i, all) => !i || p[0] !== all[i-1][0] || p[1] !== all[i-1][1]);
   if (points.length < 2) return;
@@ -48,6 +49,7 @@ export function roadFaces(tile: RegionalTile, way: RegionWay, emit: (polygon: Po
     const endX=Math.min(tile.nodes-2,Math.floor(Math.max(...xs)/step)), endZ=Math.min(tile.nodes-2,Math.floor(Math.max(...zs)/step));
     for (let row=startZ;row<=endZ;row++) for (let col=startX;col<=endX;col++) {
       const x=bounds.minX+col*step, z=bounds.minZ+row*step;
+      if (omitGroundCell?.(x+step/2,z+step/2)) continue;
       let patch=clip(quad,p=>p[0]-x);
       patch=clip(patch,p=>x+step-p[0]);
       patch=clip(patch,p=>p[1]-z);

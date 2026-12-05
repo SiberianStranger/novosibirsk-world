@@ -6,6 +6,8 @@ import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { CityPhysicalTerrain } from '../../packages/simulation/city-physical-terrain';
 import { initRigidPhysics, RigidWorld, rigidVehicleFrame } from '../../packages/simulation/rigid-world';
 import type { Point } from '../../packages/world/area';
+import { roadFaces } from '../../packages/world/regional-road';
+import type { RegionalTile, RegionWay } from '../../packages/world/regional-tile';
 import { stationCourtDimensions, stationCourtHeight, stationWorld, stationLocal } from '../../packages/world/station-corridor';
 
 await initRigidPhysics();
@@ -19,6 +21,16 @@ const nativeScene=()=>{
   const terrain=new CityPhysicalTerrain(physics,map,(x,z)=>map.legacyCovered(x,z));
   return {physics,terrain};
 };
+
+test('a regional lane mesh leaves the legacy corridor to its authored paint', ()=>{
+  const way=district.world.roads.find(w=>w.id==='way/132903876')! as RegionWay;
+  const tile={spacing:32,nodes:65,data:{bounds:{minX:-2048,minZ:-2048}}} as RegionalTile;
+  let overlapping=0, clipped=0;
+  roadFaces(tile,way,()=>overlapping++);
+  roadFaces(tile,way,()=>clipped++,(x,z)=>map.legacyCovered(x,z));
+  assert.ok(overlapping>0);
+  assert.equal(clipped,0);
+});
 
 test('native courtyard support matches the model from four positions across each tread and ramp', t=>{
   const {physics,terrain}=nativeScene();
