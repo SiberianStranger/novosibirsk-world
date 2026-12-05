@@ -437,7 +437,7 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   for (const path of world.paths) {
     const pause = yieldIfBusy();
     if (pause) await pause;
-    if ((path.layer ?? 0) >= 0) drawWay(cover[wayCover(path,true)], path, streetLevels.path);
+    if ((path.layer ?? 0) >= 0 && !rebuiltObSpan(path.id)) drawWay(cover[wayCover(path,true)], path, streetLevels.path);
   }
   const lenina = leninaStreet(world.roads);
   for (const apron of lenina.aprons) flat(street, [apron], streetLevels.road, 3);
@@ -1025,13 +1025,14 @@ export async function createSquare(
     actor.root.visible = !title && !isDriving;
     blob.visible = !title && !isDriving && !interior && !p.vehicleRide;
     const animationAt = frameProfile.stamp();
-    const elevation = activeMap.elevation(p.x, p.z);
+    const physical = activity?.pedestrianPhysics;
+    const supportHint=p.vehicleRide?.height??physical?.foot.y??p.rigidFeet??p.flightBase??Infinity;
+    const elevation = activeMap.supportElevation(p.x,p.z,supportHint);
     const feet = walkerFeetHeight(p, elevation);
     const phase = p.jumpElapsed > 0 ? Math.min(1, p.jumpElapsed / walkerFlightTime(p, elevation)) : 0;
     const animationTime = JUMP_DURATION * (p.dropping ? 0.65 + 0.35 * phase : phase);
     actor.root.position.set(p.x, feet + 0.01, p.z);
     actor.root.rotation.set(0, p.yaw, 0);
-    const physical = activity?.pedestrianPhysics;
     if (physical) {
       const { foot, rotation } = physical;
       actor.root.position.set(foot.x, foot.y, foot.z);
@@ -1040,7 +1041,8 @@ export async function createSquare(
     const fall = activity?.pedestrianFall;
     actor.setFall(!physical || (fall && 'bodyDriven' in fall && fall.bodyDriven === true) ? fall : undefined);
     if (seat?.kind === 'street') {
-      actor.root.position.set(seat.x, seat.motion ? (seat.floor ?? elevation) + .002 : activeMap.elevation(seat.x, seat.z) + .01, seat.z);
+      actor.root.position.set(seat.x, seat.motion ? (seat.floor ?? elevation) + .002 :
+        activeMap.supportElevation(seat.x,seat.z,seat.floor??supportHint)+.01, seat.z);
       actor.root.rotation.set(0, seat.yaw, 0);
     }
     actor.update(dt, seat?.speed ?? speed, animationTime, seat?.yaw ?? p.yaw, p.squatting && !seat, seat, physical?.mantle);
@@ -1058,7 +1060,7 @@ export async function createSquare(
         const frame = props.cars()[deck.index];
         if (frame) actor.fitSoles((x, z) => trafficDeck(frame, deck.index, x, z)?.height ?? activeMap.elevation(x, z), feet);
       } else if (p.jumpElapsed === 0) {
-        const ground = activeMap.nearSteps(p.x, p.z) ? (x: number, z: number) => activeMap.elevation(x, z) : () => elevation;
+        const ground = activeMap.nearSteps(p.x,p.z)?(x:number,z:number)=>activeMap.supportElevation(x,z,supportHint):()=>elevation;
         actor.fitSoles(ground, elevation);
       }
     }

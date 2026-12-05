@@ -6,10 +6,10 @@
     {"id":"ob-oktyabrsky-trusses","x":948,"z":2495,"height":9.2,"heading":329,"pitch":12,"hfov":91,"grounded":true},
     {"id":"ob-oktyabrsky-underpass","x":963,"z":2387,"height":5.62,"heading":132,"pitch":12,"hfov":95,"grounded":true},
     {"id":"ob-metro-covered-gallery","x":943,"z":2610,"height":38,"heading":331,"pitch":-13,"hfov":78,"grounded":true},
-    {"id":"ob-dimitrovsky-spans","x":-1670,"z":1122,"height":43,"heading":351,"pitch":-14,"hfov":87,"grounded":true},
+    {"id":"ob-dimitrovsky-spans","x":-1670,"z":1122,"height":86,"heading":351,"pitch":-14,"hfov":87,"grounded":true},
     {"id":"ob-dimitrovsky-right-approach","x":-1405,"z":618,"height":32,"heading":226,"pitch":-12,"hfov":91,"grounded":true},
     {"id":"ob-bugrinsky-network-arch","x":2800,"z":5770,"height":94,"heading":166,"pitch":-19,"hfov":90,"grounded":true},
-    {"id":"ob-bugrinsky-side-with-piers","x":3066,"z":6150,"height":24,"heading":326,"pitch":-12,"hfov":93,"grounded":true},
+    {"id":"ob-bugrinsky-side-with-piers","x":3066,"z":6150,"height":45,"heading":326,"pitch":-7,"hfov":93,"grounded":true},
     {"id":"ob-bugrinsky-east-approaches","x":4380,"z":5015,"height":78,"heading":248,"pitch":-20,"hfov":88,"grounded":true}
   ]
 }
