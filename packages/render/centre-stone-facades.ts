@@ -5,6 +5,8 @@ type Rect = readonly [left: number, top: number, right: number, bottom: number];
 type Opening = { bounds: Rect; art?: Rect; door?: boolean };
 type Column = readonly [left: number, right: number];
 type Course = readonly [top: number, bottom: number];
+const sash = new T.MeshStandardMaterial({name:'Recessed sash frames', color:0x8b8a80, roughness:.68});
+const balconyStone = new T.MeshStandardMaterial({name:'Carved balcony stone', color:0xaaa598, roughness:.87});
 
 // Pixel coordinates describe the elevations in the material passport. Every face
 // converts its own horizontal run to metres, including the two recessed corners.
@@ -63,6 +65,12 @@ class StoneFacade {
       }
       if (start < right) stone(start, t, right, s);
     }
+    for (const [x, outside] of [[left, true], [right, false]] as const) {
+      const f = this.face, u = this.u(x), high = this.y(top), low = this.y(bottom);
+      const a = outside ? 0 : this.front, b = outside ? this.front : 0;
+      quad(this.work.mass, this.stone, [f.at(u, high, a), f.at(u, high, b), f.at(u, low, a), f.at(u, low, b)],
+        [0, high / 1.9, this.front / 2.8, high / 1.9, 0, low / 1.9, this.front / 2.8, low / 1.9]);
+    }
     for (const {bounds, art = bounds, door} of visible) {
       const [a, t, b, s] = bounds, f = this.face, d = this.front, back = .026;
       const p = (x: number, y: number, depth: number) => f.at(this.u(x), this.y(y), depth);
@@ -75,7 +83,17 @@ class StoneFacade {
       quad(this.work.mass, this.stone, [p(a, t, d), p(b, t, d), p(a, t, back), p(b, t, back)], flatUV);
       quad(this.work.mass, this.stone, [p(a, s, back), p(b, s, back), p(a, s, d), p(b, s, d)], flatUV);
       this.patch(bounds, art, back);
-      if (!door) this.block([a - .65, s, b + .65, s + 1.55], back, d + .065, this.stone, true);
+      if (!door) {
+        const left = this.u(a), right = this.u(b), top = this.y(t), bottom = this.y(s), rim = .050;
+        const frame = (x0: number, x1: number, y0: number, y1: number) => {
+          quad(this.work.detail, sash, [f.at(x0,y1,.059), f.at(x1,y1,.059), f.at(x0,y0,.059), f.at(x1,y0,.059)]);
+        };
+        frame(left,right,top-rim,top);
+        frame(left,right,bottom,bottom+rim);
+        frame(left,left+rim,bottom+rim,top-rim);
+        frame(right-rim,right,bottom+rim,top-rim);
+        this.block([a - .65, s, b + .65, s + 1.55], back, d + .065, this.stone, true);
+      }
     }
   }
 
@@ -88,6 +106,23 @@ class StoneFacade {
     this.block([a - 1.7, top - 2.5, b + 1.7, top + 1], this.front, depth + .06, this.stone, true);
     this.block([a - 2.0, bottom - 3.2, b + 2.0, bottom], this.front, depth + .09, this.stone, true);
   }
+}
+
+function cornerCourse(a: StoneFacade, b: StoneFacade, top: number, bottom: number, depth: number) {
+  const [x,y,z] = a.face.at(-a.face.span / 2, a.y(bottom), 0);
+  const left = new T.Vector2(Math.sin(a.face.yaw), Math.cos(a.face.yaw));
+  const right = new T.Vector2(Math.sin(b.face.yaw), Math.cos(b.face.yaw));
+  const outer = left.clone().add(right).multiplyScalar(depth / (1 + left.dot(right)));
+  const outline = new T.Shape([new T.Vector2(), left.multiplyScalar(depth), outer, right.multiplyScalar(depth)]
+    .map(point => new T.Vector2(point.x, -point.y)));
+  const geometry = new T.ExtrudeGeometry(outline, {depth: a.y(top) - a.y(bottom), bevelEnabled: false}).rotateX(-Math.PI / 2);
+  const p = geometry.getAttribute('position'), uv = geometry.getAttribute('uv'), n = geometry.getAttribute('normal');
+  for(let i = 0; i < uv.count; i++) {
+    const u = Math.abs(n.getX(i)) > .65 ? p.getZ(i) : p.getX(i);
+    const v = Math.abs(n.getY(i)) > .65 ? p.getZ(i) : p.getY(i) + a.y(bottom);
+    uv.setXY(i, u / 2.8, v / 1.9);
+  }
+  a.work.mass.add(a.stone, geometry, [x,y,z]);
 }
 
 function openings(columns: readonly Column[], courses: readonly Course[]): Opening[] {
@@ -104,7 +139,7 @@ function ashlar(work: CentreWork, name: string) {
 // The top and base rails attach to the wall. Midsections read through at
 // street level and the box rails remain visible when small details are culled.
 function balcony(w: CentreWork, f: CentreFace, u: number, y: number, width: number, depth: number) {
-  const stone = w.m.trim, front = .23 + depth;
+  const stone = balconyStone, front = .23 + depth;
   const slab = (rise: number, spread: number, h: number, end: number) => {
     w.mass.box(stone, f.at(u, y + rise, end / 2), [width + spread, h, end], f.yaw);
   };
@@ -163,7 +198,8 @@ export function hallElevation(w: CentreWork, [front, side]: CentreFace[]) {
   ]);
   for (const [facade, piers, capitalTop, capitalBottom, pierBottom, plinth, cornice] of [
     [main, [[4,31],[213,242],[293,325],[374,410],[457,487],[541,572],[617,651],[704,736],[789,817],[984,1018]], 86, 126, 438, 439, [61, 69, 79, 86]],
-    [citySide, [[72,113],[153,194],[232,272],[309,350],[389,429],[468,506]], 82, 125, 434, 435, [56, 64, 72, 82]],
+    [citySide, [[72,113],[153,194],[232,272],[309,350],[389,429],[468,506]], 82, 125, 434, 434.1,
+      [61, 69, 79, 86].map(y => y * 443 / 448)],
   ] as const) {
     // Only the front of a capital carries its sculpted image. The stone sides
     // and the projecting courses have metric UVs shared with the wall.
@@ -177,6 +213,8 @@ export function hallElevation(w: CentreWork, [front, side]: CentreFace[]) {
     facade.belt(cornice[2], cornice[3], .43);
     facade.belt(plinth, facade.size[1], .18);
   }
+  for (const [top, bottom, depth] of [[0, 61, .27], [61, 69, .99], [69, 79, .88], [79, 86, .70],
+    [86, 439, .27], [439, 448, .45]]) cornerCourse(main, citySide, top, bottom, depth);
   for (const [a, b] of [[36,210],[823,981]]) {
     main.belt(255, 267, .22, a, b);
     main.belt(269, 279, .145, a, b);
@@ -199,6 +237,34 @@ const universityCentre: Column[] = [[241,285],[312,342],[361,390],[414,456],[487
 const universityWings: Column[] = [[23,39],[75,149],[186,203],[819,834],[875,948],[986,1002]];
 const universityDoors = [[239,430,281,520],[745,430,786,520]] as const;
 
+function universityBay(facade: StoneFacade) {
+  const stops = [[484,.20],[496,.53],[518,.53],[531,.20]] as const;
+  const wall = facade.face;
+  for(let i=1; i<stops.length; i++) {
+    const [a, back] = stops[i-1], [b, front] = stops[i];
+    const [ax,,az] = wall.at(facade.u(a), 0, back);
+    const [bx,,bz] = wall.at(facade.u(b), 0, front);
+    const dx = bx-ax, dz = bz-az, span = Math.hypot(dx,dz);
+    const cx = (ax+bx)/2, cz = (az+bz)/2, yaw = Math.atan2(-dz,dx);
+    const face: CentreFace = {
+      cx, cz, span, yaw,
+      at: (u,y,d) => [cx+(dx*u-dz*d)/span, wall.at(0,y,0)[1], cz+(dz*u+dx*d)/span],
+    };
+    const facet = new StoneFacade(facade.work, face, facade.stone, facade.art, facade.size, [a,b], .12);
+    const glass = [a+1.7,b-1.7] as const;
+    const panes = openings([glass], [[346,403],[432,507]]);
+    for(const pane of panes) {
+      const [,t,,s] = pane.bounds;
+      pane.art = [glass[0]+1,t+1,glass[1]-1,s-1];
+    }
+    facet.wall(panes, 326);
+    facet.belt(324, 328, .09);
+    facet.belt(404, 411, .38);
+    facet.belt(411, 425, .22);
+    facet.belt(510, 522, .10);
+  }
+}
+
 export function universityElevation(w: CentreWork, faces: CentreFace[]) {
   const [end, right, centre, left, back, southStep, northJoin, northStep] = faces;
   const stone = ashlar(w, 'university-ashlar'), broad = w.centre('university-front'), narrow = w.centre('university-end');
@@ -206,8 +272,9 @@ export function universityElevation(w: CentreWork, faces: CentreFace[]) {
   const join = northJoin?.span ?? 0;
   const middle = {...centre, span: centre.span + join, at: (u: number, y: number, d: number) => centre.at(u - join / 2, y, d)};
   const centralOpenings = [
-    ...openings(universityCentre, [[114,164],[194,241],[270,314],[345,402]]),
-    ...openings(universityCentre.slice(1, -1), [[432,505]]),
+    ...openings(universityCentre, [[114,164],[194,241],[270,314]]),
+    ...openings(universityCentre.filter((_, i) => i !== 4), [[345,402]]),
+    ...openings(universityCentre.filter((_, i) => i > 0 && i !== 4 && i < 8), [[432,505]]),
     ...universityDoors.map(bounds => ({bounds, door: true})),
   ];
   const wingOpenings = openings(universityWings, [[101,155],[187,239],[267,311],[350,402],[433,506]]);
@@ -238,6 +305,13 @@ export function universityElevation(w: CentreWork, faces: CentreFace[]) {
     facade.belt(404, 412, .38);
     facade.belt(412, 425, .22);
     facade.belt(510, 522, .10);
+    const atticPanels = face === middle ? [[244,279],[305,339],[365,396],[422,595],[628,650],[678,710],[736,773]] :
+      face === left ? [[64,153]] : [[865,956]];
+    for (const [a,b] of atticPanels) {
+      const t = face === middle ? 33 : 16, s = face === middle ? 59 : 46;
+      facade.block([a, t, b, s], facade.front - .01, facade.front + .055, stone, true);
+      facade.block([a + 4, t + 3, b - 4, s - 3], facade.front + .054, facade.front + .067, w.m.trim);
+    }
     for (const [a, b] of piers) {
       facade.pier(a + 1, b - 1, 184, 403, .43);
       facade.block([a, 164, b, 184], .20, .50, stone, true);
@@ -249,6 +323,7 @@ export function universityElevation(w: CentreWork, faces: CentreFace[]) {
       }
     }
     if (face === middle) {
+      universityBay(facade);
       for (const [a, , b] of universityDoors) steps(w, face, (facade.u(a) + facade.u(b)) / 2, 2.55);
     } else {
       const positions = face === left ? [29, 190] : [827, 997];
