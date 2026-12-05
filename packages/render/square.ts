@@ -95,6 +95,8 @@ import { makeOpera, makeMonument } from './landmarks';
 import { makeStreetProps } from './street-props';
 import { centralAvenuePavement, hasCentralLaneMarkings, makeRoadscape } from './roadscape';
 import { makeObBridges } from './ob-bridges';
+import { makeRailInfrastructure } from './rail-infrastructure';
+import { ownsCityRailTrack } from '../world/city-rail-infrastructure';
 import { historicBridgeExcluded, rebuiltObSpan } from '../world/ob-bridges';
 import { advanceWalkLink, confirmedCrossings, crossingClear, walkLine, type WalkLine } from '../world/pedestrian-crossings';
 import { createPedestrian, loadCivilianModel } from './pedestrian';
@@ -680,6 +682,8 @@ export async function createSquare(
   if (regional) root.add(regional.root);
   const obBridges=makeObBridges(streetTextures.asphalt);
   root.add(obBridges.root);
+  const railway=map.railway && makeRailInfrastructure(map.railway,ownsCityRailTrack);
+  if (railway) root.add(railway.root);
   await assembledStep('renderer');
   const curbRims=await addGround(root, world, loader, yieldIfBusy,streetTextures);
   const bankPaving=map.waterfront ? photo(loader,'waterfront-paving.webp',true) : streetTextures.paving;
@@ -1311,6 +1315,10 @@ export async function createSquare(
     const endCensus = observeDrawCalls(scene);
     const submitAt = frameProfile.stamp();
     obBridges.update(activeCamera.position.x,activeCamera.position.y,activeCamera.position.z);
+    if (root.visible && railway) {
+      const {x,y,z}=activeCamera.position;
+      railway.update(x,Math.max(0,y-map.terrainElevation(x,z)),z,options.region?.revision);
+    }
     renderer.render(scene, activeCamera);
     frameProfile.record('renderSubmit', submitAt);
     endCensus?.();
@@ -1367,6 +1375,7 @@ export async function createSquare(
       playerPresentation: { visible: actor.root.visible, cockpit: actor.cockpitErrors(), fall: actor.fallPose() },
       people: { ...managedPeople.stats(), ...peopleRenderer.stats(), crossingAndAmbient: pedestrians.length },
       northFurniture: northFurniture?.stats(),
+      railway: railway?.stats(),
       calls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
       drawnRegionalTiles: [...(regional?.drawn ?? [])],

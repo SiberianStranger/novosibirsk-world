@@ -6,6 +6,7 @@ import type { Collider } from 'rapier-rigid';
 import polygonClipping from 'polygon-clipping';
 import { ShapeUtils, Vector2 } from 'three';
 import { insideSurface, OPERA_ID, polyBounds, type Point, type StreetMap, type Surface, type Way } from '../world/area';
+import { railTileSize, type RailPlatform } from '../world/rail-infrastructure';
 import { metroBuildingOpenings, metroDoorShaftEnd, metroEntrancePosts, metroParapets, metroPavilions, metroRebuiltBuildingIds, metroStationOpeningEdge,
   metroStreetLevel, metroStreetTreads, mouthRings, streetMetroMouths } from '../world/metro-entrances';
 import { bridgeSections, roadBridgeSections, footbridgeStructure, foundationEdge, buildingDatum, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
@@ -98,6 +99,18 @@ export class CityPhysicalTerrain {
       region.colliders.push(collider);
       region.triangles += indices.length / 3;
     }
+  }
+
+  private railPlatform(platform: RailPlatform, origin: Vector3) {
+    const surface = this.map.railway!.platformTriangles(platform);
+    const anchor = platform.polygon[0];
+    const mesh = new Mesh(anchor.x, anchor.z);
+    for (let i = 0; i < surface.vertices.length; i += 3)
+      mesh.point(surface.vertices[i], surface.vertices[i + 1], surface.vertices[i + 2]);
+    mesh.indices = surface.indices;
+    const result: BodyRegion = { colliders: [], triangles: 0 };
+    this.install(mesh, result, origin);
+    return result;
   }
 
   private walls(mesh: Mesh, houses: Iterable<PhysicalBuilding>, elevation: (x: number, z: number) => number, spacing?:number, allotments: readonly Surface[] = []) {
@@ -455,7 +468,23 @@ export class CityPhysicalTerrain {
       const near=({x,z}:Vector3,r:number)=>x>=chunk.bounds.minX-r&&x<=chunk.bounds.maxX+r&&z>=chunk.bounds.minZ-r&&z<=chunk.bounds.maxZ+r;
       return near(focus,activeDistance)||vehicles.some(point=>near(point,continuationDistance));
     });
-    const signature = `${minX},${maxX},${minZ},${maxZ},${landmarks},${metro},${court},${this.region?.revision ?? 0},${[...this.tiles.keys()].sort()},${[...extra.keys()].sort()},${chunks.map(chunk=>chunk.id)}`;
+    const platforms = new Set<RailPlatform>();
+    const railway = this.map.railway;
+    const revision = this.region?.revision ?? 0;
+    if (railway) {
+      for (const point of [focus,...vehicles]) {
+        const {x,z} = point;
+        const radius = point === focus ? activeDistance : continuationDistance;
+        for (let ix=Math.floor((x-radius)/railTileSize); ix<=Math.floor((x+radius)/railTileSize); ix++) {
+          for (let iz=Math.floor((z-radius)/railTileSize); iz<=Math.floor((z+radius)/railTileSize); iz++) {
+            for (const platform of railway.platformTiles.get(`${ix},${iz}`) ?? []) {
+              if (platform.polygon.some(point=>this.map.covered(point.x,point.z))) platforms.add(platform);
+            }
+          }
+        }
+      }
+    }
+    const signature = `${minX},${maxX},${minZ},${maxZ},${landmarks},${metro},${court},${revision},${[...this.tiles.keys()].sort()},${[...extra.keys()].sort()},${chunks.map(chunk=>chunk.id)},${[...platforms].map(platform=>platform.id).sort()}`;
     if (signature === this.last) return;
     this.last = signature;
     this.stats.rebuilds++;
@@ -474,6 +503,7 @@ export class CityPhysicalTerrain {
     if (landmarks) retain('landmarks', () => this.landmarks(origin));
     if (metro) retain('metro', () => this.metro(origin));
     for(const chunk of chunks)retain('ob/'+chunk.id,()=>this.obSpan(chunk,origin));
+    for (const platform of platforms) retain(`rail-platform/${platform.id}/${revision}`, () => this.railPlatform(platform,origin));
     if (court) retain('railway-court', () => this.railwayCourt(origin));
     for (const tile of this.tiles.values()) {
       retain(tile.id,()=>this.tileSurface(tile,origin));

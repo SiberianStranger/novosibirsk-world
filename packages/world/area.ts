@@ -5,6 +5,7 @@ import { metroBuildingOpenings, metroRebuiltBuildingIds, metroStationOpening,
 import { theatreGardenPaths } from './theatre-paths';
 import { waterfrontProfile, winterWaterfrontBuildingIds, type WaterfrontProfile } from './waterfront';
 import { hasStationCorridor, stationCourtHeight } from './station-corridor';
+import type { RailInfrastructure } from './rail-infrastructure';
 import { bridgeWalkDeck, closedObCrossingWater, historicBridgeExcluded, obBridgeUnderside, obDeckAt, obDeckHeight, rebuiltObSpan } from './ob-bridges';
 import { containsGroundBox, curbExtraWidth, landmarkLocal, memorialApron, memorialApronHeight, memorialDais,
   memorialSurfaces, memorialRaisedSolids, memorialFigureSolids, memorialPlacement, operaDoorWallX, operaLampPlinths, operaLanding,
@@ -178,6 +179,7 @@ export interface RegionalSurface {
 export class StreetMap {
   readonly waterfront: WaterfrontProfile | undefined;
   regional?: RegionalSurface;
+  railway?: RailInfrastructure;
   private solids = new Map<string, Solid[]>();
   private groundRoad: ReturnType<typeof roadLookup>;
   private groundPath: ReturnType<typeof roadLookup>;
@@ -340,7 +342,9 @@ export class StreetMap {
   }
   supportElevation(x:number,z:number,feet:number) {
     const deck=bridgeWalkDeck(x,z,feet);
-    return deck?obDeckHeight(deck):this.terrainElevation(x,z);
+    const surface=deck?obDeckHeight(deck):this.terrainElevation(x,z);
+    const platform=this.railway?.platformAt(x,z,feet);
+    return platform ? Math.max(surface,platform.y) : surface;
   }
   terrainElevation(x: number, z: number) {
     const entrance=metroStreetLevel(x,z);

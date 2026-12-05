@@ -3,8 +3,13 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { test } from 'node:test';
 import { Mesh, Vector3, InstancedMesh } from 'three';
+import Rapier from 'rapier-rigid';
 import { RailInfrastructure, type RailNetworkData } from '../../packages/world/rail-infrastructure';
 import { makeRailInfrastructure } from '../../packages/render/rail-infrastructure';
+import { CityPhysicalTerrain } from '../../packages/simulation/city-physical-terrain';
+import { initRigidPhysics, RigidWorld } from '../../packages/simulation/rigid-world';
+import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
+import { loadStreamedSquare } from '../../packages/world/streamed-square';
 
 const network = JSON.parse(gunzipSync(readFileSync('apps/web/public/world/rail-058/network.json.gz')).toString()) as RailNetworkData;
 const infra = new RailInfrastructure(network, () => NaN);
@@ -38,6 +43,39 @@ test('the platform edge, walking support and ramp share the collision triangles'
   const rampTriangle = indices.slice(index, index + 3).map(i => vertices.slice(i * 3, i * 3 + 3));
   const [x, y, z] = [0, 1, 2].map(i => rampTriangle.reduce((sum, point) => sum + point[i] / 3, 0));
   assert.ok(Math.abs(infra.platformAt(x, z)!.y - y) < 1e-6);
+});
+
+test('the playable city installs the published railway platform and ramp in native terrain', async () => {
+  await initRigidPhysics();
+  const publicFiles = 'apps/web/public';
+  const worldUrl = new URL('https://rail-test.example/world/');
+  const read: typeof fetch = async input => new Response(readFileSync(publicFiles + new URL(String(input)).pathname));
+  const district = await loadStreamedSquare(new URL('p2/manifest.json',worldUrl),{fetch:read});
+  const map = district.streetMap;
+  const manifest = JSON.parse(readFileSync(publicFiles + '/world/region/manifest.json','utf8')) as RegionalManifest;
+  const region = new RegionalWorld(manifest,new URL('region/manifest.json',worldUrl),map,read);
+  map.regional = region;
+  region.update(-9528,5370);
+  await region.settled();
+  assert.ok(region.covered(-9528,5370,.28));
+  const railway = new RailInfrastructure(network,(x,z)=>region.tileAt(x,z)?.terrain(x,z)??NaN);
+  map.railway = railway;
+  const platform = railway.platforms.get('way/1068704339')!;
+  const {vertices,indices} = railway.platformTriangles(platform);
+  const world = new RigidWorld();
+  const terrain = new CityPhysicalTerrain(world,map,(x,z)=>map.legacyCovered(x,z),region);
+  const origin = {x:-9528,y:0,z:5370};
+  try {
+    terrain.sync(origin,origin,[]);
+    world.step();
+    for (const offset of [0,indices.length-6]) {
+      const corners=indices.slice(offset,offset+3).map(index=>vertices.slice(index*3,index*3+3));
+      const [x,y,z]=[0,1,2].map(axis=>corners.reduce((sum,corner)=>sum+corner[axis]/3,0));
+      const hit=world.world.castRay(new Rapier.Ray({x:x-origin.x,y:y+.32,z:z-origin.z},{x:0,y:-1,z:0}),.65,true);
+      assert.ok(hit && Math.abs(hit.timeOfImpact-.32)<.003,JSON.stringify({x,y,z,actual:hit?.timeOfImpact}));
+      assert.ok(Math.abs(map.supportElevation(x,z,y+.04)-y)<.003,JSON.stringify({x,y,z}));
+    }
+  } finally { terrain.clear(); world.dispose(); }
 });
 
 test('streampack-independent DSM profiles agree exactly at shared mapped nodes', () => {

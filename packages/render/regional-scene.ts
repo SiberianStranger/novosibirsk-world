@@ -33,7 +33,8 @@ const coverColors={asphalt:'#5a5b59',paving:'#9e9789',soil:'#8e7f67',grass:terra
 
 type GroundWays = ReturnType<typeof regionalGroundWays>;
 
-function groundTexture(tile:RegionalTile, aprons:Point[][], streets?:GroundWays) {
+function groundTexture(tile:RegionalTile, aprons:Point[][], streets: GroundWays | undefined,
+  ownsRailway: (id: string) => boolean) {
   const {data}=tile, canvas=document.createElement('canvas');
   const hasRoads=data.roads.length+data.paths.length+data.rail.length+
     (streets?.roads.length??0)+(streets?.paths.length??0)>0;
@@ -71,7 +72,8 @@ function groundTexture(tile:RegionalTile, aprons:Point[][], streets?:GroundWays)
     if (way.tunnel || (way.layer ?? 0)<0 || (way.bridge && way.deckHeightsM)) return;
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();line(way.points);ctx.stroke();
   };
-  for (const way of data.rail) if (!rebuiltObSpan(way.id) && !tramNetworkOwnsTrack(way.id)) stroke(way,'#776d66',1.65);
+  for (const way of data.rail) if (!rebuiltObSpan(way.id) && !tramNetworkOwnsTrack(way.id) && !ownsRailway(way.id))
+    stroke(way,'#776d66',1.65);
   if (streets) {
     for (const [ways, pedestrian] of [[streets.paths, true],[streets.roads, false]] as const) {
       for (const way of ways) if (!rebuiltObSpan(way.id)) {
@@ -291,6 +293,10 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
   const root=new T.Group(), meshes=new Map<string,RegionMesh>();
   const detailTiles=new Map<string,RegionalTile>();
   const city=legacyGroundCover(world.legacy);
+  const ownsRailway = (id: string) => {
+    const source = /^(?:way\/)?(\d+)(?:@|$)/.exec(id)?.[1];
+    return source !== undefined && Boolean(world.legacy.railway?.ways.has(Number(source)));
+  };
   const aerial=aerialTerrain(world,city);
   root.add(aerial.root);
   const wall=new T.MeshLambertMaterial({map:facade,side:T.DoubleSide,vertexColors:true,
@@ -391,7 +397,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
           const ways=regionalGroundWays(tile,neighbors);
           if (detailChanged || !close) {
             const old=existing.terrain.material.map;
-            existing.terrain.material.map=groundTexture(tile,existing.aprons,close ? undefined : ways);
+            existing.terrain.material.map=groundTexture(tile,existing.aprons,close ? undefined : ways,ownsRailway);
             old?.dispose();
           }
           setNear(tile,existing,close,ways);
@@ -408,7 +414,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
       const ways=regionalGroundWays(tile,neighbors);
       const aprons=[...frontagePaving(tile.data)].flat();
       const terrain=terrainMesh(tile,world.legacy,regionalGroundCover(tile,city),textures.asphalt,
-        groundTexture(tile,aprons,close ? undefined : ways));
+        groundTexture(tile,aprons,close ? undefined : ways,ownsRailway));
       weather?.register(terrain.material);
       terrain.onAfterRender=()=>{drawn.add(id);};
       group.add(terrain);

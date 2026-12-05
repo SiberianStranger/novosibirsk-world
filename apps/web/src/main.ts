@@ -1527,6 +1527,11 @@ async function boot() {
     region = await monitor.wait(loadRegionalWorld(worldUrl('region/manifest.json'), district.streetMap, monitor.signal));
     region.onDiagnostic = event => sessionLog.event('stream', { ...event });
     district.streetMap.regional = region;
+    const railwayTask=import('../../../packages/world/city-rail-infrastructure').then(({loadCityRailInfrastructure}) =>
+      loadCityRailInfrastructure(new URL(import.meta.env.BASE_URL, location.href).href, (x,z) =>
+        district.streetMap.legacyCovered(x,z) ? district.streetMap.terrainElevation(x,z) :
+          region.tileAt(x,z)?.terrain(x,z) ?? NaN));
+    void railwayTask.catch(() => {});
     monitor.update('simulation');
     await allowLoadingPaint();
     const query = new URLSearchParams(location.search);
@@ -1538,6 +1543,7 @@ async function boot() {
       await initRigidPhysics();
       return CityRigidPhysics;
     })()) : undefined;
+    district.streetMap.railway=await monitor.wait(railwayTask);
     city = createCitySession(district, pocket, network, starter, roads.edges, native ? ground =>
       new native(district.streetMap, (x, z) => district.streetMap.legacyCovered(x, z), region, ground.surfaceAt) : undefined,
       publicTransit, northCorridor.roads, northCorridor.paths, true);

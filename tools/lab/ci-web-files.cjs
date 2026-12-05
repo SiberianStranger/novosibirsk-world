@@ -12,6 +12,8 @@ const publicFiles = [
   'licenses/polygon-clipping.txt',
   'people/NOTICE.txt',
   'people/civilian.glb',
+  'rail-stock/NOTICE.txt',
+  'rail-stock/tvz-61-4447.glb',
   'people/mature/CREDITS.txt',
   'people/mature/locomotion.json',
   'people/mature/street-atlas.jpg',
@@ -103,6 +105,7 @@ const publicFiles = [
   'world/p3/manifest.json',
   'world/p3/metro-krasnyi-6.json',
   'world/p3/transit.json',
+  'world/rail-058/network.json.gz',
   'world/transit/network.json',
   'world/transit/north-corridor.json',
 ];
