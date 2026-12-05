@@ -41,7 +41,16 @@ export function bakeSteeringPose(model: THREE.Object3D, grips: readonly [THREE.V
     aim(elbow, hand, grip);
     gripError.push(hand.getWorldPosition(new THREE.Vector3()).distanceTo(grip));
   }
-  const driver = new THREE.Group();
+  const driver = bakeStaticRig(model);
+  for (const { joint, rotation } of restored) joint.quaternion.copy(rotation);
+  model.updateMatrixWorld(true);
+  model.traverse(item => { if (item instanceof THREE.SkinnedMesh) item.skeleton.update(); });
+  driver.userData.gripError = gripError;
+  return driver;
+}
+
+function bakeStaticRig(model: THREE.Object3D) {
+  const baked = new THREE.Group();
   const vertex = new THREE.Vector3();
   const skeletons = new Set<THREE.Skeleton>();
   model.traverse(body => {
@@ -60,11 +69,19 @@ export function bakeSteeringPose(model: THREE.Object3D, grips: readonly [THREE.V
     geometry.deleteAttribute('skinWeight');
     geometry.computeVertexNormals();
     geometry.computeBoundingSphere();
-    driver.add(new THREE.Mesh(geometry, body.material));
+    baked.add(new THREE.Mesh(geometry, body.material));
   });
-  for (const { joint, rotation } of restored) joint.quaternion.copy(rotation);
+  return baked;
+}
+
+export function bakeSeatedPassenger(model: THREE.Object3D, clip: THREE.AnimationClip) {
+  const mixer = new THREE.AnimationMixer(model);
+  mixer.clipAction(clip).play();
+  mixer.setTime(clip.duration * .5);
   model.updateMatrixWorld(true);
-  for (const skeleton of skeletons) skeleton.update();
-  driver.userData.gripError = gripError;
-  return driver;
+  const passenger = bakeStaticRig(model);
+  mixer.stopAllAction();
+  mixer.uncacheRoot(model);
+  model.updateMatrixWorld(true);
+  return passenger;
 }

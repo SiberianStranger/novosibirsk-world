@@ -15,7 +15,6 @@ export type TramStop = {
 
 const [outward, returning] = evidence.directions;
 export const tramTrackPoints = [...outward.coords, ...returning.coords.slice(1)] as Point[];
-export const tramTrackWayIds = new Set(evidence.trackWays.map(way => `way/${way.id}`));
 const ways = new Map(evidence.trackWays.map(way => [way.id, way]));
 const wayAtSegment = [...outward.wayAtSegment, ...returning.wayAtSegment];
 const lengths = [0];

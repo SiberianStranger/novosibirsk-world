@@ -55,6 +55,7 @@ module.exports=async function checkTram13({ probe, begin, key, holdKey, pause, s
   await importFile(await writeSave('tram13-street-approach', {
     ...street, x:step.x,z:step.z,yaw,cameraYaw:yaw,velocityX:0,velocityZ:0,
   }));
+  await photo('approach');
   await move('w','walk through the standing tram door', p=>p.tramRide?.frame.id==='tram-3135');
   await photo('boarded');
   await typed('c');
@@ -104,6 +105,6 @@ module.exports=async function checkTram13({ probe, begin, key, holdKey, pause, s
     await move('d','walk off to the boarding side '+direction,p=>!p.tramRide);
     await photo('alighted-'+direction);
   }
-  assert.equal(hashes.size,6);
+  assert.equal(hashes.size,7);
   console.log('TRAM13_PROOF '+JSON.stringify({ seated:true,crouch:true,restore:true,crossings,distinctFrames:hashes.size }));
 };

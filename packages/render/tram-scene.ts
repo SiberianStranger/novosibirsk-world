@@ -2,7 +2,7 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { passengerCamera, type PassengerOrbit } from './passenger-camera';
 import { tramBoarding, tramModels, tramOccupiedSeats, tramSeats,
-  type TramFrame, type TramModel, type TramRideFrame } from '../simulation/tram';
+  type TramFrame, type TramRideFrame } from '../simulation/tram';
 import { tramGauge, tramPoint, tramRailRise, tramRouteYaw, tramSample,
   tramLocal, tramStops, tramTrackPoints, tramWireHeight } from '../world/tram-track';
 import type { StreetMap } from '../world/area';
@@ -82,7 +82,7 @@ function plate(text: string, color: string, width: number, height: number) {
   } };
 }
 
-function modelOf(entry: TramFrame, seated: T.Group) {
+function modelOf(entry: TramFrame, driver: T.Group, passenger: T.Group) {
   const spec = tramModels[entry.model], early = entry.model === '71-605';
   const shell = new T.Group(), carrier = new T.Group(), inside = new T.Group();
   const outer = early ? red : blue, upper = early ? cream : pale;
@@ -185,11 +185,14 @@ function modelOf(entry: TramFrame, seated: T.Group) {
     for (let z = -5.6; z < 6; z += 2.05) cabin.rod(handrail, [x, spec.floor+.07, z], [x, 2.56, z], .023);
   }
   cabin.finish(inside);
-  for (const rider of [...tramOccupiedSeats(entry.model), { x: .41, z: hl - 1.4 }]) {
-    const npc = seated.clone(true);
+  for (const rider of tramOccupiedSeats(entry.model)) {
+    const npc = passenger.clone(true);
     npc.position.set(rider.x, spec.floor, rider.z);
     inside.add(npc);
   }
+  const operator = driver.clone(true);
+  operator.position.set(.41,spec.floor,hl-1.4);
+  inside.add(operator);
   for (const truck of trucks) {
     const machinery = new Parts();
     machinery.box(undercarriage, 0, .36, 0, spec.width - .17, .31, spec.truckBase+1.02);
@@ -260,12 +263,12 @@ function modelOf(entry: TramFrame, seated: T.Group) {
   } };
 }
 
-type Segment = { a: number; b: number; key: string };
+type Segment = { a: number; b: number };
 type Chunk = { x: number; z: number; segments: Segment[]; signs: number[]; group?: T.Group; ready?: number };
 const chunkSize = 192;
 const keyOf = (x: number, z: number) => `${Math.floor(x/chunkSize)}/${Math.floor(z/chunkSize)}`;
 
-export function createTramScene(map: StreetMap, seated: T.Group) {
+export function createTramScene(map: StreetMap, driver: T.Group, passenger: T.Group) {
   const root = new T.Group();
   root.name = 'January 2022 tram tracks and cars';
   const chunks = new Map<string, Chunk>(), models = new Map<string, ReturnType<typeof modelOf>>();
@@ -293,7 +296,7 @@ export function createTramScene(map: StreetMap, seated: T.Group) {
       for (let j=0;j<count;++j) {
         const start=s+j*length/count, end=s+(j+1)*length/count;
         const mid=tramSample((start+end)/2);
-        chunkAt(mid.x,mid.z).segments.push({a:start,b:end,key:whole});
+        chunkAt(mid.x,mid.z).segments.push({a:start,b:end});
       }
     }
     s+=length;
@@ -355,7 +358,7 @@ export function createTramScene(map: StreetMap, seated: T.Group) {
     for (const [id, model] of models) model.carrier.visible=visible.has(id);
     for (const frame of frames) {
       let model=models.get(frame.id);
-      if (!model){model=modelOf(frame,seated);models.set(frame.id,model);root.add(model.carrier);}
+      if (!model){model=modelOf(frame,driver,passenger);models.set(frame.id,model);root.add(model.carrier);}
       model.carrier.visible=true;
       const distance=Math.hypot(frame.x-focus.x,frame.z-focus.z);
       model.update(frame,dt,distance<110,tramBoarding(frame,ground).map(place=>place.door),ground.height);
@@ -378,9 +381,8 @@ export function createTramScene(map: StreetMap, seated: T.Group) {
     const group=models.get(frame.id)?.shell;
     if (!group) return null;
     group.updateMatrixWorld(true);
-    const foot=spec.floor + (cab.seat===undefined ? 0 : .41);
-    const eye=cab.seat===undefined ? cab.squatting ? .95 : 1.54 : .92;
-    const view=passengerCamera(cab.x,foot,cab.z,cab.yaw,orbit,0,
+    const eye=cab.seat===undefined ? cab.squatting ? .95 : 1.54 : 1.29;
+    const view=passengerCamera(cab.x,spec.floor,cab.z,cab.yaw,orbit,0,
       (x,y,z)=>Math.abs(x)<spec.width/2-.075 && y>spec.floor && y<spec.roof-.25 && Math.abs(z)<spec.length/2-.24,eye);
     return {...view, position:group.localToWorld(view.position), target:group.localToWorld(view.target),
       actor:group.localToWorld(view.actor),yaw:frame.yaw+cab.yaw};
