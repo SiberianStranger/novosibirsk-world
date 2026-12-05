@@ -555,7 +555,7 @@ export async function createSquare(
   const world = map.data,
     scene = new T.Scene(),
     camera = new T.PerspectiveCamera(56, 1, 0.15, 1400);
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power', preserveDrawingBuffer:true });
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
@@ -1131,34 +1131,6 @@ export async function createSquare(
         triangles: renderer.info.render.triangles, tiles: regional?.drawn.size ?? 0 };
     }
   }
-  if(new URLSearchParams(location.search).get('lab')==='1') Object.defineProperty(window,'nskStationAudit',{value:(rows:number[])=>{
-    const ray=new T.Raycaster(), rect=canvas.getBoundingClientRect();
-    const gl=renderer.getContext(), width=gl.drawingBufferWidth,height=gl.drawingBufferHeight, points:[number,number][]=[];
-    for(const row of rows) {
-      const y=Math.round(height*row/rect.height),pixels=new Uint8Array(width*4);
-      gl.readPixels(0,height-1-y,width,1,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
-      let first=-1;
-      for(let i=Math.round(width*.15);i<width*.8;i++){
-        const bright=pixels[i*4]>112&&pixels[i*4+1]>100&&pixels[i*4+2]>87;
-        if(bright&&first<0)first=i;
-        if(!bright&&first>=0){if(i-first>=2)points.push([(i+first-1)/2*rect.width/width,row]);first=-1;}
-      }
-    }
-    const visible=(object:T.Object3D):boolean=>object.visible&&(!object.parent||visible(object.parent));
-    return points.map(([x,y])=>{
-      ray.setFromCamera(new T.Vector2((x-rect.left)*2/rect.width-1,1-(y-rect.top)*2/rect.height),camera);
-      return {pixel:[x,y],faces:ray.intersectObjects(scene.children,true).filter(hit=>visible(hit.object)&&hit.point.y<.25)
-        .slice(0,8).map(hit=>({name:hit.object.name,parents:[hit.object.parent?.name,hit.object.parent?.parent?.name],
-          point:hit.point.toArray(),color:(hit.object as T.Mesh<T.BufferGeometry,T.MeshLambertMaterial>).material?.color?.getHex(),
-          map:(hit.object as T.Mesh<T.BufferGeometry,T.MeshLambertMaterial>).material?.map?.uuid}))};
-    });
-  }});
-  if(new URLSearchParams(location.search).get('lab')==='1') Object.defineProperty(window,'nskStationPaintToggle',{value:(show:boolean)=>{
-    const paint=scene.getObjectByName('Corridor carriageway and parking markings');
-    if(!paint) return false;
-    paint.visible=show;
-    return true;
-  }});
   return {
     get streetSeats() { return streetSeats; },
     stopShelters: () => shelters.placements,

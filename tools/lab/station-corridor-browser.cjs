@@ -11,7 +11,7 @@ const views = [
   ['main-railway-station',[-1450,-711],[-1510,-693],-.10],
 ];
 
-module.exports = async ({begin,pause,save,writeSave,importFile,probe,holdKey,capture,waitFor,evaluate}) => {
+module.exports = async ({begin,pause,save,writeSave,importFile,probe,holdKey,capture,waitFor}) => {
   await begin();
   await pause();
   const baseline=(await save()).snapshot;
@@ -48,10 +48,6 @@ module.exports = async ({begin,pause,save,writeSave,importFile,probe,holdKey,cap
     return s.driving.occupied&&s.physicalDrive?.speed>3&&s.driving.x<drive.x-23&&s;
   },50000));
   frames.drive=await capture('station-corridor-driving');
-  console.log('STATION_RAY_AUDIT '+JSON.stringify(await evaluate('nskStationAudit([262,278,292,310,325,341,354,371,381,399,415])',60000)));
-  assert.equal(await evaluate('nskStationPaintToggle(false)'),true);
-  await new Promise(resolve=>setTimeout(resolve,250));
-  frames.isolated=await capture('station-driving-with-authored-markings-hidden');
   console.log('STATION_CORRIDOR '+JSON.stringify({frames,drive:{x:driven.driving.x,z:driven.driving.z,speed:driven.physicalDrive.speed},
     court:descended.pedestrianPhysics.foot}));
 };
