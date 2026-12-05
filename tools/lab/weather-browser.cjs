@@ -19,7 +19,8 @@ const queries = pose => Object.fromEntries(Object.entries(pose).map(([k, v]) => 
 (async () => {
   const browser = await chromium.launch({
     headless: true, executablePath: process.env.CHROME_BIN || undefined,
-    args: ['--disable-extensions', '--no-first-run', '--enable-unsafe-swiftshader'],
+    args: ['--disable-extensions', '--no-first-run',
+      ...(process.env.NSK_WEATHER_HARDWARE === '1' ? [] : ['--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader'])],
   });
   try {
     await fs.mkdir(out, { recursive: true });
@@ -33,7 +34,13 @@ const queries = pose => Object.fromEntries(Object.entries(pose).map(([k, v]) => 
     for (const [k,v] of Object.entries({ survey: 1, ...square })) url.searchParams.set(k, String(v));
     await page.goto(url.href, { timeout: 120000 });
     await page.waitForFunction(() => document.documentElement.dataset.survey === 'ready', null, { timeout: 150000 });
-    const metrics = {};
+    const backend = await page.evaluate(() => {
+      const gl = document.querySelector('#world').getContext('webgl2');
+      const extension = gl.getExtension('WEBGL_debug_renderer_info');
+      return gl.getParameter(extension?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
+    });
+    if (process.env.NSK_WEATHER_HARDWARE !== '1') assert.match(backend, /SwiftShader/i);
+    const metrics = { backend };
     const baseline = process.env.NSK_WEATHER_BASELINE_URL;
     if (baseline) {
       const control = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });

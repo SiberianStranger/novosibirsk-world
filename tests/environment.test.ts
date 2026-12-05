@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Scene, Vector3 } from 'three';
 import { defaultEnvironment, environmentQuality, normalizeEnvironment, solarPosition, wrapMinute } from '../packages/render/weather/environment-state';
+import { createWeatherParticles } from '../packages/render/weather/particles';
 
 test('the summer solar axis moves east to west across the southern sky', () => {
   const dawn = solarPosition(5 * 60 + 15), noon = solarPosition(13 * 60 + 30), dusk = solarPosition(21 * 60 + 50);
@@ -27,4 +29,27 @@ test('environment tiers cap the number of shadow passes and particles', () => {
     assert.ok(tier.spots <= 4 && tier.rain <= 1000 && tier.wisps <= 240);
     assert.ok(tier.sunMap <= 1536 && tier.sunHz <= 12);
   }
+});
+
+test('moving car and bus poses feed a bounded pool and weather clears the right particles', () => {
+  const particles = createWeatherParticles(new Scene());
+  const camera = new Vector3(0, 2, 2);
+  const vehicles = [
+    { id: 'test/car', x: 0, y: 0, z: 0, yaw: Math.PI, speed: 8, dusty: true },
+    { id: 'test/bus', x: 5, y: 0, z: -2, yaw: 0, speed: 5, bus: true },
+  ];
+  const update = (rain: number, outdoor = true) => particles.draw(
+    camera, 1 / 30, outdoor, rain, 1, 540, 250, 80, vehicles, [],
+  );
+  for (let i = 0; i < 45; i++) update(0);
+  const dry = particles.stats();
+  assert.ok(dry.dustWisps > 0 && dry.exhaustWisps > 0);
+  assert.ok(dry.wisps <= 80);
+  for (let i = 0; i < 100; i++) update(1);
+  const wet = particles.stats();
+  assert.equal(wet.rainStrokes, 250);
+  assert.equal(wet.dustWisps, 0);
+  assert.ok(wet.exhaustWisps > 0);
+  update(1, false);
+  assert.deepEqual(particles.stats(), { rainStrokes: 0, wisps: 0, dustWisps: 0, exhaustWisps: 0 });
 });
