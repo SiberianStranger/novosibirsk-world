@@ -1,0 +1,19 @@
+VAZ-2101 1970-1980 by zhe_kan
+https://sketchfab.com/zhe_kan
+https://sketchfab.com/3d-models/vaz-2101-1970-1980-0118711b3925493a9ed2f07beb79b0f0
+
+VAZ 2114 by 87-Motors
+https://sketchfab.com/87-Motors
+https://sketchfab.com/3d-models/vaz-2114-0e1a47a4c3504d92b1ffd4691e68d760
+
+Both source models and the adapted car meshes use Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+
+Siberian Kino selected the stock body components, rescaled the meshes around their axles,
+removed duplicate parts and registration plates, simplified each part at three distances,
+replaced source textures with vertex colours and adapted the glazing and lamps.
+The VAZ 2114 uses the wheel from zhe_kan's VAZ-2101. The two distant wheel meshes are new.
+The VAZ-21099 is an original saloon adaptation of the 87-Motors VAZ 2114 using
+the wheel by zhe_kan. Siberian Kino reshaped the roof, quarter panels and bonnet
+and modelled the boot, rear window, lamps, grille and bumpers.
+Fictional registration plates and seated characters are added by the game.
