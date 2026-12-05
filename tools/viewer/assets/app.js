@@ -206,6 +206,7 @@ function showStageMessage() {
 
 function selectAsset(asset) {
   const previousVariant = asset?.id === state.asset?.id ? state.variant?.id : null;
+  if (asset?.id !== state.asset?.id) notice('');
   if (state.asset) state.drafts.set(state.asset.id, $('comment-body').value);
   state.asset = asset;
   $('asset').hidden = !asset;
@@ -463,18 +464,21 @@ async function drawTexture() {
     if (sequence !== state.textureSequence) return;
     const [width, height] = imageSize(image) ?? [];
     if (!width) throw new Error('Unsupported image data');
-    const ratio = Math.min(1, 1024 / Math.max(width, height));
+    const longest = Math.max(width, height);
+    const ratio = Math.min(1024, Math.max(192, longest)) / longest;
     canvas.width = Math.max(1, Math.round(width * ratio));
     canvas.height = Math.max(1, Math.round(height * ratio));
     if (image.data instanceof Uint8Array && image.data.byteLength === width * height * 4) {
       const pixels = new Uint8ClampedArray(image.data.buffer, image.data.byteOffset, image.data.byteLength);
       bitmap = await createImageBitmap(new ImageData(pixels, width, height), {
-        resizeWidth: canvas.width, resizeHeight: canvas.height, resizeQuality: 'high',
+        resizeWidth: canvas.width, resizeHeight: canvas.height, resizeQuality: ratio > 1 ? 'pixelated' : 'high',
       });
       if (sequence !== state.textureSequence) return;
       image = bitmap;
     }
-    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    const context = canvas.getContext('2d');
+    context.imageSmoothingEnabled = ratio <= 1;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
     canvas.hidden = false;
     info.textContent = `${width} × ${height} px`;
   } catch {
