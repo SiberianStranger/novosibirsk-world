@@ -1,5 +1,5 @@
 import { insideSurface, polyBounds, segmentDistance, type Point, type Square, type Surface, type Way } from './area';
-import { bridgeApproachGround, rebuiltObSpan } from './ob-bridges';
+import { bridgeApproachGround, obBridgeBounds, obRoadBridges, rebuiltObSpan } from './ob-bridges';
 
 export const TILE_SIZE = 2048;
 const STEP = 32;
@@ -98,7 +98,11 @@ export class RegionalTile {
       }
     }
     this.filterBuiltUpGround();
-    if(bounds.maxX>1950&&bounds.minX<4600&&bounds.maxZ>4680&&bounds.minZ<6550)
+    const margin=this.spacing*3+4;
+    if(obRoadBridges.some(bridge=>{
+      const b=obBridgeBounds(bridge);
+      return b.minX-margin<bounds.maxX&&b.maxX+margin>bounds.minX&&b.minZ-margin<bounds.maxZ&&b.maxZ+margin>bounds.minZ;
+    }))
       for(let i=0;i<this.heights.length;i++){
         const x=bounds.minX+(i%this.nodes)*this.spacing,z=bounds.minZ+Math.floor(i/this.nodes)*this.spacing;
         this.heights[i]=bridgeApproachGround(x,z,this.heights[i],this.spacing);

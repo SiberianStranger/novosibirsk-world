@@ -135,6 +135,7 @@ export function makeObBridges(asphaltTexture:T.Texture) {
           const depth=bridgeBody?bridge.girderDepth:.77;
           if(bridge.lanes){
             ribbon(mesh,detailed?asphalt:farAsphalt,a,b,-road,road);
+            if(a.s<first||b.s>end)continue;
             ribbon(mesh,concrete,a,b,-edge,-road,.115);
             ribbon(mesh,concrete,a,b,road,edge,.115);
             for(const side of [-1,1]){

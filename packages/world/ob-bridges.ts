@@ -225,8 +225,19 @@ export function obBridgeUnderside(bridge:BridgeRoad, s:number) {
   // The stone arches on the Oktayabrsky carry a full shallow girder plus
   // a deeper haunch near each river pier.
   if(bridge.id!=='oktyabrsky'||!inside)return inside?bridge.girderDepth:.77;
-  const near=bridge.piers.reduce((n,p)=>Math.min(n,Math.abs(s-p.s)),Infinity);
-  return bridge.girderDepth+Math.max(0,1-near/46)*1.08;
+  const i=bridge.piers.findIndex(p=>p.s>s);
+  const a=bridge.piers[i-1]?.s??start,b=bridge.piers[i]?.s??end;
+  const t=Math.min(1,Math.max(0,(s-a)/Math.max(1,b-a)));
+  return 1.12+4.11*(2*t-1)**2;
+}
+
+function landApron(bridge:BridgeRoad,end:number,direction:-1|1) {
+  const p=obBridgeSection(bridge,end);
+  return Array.from({length:8},(_,i)=>{
+    const d=(i+1)*4;
+    return {...p,s:end+direction*d,x:p.x+direction*p.nz*d,z:p.z-direction*p.nx*d,
+      y:p.y-.56*(d/32)**1.48};
+  });
 }
 
 /** Exact section breaks are included between regular samples and join both render and physics. */
@@ -234,7 +245,10 @@ export function obBridgeSamples(bridge:BridgeRoad,from=0,to=obBridgeLength(bridg
   const domain=domains.get(bridge)!;
   const count=Math.ceil((to-from)/spacing), breaks=domain.along.filter(s=>s>from&&s<to);
   for(let i=0;i<=count;i++)breaks.push(from+(to-from)*i/Math.max(1,count));
-  return [...new Set(breaks)].sort((a,b)=>a-b).map(s=>obBridgeSection(bridge,s));
+  const samples=[...new Set(breaks)].sort((a,b)=>a-b).map(s=>obBridgeSection(bridge,s));
+  if(bridge.lanes&&from===0)samples.unshift(...landApron(bridge,0,-1).reverse());
+  if(bridge.lanes&&to===domain.length)samples.push(...landApron(bridge,to,1));
+  return samples;
 }
 
 export const obBridgeChunks=obBridges.flatMap(bridge=>{
@@ -251,8 +265,7 @@ export const obBridgeChunks=obBridges.flatMap(bridge=>{
 
 const bugrinsky=obRoadBridges.find(bridge=>bridge.id==='bugrinsky')!;
 
-/** Correct the coarse DEM at the two verified Bugrinsky approach earthworks. */
-export function bridgeApproachGround(x:number,z:number,ground:number,spacing:number) {
+function bugrinskyRoadCut(x:number,z:number,ground:number,spacing:number) {
   const probe=obBridgeProbe(bugrinsky,x,z,52);
   if(!probe || probe.distance>bugrinsky.width/2+spacing*1.12 ||
       probe.s>bugrinsky.abutments[0]+52 && probe.s<bugrinsky.abutments[1]-14)return ground;
@@ -260,6 +273,25 @@ export function bridgeApproachGround(x:number,z:number,ground:number,spacing:num
   const bank=Math.max(0,probe.distance-bugrinsky.carriageway/2-spacing*.62);
   const endBank=Math.max(0,-probe.s-12,probe.s-obBridgeLength(bugrinsky)-12);
   return Math.min(ground,deck-.30+bank*.24+endBank*.14);
+}
+
+export function bridgeApproachGround(x:number,z:number,ground:number,spacing:number) {
+  ground=bugrinskyRoadCut(x,z,ground,spacing);
+  for(const bridge of obRoadBridges){
+    const extension=Math.max(54,spacing*2.65),probe=obBridgeProbe(bridge,x,z,extension);
+    if(!probe)continue;
+    const length=obBridgeLength(bridge),tail=Math.min(Math.abs(probe.s),Math.abs(length-probe.s));
+    if(tail>extension||probe.distance>bridge.width/2+spacing*1.62)continue;
+    const side=Math.max(0,Math.min(1,(probe.distance-bridge.width/2-spacing*.74)/(spacing*.88)));
+    const end=Math.max(0,Math.min(1,(tail-spacing*1.28)/(extension-spacing*1.28)));
+    const fade=Math.max(side,end),mix=1-fade*fade*(3-2*fade);
+    const p=obBridgeSection(bridge,probe.s);
+    // The grid leaves the underside unobstructed. The ordinary road
+    // tapers to the deck at the exact seam shared by all four wheel rays.
+    const inside=probe.s>0&&probe.s<length;
+    return ground+(p.y-(inside?Math.min(.25,tail*.027):0)-ground)*mix;
+  }
+  return ground;
 }
 
 export const waterfrontBridgeCrossings = [
