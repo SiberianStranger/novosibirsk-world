@@ -13,6 +13,7 @@ import { metroRebuiltBuildingIds, metroStreetLevel, mouthRings, streetMetroMouth
 import { makeMetroMouth } from './metro-entrances';
 import { regionalScene } from './regional-scene';
 import { makeStationArchitecture } from './station-architecture';
+import { makeOperaStreetDetails } from './opera-street-details';
 import { makeStationStreet } from './station-street';
 import { stationGrain } from './station-mesh';
 import { hasStationCorridor, stationCourtCut, vokzalRoadLanes } from '../world/station-corridor';
@@ -653,7 +654,7 @@ export async function createSquare(
   root.add(makeRoadscape(world));
   await assembledStep('roadscape');
   const detail = makeDistrictDetail(world, loader);
-  root.add(detail.root, makePlazaLandscape(world));
+  root.add(detail.root, makePlazaLandscape(world), makeOperaStreetDetails(world, map));
   const station = hasStationCorridor(world) ? await makeStationArchitecture(world, map, yieldIfBusy, detail.replacedIds) : undefined;
   if (station) root.add(station.root,makeStationStreet(world,map,photo(loader,'station-court-stone.webp',true),streetTextures.paving));
   await assembledStep('district-detail');

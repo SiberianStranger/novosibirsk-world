@@ -5,6 +5,7 @@ import { kalininaCoverage, makeKalininaIsland, makeKalininaLandmarks } from './k
 import { makeTradeHouse } from './trade-house';
 import { northArchitecture, northUniversity } from './north-architecture';
 import { makeSquarePerimeter, perimeterCoverage } from './square-perimeter';
+import { makeOperaFrontages } from './opera-frontages';
 import { insideSurface, polyBounds, segmentDistance, type Building, type Point, type Square } from '../world/area';
 import type { DistrictZone, FeatureLayer } from '../world/streamed-square';
 
@@ -125,6 +126,11 @@ export function makeDistrictDetail(world: Square, loader: THREE.TextureLoader) {
     root.add(mass, detail);
     detailGroups.set(id, { layer: 'buildings', group: detail });
     replacedIds.add(id);
+  }
+  for (const { id, ids, mass, detail } of makeOperaFrontages(world, loader)) {
+    root.add(mass, detail);
+    detailGroups.set(id, { layer: 'buildings', group: detail });
+    ids.forEach(claimed => replacedIds.add(claimed));
   }
   if(world.buildings.some(b=>b.id==='way/164581843'))root.add(makePodorozhnik(loader));
   const chapel = world.buildings.find(b => b.id === IDs.chapel);

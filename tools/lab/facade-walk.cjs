@@ -7,7 +7,7 @@ module.exports = async function checkFacadeWalk({ begin, pause, save, writeSave,
   await begin();
   await pause();
   const standing = (await save()).snapshot;
-  const plan = [
+  const plan = process.argv[4] ? JSON.parse(await fs.readFile(path.join('tools/lab', process.argv[4]), 'utf8')) : [
     { id: 'university-balconies', start: [4.5, -306], look: [22, -309.1], pitch: -.17, direction: ['KeyD', 'd', 68] },
     { id: 'city-hall', start: [75, 21], look: [84.9, 19.2], pitch: -.13, direction: ['KeyD', 'd', 68] },
     { id: 'arcade', start: [-66, -211], look: [-68.7, -220], pitch: -.12, direction: ['KeyA', 'a', 65] },
