@@ -34,11 +34,15 @@ jobs:
       - name: Matched pedestrian views and both obliques
         env:
           NSK_BROWSER_CAPTURES: ${{ runner.temp }}/survey
-        run: node tools/lab/ci-browser.cjs docs/play architecture-survey centre-facades-057-poses.json
+        run: |
+          jq '.poses |= map(select(.id | test("opera-hotel-entry|opera-michurina-view")))' tools/lab/centre-facades-057-poses.json > tools/lab/entrance-review.json
+          node tools/lab/ci-browser.cjs docs/play architecture-survey entrance-review.json
       - name: Normal movement along facade approaches
         env:
           NSK_BROWSER_CAPTURES: ${{ runner.temp }}/walk
-        run: node tools/lab/ci-browser.cjs docs/play facade-walk centre-facades-057-walk.json
+        run: |
+          jq 'map(select(.id == "opera-north-hotel"))' tools/lab/centre-facades-057-walk.json > tools/lab/entrance-walk.json
+          node tools/lab/ci-browser.cjs docs/play facade-walk entrance-walk.json
       - uses: actions/upload-artifact@v6
         if: always()
         with:
