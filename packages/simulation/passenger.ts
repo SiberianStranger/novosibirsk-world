@@ -87,7 +87,7 @@ export interface MetroJourney {
 }
 export interface PassengerPresentation {
   state: PassengerSnapshot;
-  scene: 'street' | 'station' | 'bus' | 'metro';
+  scene: 'street' | 'station' | 'bus' | 'metro' | 'tram';
   action: PassengerAction;
   waitSeconds: number;
   direction: string;

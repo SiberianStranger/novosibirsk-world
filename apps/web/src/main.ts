@@ -26,6 +26,8 @@ import {
   type SaveLocale,
 } from '../../../packages/simulation/save';
 import { StreetAudio } from '../../../packages/simulation/street-audio';
+import { tramDestination, tramSample } from '../../../packages/world/tram-track';
+import { tramBoarding } from '../../../packages/simulation/tram';
 import { createSquare } from '../../../packages/render/square';
 import type { NorthCorridor } from '../../../packages/render/north-street-furniture';
 import { paintMinimap, paintInteriorMap, RegionalAtlas, easeMinimapScale, places, names, type MapMarker } from './atlas';
@@ -527,7 +529,8 @@ function refreshMovement() {
     ? streetLabel.update(activity.pocket ? city.pocket.data : region.localMap(pose.x, pose.z), pose.x, pose.z, performance.now()) : '';
   if (passenger.scene !== 'street') streetLabel.reset();
   const districtName = regionalLocation(region.manifest.anchors, [pose.x, pose.z], locale, locationKey);
-  const location = passenger.scene === 'bus' ? l.busInterior : passenger.scene === 'metro' ? l.metroInterior
+  const location = passenger.scene === 'tram' ? (locale === 'ru' ? 'Трамвай № 13' : 'Tram 13')
+    : passenger.scene === 'bus' ? l.busInterior : passenger.scene === 'metro' ? l.metroInterior
     : passenger.scene === 'station' ? transitStopName(passenger.stop,locale)
     : locationKey === leninSquare ? l.location
     : locationKey ? localizedStreetName(locationKey, locale) : activity.pocket ? l.krasnyi : districtName;
@@ -554,7 +557,9 @@ function refreshMovement() {
     : carAction === 'enter' ? l.enterCar : '';
   const waiting = passenger.action === 'wait' ? `${action} ${passenger.waitSeconds} ${l.second}` : action;
   const readyToInteract = !!action && passenger.action !== 'wait' && carAction !== 'handover';
-  const seatLabel = seating.hint ? (locale === 'ru' ? 'Встать' : 'Stand up') :
+  const seatLabel = activity.tramRide ? activity.tramRide.cab.seat !== undefined
+    ? (locale === 'ru' ? 'Встать' : 'Stand up') : (locale === 'ru' ? 'Сесть у свободного места' : 'Sit by a free seat')
+    : seating.hint ? (locale === 'ru' ? 'Встать' : 'Stand up') :
     !seating.occupied && seatCandidate(activity) ? (locale === 'ru' ? 'Сесть' : 'Sit') : '';
   show('seat-hint', !!seatLabel && !coarse);
   label('seat-hint', seatLabel ? 'F  ' + seatLabel : '');
@@ -565,7 +570,17 @@ function refreshMovement() {
   label('interact-hint', readyToInteract && !coarse ? 'E  ' + action : waiting);
   show('interact', readyToInteract && regularActionAvailable);
   label('interact', action);
-  const journey = !driving.occupied && journeyHud(passenger, city.network, locale, [actor.x, actor.z]);
+  const tram = activity.tramRide;
+  const journey = tram ? {
+    route: `${locale === 'ru' ? 'Трамвай' : 'Tram'} 13 · ${tram.frame.number}`,
+    stops: `${locale === 'ru' ? 'Следующая остановка' : 'Next stop'}  ${tram.next.label}`,
+    status: tram.canExit ? tram.stop.access === 'historical-stop'
+      ? (locale === 'ru' ? 'Двери открыты' : 'Doors open')
+      : (locale === 'ru' ? 'Двери открыты. Посадочный край восстановлен.' : 'Doors open. Boarding edge reconstructed.') :
+      `${Math.round(tram.frame.speed * 3.6)} ${l.kmh}`,
+    direction: `${tramDestination(tram.frame.s + 2,locale)}${tram.frame.evidence === 'reconstruction'
+      ? (locale === 'ru' ? ' · Реконструкция выпуска' : ' · Reconstructed service assignment') : ''}`,
+  } : !driving.occupied && journeyHud(passenger, city.network, locale, [actor.x, actor.z]);
   show('journey', Boolean(journey));
   if (journey) {
     label('journey-route', journey.route);
@@ -575,7 +590,8 @@ function refreshMovement() {
   }
   const display = driving.occupied
     ? (coarse ? l.car : l.driveGuide) + (passenger.action === 'exit-bus' ? (locale === 'ru' ? '   Z/X — поворотники' : '   Z/X — indicators') : '')
-    : '';
+    : tram ? (locale === 'ru' ? 'F — сесть или встать. C — присесть. Выход через открытую дверь.'
+      : 'F — sit or stand. C — crouch. Leave through an open door.') : '';
   show('mobility-status', !!display);
   label('mobility-status', display);
 }
@@ -644,6 +660,7 @@ function snap() {
   return createSnapshot({
     ...actor, ...standing, ...(unlimitedSprint ? { sprintRemaining: 0, sprintRecovery: 0 } : {}),
     locale, worldRelease: WORLD_RELEASE, ...city.saveCars(), aircraft: city.aircraft(), passenger: city.passenger(),
+    tramRide: city.tramSnapshot(),
   });
 }
 function saveLocal() {
@@ -736,7 +753,8 @@ function closeOverlay() {
 async function prepareSave(s: SaveSnapshot) {
   const vehicles = [s.driving, ...(s.parkedCars ?? []), s.passenger?.bus, s.passenger?.serviceBus, s.passenger?.ambientBus]
     .filter((v): v is NonNullable<typeof v> => v != null);
-  await region.prepare([s, ...vehicles, ...(s.aircraft ? [s.aircraft] : [])]);
+  await region.prepare([s, ...vehicles, ...(s.aircraft ? [s.aircraft] : []),
+    ...(s.tramRide ? [tramSample(s.tramRide.motion.s)] : [])]);
   return city.prepare(s, view);
 }
 function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.prepare>>) {
@@ -1314,7 +1332,10 @@ function frame(time: number) {
         const position = activity.passenger.scene === 'street' ? actor : activity.passenger.state;
         seating.step(tickLength, context, !eligibleForSeat(activity), activity.passenger.scene === 'street' ? undefined : position);
         seatedStopRequest = activity.passenger.action === 'request-stop';
-        if (seatQueued) seating.toggle(seatCandidate(activity), position, context);
+        if (seatQueued) {
+          if (activity.tramRide) city.toggleTramSeat();
+          else seating.toggle(seatCandidate(activity), position, context);
+        }
         seatQueued = false;
       }
       if (interactQueued && (!seating.occupied || seatedStopRequest)) {
@@ -1402,10 +1423,15 @@ function frame(time: number) {
     if (playing) recordGameplayDiagnostics(time, activity, vehicleImpact);
     if (playing) {
       const { passenger, driving } = activity;
-      const inVehicle = activity.aircraft.occupied || driving.occupied || passenger.scene === 'bus' || passenger.scene === 'metro';
+      const inVehicle = activity.aircraft.occupied || driving.occupied || passenger.scene === 'bus' ||
+        passenger.scene === 'metro' || passenger.scene === 'tram';
       const vehicleSound = driving.occupied ? { ...city.drivingTelemetry(), speed: driving.speed } : undefined;
+      const closestTram = activity.tramRide ? { frame: activity.tramRide.frame, distance: 0 } :
+        activity.trams.map(frame => ({ frame, distance: Math.hypot(frame.x-actor.x,frame.z-actor.z) }))
+          .filter(candidate => candidate.distance < 58).sort((a,b) => a.distance-b.distance)[0];
       audio.update(dt, actor.jumpElapsed > 0 || inVehicle ? 0 : speed, lastSoundGround,
-        inVehicle || passenger.scene === 'station', streetTrafficProximity, vehicleSound, vehicleImpact, passenger);
+        inVehicle || passenger.scene === 'station', streetTrafficProximity, vehicleSound, vehicleImpact,
+        passenger, closestTram?.frame, closestTram?.distance);
     }
     const eligible = eligibleForSeat(activity);
     const seat = eligible ? seating.pose() : undefined;
@@ -1513,7 +1539,7 @@ async function boot() {
     })()) : undefined;
     city = createCitySession(district, pocket, network, starter, roads.edges, native ? ground =>
       new native(district.streetMap, (x, z) => district.streetMap.legacyCovered(x, z), region, ground.surfaceAt) : undefined,
-      publicTransit, northCorridor.roads, northCorridor.paths);
+      publicTransit, northCorridor.roads, northCorridor.paths, true);
     districtDestinations = district.manifest.destinations ?? [];
     actor = spawnWalker(district.streetMap);
     const slotTask = survey ? Promise.resolve(null) :
@@ -1614,6 +1640,12 @@ async function boot() {
               partial: bus.partial, speed: bus.speed, open: bus.open,
             }] : []),
             transitAction: activity.passenger.action,
+            tramRide: activity.tramRide,
+            trams: activity.trams.map(frame => ({ ...frame, usableDoors: tramBoarding(frame, {
+              height: (x,z) => city.surface.elevation(x,z), covered: (x,z) => city.surface.covered(x,z),
+              open: (x,z,radius) => city.surface.open(x,z,radius),
+            }) })),
+            tramLegacyCovered: activity.tramRide ? city.surface.legacyCovered(activity.tramRide.frame.x,activity.tramRide.frame.z) : undefined,
             takeover,
             naturalTraffic,
             naturalDriver: labMode === 'takeover-natural' ? activity.departingDriver : undefined,

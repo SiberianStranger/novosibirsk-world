@@ -391,10 +391,10 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
       }
       bus.group.updateMatrixWorld(true);
     }
-    placeRoadBus(roadBus, busPose, scene === 'street' || scene === 'bus',
+    placeRoadBus(roadBus, busPose, scene === 'street' || scene === 'bus' || scene === 'tram',
       presentation.busSpeed, 1, presentation.busPhysical);
     if (roadBus.driver) roadBus.driver.visible = presentation.driverExit === null;
-    streetStops.visible = scene === 'street'||scene==='bus';
+    streetStops.visible = scene === 'street'||scene==='bus'||scene==='tram';
     roadBus.setDoorOpen(presentation.busDoorsOpen);
     roadBus.driverDoor.rotation.y = presentation.driverHandover < 0.32
       ? -0.95 * Math.sin(Math.PI * presentation.driverHandover / 0.32) : 0;
@@ -421,7 +421,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
         extraBuses[index] = model;
       }
       const model = extraBuses[index];
-      placeRoadBus(model, bus.pose, bus.active && (scene === 'street' || scene === 'bus'),
+      placeRoadBus(model, bus.pose, bus.active && (scene === 'street' || scene === 'bus' || scene === 'tram'),
         bus.speed, index === presentation.ambientBusSlot ? 1 : bus.opacity, bus.physical);
       if (model.driver) model.driver.visible = index === presentation.ambientBusSlot || bus.opacity > .6;
       const signal = 'signal' in bus ? bus.signal : 0;

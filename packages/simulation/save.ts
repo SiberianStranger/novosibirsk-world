@@ -3,6 +3,7 @@ import { CAMERA_DISTANCE, jumpLimit, SPRINT_DURATION, SPRINT_RECOVERY, SPRINT_SP
 import { readDrivingDynamics, starterCar } from "./car-physics";
 import type { DrivingSnapshot } from "./driving";
 import type { PassengerSnapshot } from "./passenger";
+import { readTramRide, type TramRideSave } from "./tram";
 import { readBusDriveState } from "./bus-driving";
 import { readAmbientBus } from "./scheduled-buses";
 import { readRigidCheckpoint, readRigidVehicle, readRigidWalker, type RigidWalkerCheckpoint } from "./rigid-checkpoint";
@@ -40,6 +41,7 @@ export interface SaveState {
   parkedCars?: DrivingSnapshot[];
   aircraft?: AircraftState;
   passenger?: PassengerSnapshot | null;
+  tramRide?: TramRideSave;
 }
 
 export interface SaveSnapshot extends SaveState {
@@ -281,7 +283,12 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
   const driving = legacy ? null : drivingSnapshot(record.driving);
   const parkedCars = parkedCarSnapshots(record.parkedCars, driving);
   const passenger = legacy ? null : passengerSnapshot(record.passenger);
+  const tramRide = legacy || record.tramRide === undefined ? undefined : readTramRide(record.tramRide);
   const aircraft = legacy ? undefined : aircraftSnapshot(record.aircraft);
+  if ((!legacy && record.tramRide !== undefined && !tramRide) || tramRide &&
+      (aircraft?.occupied || driving?.occupied || passenger?.bus?.occupied || passenger && passenger.zone !== 'street' ||
+      record.rigidWalker || record.vehicleDeck || jumpElapsed || velocityX || velocityZ))
+    throw new SaveError('data', 'Invalid tram passenger state.');
   if (aircraft?.occupied && (driving?.occupied || passenger?.bus?.occupied || passenger && passenger.zone !== 'street' ||
       record.rigidWalker || record.vehicleDeck || jumpElapsed || velocityX || velocityZ))
     throw new SaveError('data','Conflicting pilot state.');
@@ -331,6 +338,7 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
     ...(aircraft ? { aircraft } : {}),
     ...(parkedCars.length ? { parkedCars } : {}),
     passenger,
+    ...(tramRide ? { tramRide } : {}),
     locale,
   };
 }
