@@ -807,6 +807,38 @@ function cityFixture(start?: {position:number[];headingDeg:number}, streamed?: A
   return {actor,physics,game,traffic,tick,enter,map};
 }
 
+test('normal city interaction launches the seated player at all four driving speeds', t => {
+  for (const kmh of [30,80,120,200]) {
+    const { actor,physics,game,traffic,tick,enter }=cityFixture();
+    try {
+      const car=enter(), yaw=game.driving().yaw, heading={ x:Math.sin(yaw),z:Math.cos(yaw) };
+      car.body.setLinvel({x:heading.x*kmh/3.6,y:0,z:heading.z*kmh/3.6},true);
+      tick(1);
+      assert.equal(game.driving().occupied,true);
+      const before=car.body.linvel();
+      assert.equal(game.interact(actor,traffic),'exited-car');
+      assert.equal(game.driving().occupied,false);
+      const released=actor.rigidWalker;
+      assert.equal(released?.bailout?.source,'road');
+      const projected=(v:{x:number;z:number}) => v.x*heading.x+v.z*heading.z;
+      assert.ok(Math.abs(projected(released!.velocity)-projected(before)) < .16);
+      assert.ok(projected(car.body.linvel()) > kmh/3.6-1.25);
+      tick(1);
+      const capsule=physics.pedestrianFrame();
+      assert.ok(capsule && projected(capsule.velocity)>projected(released!.velocity)*.8);
+      let articulated = false;
+      for (let frame=0;frame<100;frame++) {
+        tick(1);
+        articulated ||= physics.pedestrianFrame()?.mode === 'falling';
+        if (articulated) break;
+      }
+      assert.ok(articulated,JSON.stringify({kmh,pose:physics.pedestrianFrame()}));
+      t.diagnostic(JSON.stringify({kmh,releaseMps:projected(released!.velocity),
+        firstFrameMps:projected(capsule.velocity),bailout:released!.bailout}));
+    } finally { physics.engine.dispose(); }
+  }
+});
+
 test('city interaction exits the inverted starter and a nearby push settles it on four tyres', () => {
   const {actor,physics,game,traffic,tick,enter}=cityFixture();
   try {
