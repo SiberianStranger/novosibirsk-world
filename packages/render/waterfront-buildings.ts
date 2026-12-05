@@ -46,7 +46,7 @@ function building(shell:StationMesh,art:StationMesh,lettering:StationLettering,s
     if(len<.13)continue;
     const p=frontFor(a,b,site),[x,,z]=p(len/2,0,0),[qx,,qz]=p(len/2,0,1);
     const riverFacing=qx-x<-.18&&qz-z>.18;
-    shell.face([p(0,Math.min(base,map.elevation(...a))-.21,0),p(len,Math.min(base,map.elevation(...b))-.21,0),
+    shell.face([p(0,Math.min(base,map.terrainElevation(...a))-.21,0),p(len,Math.min(base,map.terrainElevation(...b))-.21,0),
       p(len,base+height,0),p(0,base+height,0)],style.walls,
       [[0,0],[len/2.8,0],[len/2.8,height/2.8],[0,height/2.8]]);
     if(len<1.1)continue;
@@ -152,7 +152,7 @@ export function makeWaterfrontBuildings(world:Square,map:StreetMap) {
   for(const site of world.buildings) {
     if(!waterfrontBuildingIds.has(site.id))continue;
     const style=styles.get(site.id)!;
-    const shell=new StationMesh(),art=new StationMesh(),base=map.elevation(...site.rings[0][0]);
+    const shell=new StationMesh(),art=new StationMesh(),base=map.terrainElevation(...site.rings[0][0]);
     building(shell,art,lettering,site,style,base,map);
     if(style.mode==='wheel')wheel(art,site,base);
     const solid=shell.finish(style.name,style.mode==='brick'?brick:plaster);

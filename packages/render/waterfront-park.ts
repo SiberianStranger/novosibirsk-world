@@ -36,7 +36,7 @@ function bin(mesh:StationMesh,p:FaceProject,y:number) {
 
 function memorial(mesh:StationMesh,letters:StationLettering,map:StreetMap) {
   const a=parkMonument,p:FaceProject=facadeProject(a,[a[0]+.69,a[1]+.73],-1);
-  const y=map.elevation(...a);
+  const y=map.terrainElevation(...a);
   for(const [height,w,d,h,color] of [
     [.10,7.25,6.55,.20,0xa39a91],[.31,6.31,5.60,.22,0xa39a8d],
     [.51,5.51,4.96,.19,0x998778],[.79,4.12,3.77,.37,0x80554b],
@@ -63,7 +63,7 @@ function memorial(mesh:StationMesh,letters:StationLettering,map:StreetMap) {
 
 function preservedSpan(mesh:StationMesh,letters:StationLettering,map:StreetMap) {
   const [a,b]=preservedSpanEnds,length=Math.hypot(b[0]-a[0],b[1]-a[1]);
-  const p=facadeProject(a,b), y=Math.max(map.elevation(...b),4.05)+.42;
+  const p=facadeProject(a,b), y=Math.max(map.terrainElevation(...b),4.05)+.42;
   const steel=0x87908a, dark=0x676f6b, panels=13;
   for(const x of [2.8,length-2.8]) {
     const [wx,,wz]=p(x,0,0), base=map.waterfront?.groundHeight(wx,wz)??.04;
@@ -85,7 +85,7 @@ function preservedSpan(mesh:StationMesh,letters:StationLettering,map:StreetMap) 
   }
   mesh.box(p,length/2,y+.062,0,length,.123,6.75,0x757365);
   const kiosk:FaceProject=(x,h,z)=>p(length-4+x,h,z+3.7);
-  const base=map.elevation(...b);
+  const base=map.terrainElevation(...b);
   mesh.box(kiosk,0,base+1.12,0,2.1,1.45,.16,0x4a5557);
   letters.place('ПРОЛЁТ ПЕРВОГО МОСТА','#f0e8d7',kiosk,0,base+1.22,1.84,.57,.105);
 }
@@ -165,7 +165,7 @@ export function makeWaterfrontPark(bank:WaterfrontProfile,map:StreetMap,paving:T
     plants(root,bank,map,a,end);
   }
   const kiosk:FaceProject =facadeProject([398.56,1898.51],[399.19,1899.28]);
-  const kioskY=map.elevation(398.56,1898.51);
+  const kioskY=map.terrainElevation(398.56,1898.51);
   for(let i=0;i<8;i++)art.box(kiosk,0,kioskY+(i+.5)*.27,0,1.43,.269,1.36,i%2===0?0xe3dfcf:0x353b3b);
   for(const side of [-1,1])art.face([kiosk(-.79,kioskY+2.15,.72*side),kiosk(.79,kioskY+2.15,.72*side),
     kiosk(.77,kioskY+2.59,0),kiosk(-.77,kioskY+2.59,0)],0x545e5a);
