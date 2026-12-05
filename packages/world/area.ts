@@ -1,6 +1,6 @@
 import {academyParking,academyIslandTop} from './academy-parking';
 import {touchesPodorozhnik} from './centre-kiosk';
-import { metroRebuiltBuildingIds, metroStationOpening, metroStationOpeningBuilding, metroStationOpeningTop,
+import { metroBuildingOpenings, metroRebuiltBuildingIds, metroStationOpening,
   metroStreetLevel, touchesMetroParapet } from './metro-entrances';
 import { theatreGardenPaths } from './theatre-paths';
 import { hasStationCorridor, stationCourtHeight } from './station-corridor';
@@ -296,8 +296,9 @@ export class StreetMap {
       for (let iz = Math.floor((z - margin) / collisionBin); iz <= Math.floor((z + margin) / collisionBin); iz++) {
         for (const { surface, box } of this.solids.get(`${ix},${iz}`) ?? []) {
           if(metroRebuiltBuildingIds.has(surface.id))continue;
-          if(surface.id===metroStationOpeningBuilding&&mode!=='car'&&metroStationOpening(x,z,r)&&
-            (!Number.isFinite(feetLimit)||feetLimit+bodyHeight<metroStationOpeningTop))continue;
+          const opening = metroBuildingOpenings.get(surface.id);
+          if(opening && mode!=='car' && metroStationOpening(opening,x,z,r) &&
+            (!Number.isFinite(feetLimit)||feetLimit+bodyHeight<opening.top))continue;
           if (x < box.minX - r || x > box.maxX + r || z < box.minZ - r || z > box.maxZ + r) continue;
           // A pedestrian or orbit camera above a roof clears its footprint.
           // Planar traffic queries use Infinity and must still see the walls.

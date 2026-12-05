@@ -1,5 +1,5 @@
 import type { MetroPortal, PassengerTrip } from '../simulation/passenger';
-import { entranceRuns, streetMetroGate, streetMetroMouths } from './metro-entrances';
+import { entranceRuns, garinaSecondStreetSpawn, streetMetroGate, streetMetroMouths } from './metro-entrances';
 import { metroLayout as layout, metroTrackSide } from './metro-layout';
 
 export const dzerzhinskayaId = 'metro-dzerzhinskaya-west';
@@ -62,7 +62,7 @@ function portal(id: keyof typeof plaza, hall: MetroStationKind, continuation: Me
   const p = mouth.line[0];
   const frame = hall === 'sibirskaya' ? metroFrames.sibirskaya : metroFrames.garina;
   const first = entranceRuns(mouth)[0];
-  const spawn: Point = first ? [p[0] - 2*first.tx,p[1] - 2*first.tz] : [-1322.02,-737.49];
+  const spawn: Point = first ? [p[0] - 2*first.tx,p[1] - 2*first.tz] : garinaSecondStreetSpawn;
   const gate = streetMetroGate(id,p,spawn)!;
   const [x,z] = frame.local(gate.x,gate.z);
   const yaw = gate.yaw - frame.yaw;

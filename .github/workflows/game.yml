@@ -2,7 +2,7 @@ name: Game build and checks
 
 on:
   push:
-    branches: [main, ci/game-update, fix/0.5.2-integration, work/0.5.3-integration, work/0.5.4-integration, work/055-integration]
+    branches: [main, ci/game-update, fix/0.5.2-integration, work/0.5.3-integration, work/0.5.4-integration, work/055-integration, work/056-integration]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -136,11 +136,11 @@ jobs:
     if: ${{ needs.web.result == 'success' }}
     needs: web
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ startsWith(matrix.scenario, 'people-') && 38 || matrix.scenario == 'metro' && 23 || 18 }}
+    timeout-minutes: ${{ startsWith(matrix.scenario, 'people-') && 38 || contains(fromJSON('["metro","metro-extension","surfaces"]'), matrix.scenario) && 30 || 18 }}
     strategy:
       fail-fast: false
       matrix:
-        scenario: [walking, diagnostics, seating, people-bus, people-metro, people-spawn, p2, p3, metro, survey, streaming-survey, architecture-survey, loading, region, oblast, aircraft, city-physics, car-takeover, car-takeover-natural]
+        scenario: [walking, diagnostics, seating, people-bus, people-metro, people-spawn, p2, p3, metro, metro-extension, survey, streaming-survey, architecture-survey, facade-walk, station-corridor, loading, region, oblast, aircraft, surfaces, motion, gosbank-buses, city-physics, car-takeover, car-takeover-natural]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -212,7 +212,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Save integrated diagnostics, aircraft and architecture evidence
-        if: contains(fromJSON('["diagnostics","aircraft","architecture-survey","streaming-survey"]'), matrix.scenario) && !cancelled()
+        if: contains(fromJSON('["diagnostics","aircraft","architecture-survey","streaming-survey","facade-walk","station-corridor","metro-extension","surfaces","motion","gosbank-buses"]'), matrix.scenario) && !cancelled()
         uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.scenario }}-${{ github.sha }}
@@ -303,7 +303,9 @@ jobs:
                 'Browser scenario (car-takeover-natural)', 'Browser scenario (seating)',
                 'Browser scenario (people-bus)', 'Browser scenario (people-metro)', 'Browser scenario (people-spawn)',
                 'Browser scenario (diagnostics)', 'Browser scenario (aircraft)', 'Browser scenario (architecture-survey)',
-                'Browser scenario (streaming-survey)')
+                'Browser scenario (streaming-survey)', 'Browser scenario (facade-walk)',
+                'Browser scenario (station-corridor)', 'Browser scenario (metro-extension)',
+                'Browser scenario (surfaces)', 'Browser scenario (motion)', 'Browser scenario (gosbank-buses)')
             foreach ($name in $required) {
               if (-not ($jobs | Where-Object { $_.name -ceq $name -and $_.conclusion -ceq 'success' })) {
                 throw "Required job did not pass in the selected run: $name"

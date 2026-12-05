@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { insideSurface, type Building, type Point, type Square, type StreetMap } from '../world/area';
+import { metroBuildingOpenings, metroStationOpeningEdge } from '../world/metro-entrances';
 import { mainRailwayStationId, suburbanRailwayStationId } from '../world/station-corridor';
 import { genericBuildingSurfaces, type WallStrip } from './generic-buildings';
 import { facadeProject, stationGrain, StationLettering, StationMesh, wallRect, type FaceProject } from './station-mesh';
@@ -209,36 +210,16 @@ function streetElevations(body: StationMesh, near: StationMesh, distant: Station
   const [x,,z] = p(mid,0,0), [a,,c] = p(mid,0,1);
   const facing = Boolean(f.road && (f.road[0]-x)*(a-x)+(f.road[1]-z)*(c-z)>0);
   const bounds: [number,number,number,number] = [w.start*w.length,w.end*w.length,w.low+grade,w.top+grade];
-  const isMetroDoor = (point: Point) => Math.hypot(point[0]+1314.32,point[1]+742.6)<.04;
-  if (b.id==='way/226082645' && (isMetroDoor(w.a) || isMetroDoor(w.b))) {
-    const [l,r,lo,hi]=bounds, head=grade+2.75;
-    const start = isMetroDoor(w.a) ? 2.3 : 0, end = isMetroDoor(w.b) ? w.length-2.3 : w.length;
-    shellWall(surface,p,[l,r,Math.max(lo,head),hi],grade,f,w);
-    if(Math.min(end,r)>Math.max(start,l)&&lo<head)
-      shellWall(surface,p,[Math.max(start,l),Math.min(end,r),lo,Math.min(hi,head)],grade,f,w);
-    return;
-  }
-  if (b.id===suburbanRailwayStationId) {
-    const passage=facadeProject([-1416.64,-595.61],[-1429.24,-589.06]);
-    const a=passage(0,0,-2.8),c=passage(0,0,2.8),origin=passage(0,0,0),along=passage(1,0,0);
-    const [p0,p1]=[p(0,0,0),p(w.length,0,0)];
-    const dx=p1[0]-p0[0],dz=p1[2]-p0[2], sideX=c[0]-a[0],sideZ=c[2]-a[2];
-    const alongX=along[0]-origin[0],alongZ=along[2]-origin[2];
-    const clip=(axisX:number,axisZ:number,lo:number,hi:number,ranges:number[])=>{
-      const start=(p0[0]-a[0])*axisX+(p0[2]-a[2])*axisZ;
-      const delta=dx*axisX+dz*axisZ;
-      if(Math.abs(delta)<1e-6)return start>=lo&&start<=hi;
-      const e=(lo-start)/delta,f=(hi-start)/delta;
-      ranges[0]=Math.max(ranges[0],Math.min(e,f));
-      ranges[1]=Math.min(ranges[1],Math.max(e,f));
-      return ranges[1]>ranges[0];
-    };
-    const [l,r,lo,hi]=bounds, limits=[l/w.length,r/w.length];
-    if(clip(sideX/5.6,sideZ/5.6,0,5.6,limits) && clip(alongX,alongZ,-2.8,12.6,limits)){
-      const [entry,exit]=limits.map(n=>n*w.length),head=grade+2.8;
-      shellWall(surface,p,[l,r,Math.max(lo,head),hi],grade,f,w);
-      if(entry>l) shellWall(surface,p,[l,entry,lo,Math.min(hi,head)],grade,f,w);
-      if(r>exit) shellWall(surface,p,[exit,r,lo,Math.min(hi,head)],grade,f,w);
+  const opening = metroBuildingOpenings.get(b.id);
+  const [left,right,low,high] = bounds;
+  if (opening && low < opening.top) {
+    const cut = metroStationOpeningEdge(opening, w.a, w.b).map(({from,to,arch}) => ({
+      left: Math.max(left, from*w.length), right: Math.min(right, to*w.length), arch,
+    })).filter(part => part.left < part.right);
+    if (cut.some(part => part.arch)) {
+      if (high > opening.top) shellWall(surface,p,[left,right,opening.top,high],grade,f,w);
+      for (const part of cut) if (!part.arch)
+        shellWall(surface,p,[part.left,part.right,low,Math.min(high,opening.top)],grade,f,w);
       return;
     }
   }

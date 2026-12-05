@@ -29,24 +29,32 @@ export type MetroStreetGate = { x: number; z: number; yaw: number; height: numbe
 export const metroRebuiltBuildingIds = new Set(['way/332226838','way/453519252',
   'way/1255699241','way/1255699242','way/91275219']);
 
-const suburbanMouth=streetMetroMouths.find(site=>site.id==='garina-3')!;
-const [suburbanStair]=entranceRuns(suburbanMouth);
-export const metroStationOpeningBuilding='way/52078520';
-export const metroStationOpeningTop=2.80;
+export const garinaSecondStreetSpawn: Point = [-1322.02, -737.49];
+const suburbanMouth = streetMetroMouths.find(site => site.id === 'garina-3')!;
+const [suburbanStair] = entranceRuns(suburbanMouth);
+const plazaMouth = streetMetroMouths.find(site => site.id === 'garina-2')!;
+const plazaOrigin = plazaMouth.line[0];
+const plazaApproach = entranceRuns({ ...plazaMouth, line: [garinaSecondStreetSpawn, plazaOrigin] })[0];
+type BuildingOpening = { origin: Point; tx: number; tz: number; from: number; to: number; halfWidth: number; top: number };
+export const metroBuildingOpenings: ReadonlyMap<string, BuildingOpening> = new Map([
+  ['way/226082645', { origin: plazaOrigin, tx: plazaApproach.tx, tz: plazaApproach.tz,
+    from: -1.6, to: 2.8, halfWidth: plazaMouth.width / 2, top: 2.75 }],
+  ['way/52078520', { origin: suburbanStair.a, tx: suburbanStair.tx, tz: suburbanStair.tz,
+    from: -1.6, to: suburbanStair.length + .9, halfWidth: suburbanMouth.width / 2, top: 2.8 }],
+]);
 
-function suburbanLocal(x:number,z:number):Point {
-  const {a,tx,tz}=suburbanStair;
-  return [(x-a[0])*tx+(z-a[1])*tz,-(x-a[0])*tz+(z-a[1])*tx];
+function openingLocal({ origin: [a,b], tx, tz }: BuildingOpening, x: number, z: number): Point {
+  return [(x-a)*tx+(z-b)*tz, -(x-a)*tz+(z-b)*tx];
 }
-export function metroStationOpening(x:number,z:number,radius=0){
-  const [u,v]=suburbanLocal(x,z);
-  return u>-1.6&&u<suburbanStair.length+.9&&Math.abs(v)<suburbanMouth.width/2-radius;
+export function metroStationOpening(opening: BuildingOpening, x: number, z: number, radius = 0) {
+  const [u,v] = openingLocal(opening, x, z);
+  return u > opening.from && u < opening.to && Math.abs(v) < opening.halfWidth-radius;
 }
 
-export function metroStationOpeningEdge(a:Point,b:Point){
-  const p=suburbanLocal(...a),q=suburbanLocal(...b);
+export function metroStationOpeningEdge(opening: BuildingOpening, a: Point, b: Point) {
+  const p=openingLocal(opening,...a),q=openingLocal(opening,...b);
   const breaks=[0,1];
-  for(const [axis,edges] of [[0,[-1.6,suburbanStair.length+.9]],[1,[-suburbanMouth.width/2,suburbanMouth.width/2]]] as const){
+  for(const [axis,edges] of [[0,[opening.from,opening.to]],[1,[-opening.halfWidth,opening.halfWidth]]] as const){
     for(const edge of edges){
       const span=q[axis]-p[axis];
       const t=(edge-p[axis])/span;
@@ -55,8 +63,8 @@ export function metroStationOpeningEdge(a:Point,b:Point){
   }
   breaks.sort((u,v)=>u-v);
   const sample=(t:number):Point=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
-  return breaks.slice(1).map((t,i)=>({a:sample(breaks[i]),b:sample(t),
-    arch:metroStationOpening(...sample((breaks[i]+t)/2))}));
+  return breaks.slice(1).map((to,i)=>({ from:breaks[i],to,
+    arch:metroStationOpening(opening,...sample((breaks[i]+to)/2))}));
 }
 
 export function entranceRuns(site:StreetMouth){

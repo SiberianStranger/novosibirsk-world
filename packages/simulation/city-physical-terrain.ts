@@ -5,7 +5,7 @@ import type { Collider } from 'rapier-rigid';
 import polygonClipping from 'polygon-clipping';
 import { ShapeUtils, Vector2 } from 'three';
 import { insideSurface, OPERA_ID, polyBounds, type Point, type StreetMap, type Surface, type Way } from '../world/area';
-import { metroParapets, metroRebuiltBuildingIds, metroStationOpeningBuilding, metroStationOpeningEdge, metroStationOpeningTop,
+import { metroBuildingOpenings, metroParapets, metroRebuiltBuildingIds, metroStationOpeningEdge,
   metroStreetLevel, metroStreetTreads, mouthRings, streetMetroMouths } from '../world/metro-entrances';
 import { bridgeSections, footbridgeStructure, foundationEdge, buildingDatum, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
 import { landmarkLocal, landmarkWorld, memorialApron, memorialApronHeight, memorialSolids, memorialFigureSolids,
@@ -117,6 +117,7 @@ export class CityPhysicalTerrain {
       const faces=ShapeUtils.triangulateShape(loops[0],loops.slice(1));
       const vertices=loops.flat().map(p=>mesh.point(p.x,roof,p.y));
       for(const [a,b,c] of faces) mesh.indices.push(vertices[c],vertices[b],vertices[a]);
+      const opening = metroBuildingOpenings.get(house.id);
       for (const original of house.rings) {
         const ring = house.id === OPERA_ID ? original.map(point => {
           const local = landmarkLocal(operaPlacement, ...point);
@@ -130,10 +131,17 @@ export class CityPhysicalTerrain {
           const edge=spacing && house.baseHeight<=0 ? foundationEdge(a,b,spacing) : [a,b];
           for(let i=1;i<edge.length;i++){
             const p=edge[i-1],q=edge[i];
-            const segments=house.id===metroStationOpeningBuilding?metroStationOpeningEdge(p,q):[{a:p,b:q,arch:false}];
-            for(const {a,b,arch} of segments){
-              mesh.quad(mesh.point(a[0],arch?metroStationOpeningTop:low(a),a[1]),
-                mesh.point(b[0],arch?metroStationOpeningTop:low(b),b[1]),
+            if (!opening) {
+              mesh.quad(mesh.point(p[0],low(p),p[1]),mesh.point(q[0],low(q),q[1]),
+                mesh.point(q[0],top,q[1]),mesh.point(p[0],top,p[1]));
+              continue;
+            }
+            const sample = (t:number):Point => [p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t];
+            for(const {from,to,arch} of metroStationOpeningEdge(opening,p,q)){
+              if (arch && opening.top >= top) continue;
+              const a=sample(from),b=sample(to);
+              mesh.quad(mesh.point(a[0],arch?Math.max(opening.top,low(a)):low(a),a[1]),
+                mesh.point(b[0],arch?Math.max(opening.top,low(b)):low(b),b[1]),
                 mesh.point(b[0],top,b[1]),mesh.point(a[0],top,a[1]));
             }
           }
