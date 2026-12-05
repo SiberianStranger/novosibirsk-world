@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#15191d">
+  <title>Каталог 3D-моделей</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/three/build/three.module.js",
+        "three/addons/": "/three/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div><p>Siberian Kino</p><h1>Каталог 3D-моделей</h1></div>
+    </div>
+    <div class="toolbar">
+      <button type="button" id="reload">Обновить каталог</button>
+      <a class="button" href="/api/comments/export" download>Скачать комментарии</a>
+      <label class="button import-button">Импорт комментариев
+        <input type="file" id="import" accept=".json,application/json">
+      </label>
+    </div>
+  </header>
+  <p id="notice" class="notice" role="status" hidden></p>
+  <main class="workspace">
+    <aside class="library" aria-label="Материалы каталога">
+      <div class="filter-panel">
+        <label class="field">
+          <span>Поиск</span>
+          <input type="search" id="search" placeholder="Название, тег, автор или файл" autocomplete="off">
+        </label>
+        <div class="filter-row">
+          <label class="field"><span>Тип</span><select id="kind"></select></label>
+          <label class="field"><span>Обработка</span><select id="status"></select></label>
+          <label class="field"><span>Тег</span><select id="tag"></select></label>
+          <label class="field"><span>Лицензия</span><select id="license"></select></label>
+        </div>
+        <p id="count" class="result-count" role="status">Загрузка каталога…</p>
+      </div>
+      <ul id="results" class="results" aria-label="Результаты поиска"></ul>
+    </aside>
+    <section class="asset" id="asset" aria-label="Карточка материала" hidden>
+      <div class="asset-heading">
+        <div><p id="asset-kind" class="asset-kind"></p><h2 id="asset-title"></h2></div>
+        <div id="asset-status" class="badge"></div>
+      </div>
+      <div id="tags" class="tags" aria-label="Теги"></div>
+      <div class="detail-grid">
+        <div class="workbench">
+          <section class="viewport-card" aria-label="Просмотр">
+            <div class="viewport-toolbar">
+              <div class="mode-selector" role="group" aria-label="Режим просмотра">
+                <button type="button" id="mode-model" aria-pressed="true">3D</button>
+                <button type="button" id="mode-texture" aria-pressed="false">Текстуры</button>
+              </div>
+              <select id="variant" aria-label="Вариант модели" hidden></select>
+            </div>
+            <div class="stage" id="stage">
+              <div id="model-stage" class="model-stage"></div>
+              <div id="texture-stage" class="texture-stage" hidden>
+                <select id="texture-choice" aria-label="Текстура"></select>
+                <canvas id="texture-canvas" aria-label="Изображение текстуры" hidden></canvas>
+                <p id="texture-info"></p>
+              </div>
+              <p id="stage-message" class="stage-message" role="status"></p>
+            </div>
+            <div id="view-controls" class="view-controls">
+              <div class="view-actions">
+                <button id="reset-camera" type="button">Сбросить ракурс</button>
+                <button id="wireframe" type="button" aria-pressed="false">Сетка модели</button>
+                <select id="animation" aria-label="Анимация" hidden></select>
+              </div>
+              <p>Перетаскивайте для поворота. Колесо меняет масштаб. Правая кнопка сдвигает вид.</p>
+            </div>
+          </section>
+          <section class="card comment-card" aria-labelledby="comment-heading">
+            <h3 id="comment-heading">Комментарии</h3>
+            <ol id="comment-list" class="comment-list"></ol>
+            <form id="comment-form">
+              <label class="field"><span>Новый комментарий</span>
+                <textarea id="comment-body" rows="3" maxlength="10000" required></textarea>
+              </label>
+              <div class="comment-actions">
+                <button type="submit" class="primary">Сохранить</button>
+                <span id="comment-status" role="status"></span>
+              </div>
+            </form>
+          </section>
+        </div>
+        <aside class="inspector" aria-label="Сведения о материале">
+          <section class="card" aria-labelledby="description-heading">
+            <h3 id="description-heading">Описание</h3>
+            <p id="description"></p>
+            <p id="confidence" class="muted"></p>
+          </section>
+          <section class="card" aria-labelledby="stats-heading">
+            <h3 id="stats-heading">Параметры варианта</h3>
+            <dl id="stats"></dl>
+            <ul id="texture-list" class="file-list"></ul>
+          </section>
+          <section class="card" aria-labelledby="source-heading">
+            <h3 id="source-heading">Источник и права</h3>
+            <dl id="source"></dl>
+          </section>
+          <section class="card" aria-labelledby="files-heading">
+            <h3 id="files-heading">Файлы и примечания</h3>
+            <ul id="files" class="file-list"></ul>
+            <ul id="notes" class="notes"></ul>
+            <p id="asset-id" class="asset-id"></p>
+          </section>
+        </aside>
+      </div>
+    </section>
+    <section class="empty" id="empty" aria-label="Каталог" role="status">
+      <p>Загрузка каталога…</p>
+    </section>
+  </main>
+</body>
+</html>
