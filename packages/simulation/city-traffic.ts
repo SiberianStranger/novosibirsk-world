@@ -343,7 +343,7 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
       signals: [{ point: [106, 215] as Point, phase: 1 as const, offset: 13, junctions: [0], exclusive: true },
         // The bus turns into westbound Lenina. Wait while still parallel to
         // Krasny, with a complete bus length clear of the turn and crosswalk.
-        { point: [0, -210] as Point, phase: 0 as const, offset: 32, junctions: [1, 3], exclusive: true }] },
+        { point: [0, -210] as Point, phase: 1 as const, offset: 32, junctions: [1, 3], exclusive: true }] },
   ];
   const available = new Map(roads.map((road) => [road.id, road as Road]));
   const { covered, extendToEdge } = routeBoundary([...available.values()], coverage, 4.4);
@@ -382,8 +382,7 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
     for (const { point, phase, offset, junctions, exclusive } of signals) {
       const { station: distance, gap } = stationAlong(path, point);
       if (gap < 13 && distance > offset && distance < path.length - 14)
-        path.crossings.push({ distance, phase, stop: distance - offset, clear: distance + 14, junctions, exclusive,
-          ...(phase === 0 && junctions.length > 1 ? { turnPriorityAfter: 14 } : {}) });
+        path.crossings.push({ distance, phase, stop: distance - offset, clear: distance + 14, junctions, exclusive });
     }
     const first = stationAlong(path, near).station;
     // Keep two initial approaches to the center even when the exterior

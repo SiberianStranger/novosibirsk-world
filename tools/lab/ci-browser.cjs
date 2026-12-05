@@ -134,7 +134,8 @@ async function main() {
       : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']),
     'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
-  const memory=scenario==='oblast'||scenario==='city-physics' ? require('./browser-process-memory.cjs').trackProcessTree(browser.pid) : null;
+  const memory=['oblast', 'city-physics', 'city-hall-traffic'].includes(scenario)
+    ? require('./browser-process-memory.cjs').trackProcessTree(browser.pid) : null;
   let browserError;
   let diagnostics = '';
   browser.once('error', (error) => { browserError = error; });
@@ -541,6 +542,7 @@ async function main() {
       }
       if (scenario === 'gosbank-buses' || scenario === 'city-hall-traffic') {
         await require('./gosbank-buses-browser.cjs')({ ...session, waitFor }, scenario === 'city-hall-traffic');
+        if (memory) console.log('CENTRAL_TRAFFIC_BROWSER_MEMORY ' + JSON.stringify(await memory.report()));
         assert.deepEqual(issues, []);
         return;
       }
