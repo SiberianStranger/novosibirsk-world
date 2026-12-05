@@ -11,3 +11,18 @@ The arcade fascia follows its structural span. Two mounted 0.696 m panels are ce
 The [texture generator](../../tools/assets/centre-structure.py) creates three 256 × 192 metric masonry tiles. The City Hall and institute tiles use high-frequency grain sampled from planar neutral stone in the already rectified derivative. The arcade tile is procedural. The signs use Segoe Script, Arial Narrow Bold and Arial Bold as rasterized lettering only. No font files are shipped. The sign artwork and procedural arcade tile are project art. The masonry grain and glazing/art crops follow the provenance of the earlier owner-prepared material. No additional licence has been inferred for those source images.
 
 The [close camera plan](../../tools/lab/centre-facades-056-poses.json) records views from both obliques, directly in front and across the road. The [walking check](../../tools/lab/facade-walk.cjs) restores an ordinary save beside each frontage, moves with gameplay keys and captures four frames during each walk. The [mesh tests](../../tests/routes/centre-elevations.test.ts) independently check distinct window faces and the sign planes. Evaluate the screenshots alongside the reference archive and the local geometry results. Aperture and material coordinates alone do not establish visual acceptance.
+
+## Verification
+
+The final WebGL2 run for `0b472dc` passed the build, 15 survey views and three regular gameplay passes with the native physics engine. Each pass produced four distinct frames during ordinary keyboard movement. The player travelled 13.28 m beside the institute, 13.86 m beside City Hall and 14.18 m along the arcade. The inspected frames show open balustrades, recesses and separate cornice courses at oblique angles. Both signs sit below the top coping and their lettering remains legible across the approaches. The source panes are still soft at the closest distances. Pixel detail in those panes depends on the resolution of the individual archival samples. [Hosted run](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47473034727) · [Complete screenshots and pose metadata](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47473034727/artifacts/15912727317)
+
+The final targeted check passed five cases, including native roof agreement and retention of the kiosk footprint. All 219 local tests passed on `59f070e` before the last window and lettering refinement. The current browser checks use software WebGL2. A hardware frame-rate benchmark and standalone Windows close-up run remain outside this result.
+
+| Model | Persistent triangles | Nearby triangles | Batched draws with nearby detail |
+| --- | ---: | ---: | ---: |
+| Building of State Institutions | 6,982 | 6,504 | 10 |
+| City Hall | 3,728 | 4,848 | 15 |
+| Bulgarian House tower and arcade | 1,816 | 1,352 | 17 |
+| Total | 12,526 | 12,704 | 42 |
+
+The three corresponding 0.5.5 models have 2,846 persistent triangles, 2,604 nearby triangles and 32 batched draws. Nearby geometry follows the existing district cell visibility. The complete centre material directory is 842,034 bytes, up 88,641 bytes from 0.5.5. These are mesh and transferred file figures before frustum culling and GPU decoding.
