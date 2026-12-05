@@ -2,6 +2,7 @@ import * as T from 'three';
 import polygonClipping, { type MultiPolygon, type Polygon } from 'polygon-clipping';
 import { polyBounds, type Point, type Square, type StreetMap } from '../world/area';
 import { terrainTriangles } from '../world/physical-terrain';
+import { railEarthwork } from '../world/rail-earthwork';
 import type { RegionalTile } from '../world/regional-tile';
 import { groundRectangle, intersects } from './surface-partition';
 
@@ -52,10 +53,12 @@ export function clipRegionalTerrain(tile:RegionalTile, legacy:StreetMap, cover:r
     // retains its indexed heightfield and needs no boolean operations.
     for(let r=minZ;r<=maxZ;r++) for(let c=minX;c<=maxX;c++) edges.add(r*cells+c);
   }
-  const grid=terrainTriangles(tile,(x,z)=>{
+  const omit = (x: number, z: number) => {
     const i=Math.floor((x-bounds.minX)/spacing)+cells*Math.floor((z-bounds.minZ)/spacing);
     return edges.has(i)||legacy.legacyCovered(x,z)||!tile.covers(x,z);
-  });
+  };
+  const earthwork = legacy.railway && railEarthwork(tile,legacy.railway);
+  const grid = earthwork ? earthwork.triangles(omit) : terrainTriangles(tile,omit);
   if(!edges.size) return grid;
   const vertices=Array.from(grid.vertices),indices=Array.from(grid.indices);
   const index=new Map<string,number>();
@@ -65,18 +68,22 @@ export function clipRegionalTerrain(tile:RegionalTile, legacy:StreetMap, cover:r
     const c=(x-bounds.minX)/spacing,r=(z-bounds.minZ)/spacing;
     if(Number.isInteger(c)&&Number.isInteger(r)) return r*nodes+c;
     const i=vertices.length/3;
-    vertices.push(x-bounds.minX,tile.terrain(x,z),z-bounds.minZ);
+    vertices.push(x-bounds.minX,earthwork?.groundAt(x,z)??tile.terrain(x,z),z-bounds.minZ);
     index.set(key,i);
     return i;
   };
   for(const cell of edges) {
-    const x=bounds.minX+(cell%cells)*spacing,z=bounds.minZ+Math.floor(cell/cells)*spacing;
+    const col=cell%cells,row=Math.floor(cell/cells),x=bounds.minX+col*spacing,z=bounds.minZ+row*spacing;
     const local=cover.filter(p=>intersects(p.bounds,{minX:x,minZ:z,maxX:x+spacing,maxZ:z+spacing}));
     if(!local.length) continue;
-    const a:Point=[x,z], b:Point=[x,z+spacing], c:Point=[x+spacing,z], d:Point=[x+spacing,z+spacing];
-    for(const triangle of [[a,b,c],[c,b,d]]) {
-      const clipped:MultiPolygon=polygonClipping.intersection([triangle],local.map(p=>p.rings));
-      for(const part of clipped) groundFaces(part,vertex,(a,b,c)=>indices.push(a,b,c));
+    const divisions=earthwork?.divisionsAt(col,row)??1,pitch=spacing/divisions,polygons=local.map(p=>p.rings);
+    for (let j=0;j<divisions;j++) for (let i=0;i<divisions;i++) {
+      const left=x+i*pitch,right=x+(i+1)*pitch,top=z+j*pitch,bottom=z+(j+1)*pitch;
+      const a:Point=[left,top], b:Point=[left,bottom], c:Point=[right,top], d:Point=[right,bottom];
+      for(const triangle of [[a,b,c],[c,b,d]]) {
+        const clipped:MultiPolygon=polygonClipping.intersection([triangle],polygons);
+        for(const part of clipped) groundFaces(part,vertex,(a,b,c)=>indices.push(a,b,c));
+      }
     }
   }
   return { vertices:Float32Array.from(vertices),indices:Uint32Array.from(indices) };

@@ -7,6 +7,7 @@ import polygonClipping from 'polygon-clipping';
 import { ShapeUtils, Vector2 } from 'three';
 import { insideSurface, OPERA_ID, polyBounds, type Point, type StreetMap, type Surface, type Way } from '../world/area';
 import { railTileSize, type RailPlatform } from '../world/rail-infrastructure';
+import { railEarthwork } from '../world/rail-earthwork';
 import { metroBuildingOpenings, metroDoorShaftEnd, metroEntrancePosts, metroParapets, metroPavilions, metroRebuiltBuildingIds, metroStationOpeningEdge,
   metroStreetLevel, metroStreetTreads, mouthRings, streetMetroMouths } from '../world/metro-entrances';
 import { bridgeSections, roadBridgeSections, footbridgeStructure, foundationEdge, buildingDatum, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
@@ -267,8 +268,9 @@ export class CityPhysicalTerrain {
     const result: BodyRegion = { colliders: [], triangles: 0 };
     const { minX, minZ, maxX, maxZ } = tile.data.bounds;
     const water = tile.data.surfaces.filter(surface => surface.kind === 'water');
-    const grid = terrainTriangles(tile, (x, z) => this.legacy(x, z) || !tile.covers(x, z) || closedObCrossingWater(x,z) ||
-      water.some(surface => insideSurface(x, z, surface)));
+    const omit = (x: number, z: number) => this.legacy(x, z) || !tile.covers(x, z) || closedObCrossingWater(x,z) ||
+      water.some(surface => insideSurface(x, z, surface));
+    const grid = this.map.railway ? railEarthwork(tile,this.map.railway).triangles(omit) : terrainTriangles(tile,omit);
     const cuts = metroCutouts.filter(cut => intersects(cut.bounds, tile.data.bounds));
     if (cuts.length) this.cutMetroOpenings(grid, cuts, result, minX, minZ, origin);
     else this.installArrays(grid.vertices, grid.indices, minX, minZ, result, origin, true);

@@ -3,8 +3,9 @@ import { railTileSize, type RailInfrastructure, type RailSample } from './rail-i
 
 export type RailTerrainGrid = TerrainGrid & { data: TerrainGrid['data'] & { bounds: { minX: number; minZ: number } } };
 export type RailEarthwork = {
-  triangles(omit: (x: number, z: number) => boolean): { vertices: Float32Array; indices: Uint32Array };
+  triangles(omit: (x: number, z: number) => boolean): ReturnType<typeof terrainTriangles>;
   groundAt(x: number, z: number): number;
+  divisionsAt(column: number, row: number): number;
   affectedCells: number;
 };
 
@@ -100,27 +101,71 @@ export function railEarthwork(grid: RailTerrainGrid, rail: RailInfrastructure): 
     return earth;
   };
 
+  const detail = Math.min(48, Math.ceil(step / 1.35));
+  const divisionsAt = (col: number, row: number) =>
+    col >= 0 && col < n && row >= 0 && row < n && cells.has(row * n + col) ? detail : 1;
+
   function triangles(omit: (x: number, z: number) => boolean) {
     if (!cells.size) return terrainTriangles(grid, omit);
     const positions: number[] = [], indices: number[] = [];
+    const subdivisions = detail * 3;
+    const pointIndices = new Map<number, number>();
+    const vertex = (col: number, row: number, i = 0, j = 0, divisions = 1) => {
+      const gx = col * subdivisions + i * (subdivisions / divisions);
+      const gz = row * subdivisions + j * (subdivisions / divisions);
+      const key = gz * (n * subdivisions + 1) + gx;
+      const previous = pointIndices.get(key);
+      if (previous !== undefined) return previous;
+      const index = positions.length / 3;
+      const x = gx * step / subdivisions, z = gz * step / subdivisions;
+      positions.push(x, groundAt(minX + x, minZ + z), z);
+      pointIndices.set(key, index);
+      return index;
+    };
+    const fan = (centre: number, ring: number[]) => {
+      for (let i = 0; i < ring.length; i++) indices.push(centre, ring[i], ring[(i + 1) % ring.length]);
+    };
+    // Preserve the original sample indices for consumers clipping tile outlines.
+    for (let row = 0; row <= n; row++) for (let col = 0; col <= n; col++) vertex(col, row);
     for (let row = 0; row < n; row++) for (let col = 0; col < n; col++) {
-      const inside = cells.has(row * n + col);
-      const divisions = inside ? Math.min(48, Math.ceil(step / 1.35)) : 1;
-      const pitch = step / divisions, width = divisions + 1, start = positions.length / 3;
-      for (let j = 0; j <= divisions; j++) for (let i = 0; i <= divisions; i++) {
-        const x = col * step + i * pitch, z = row * step + j * pitch;
-        positions.push(x, groundAt(minX + x, minZ + z), z);
+      const divisions = divisionsAt(col,row);
+      const pitch = step / divisions;
+      if (divisions > 1) {
+        for (let j = 0; j < divisions; j++) for (let i = 0; i < divisions; i++) {
+          if (omit(minX + col * step + (i + .5) * pitch, minZ + row * step + (j + .5) * pitch)) continue;
+          const a = vertex(col,row,i,j,divisions), b = vertex(col,row,i,j+1,divisions);
+          const c = vertex(col,row,i+1,j,divisions), d = vertex(col,row,i+1,j+1,divisions);
+          indices.push(a,b,c,c,b,d);
+        }
+        continue;
       }
-      for (let j = 0; j < divisions; j++) for (let i = 0; i < divisions; i++) {
-        if (omit(minX + col * step + (i + .5) * pitch, minZ + row * step + (j + .5) * pitch)) continue;
-        const a = start + j * width + i;
-        indices.push(a, a + width, a + 1, a + 1, a + width, a + width + 1);
+      if (omit(minX + (col+.5)*step,minZ + (row+.5)*step)) continue;
+      const a = vertex(col,row), b = vertex(col,row+1);
+      const c = vertex(col+1,row), d = vertex(col+1,row+1);
+      const west = divisionsAt(col-1,row), north = divisionsAt(col,row-1);
+      const south = divisionsAt(col,row+1), east = divisionsAt(col+1,row);
+      // Subdivide only the borders shared with a fine cell. Leave the
+      // original diagonal intact and weld both sides of each shared edge.
+      if (west > 1 || north > 1) {
+        const ring = [a];
+        for (let j = 1; j <= west; j++) ring.push(vertex(col,row,0,j,west));
+        ring.push(c);
+        for (let i = north-1; i > 0; i--) ring.push(vertex(col,row,i,0,north));
+        fan(vertex(col,row,1,1,3),ring);
+      } else indices.push(a,b,c);
+      if (south > 1 || east > 1) {
+        const ring = [c,b];
+        for (let i = 1; i <= south; i++) ring.push(vertex(col,row,i,south,south));
+        for (let j = east-1; j > 0; j--) ring.push(vertex(col,row,east,j,east));
+        fan(vertex(col,row,2,2,3),ring);
+      } else {
+        indices.push(c,b,d);
       }
     }
     return { vertices: Float32Array.from(positions), indices: Uint32Array.from(indices) };
   }
 
-  const surface = { triangles, groundAt, affectedCells: cells.size };
+  const surface = { triangles, groundAt, divisionsAt, affectedCells: cells.size };
   known.set(rail, surface);
   return surface;
 }

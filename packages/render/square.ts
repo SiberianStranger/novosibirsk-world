@@ -1317,7 +1317,7 @@ export async function createSquare(
     obBridges.update(activeCamera.position.x,activeCamera.position.y,activeCamera.position.z);
     if (root.visible && railway) {
       const {x,y,z}=activeCamera.position;
-      railway.update(x,Math.max(0,y-map.terrainElevation(x,z)),z,options.region?.revision);
+      railway.update(x,y,z,options.region?.revision);
     }
     renderer.render(scene, activeCamera);
     frameProfile.record('renderSubmit', submitAt);
