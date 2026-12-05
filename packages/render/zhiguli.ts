@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { DrivingFrame } from '../simulation/driving';
 import { ambientIndex } from '../simulation/car-takeover';
-import { starterCar } from '../simulation/car-physics';
+import { vazProfiles } from '../simulation/vaz-profiles';
 import { trafficBodyBase, vazModelAt, type TrafficCarFrame } from '../simulation/traffic-car-body';
 import { bakeSteeringPose } from './bus-driver';
 
@@ -31,6 +31,14 @@ export function carDriverGeometry(model: T.Object3D, sitting: T.AnimationClip) {
   const parts = rig.children.map(child => {
     const mesh = child as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
     const part = mesh.geometry;
+    // The bus rig hangs its feet straight down. Bend the lower legs forward to
+    // the pedals so the shoe soles stay above the compact car's floor.
+    const pos = part.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      const bend = 1 - T.MathUtils.smoothstep(pos.getY(i), .08, .46);
+      pos.setXYZ(i, pos.getX(i), pos.getY(i) + .19 * bend, pos.getZ(i) + .17 * bend);
+    }
+    part.computeVertexNormals();
     const rgb = new Float32Array(part.attributes.position.count * 3);
     for (let i = 0; i < rgb.length; i += 3) mesh.material.color.toArray(rgb, i);
     const geometry = new T.BufferGeometry().setIndex(part.index);
@@ -138,7 +146,7 @@ export function carCockpit(pose: DrivingFrame) {
   const model = carModel(pose, ambientIndex(pose.vehicleId) ?? -1);
   const samara = model > 0;
   const frame = new T.Object3D();
-  bodyTransform(frame, pose, starterCar.centreHeight);
+  bodyTransform(frame, pose, vazProfiles[model].centerHeight);
   const x = (pose.steeringSide === 'right' ? -1 : 1) * (samara ? .327 : .399);
   const grip = (side: number) => new T.Vector3(x + side * (samara ? .145 : .157),
     samara ? .912 : .947, samara ? .352 : .447);
@@ -197,9 +205,10 @@ export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.B
     const { physical, telemetry } = pose;
     const model = carModel(pose, id - 1);
     const samara = model > 0;
-    const centre = starterCar.centreHeight;
+    const profile = vazProfiles[model];
+    const centre = profile.centerHeight;
     bodyTransform(frame, pose, centre);
-    if (!physical) roll[id] = (roll[id] + (pose.speed ?? 0) * dt / .292) % (2 * Math.PI);
+    if (!physical) roll[id] = (roll[id] + (pose.speed ?? 0) * dt / profile.wheelRadius) % (2 * Math.PI);
     sphere.center.copy(frame.position);
     if (!frustum.intersectsSphere(sphere)) return;
     const distance = eye.distanceTo(frame.position);
@@ -219,9 +228,9 @@ export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.B
     for (let i = 0; i < 4; i++) {
       const wheel = physical?.wheels[i];
       const side = i % 2 ? -1 : 1;
-      const travel = wheel ? wheel.y + centre - starterCar.wheelRadius : telemetry?.wheelTravel[i] ?? 0;
-      local.position.set(wheel?.x ?? side * starterCar.track / 2, .292 + travel,
-        wheel?.z ?? (i < 2 ? 1 : -1) * (samara ? 1.232 : 1.212));
+      const travel = wheel ? wheel.y + centre - profile.wheelRadius : telemetry?.wheelTravel[i] ?? 0;
+      local.position.set(wheel?.x ?? profile.wheels[i].x, profile.wheelRadius + travel,
+        wheel?.z ?? profile.wheels[i].z);
       local.rotation.set(wheel?.roll ?? roll[id], wheel?.steering ?? (i < 2 ? telemetry?.steeringAngle ?? 0 : 0), 0, 'YXZ');
       if (side < 0) local.rotateY(Math.PI);
       local.scale.setScalar(1);

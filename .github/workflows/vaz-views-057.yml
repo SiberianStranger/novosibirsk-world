@@ -1,0 +1,38 @@
+name: VAZ 057 visual checks
+on:
+  push:
+    branches: [qa/057-vaz-views]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [orbit, ordinary]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - if: matrix.check == 'orbit'
+        run: node tools/lab/vaz-inspection.mjs
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/proof
+      - if: matrix.check == 'ordinary'
+        run: npm run build && node tools/lab/ci-browser.cjs docs/play car-takeover-natural
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/proof
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: vaz-${{ matrix.check }}-${{ github.sha }}
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: warn
+          retention-days: 5
