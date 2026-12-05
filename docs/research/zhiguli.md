@@ -26,20 +26,67 @@ python tools/assets/zhiguli/catalogue.py local/zhiguli-catalogue
 
 Each game GLB stores independent paint, trim, glass, brake and wheel meshes at three scales of detail in one component library. A generic viewer will superimpose these parts. The second command assembles a standalone GLB for each level, instancing four wheels on their axles, and records hashes, dimensions, vertices and triangles in manifest.json. Simplification welds material-local seams, coarsens dense disconnected clusters in metres and uses quadric error collapse per part. At a distance, closed rings and discs replace the stamped wheel. The near wheel and cabin window borders have separate budgets.
 
-## Runtime
+## Runtime and identity in 0.5.7
 
-Y is up, +Z points forward and +X is the left seat as viewed from the driver. The car origin is halfway between axles on the road. The 2101 axle centres are at ±1.212 m and both Samaras at ±1.232 m. All three share the city chassis with 2.424 m wheelbase, 1.40 m track, 0.292 m tyre radius and a common collision envelope. The 20 mm longitudinal adjustment on the Samaras matches its wheel arches. Powertrain, weight and handling remain game approximations. The effective final drive and wheel inertia were scaled with the smaller tyre radius. Hood and roof support use separate sampled profiles.
+Y is up, +Z points forward and +X is left as viewed from the driver. The origin is on the road halfway between axles. The 2101 axle centres sit at ±1.212 m and both Samaras at ±1.230 m. Each uses the front and rear tracks in [vaz-profiles.ts](../../packages/simulation/vaz-profiles.ts). Physical wheel centres, steering and roll come from the rigid frame. The player cockpit and paint use a single body transform including pitch and roll. Saved model overrides take priority over slot assignments.
 
-The ordinary square scene uses a single fleet renderer for the starter, ambient, parked and claimed cars. A stable ID controls paint, model and registration, including while the driver leaves. The car body, glass and wheels use instancing. The stock seated pedestrian is baked once with two hand targets and drawn for occupied cars within 24 m. Middle meshes cover 24–70 m. More distant cars use simplified, darker glazing. Plates share a generated region-54 atlas from both ends. The diagnostic rigid-body sandbox retains its procedural test body.
+The starter uses slot 0. Each traffic car keeps slot index + 1, paint and number plate on takeover. Thirteen colours span the fleet. Occupied player frames suppress the stock civilian. Within 24 m the NPC driver is drawn for occupied ambient cars. Grip targets are medians sampled on the upper quadrants of the source steering wheels. For the 2101 their left/right X positions are .556/.242 m at Y .947, Z .447. Both Samaras use .472/.182 m at Y .912, Z .352. Hip and pedal targets are estimates.
 
-## Measured assets
+The middle level covers 24–70 m. The distant shell uses measured cross-sections with common edges for roof, windows and pillars. It omits the interior and mirrors and simplifies the lamps, bumpers and wheel covers. The game saloon retains the dashboard and some fender details of the 2114. The rigid-body diagnostic sandbox still uses a procedural shell.
 
-Counts include four wheels. The near LOD uses the original sidewalls to keep the rims circular and preserves the cabin lining around the sedan windows. The mid and far wheels are closed solids. For LOD2 a separate shell follows measured waist, roof and wheel-arch profiles. Adjacent windows and pillars share edge coordinates. This replaces independent triangle collapses that had opened visible gaps through the doors, roof and glazing. The procedural far shells have simplified lights, wheel covers, bumpers and no interior. They are used at 70 m and beyond. The fleet regression test raycasts both doors and side panes as well as the roof on all three models, checking the near-facing surface so a hit on the opposite wall cannot mask a hole.
+## Repair method
+
+In 0.5.6 the upper bonnet of the 2114 shared 70 mm near and 150 mm mid clustering cells with its reinforcement, separated in places by only 15 mm. Independent edge collapses left open classic door corners and crossed window apertures. The old exporter omitted normals. Recomputing them across folded sheet returns distorted reflections. A black material on the entire node 241 turned the painted panel under the headlights into a dark slot.
+
+Keep the classic outer stampings and windows intact at both closer levels. Limit Samara outer-panel clustering to 2 mm near and 5 mm mid. The bonnet follows a shape-preserving cubic through measured sections of node 251 and wraps around the headlamp corners. The early saloon has a shallower linear crown. The bridge under the lamps retains paint, with separate recessed centre slats. Inspect opaque surfaces behind the windows. Checking only the first hit on glass missed collapsed triangles that hid the driver in an intermediate build.
+
+Source normals belong to the pre-collapse mesh. The converter builds angle-weighted normals after retopology, splitting creases at a dot product of .66 and fitting the tangent along the stamped door crown. The extra shading corners, explicit normals and preserved panels raised the three-file payload from 1,139,044 to 3,388,672 bytes.
+
+## Asset and frame budgets
+
+The triangle counts include four wheels. Six assembled catalogue previews stay outside the game package.
 
 | Model | Near | Mid | Far | Game GLB bytes | Game GLB SHA-256 |
 | --- | ---: | ---: | ---: | ---: | --- |
-| VAZ-2101 | 16,739 | 4,846 | 1,650 | 337,060 | 5caa72421d69bc702f981577de0fe4a0b75b14d9b97c6e7d7557c27676cc33ef |
-| VAZ-2114 | 23,048 | 4,888 | 1,662 | 414,924 | 743844c2e673b3c8bbfbcef47df96a08edd411d0c51a43d43bf042a99c5bea60 |
-| VAZ-21099 reconstruction | 19,688 | 4,372 | 1,650 | 387,060 | 9f0b7784090fe3c28446c573779197c585b56a317ff6da6c514e84d2fbc7da99 |
+| VAZ-2101 | 19,414 | 8,648 | 1,650 | 949,644 | cdce68c7b8ad8393c8ad5c141f39b4175430a98f1e45e0c9a8feef0c1f9e13d5 |
+| VAZ-2114 | 27,025 | 9,289 | 1,618 | 1,345,040 | e0024b8ececcf28664bcf076645acae0f7c1a76da89f41d7967749e8cf3412cf |
+| VAZ-21099 reconstruction | 21,651 | 7,221 | 1,650 | 1,093,988 | e6935332010ff806d368ca32d8e4950b495329afc551e734f5270081df44febd |
 
-The driving test loads the shipped meshes and the real civilian rig, sets 45 vehicles at each test distance, and inspects instance transforms and geometry counts. At 110 m the 30 classics, eight hatchbacks and seven reconstructed saloons total 74,346 triangles and 13 nonempty mesh batches. At 35 m they total 215,088 triangles and 13 batches. At 4 m with 44 civilian occupants, the deliberately crowded case totals 905,594 triangles and 14 batches. The plate quads add one draw and four triangles per car within 70 m. These geometry counters exclude GPU timing. Mixed distances may activate all three levels in a single frame. The separate walking checks raycast the VAZ paint geometry after front, side and diagonal jumps. The side approach moved back along the shorter bonnet.
+The fleet regression in [driving.test.ts](../../tests/routes/driving.test.ts) loads actual GLBs and the civilian rig. It checks four wheel mounts, front steering, active model overrides, driver suppression and cockpit alignment on pitched and rolled vehicles.
+
+| Visible set | Mesh triangles | Nonempty instanced batches |
+| --- | ---: | ---: |
+| 45 at 4 m including 44 civilian drivers | 1,082,878 | 14 |
+| 45 at 35 m | 378,942 | 13 |
+| 45 at 110 m | 73,834 | 13 |
+| 45 ambient cars, 5 near and 14 mid | 282,904 | 40 |
+| 51 ambient cars, 5 near and 14 mid | 292,772 | 40 |
+
+The mixed rosters contain 18/14/13 and 21/15/15 classic, hatch and saloon vehicles. Test distances were 10, 46 and 86 m. These geometry counts exclude occlusion and GPU timing. Plates add one draw and four triangles per car within 70 m. Blinkers and the player rig have separate costs. The old single-distance counts were 905,594 / 215,088 / 74,346. The middle level has the largest proportional cost increase.
+
+## Repeatable acceptance
+
+Run after npm ci. The silhouette comparison uses OpenCV and local originals. For WebGL and the ordinary game use the standard hosted runner or the admitted workstation job. Set CHROME_BIN to the Chrome executable where needed and NSK_BROWSER_CAPTURES to a separate output directory for each run.
+
+~~~powershell
+node tools/lab/vaz-panels.mjs
+node tools/lab/vaz-panels.mjs local/old --report
+python tools/assets/zhiguli/silhouettes.py "$HOME/Downloads" local/qa/shapes
+node tools/lab/vaz-inspection.mjs
+npm run build
+node tools/lab/ci-browser.cjs docs/play car-takeover-natural
+~~~
+
+For comparison place the three public GLBs from 3a64c80 in local/old. Report mode records defects without asserting on them. The panel check casts 2,070 side rays, 837 bonnet rays and 350 roof rays per model and level. It rejects holes, opaque paint inside the glass spans, invalid normals and large normal changes on the bonnet crown. The 30-degree test excludes the deliberate folded lip. The hatchback adds 109 frontal bridge rays at .58 m.
+
+| Defect | Near / mid / far in 0.5.6 | Near / mid / far in this build |
+| --- | --- | --- |
+| 2101 missing outer door | 53 / 172 / 0 | 0 / 0 / 0 |
+| 2101 intruding roof liner | 0 / 26 / 0 | 0 / 0 / 0 |
+| 2114 abrupt bonnet normal changes | 86 / 45 / 0 | 0 / 0 / 0 |
+| 21099 abrupt bonnet normal changes | 129 / 71 / 0 | 0 / 0 / 0 |
+| 2114 missing painted bridge | 109 / 109 / 109 | 0 / 0 / 0 |
+
+Projected overlap uses the intersection divided by the union of silhouettes from five matched cameras without wheels. Against selected source parts the 2101 yields 99.19–99.84% near, 97.96–99.30% mid and 91.13–96.49% far. The 2114 yields 96.19–98.71%, 95.70–98.10% and 91.00–95.35%. Compared with its own near reconstruction, the 21099 yields 97.13–99.07% mid and 91.00–95.84% far. Inspect the panels separately because silhouette overlap can hide interior damage.
+
+The [hosted Chrome run](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47507588591) produced 150 WebGL views using SwiftShader. Each model has a 12-angle orbit at each level, eight close lighting views and six real-distance views at 7, 23.9, 24.1, 69.9, 70.1 and 110 m. The orbits use a longer focal length at distance for geometry inspection. The six normal field-of-view shots use 60 degrees. The ordinary game check walks to a traffic car, takes control with E and drives with W. Separate integrated character checks cover the player rig. This isolated run verifies the NPC and its suppression when the player takes over.
