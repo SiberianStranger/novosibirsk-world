@@ -7,6 +7,7 @@ import type { RegionalWorld } from '../world/regional-world';
 import { roadFaces } from '../world/regional-road';
 import { bridgeSections, footbridgeStructure, foundationEdge, buildingDatum } from '../world/physical-terrain';
 import { rebuiltObSpan } from '../world/ob-bridges';
+import { route13OwnsTrack } from '../world/tram-track';
 import { aerialTerrain } from './aerial-terrain';
 import { clipRegionalTerrain, legacyGroundCover, regionalGroundCover, type GroundCover } from './terrain-coverage';
 import { regionalGreen } from './regional-green';
@@ -64,7 +65,7 @@ function groundTexture(tile:RegionalTile, aprons:Point[][], detailedRoads:boolea
     if (way.tunnel || (way.layer ?? 0)<0 || (way.bridge && way.deckHeightsM)) return;
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();line(way.points);ctx.stroke();
   };
-  for (const way of data.rail) if(!rebuiltObSpan(way.id))stroke(way,'#776d66',1.65);
+  for (const way of data.rail) if (!rebuiltObSpan(way.id) && !route13OwnsTrack(way.id)) stroke(way,'#776d66',1.65);
   if (!detailedRoads) {
     for (const way of data.paths) stroke(way,coverColors[wayCover(way,true)],way.width);
     for (const way of data.roads) stroke(way,coverColors[wayCover(way,false)],way.width);

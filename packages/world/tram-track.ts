@@ -17,6 +17,13 @@ const [outward, returning] = evidence.directions;
 export const tramTrackPoints = [...outward.coords, ...returning.coords.slice(1)] as Point[];
 const ways = new Map(evidence.trackWays.map(way => [way.id, way]));
 const wayAtSegment = [...outward.wayAtSegment, ...returning.wayAtSegment];
+const ownedWayIds = new Set(wayAtSegment);
+
+export function route13OwnsTrack(wayId: string) {
+  const sourceId = /^(?:way\/)?(\d+)(?:@|$)/.exec(wayId)?.[1];
+  return sourceId !== undefined && ownedWayIds.has(Number(sourceId));
+}
+
 const lengths = [0];
 for (let i = 1; i < tramTrackPoints.length; ++i) {
   const [x, z] = tramTrackPoints[i];

@@ -136,11 +136,11 @@ jobs:
     if: ${{ needs.web.result == 'success' }}
     needs: web
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ startsWith(matrix.scenario, 'people-') && 38 || contains(fromJSON('["metro","metro-extension","surfaces","aerial-surfaces","tram-13","city-hall-traffic","vehicle-motion"]'), matrix.scenario) && 30 || 18 }}
+    timeout-minutes: ${{ startsWith(matrix.scenario, 'people-') && 38 || contains(fromJSON('["metro","metro-extension","surfaces","aerial-surfaces","tram-13","city-hall-traffic","vehicle-motion","ob-bridges","waterfront"]'), matrix.scenario) && 30 || 18 }}
     strategy:
       fail-fast: false
       matrix:
-        scenario: [walking, diagnostics, seating, people-bus, people-metro, people-spawn, p2, p3, metro, metro-extension, survey, streaming-survey, architecture-survey, facade-walk, station-corridor, loading, region, oblast, aircraft, surfaces, aerial-surfaces, motion, vehicle-motion, tram-13, vaz-righting, city-hall-traffic, gosbank-buses, city-physics, car-takeover, car-takeover-natural]
+        scenario: [walking, diagnostics, seating, people-bus, people-metro, people-spawn, p2, p3, metro, metro-extension, survey, streaming-survey, architecture-survey, facade-walk, station-corridor, loading, region, oblast, aircraft, surfaces, aerial-surfaces, motion, vehicle-motion, tram-13, ob-bridges, waterfront, vaz-righting, city-hall-traffic, gosbank-buses, city-physics, car-takeover, car-takeover-natural]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -212,7 +212,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Save integrated diagnostics, aircraft and architecture evidence
-        if: contains(fromJSON('["diagnostics","aircraft","architecture-survey","streaming-survey","facade-walk","station-corridor","metro-extension","surfaces","aerial-surfaces","motion","vehicle-motion","tram-13","vaz-righting","city-hall-traffic","gosbank-buses"]'), matrix.scenario) && !cancelled()
+        if: contains(fromJSON('["diagnostics","aircraft","architecture-survey","streaming-survey","facade-walk","station-corridor","metro-extension","surfaces","aerial-surfaces","motion","vehicle-motion","tram-13","ob-bridges","waterfront","vaz-righting","city-hall-traffic","gosbank-buses"]'), matrix.scenario) && !cancelled()
         uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.scenario }}-${{ github.sha }}
@@ -349,7 +349,8 @@ jobs:
                 'Browser scenario (station-corridor)', 'Browser scenario (metro-extension)',
                 'Browser scenario (surfaces)', 'Browser scenario (aerial-surfaces)', 'Browser scenario (motion)',
                 'Browser scenario (vehicle-motion)', 'Browser scenario (tram-13)', 'Browser scenario (vaz-righting)',
-                'Browser scenario (city-hall-traffic)', 'Browser scenario (gosbank-buses)')
+                'Browser scenario (city-hall-traffic)', 'Browser scenario (gosbank-buses)',
+                'Browser scenario (ob-bridges)', 'Browser scenario (waterfront)')
             foreach ($name in $required) {
               if (-not ($jobs | Where-Object { $_.name -ceq $name -and $_.conclusion -ceq 'success' })) {
                 throw "Required job did not pass in the selected run: $name"

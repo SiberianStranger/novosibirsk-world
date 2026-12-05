@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { createTrams, readTramRide, tramBoarding, tramModels, tramTraction } from '../../packages/simulation/tram';
-import { tramDistanceAhead, tramLength, tramPoint, tramSample, tramStops, tramTurn, tramTrackPoints } from '../../packages/world/tram-track';
+import { route13OwnsTrack, tramDistanceAhead, tramLength, tramPoint, tramSample, tramStops, tramTurn, tramTrackPoints } from '../../packages/world/tram-track';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
 import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save';
@@ -19,6 +19,11 @@ test('January route track and stops form a continuous circuit in both directions
   assert.equal(tramStops.length, 48);
   assert.equal(tramStops.filter(stop => stop.terminal).length, 2);
   assert.equal(tramStops.filter(stop => stop.access === 'reconstruction').length, 10);
+  const firstWay = tramSample(0).way!.id;
+  assert.ok(route13OwnsTrack(`way/${firstWay}`));
+  assert.ok(route13OwnsTrack(`way/${firstWay}@r0_-1:1`));
+  assert.equal(route13OwnsTrack(`relation/${firstWay}`), false);
+  assert.equal(route13OwnsTrack('way/910048955'), false);
   for (const [i, stop] of tramStops.entries()) {
     if (i) assert.ok(stop.distance > tramStops[i-1].distance, stop.label);
     const point = tramSample(stop.distance);

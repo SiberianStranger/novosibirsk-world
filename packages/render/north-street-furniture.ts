@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { insideSurface, polyBounds, segmentDistance, type Building, type Point, type Surface, type Way } from '../world/area';
+import { route13OwnsTrack } from '../world/tram-track';
 
 type Road = Way & {tags?:Record<string,string>;osmId?:string};
 export interface NorthCorridor {
@@ -165,6 +166,7 @@ export function northStreetFurniture(data:NorthCorridor,hasAuthoredLanePaint:(os
   }
   const railMasts: Point[] = [];
   for(const way of trackedWays){
+    if (route13OwnsTrack(way.osmId ?? way.id)) continue;
     for(let i=1;i<way.points.length;i++){
       const [x,z]=way.points[i-1],[bx,bz]=way.points[i];
       const mx=(x+bx)/2,mz=(z+bz)/2, separated=district(mx,mz);
