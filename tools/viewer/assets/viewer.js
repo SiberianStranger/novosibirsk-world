@@ -53,7 +53,7 @@ function collectResources(root) {
   return { geometries, materials, textures, skeletons };
 }
 
-function dispose(resources) {
+function dispose(resources, retainedSources = new Set()) {
   const sources = new Set();
   for (const geometry of resources.geometries) geometry.dispose();
   for (const material of resources.materials) material.dispose();
@@ -62,7 +62,9 @@ function dispose(resources) {
     sources.add(texture.source.data);
     texture.dispose();
   }
-  for (const source of sources) source?.close?.();
+  for (const source of sources) {
+    if (!retainedSources.has(source)) source?.close?.();
+  }
 }
 
 function modelInfo(root, resources, bounds) {
@@ -76,7 +78,7 @@ function modelInfo(root, resources, bounds) {
     triangles += Math.floor((geometry.index?.count ?? geometry.attributes.position.count) / 3) * count;
   });
   return {
-    triangles, vertices,
+    triangles, vertices, materials: resources.materials.size,
     size: bounds.getSize(new THREE.Vector3()).toArray(),
     textures: Array.from(resources.textures, ([texture, usage], index) => ({
       texture, usage, name: texture.name || `Текстура ${index + 1}`,
@@ -265,14 +267,15 @@ export class ModelViewer {
       root = meshRoot(loader.parse(bytes));
     }
     const resources = collectResources(root);
+    const retainedSources = new Set(Array.from(resources.textures.keys(), texture => texture.source.data));
     for (const scene of extraScenes) {
       const unused = collectResources(scene);
       for (const key of ['geometries', 'materials', 'skeletons', 'textures']) {
         for (const value of resources[key].keys()) unused[key].delete(value);
       }
-      dispose(unused);
+      dispose(unused, retainedSources);
     }
-    return { root, resources, resourceErrors };
+    return { root, resources, resourceErrors, bytes: bytes.byteLength };
   }
 
   load(variant) {
@@ -286,7 +289,7 @@ export class ModelViewer {
       this.initialize();
       const result = await this.decode(variant, signal);
       if (!result) return;
-      const { root, resources, resourceErrors } = result;
+      const { root, resources, resourceErrors, bytes } = result;
       if (sequence !== this.sequence) {
         dispose(resources);
         return;
@@ -311,7 +314,8 @@ export class ModelViewer {
       this.mixer = new THREE.AnimationMixer(root);
       this.fitCamera();
       this.setWireframe(this.wireframe);
-      this.onInfo({ ...modelInfo(root, resources, bounds), resourceErrors });
+      const versionChanged = Number.isFinite(variant.bytes) && bytes !== variant.bytes;
+      this.onInfo({ ...modelInfo(root, resources, bounds), resourceErrors, bytes, versionChanged });
     });
     return this.queue;
   }

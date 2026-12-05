@@ -9,6 +9,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mimetypes
+import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -129,7 +130,10 @@ def valid_comment(record, set_timestamp=False):
         if set_timestamp:
             created = datetime.now(timezone.utc)
         else:
-            created = datetime.fromisoformat(record["createdAt"])
+            stamp = record["createdAt"]
+            if not isinstance(stamp, str):
+                raise ValueError
+            created = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
             if created.tzinfo is None:
                 raise ValueError
             created = created.astimezone(timezone.utc)
@@ -233,7 +237,7 @@ class Handler(BaseHTTPRequestHandler):
         if not file:
             raise RequestError(404, "File is unavailable")
         with file.open("rb") as source:
-            length = file.stat().st_size
+            length = os.fstat(source.fileno()).st_size
             self.send_response(200)
             content_type = TYPES.get(file.suffix.lower(), mimetypes.guess_type(file.name)[0])
             self.send_header("Content-Type", content_type or "application/octet-stream")

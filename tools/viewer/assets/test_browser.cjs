@@ -46,6 +46,24 @@ async function ready(page) {
   return canvas;
 }
 
+function glbTriangles(bytes) {
+  assert.equal(bytes.toString('ascii', 0, 4), 'glTF');
+  const gltf = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
+  return gltf.meshes.flatMap(mesh => mesh.primitives)
+    .reduce((sum, primitive) => sum + gltf.accessors[primitive.indices ?? primitive.attributes.POSITION].count / 3, 0);
+}
+
+async function checkMetrics(page, assetId) {
+  const catalogue = JSON.parse(await fs.readFile(path.join(library, 'catalogue.json'), 'utf8'));
+  const id = await page.locator('#variant').inputValue();
+  const variant = catalogue.assets.find(asset => asset.id === assetId).variants.find(item => item.id === id);
+  const triangles = glbTriangles(await fs.readFile(path.join(library, variant.path)));
+  const metrics = await page.locator('#stats').getByText('Треугольники', { exact: true })
+    .locator('xpath=following-sibling::dd[1]').textContent();
+  assert.equal(Number(metrics.replace(/\s/g, '')), triangles);
+  return triangles;
+}
+
 async function main() {
   await fs.mkdir(output, { recursive: true });
   const state = await fs.mkdtemp(path.join(output, 'comments-'));
@@ -120,21 +138,37 @@ async function main() {
     await page.locator('#comment-list').getByText(comment).waitFor();
     assert.match(await page.locator('#notice').textContent(), /Добавлено комментариев: 1/);
     await page.locator('#import').setInputFiles(backup);
-    await page.locator('#notice').getByText(/Добавлено комментариев: 0/).waitFor();
+    await page.getByText(/Добавлено комментариев: 0/).waitFor();
     assert.equal(await page.locator('#comment-list li').count(), 1);
 
     await page.locator('#search').fill('VAZ-2101');
     await page.locator('.result[data-id="vaz-2101"]').click();
     await ready(page);
     assert.match(await page.locator('#source').textContent(), /CC[ -]BY/i);
-    assert.match(await page.locator('#stats').textContent(), /12\s?196/);
+    const lod0 = await checkMetrics(page, 'vaz-2101');
     await page.screenshot({ path: path.join(output, 'actual-lod0.png') });
     await page.locator('#variant').selectOption('optimized-car-game-lod2');
     await ready(page);
-    assert.match(await page.locator('#stats').textContent(), /1\s?552/);
+    const lod2 = await checkMetrics(page, 'vaz-2101');
+    assert.ok(lod2 < lod0, 'LOD 2 has fewer triangles than LOD 0');
     await page.screenshot({ path: path.join(output, 'actual-lod2.png') });
+    await page.locator('#search').fill('VAZ 2114');
+    await page.locator('.result[data-id="vaz-2114"]').click();
+    await ready(page);
+    await checkMetrics(page, 'vaz-2114');
+    await page.screenshot({ path: path.join(output, 'vaz-2114-lod0.png') });
+    await page.locator('#search').fill('soviet bench 2');
+    await page.locator('.result[data-id="soviet-bench-2"]').click();
+    await ready(page);
+    const benchOptimized = await checkMetrics(page, 'soviet-bench-2');
+    await page.screenshot({ path: path.join(output, 'bench-optimized.png') });
+    await page.locator('#variant').selectOption({ label: 'Нормализована, GLB' });
+    await ready(page);
+    const benchNormalized = await checkMetrics(page, 'soviet-bench-2');
+    assert.ok(benchNormalized > benchOptimized, 'Optimized bench has fewer triangles');
+    await page.screenshot({ path: path.join(output, 'bench-normalized.png') });
     assert.deepEqual(failures.filter(message => !message.includes('favicon.ico')), []);
-    const result = { serverPid: server.pid, assets: ['old-soviet-chair', 'vaz-2101'],
+    const result = { serverPid: server.pid, assets: ['old-soviet-chair', 'vaz-2101', 'vaz-2114', 'soviet-bench-2'],
       orbitChangedPixels: true, embeddedTexture: true, original: true, lod: true,
       commentRefresh: true, commentRestart: true, commentImport: true, importIdempotent: true };
     await fs.writeFile(path.join(output, 'browser-check.json'), JSON.stringify(result, null, 2));
