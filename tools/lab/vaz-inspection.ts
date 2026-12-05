@@ -36,7 +36,7 @@ function shot(model: number, distance: number, azimuth: number, aimZ: number, li
   frustum.setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   sun.position.set(Math.sin(lightAngle),.65,Math.cos(lightAngle));
   fleet.begin();
-  fleet.place(frustum,camera.position,9,{x:0,z:0,yaw:0,groundHeight:0,model},true,false,0);
+  fleet.place(frustum,camera.position,aimZ ? 4 : 9,{x:0,z:0,yaw:0,groundHeight:0,model},true,false,0);
   fleet.end();
   renderer.render(scene,camera);
   const lod = distance < 24 ? 0 : distance < 70 ? 1 : 2;
