@@ -14,7 +14,7 @@ import { landmarkLocal, landmarkWorld, memorialApron, memorialApronHeight, memor
 import type { RigidWorld, Vector3 } from './rigid-world';
 import { hasStationCorridor, stationCourtCut, stationCourtDimensions, stationCourtHeight,
   stationCourtQuads, stationCourtRailQuads } from '../world/station-corridor';
-import { historicBridgeExcluded, obBridgeChunks, obBridgeSection, obBridgeUnderside, obDeckAt, rebuiltObSpan,
+import { closedObCrossingWater, historicBridgeExcluded, obBridgeChunks, obBridgeSection, obBridgeUnderside, obDeckAt, rebuiltObSpan,
   type BridgeSection } from '../world/ob-bridges';
 
 type RegionBridge = BridgeWay & Way & { deckHeightsM?: number[] };
@@ -164,7 +164,7 @@ export class CityPhysicalTerrain {
       return metroStreetLevel(px, pz) === undefined ? Math.min(0.155, this.map.terrainElevation(px, pz)) : 0;
     });
     const grid = terrainTriangles({ nodes, spacing, heights, data: { bounds: { minX: bx, minZ: bz } } },
-      (u, v) => !this.legacy(u, v) || this.water.some(water => insideSurface(u, v, water)) &&
+      (u, v) => !this.legacy(u, v) || closedObCrossingWater(u,v) || this.water.some(water => insideSurface(u, v, water)) &&
         (Boolean(obDeckAt(u,v))||!this.map.drivingOpen(u,v,0)));
     const bounds = { minX: bx, minZ: bz, maxX: bx + cellSize, maxZ: bz + cellSize };
     const cuts = metroCutouts.filter(cut => intersects(cut.bounds, bounds));
@@ -217,7 +217,7 @@ export class CityPhysicalTerrain {
     const result: BodyRegion = { colliders: [], triangles: 0 };
     const { minX, minZ, maxX, maxZ } = tile.data.bounds;
     const water = tile.data.surfaces.filter(surface => surface.kind === 'water');
-    const grid = terrainTriangles(tile, (x, z) => this.legacy(x, z) || !tile.covers(x, z) ||
+    const grid = terrainTriangles(tile, (x, z) => this.legacy(x, z) || !tile.covers(x, z) || closedObCrossingWater(x,z) ||
       water.some(surface => insideSurface(x, z, surface)));
     this.installArrays(grid.vertices, grid.indices, minX, minZ, result, origin);
     const mesh = new Mesh(minX, minZ);

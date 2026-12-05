@@ -4,7 +4,7 @@ import { metroBuildingOpenings, metroRebuiltBuildingIds, metroStationOpening,
   metroStreetLevel, touchesMetroParapet } from './metro-entrances';
 import { theatreGardenPaths } from './theatre-paths';
 import { hasStationCorridor, stationCourtHeight } from './station-corridor';
-import { bridgeWalkDeck, historicBridgeExcluded, obBridgeUnderside, obDeckAt, obDeckHeight, rebuiltObSpan } from './ob-bridges';
+import { bridgeWalkDeck, closedObCrossingWater, historicBridgeExcluded, obBridgeUnderside, obDeckAt, obDeckHeight, rebuiltObSpan } from './ob-bridges';
 import { containsGroundBox, curbExtraWidth, landmarkLocal, memorialApron, memorialApronHeight, memorialDais,
   memorialSurfaces, memorialRaisedSolids, memorialFigureSolids, memorialPlacement, operaDoorWallX, operaLampPlinths, operaLanding,
   operaPavement, operaPierPlinths, operaPlacement, plazaPavingId, streetLevels } from './street-levels';
@@ -266,6 +266,7 @@ export class StreetMap {
       (feetLimit===Infinity || this.supportElevation(x,z,feetLimit)<=feetLimit+1e-6);
   }
   private openAt(x: number, z: number, r: number, mode: 'planar' | 'car' | 'walker', requireCoverage = true, feetLimit = Infinity, bodyHeight = 1.64): boolean {
+    if(closedObCrossingWater(x,z,r))return false;
     if(touchesMetroParapet(x,z,r))return false;
     if (this.hasOpera && touchesPodorozhnik(x,z,r)) return false;
     if(mode==='car' && metroStreetLevel(x,z)!==undefined)return false;

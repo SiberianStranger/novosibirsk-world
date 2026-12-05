@@ -90,6 +90,17 @@ const osmKey = (id:string) => id.split('@',1)[0].split('~',1)[0];
 export const historicBridgeExcluded = (id:string) => lateCrossing.has(osmKey(id));
 export const rebuiltObSpan = (id:string) => routeOsmIds[osmKey(id)];
 
+// The later crossing occupied this strip in the main channel. The regional
+// coverage has gaps in the inherited water polygons here, so removal of the
+// road records alone leaves parts of the old ground traversable.
+export function closedObCrossingWater(x:number,z:number,radius=0) {
+  if(x< -380-radius||x>152+radius||z<2045-radius||z>2908+radius)return false;
+  const a=-326.18,b=2904.94,dx=453.12,dz=-856.94,length=Math.hypot(dx,dz);
+  const along=((x-a)*dx+(z-b)*dz)/length;
+  const side=(-(x-a)*dz+(z-b)*dx)/length;
+  return along>76-radius&&along<length-92+radius&&Math.abs(side)<26+radius;
+}
+
 function stationing(line:readonly Node[]) {
   const along=[0];
   for(let i=1;i<line.length;i++) {
