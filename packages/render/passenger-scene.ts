@@ -1,4 +1,5 @@
 import { createMetroInterior } from './metro-interior';
+import type { MetroStationKind } from '../world/metro-dzerzhinskaya';
 import { passengerCamera, type PassengerOrbit } from './passenger-camera';
 import * as THREE from 'three';
 import type { PersonFrame } from '../simulation/people';
@@ -460,7 +461,7 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
   }
 
   metro.root.visible = bus.group.visible = roadBus.group.visible = false;
-  function surveyMetro(index:0|1,open:boolean){
+  function surveyMetro(index:MetroStationKind,open:boolean){
     root.visible=true;
     bus.group.visible=roadBus.group.visible=streetStops.visible=false;
     if(driver)driver.visible=false;

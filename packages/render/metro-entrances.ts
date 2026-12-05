@@ -11,12 +11,14 @@ function emblem(old:boolean){
   });
 }
 export function makeMetroMouth(site:StreetMouth){
-  const m=new MetroMesh(),treads=finish(0x958e84,.09),facing=stone('Street entrance granite',[144,142,139],.60,true),yellow=finish(0xd5b34c,.16);
+  const granite:[number,number,number]=site.facade==='dark-granite'?[101,111,112]:[144,142,139];
+  const m=new MetroMesh(),treads=finish(0x958e84,.09),facing=stone('Street entrance granite',granite,.60,true),yellow=finish(0xd5b34c,.16);
   const [startX,startZ]=site.line[0],runs=entranceRuns(site);
-  const name=site.station===0?'ПЛОЩАДЬ ЛЕНИНА':'КРАСНЫЙ ПРОСПЕКТ';
+  const name=site.dzerzhinsky?site.station===0?'СИБИРСКАЯ':'ПЛОЩАДЬ ГАРИНА-МИХАЙЛОВСКОГО':
+    site.station===0?'ПЛОЩАДЬ ЛЕНИНА':'КРАСНЫЙ ПРОСПЕКТ';
   let sx=startX+1.20,sz=startZ+1.04,signYaw=-1.4;
   if(site.kind==='building'){
-    signYaw=site.id==='krasny-6'?.182:Math.atan2(2.18,-.41);
+    signYaw=site.id==='krasny-6'?.182:site.id==='garina-2'?Math.atan2(-7.7,5.11):Math.atan2(2.18,-.41);
     const frame=finish(0x787a76,.11,.45,.36);
     const front=(u:number,d:number):[number,number]=>[startX+u*Math.cos(signYaw)+d*Math.sin(signYaw),startZ-u*Math.sin(signYaw)+d*Math.cos(signYaw)];
     for(const offset of [-(site.width/2+.10),site.width/2+.10]){
@@ -26,6 +28,24 @@ export function makeMetroMouth(site:StreetMouth){
     const [x,z]=front(0,.75);
     m.box(frame,x,2.63,z,site.width+.40,.22,.70,signYaw);
     [sx,sz]=front(-1.94,.88);
+    if(site.facade==='station-glass'){
+      const glass=new T.MeshStandardMaterial({color:0x748994,transparent:true,opacity:.58,roughness:.18,metalness:.11,side:T.DoubleSide});
+      const aluminum=finish(0xbabdb5,.07,.34,.52);
+      const ivory=stone('Porcelain stoneware entrance panels',[197,194,178],.69,true);
+      for(const side of [-1,1]){
+        const [x,z]=front(side*2.64,.18);
+        m.box(ivory,x,1.73,z,.52,3.46,.32,signYaw);
+        for(const offset of [2.36,2.86]){
+          const [u,v]=front(side*offset,.36);
+          m.box(aluminum,u,1.38,v,.069,2.76,.071,signYaw);
+        }
+      }
+      const [headX,headZ]=front(0,.36);
+      m.box(ivory,headX,3.03,headZ,5.75,.70,.56,signYaw);
+      m.box(glass,headX,2.68,headZ,5.38,.072,1.2,signYaw);
+      const [lx,lz]=front(0,.65);
+      m.add(lettering(name,name,'#b0ad9d','#eee5d5'),new T.PlaneGeometry(4.82,.22).rotateY(signYaw),[lx,3.05,lz]);
+    }
   }
   if(runs.length){
     const cut=site.width/2;
@@ -73,8 +93,41 @@ export function makeMetroMouth(site:StreetMouth){
       m.add(iron,new T.CylinderGeometry(.19,.15,.65,12),[x,.34,z]);
       m.add(dark,new T.CircleGeometry(.155,12).rotateX(-Math.PI/2),[x,.669,z]);
     }
+    if(site.facade==='silver-pavilion' || site.id.startsWith('sibirskaya-')) {
+      const silver=finish(site.station===1?0xb1b7b7:0xbbc0b7,.08,.51,.30);
+      const concrete=stone('Pavilion pale stone cladding',[186,186,172],.62,true);
+      const glass=new T.MeshStandardMaterial({color:0x667a83,transparent:true,opacity:.63,roughness:.15,metalness:.12,side:T.DoubleSide});
+      const width=site.facade==='silver-pavilion'?11.75:site.width+1.1;
+      const length=site.facade==='silver-pavilion'?24.15:first.length+1.3;
+      const point=(u:number,v:number):[number,number]=>[startX+first.tx*u-first.tz*v,startZ+first.tz*u+first.tx*v];
+      const roofYaw=Math.atan2(first.tx,first.tz),[rx,rz]=point(length/2-.4,0);
+      m.box(silver,rx,3.00,rz,width+.65,.44,length+.46,roofYaw);
+      for(let u=.1;u<length;u+=.79){
+        const [x,z]=point(u,0);m.box(silver,x,3.238,z,width+.53,.025,.031,roofYaw);
+      }
+      for(const side of [-1,1]){
+        const [x,z]=point(length/2-.32,side*width/2);
+        m.box(concrete,x,.52,z,.23,1.02,length,roofYaw);
+        m.box(silver,x,2.58,z,.21,.41,length,roofYaw);
+        for(let u=.3;u<length-.72;u+=1.44) {
+          const [x,z]=point(u,side*width/2);
+          m.box(silver,x,1.71,z,.13,1.44,.076,roofYaw);
+          const [gx,gz]=point(u+.69,side*width/2);
+          m.box(glass,gx,1.71,gz,.028,1.40,1.34,roofYaw);
+        }
+        for(const u of [-.62,length-.38]){
+          const [x,z]=point(u,side*(site.width/2+.13));
+          m.box(concrete,x,1.30,z,.22,2.60,.24,roofYaw);
+        }
+      }
+      const [mx,mz]=point(1.0,0);
+      m.add(emblem(true),new T.CircleGeometry(.37,28).rotateY(signYaw),[mx,3.61,mz]);
+      const [bx,bz]=point(-.68,0);
+      m.add(lettering(name,name,'#a8aeaa','#303536'),new T.PlaneGeometry(Math.min(width-.24,5.3),.25).rotateY(signYaw),
+        [bx,2.97,bz]);
+    }
   }
-  const old=site.id==='lenin-1-west';
+  const old=site.id==='lenin-1-west'||Boolean(site.dzerzhinsky);
   const letter=lettering('Public street entrance label '+site.id,name+'  ·  '+site.number,old?'#b94435':'#e7dfca',old?'#fbf3e0':'#524941');
   m.box(pedestal,sx,1.49,sz,.09,2.98,.09,signYaw);
   const disc=emblem(old);

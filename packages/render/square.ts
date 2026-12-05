@@ -9,7 +9,7 @@ import { kalininaIsland } from '../world/kalinina-island';
 import { northStreetFurniture, type NorthCorridor } from './north-street-furniture';
 import { plazaEntranceWalk } from '../world/metro-entrances';
 import polygonClipping from 'polygon-clipping';
-import { metroStreetLevel, mouthRings, streetMetroMouths } from '../world/metro-entrances';
+import { metroRebuiltBuildingIds, metroStreetLevel, mouthRings, streetMetroMouths } from '../world/metro-entrances';
 import { makeMetroMouth } from './metro-entrances';
 import { regionalScene } from './regional-scene';
 import { streetGroundColors, withGroundGrain, type StreetGroundTextures } from './street-ground-material';
@@ -641,7 +641,7 @@ export async function createSquare(
   const detail = makeDistrictDetail(world, loader);
   root.add(detail.root, makePlazaLandscape(world));
   await assembledStep('district-detail');
-  await addBuildings(root, world, loader, yieldIfBusy, detail.replacedIds);
+  await addBuildings(root, world, loader, yieldIfBusy, new Set([...detail.replacedIds,...metroRebuiltBuildingIds]));
   await assembledStep('district-buildings');
   const pocketRoot = new T.Group();
   await addGround(pocketRoot, options.pocket.data, loader, yieldIfBusy,streetTextures);
@@ -1064,7 +1064,7 @@ export async function createSquare(
       if(survey.metro){
         root.visible=false;pocketRoot.visible=false;actor.root.visible=false;blob.visible=false;
         scene.background=underground;scene.fog=null;
-        originY=transport.surveyMetro(survey.metro==='lenin'?0:1,survey.metroDoors!=='closed');
+        originY=transport.surveyMetro(survey.metro,survey.metroDoors!=='closed');
       }
       camera.position.set(survey.x, originY+survey.height, survey.z);
       camera.rotation.set(pitch, -heading, 0, 'YXZ');

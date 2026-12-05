@@ -1,5 +1,5 @@
 import type { SaveLocale } from '../../../packages/simulation/save';
-import type { MetroPortal, PassengerNetwork, PassengerPresentation } from '../../../packages/simulation/passenger';
+import { allMetroLines, type MetroPortal, type PassengerNetwork, type PassengerPresentation } from '../../../packages/simulation/passenger';
 import type { Point } from '../../../packages/world/area';
 import type { MapMarker } from './atlas';
 import { strings } from './strings';
@@ -11,10 +11,18 @@ const englishEntrances: Record<string, string> = {
   'lenin-3': 'Local History Museum',
   'lenin-4': 'City Hall',
   'krasny-6': '66 Krasny Prospekt',
+  'sibirskaya-1': 'Michurina Street, north of Gogol Street',
+  'sibirskaya-2': 'Central Market, south of Gogol Street',
+  'garina-1': 'Chelyuskintsev Street and station square',
+  'garina-2': 'Vokzalnaya Magistral and Novosibirsk Hotel',
+  'garina-3': 'Suburban railway terminal and ticket offices',
+  'garina-4': 'Novosibirsk-Glavny railway station, Lenin and Shamshurina streets',
 };
 
 function stopName(name: string, locale: SaveLocale) {
   const names: Readonly<Partial<Record<string, string>>> = strings[locale].transitStops;
+  if(locale==='en'&&name==='Сибирская')return 'Sibirskaya';
+  if(locale==='en'&&name==='Площадь Гарина-Михайловского')return 'Ploshchad Garina-Mikhaylovskogo';
   return names[name] ?? name;
 }
 
@@ -25,7 +33,7 @@ function entranceName(portal: MetroPortal, locale: SaveLocale, exiting = false) 
 }
 
 export function metroEntrances(network: PassengerNetwork, locale: SaveLocale): MapMarker[] {
-  return network.metro.stops.flatMap((stop) => (stop.portals ?? []).map((portal) => ({
+  return allMetroLines(network).flatMap(line=>line.stops).flatMap((stop) => (stop.portals ?? []).map((portal) => ({
     id: 'metro-' + portal.id, point: portal.position,
     label: `${stopName(stop.label, locale)} · ${entranceName(portal, locale)}`,
   })));
@@ -63,7 +71,7 @@ export function journeyHud(passenger: PassengerPresentation, network: PassengerN
   const l = strings[locale], c = copy[locale];
   const station = (value: string) => stopName(value, locale);
   const route = scene === 'bus' || busAtCurb ? `${locale === 'ru' ? 'Автобус' : 'Bus'} ${passenger.route}`
-    : locale === 'en' && passenger.route === 'Ленинская линия' ? 'Leninskaya Line' : passenger.route;
+    : locale === 'en' ? ({'Ленинская линия':'Leninskaya Line','Дзержинская линия':'Dzerzhinskaya Line'}[passenger.route]??passenger.route) : passenger.route;
   const lines = { route, stops: '', status: '', direction: '' };
   if (busAtCurb) {
     const [start, target] = network.bus.stops;
@@ -77,7 +85,7 @@ export function journeyHud(passenger: PassengerPresentation, network: PassengerN
     const point = scene === 'street' ? portal.position : portal.corridor[0];
     return Math.hypot(x - point[0], z - point[1]);
   };
-  const portal = network.metro.stops.flatMap((stop) => stop.portals ?? [])
+  const portal = allMetroLines(network).flatMap(line=>line.stops).flatMap((stop) => stop.portals ?? [])
     .filter(({ label }) => label === metroJourney?.portal)
     .sort((a, b) => gap(a) - gap(b))[0];
   if (scene === 'street') {
@@ -86,6 +94,12 @@ export function journeyHud(passenger: PassengerPresentation, network: PassengerN
     return lines;
   }
   if (metroJourney) {
+    if (state.metroTransfer) {
+      lines.status=c.passage;
+      lines.stops=locale==='ru'?'Красный проспект ↔ Сибирская':'Krasny Prospekt ↔ Sibirskaya';
+      lines.direction=state.metroTransfer==='vestibule'?(locale==='ru'?'Общий вестибюль':'Shared vestibule'):'';
+      return lines;
+    }
     const { phase, current, next, remainingSeconds, remainingMeters } = metroJourney;
     const moving = phase === 'departing' || phase === 'en-route' || phase === 'approaching';
     const now = current ? `${c.here} ${station(current)}` : '';

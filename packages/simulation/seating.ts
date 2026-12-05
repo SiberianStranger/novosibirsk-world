@@ -1,6 +1,7 @@
 import { metroBenchPositions, metroLayout, metroSeatSections, metroSeatTop } from '../world/metro-layout';
 import { urbanBus } from './bus-driving';
 import { angle } from './walk';
+import { dzerzhinskyBenchZ, type MetroStationKind } from '../world/metro-dzerzhinskaya';
 
 export type SeatKind = 'street' | 'station' | 'bus' | 'metro';
 type Pose = { x: number; z: number; yaw: number };
@@ -42,9 +43,12 @@ export function streetBenchSeats(x: number, z: number, yaw: number, floor = 0): 
   });
 }
 
-export const stationSeats = metroBenchPositions.map(positions =>
-  positions.flatMap(z => [-1, 1].flatMap(side =>
-    [-.26, .26].map(offset => seat('station', side * 1.32, z + offset, side * Math.PI / 2, .59, .02)))));
+const benchSeats = (positions:readonly number[]) => positions.flatMap(z => [-1, 1].flatMap(side =>
+  [-.26, .26].map(offset => seat('station', side * 1.32, z + offset, side * Math.PI / 2, .59, .02))));
+export const stationSeats = metroBenchPositions.map(benchSeats);
+const dzerzhinskySeats = { sibirskaya:benchSeats(dzerzhinskyBenchZ.sibirskaya), garina:benchSeats(dzerzhinskyBenchZ.garina) };
+export const metroStationSeats = (kind:MetroStationKind) => kind==='lenin'?stationSeats[0]:
+  kind==='krasny'?stationSeats[1]:dzerzhinskySeats[kind];
 
 export const metroSeats = Array.from({ length: metroLayout.carCount }, (_, index) => {
   const carCenter = -metroLayout.cabinDoorOffset - index * metroLayout.carPitch;
