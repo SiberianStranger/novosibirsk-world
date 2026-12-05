@@ -9,4 +9,5 @@ SHA256 4375e5dc000cf6fe1ab56ffe0abbead085d32071e69909b63f1839389ebf5737
 
 Runtime adaptations by SiberianStranger: scale and orient to the 71-605 body dimensions,
 adapt paint and window materials, section the shell mesh at the six sliding leaves, and
-fit the source body to the simulator's suspension, passenger saloon and overhead wire.
+fit the source bogies and pantograph to the simulated suspension and overhead wire.
+The passenger saloon uses the existing interactive game geometry.

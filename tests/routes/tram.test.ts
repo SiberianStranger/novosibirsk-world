@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
+import { Box3, Mesh, Vector3 } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { prepareKtm5 } from '../../packages/render/ktm5';
 import { createTrams, readTramRide, tramBoarding, tramConsist, tramModels, tramTraction } from '../../packages/simulation/tram';
 import { route13OwnsTrack, tramDistanceAhead, tramLength, tramPhysicalEdges, tramPoint, tramRailHead, tramSample,
   tramServiceRoutes, tramStops, tramTurn, tramTrackPoints } from '../../packages/world/tram-track';
@@ -12,6 +15,26 @@ const level = { height: () => 0, covered: () => true, open: () => true };
 const opera = { x: 407, z: -242 };
 const stoppedAtOpera = (fleet: ReturnType<typeof createTrams>) =>
   fleet.frames(opera).find(car => car.id === 'tram-3135')!;
+
+test('the original KTM-5 file supplies the calibrated body, door leaves, trucks and pantograph', async () => {
+  const file = await readFile('apps/web/public/scenery/trams/ktm5.glb');
+  const bytes = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer;
+  const { scene } = await new GLTFLoader().parseAsync(bytes, '');
+  const asset = prepareKtm5(scene);
+  const body = new Box3().setFromObject(asset.body), size = body.getSize(new Vector3());
+  for (const [actual, expected] of [[size.x, 2.65], [size.z, 15.076], [body.max.y, 3.15]])
+    assert.ok(Math.abs(actual - expected) < .005);
+  const triangles = (part: typeof asset.body) => {
+    let n = 0;
+    part.traverse(object => { if (object instanceof Mesh) n += object.geometry.getAttribute('position').count / 3; });
+    return n;
+  };
+  assert.ok(triangles(asset.body) > 20000);
+  assert.equal(asset.leaves.length, 6);
+  assert.ok(asset.leaves.every(leaf => triangles(leaf.group) > 200));
+  assert.ok(asset.trucks.every(truck => triangles(truck) > 6000));
+  assert.ok(triangles(asset.pantograph) > 5000);
+});
 
 test('every scheduled tram has a finite, continuous circuit and direction-specific stops', () => {
   assert.deepEqual([...tramServiceRoutes.keys()].sort(), ['10', '11', '13', '14', '15', '16', '18', '2', '3', '8']);

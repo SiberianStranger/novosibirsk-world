@@ -26,5 +26,12 @@ export default defineConfig({
     emptyOutDir: true,
     chunkSizeWarningLimit: 850,
     target: 'es2022',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.endsWith('/data/catalogs/tram-network-2022-01-31.json')) return 'tram-network';
+        },
+      },
+    },
   },
 });

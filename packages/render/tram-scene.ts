@@ -7,7 +7,7 @@ import { tramBoarding, tramModels, tramOccupiedSeats, tramRouteForCar, tramSeats
 import { tramGauge, tramPoint, tramRailHead, tramLocal, tramPhysicalEdges,
   tramServiceRoutes, tramWireHeight } from '../world/tram-track';
 import type { StreetMap } from '../world/area';
-import type { Ktm5Asset } from './ktm5';
+import { ktm5PantographAnchor, type Ktm5Asset } from './ktm5';
 
 const matte = (color: number) => new T.MeshStandardMaterial({ color, roughness: .85 });
 const rail = new T.MeshStandardMaterial({ color: 0x73716d, roughness: .53, metalness: .45 });
@@ -231,7 +231,12 @@ function modelOf(entry: TramFrame, driver: T.Group, passenger: T.Group, ktm: Ktm
   const operator = driver.clone(true);
   operator.position.set(.41,spec.floor,hl-1.4);
   inside.add(operator);
-  for (const truck of trucks) {
+  for (const [i, truck] of trucks.entries()) {
+    if (early) {
+      truck.add(ktm.trucks[i].clone(true));
+      wheelLayers.push([]);
+      continue;
+    }
     const machinery = new Parts();
     machinery.box(undercarriage, 0, .36, 0, spec.width - .17, .31, spec.truckBase+1.02);
     machinery.box(grey, 0, .49, 0, 1.27, .27, .82);
@@ -256,7 +261,13 @@ function modelOf(entry: TramFrame, driver: T.Group, passenger: T.Group, ktm: Ktm
   const carbon = new T.Mesh(new T.BoxGeometry(1.45,.045,.09), rubber);
   const linkGeometry = new T.CylinderGeometry(.044,.044,1,6);
   const arms = Array.from({length: 8}, () => new T.Mesh(linkGeometry, grey));
-  panto.add(...arms, carbon);
+  const sourcePantograph = early ? ktm.pantograph.clone(true) : undefined;
+  if (sourcePantograph) {
+    sourcePantograph.matrixAutoUpdate = false;
+    panto.add(sourcePantograph);
+  } else {
+    panto.add(...arms, carbon);
+  }
   carrier.add(panto);
   const link = (mesh: T.Mesh, a: T.Vector3, b: T.Vector3) => {
     const vec = b.clone().sub(a);
@@ -274,21 +285,34 @@ function modelOf(entry: TramFrame, driver: T.Group, passenger: T.Group, ktm: Ktm
     angle += frame.speed * dt / spec.wheelRadius;
     [frame.front,frame.rear].forEach((bogie,i) => {
       trucks[i].position.set(bogie.x,bogie.y,bogie.z);
-      trucks[i].rotation.y=bogie.yaw;
+      trucks[i].rotation.set(-frame.grade, bogie.yaw, 0, 'YXZ');
       for (const group of wheelLayers[i]) group.rotation.x=-angle;
     });
     opened += Math.sign(Number(usable.length>0)-opened) * Math.min(Math.abs(Number(usable.length>0)-opened),dt*2.4);
     for (const item of doors) {
       const progress=usable.includes(item.center)||!frame.doors ? opened : 0;
       item.group.position.z=item.pivot+(early ? item.sign*item.half*progress : 0);
+      if (early) item.group.position.x = -.045 * Math.min(1, progress * 4);
       item.group.rotation.y=early ? 0 : item.sign*progress*1.42;
     }
-    const contact=tramRouteForCar(frame.id).sample(frame.s-1.8);
+    const anchor = early ? ktm5PantographAnchor : -1.8;
+    const contact=tramRouteForCar(frame.id).sample(frame.s + anchor);
     shell.updateMatrixWorld(true);
-    panto.position.copy(shell.localToWorld(new T.Vector3(0,0,-1.8)));
+    panto.position.copy(shell.localToWorld(new T.Vector3(0, early ? spec.roof : 0, anchor)));
     panto.rotation.y=frame.yaw;
     const [cx,cz]=tramLocal({x:panto.position.x,z:panto.position.z,yaw:frame.yaw},contact.x,contact.z);
     const top=tramRailHead(height, contact)+tramWireHeight-panto.position.y;
+    if (sourcePantograph) {
+      const height = ktm.pantographHeight;
+      sourcePantograph.matrix.set(
+        1, cx / height, 0, 0,
+        0, top / height, 0, 0,
+        0, cz / height, .78, 0,
+        0, 0, 0, 1,
+      );
+      sourcePantograph.matrixWorldNeedsUpdate = true;
+      return;
+    }
     const middle=(spec.roof+top)/2;
     for (const [i,side] of [-1,1].entries()) {
       const x=side*.53;

@@ -49,6 +49,12 @@ function append(part: Part, polygon: Polygon, origin: number) {
 }
 
 const vehicle = tramModels['71-605'];
+const bodyScale = 15.076 / 25.7708;
+const roofScale = 3.15 / 5.39186;
+const rawTruckPivots = [6.35009, 18.85009];
+export const ktm5PantographAnchor = 7.538 - 18.85 * bodyScale;
+const pantographFloor = 3.15;
+const rawPantographHeight = 6.53746 * roofScale - pantographFloor;
 const doorLeaves = vehicle.doors.flatMap(center => [-1, 1].map(sign => ({
   center,
   sign,
@@ -58,13 +64,22 @@ const doorLeaves = vehicle.doors.flatMap(center => [-1, 1].map(sign => ({
 
 export async function loadKtm5() {
   const { scene } = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}scenery/trams/ktm5.glb`);
+  return prepareKtm5(scene);
+}
+
+export function prepareKtm5(scene: T.Object3D) {
   scene.updateMatrixWorld(true);
   const body = new T.Group();
   const leaves = doorLeaves.map(leaf => ({ ...leaf, group: new T.Group() }));
+  const trucks = [new T.Group(), new T.Group()];
+  const pantograph = new T.Group();
+  const groups = [body, ...leaves.map(leaf => leaf.group), ...trucks, pantograph];
+  const truckStart = 1 + leaves.length;
+  const pantographIndex = groups.length - 1;
   const normalize = new T.Matrix4().set(
     0, 0, 2.65 / 3.40739, 1.325,
-    0, 3.15 / 5.57, 0, 0,
-    -15.076 / 25.7708, 0, 0, 7.538,
+    0, roofScale, 0, 0,
+    -bodyScale, 0, 0, 7.538,
     0, 0, 0, 1,
   );
   const lower = (axis: Plane['axis'], limit: number) => ({ axis, limit, direction: 1 });
@@ -94,6 +109,10 @@ export async function loadKtm5() {
         paint.emissiveIntensity = .25;
       } else if (material.name === 'auto_4') {
         paint.color.set(0xd5cca7);
+      } else if (material.name === 'auto_36') {
+        paint.color.set(0x535453);
+      } else if (material.name === 'auto_34') {
+        paint.color.set(0x373635);
       }
       calibrated.set(material.name, paint);
     }
@@ -101,7 +120,7 @@ export async function loadKtm5() {
     const normalMatrix = new T.Matrix3().getNormalMatrix(matrix);
     const positions = object.geometry.getAttribute('position'), normals = object.geometry.getAttribute('normal');
     const sourceIndex = object.geometry.index;
-    const parts = [body, ...leaves.map(leaf => leaf.group)].map((): Part => ({ positions: [], normals: [] }));
+    const parts = groups.map((): Part => ({ positions: [], normals: [] }));
     const vertices = Array.from({ length: positions.count }, (_, i): Vertex => ({
       position: new T.Vector3().fromBufferAttribute(positions, i).applyMatrix4(matrix),
       normal: new T.Vector3().fromBufferAttribute(normals, i).applyNormalMatrix(normalMatrix),
@@ -110,8 +129,30 @@ export async function loadKtm5() {
     for (let i = 0; i < count; i += 3) {
       const triangle = [0, 1, 2].map(j => vertices[sourceIndex?.getX(i + j) ?? i + j]);
       const points = triangle.map(v => v.position);
-      if (points.every(p => p.y > 3.15) || points.every(p => p.y < .42 && Math.abs(p.x) < 1.19)) continue;
+      if (material.name === 'auto_36' || material.name === 'auto_34') {
+        const center = (points[0].z + points[1].z + points[2].z) / 3;
+        const truck = rawTruckPivots.findIndex(raw => Math.abs(center - (7.538 - raw * bodyScale)) < 1.32);
+        if (truck >= 0) {
+          const pivot = 7.538 - rawTruckPivots[truck] * bodyScale;
+          const size = new T.Vector3(.92, .89, vehicle.truckBase / (2.88 * bodyScale));
+          const local = triangle.map(vertex => ({
+            position: vertex.position.clone().sub(new T.Vector3(0, 0, pivot)).multiply(size),
+            normal: vertex.normal.clone().divide(size).normalize(),
+          }));
+          append(parts[truckStart + truck], local, 0);
+          continue;
+        }
+      }
       let remaining = [triangle];
+      if (points.some(p => p.y > pantographFloor) && material.name === 'Color_A05') {
+        const { selected, remainder } = cut(triangle, [lower('y', pantographFloor)]);
+        const lifted = selected.map(vertex => ({
+          position: vertex.position.clone().sub(new T.Vector3(0, pantographFloor, ktm5PantographAnchor)),
+          normal: vertex.normal,
+        }));
+        append(parts[pantographIndex], lifted, 0);
+        remaining = remainder;
+      }
       if (points.some(p => p.x < -1.18) && points.some(p => p.y > .37) && points.some(p => p.y < 2.7)) {
         for (let j = 0; j < leaves.length; ++j) {
           if (points.every(p => p.z < leaves[j].start) || points.every(p => p.z > leaves[j].end)) continue;
@@ -124,7 +165,7 @@ export async function loadKtm5() {
       }
       for (const polygon of remaining) append(parts[0], polygon, 0);
     }
-    [body, ...leaves.map(leaf => leaf.group)].forEach((group, i) => {
+    groups.forEach((group, i) => {
       const part = parts[i];
       if (!part.positions.length) return;
       const geometry = new T.BufferGeometry();
@@ -137,7 +178,7 @@ export async function loadKtm5() {
     object.geometry.dispose();
   });
   body.name = 'KTM-5 body by Darkkostas25';
-  return { body, leaves };
+  return { body, leaves, trucks, pantograph, pantographHeight: rawPantographHeight };
 }
 
 export type Ktm5Asset = Awaited<ReturnType<typeof loadKtm5>>;
