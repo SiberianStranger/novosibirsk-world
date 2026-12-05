@@ -1,0 +1,36 @@
+name: Station corridor proof
+
+on:
+  push:
+    branches: [ci/station-056-proof]
+
+permissions:
+  contents: read
+
+jobs:
+  street-camera:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - name: Walk and drive in the normal WebGL client
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/station-proof"
+          export NSK_BROWSER_CAPTURES="$RUNNER_TEMP/station-proof"
+          node tools/lab/ci-browser.cjs docs/play station-corridor 2>&1 | tee "$RUNNER_TEMP/station-proof/browser.log"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: station-corridor-proof
+          path: ${{ runner.temp }}/station-proof
+          if-no-files-found: ignore
+          retention-days: 7
