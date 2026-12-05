@@ -241,8 +241,9 @@
             <input id="map-transparency" type="range" min="0" max="80" step="5" value="25" />
             <output id="map-transparency-value" for="map-transparency"></output>
           </div>
-          <fieldset class="environment-settings">
-            <legend id="environment-label"></legend>
+          <details id="environment-details">
+            <summary id="environment-label"></summary>
+            <div class="environment-settings">
             <label for="daylight-minute" id="daylight-label"></label>
             <div class="environment-time">
               <input id="daylight-minute" type="range" min="0" max="1439" step="1" value="720" />
@@ -265,7 +266,8 @@
               <input id="daylight-running" type="checkbox" checked />
               <span id="daylight-running-label"></span>
             </label>
-          </fieldset>
+            </div>
+          </details>
           <label class="diagnostics-option">
             <input id="diagnostics-setting" type="checkbox" />
             <span id="diagnostics-label"></span>

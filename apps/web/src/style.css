@@ -135,7 +135,9 @@ button:disabled {
 }
 #panel {
   width: min(780px, 100%);
+  max-height: 100%;
   padding: 0 clamp(20px, 5.6vw, 90px) clamp(68px, 10.5vh, 130px);
+  overflow-y: auto;
   pointer-events: auto;
 }
 .overline,
@@ -221,6 +223,11 @@ h1 strong {
   border: 1px solid #e7ead24d;
   font-size: 13px;
 }
+#environment-details {
+  font-size: 13px;
+  margin: 8px 0;
+}
+#environment-details summary { cursor: pointer; }
 .environment-settings select {
   width: 100%;
   background: #273033;
