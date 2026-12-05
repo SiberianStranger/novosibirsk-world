@@ -1,0 +1,44 @@
+# Bolshevistskaya and Berdsk road continuity in 0.5.8
+
+The 0.5.7 reference is `e113a23`. Owner captures 15 and 16 show gaps between the individual carriageways and their continuation around Staroye Highway. Capture 9 shows a VAZ moving at 120 km/h on a northern approach, and capture 10 shows it already overturned on Ordzhonikidze. No input log or collision trace accompanies the overturned car.
+
+## Road coverage at regional tile edges
+
+The OSM importer clips the centerline against the 2,048 m tile boundary before producing lane-width geometry. The old renderer treated the cropped ends as real road ends. At an oblique crossing, both asphalt ribbons ended at perpendicular caps and the tile clipping removed the overhanging corner. At `x=10240`, the two 10.5 m carriageways had wedges up to 13.15 m and 12.65 m measured along the edge. The whole-width issue is larger at the almost tangent crossing near `[10240,12217.97]`.
+
+The renderer now uses matching OSM fragments from resident adjacent tiles. A chain may continue across an exact shared endpoint when its source ID, width, direction, lane count, surface and level agree. An unambiguous continuation of an undirected way may arrive reversed. It never flips a directed fragment. The real chain is offset first and clipped to the receiving tile second. A neighbor's ribbon can enter a tile even when its centerline remains outside. Both the texture and detailed terrain-conforming mesh use the same ribbon outlines. Arrival or eviction of a neighbor invalidates the affected road representation, within the existing one-tile-per-scene-update assembly budget.
+
+The regression probes 210 points over five mapped crossings down to 35 cm from the edge of their 10.5 m carriageways. Both detail levels cover all probes. The unstitched 0.5.7 cutting method misses 73 of those points. The clipping code skips redundant intersections at an existing boundary vertex and removes tiny or collinear triangle fans. A baseline scan of major roads in seven tiles found 938 near-zero triangles among 6,414 fans. In this sample their winding was otherwise consistent. The scan does not establish a cause for the other reported asphalt artifacts.
+
+OSM histories for ways 92409494 and 93057744 describe the two adjacent 3-lane one-way carriageways as Berdsk Highway in the historical editions. The current label Staroye Highway first appears on those ways in October 2025, so the regional loader restores the period names. It preserves Staroye Highway on way 92409513. [Way 92409494 history](https://api.openstreetmap.org/api/0.6/way/92409494/history) · [Way 93057744 history](https://api.openstreetmap.org/api/0.6/way/93057744/history) · [Way 92409513 history](https://api.openstreetmap.org/api/0.6/way/92409513/history)
+
+## The road running through the P2 mask
+
+The regional delivery removes centerlines inside P2 cells. Along Bolshevistskaya the P2 pack also omitted the main carriageways near the river-station corridor while retaining adjacent side roads. The historical road overlay reinstates 13 at-grade pieces between the western approach and the regional portals. They follow OSM node positions from way histories and are clipped to the delivered P2 end at `x=1792`. The two directed endpoint chains meet the regional delivery at `[1792,2752.48]` and `[1792,2735.44]`. The test reads actual roads through the regular P2 loader and checks asphalt at 123 points on these two chains. The restored widths are the existing regional estimates of 10.5 m. Locations tagged as eight total lanes on one historical way retain the more recent per-carriageway lane allocation.
+
+The catalog records the raw reference dates and OSM provenance. Some ways that describe the existing divided corridor were edited on January 31 UTC after midnight in Novosibirsk. The dataset is a reconstruction using those near-date observations. In particular, the later way 377269901 incorporates the alignment surveyed as way 386120158, version 6. The historic chain and current delivered portal match at the centimeter precision of the packs. [Restored roads catalog](../../data/catalogs/bolshevistskaya-legacy-roads.json) · [OSM predecessor](https://api.openstreetmap.org/api/0.6/way/386120158/history) · [Later OSM merge](https://api.openstreetmap.org/api/0.6/changeset/130864024)
+
+## Road support and bridge transitions
+
+On ordinary regional roads the asphalt follows the heightfield planes. The Rapier ground mesh provides wheel support, and the asphalt is a raised render layer. The raster gap can coexist with continuous wheel support. A production VAZ-2101, VAZ-21099 and VAZ-2114 each crossed the paired seam in both legal directions. At the tick when the center entered its next tile, 18 wheel contacts across the six runs landed on generated asphalt polygons. Each run had one wheel momentarily unloaded at that sample. The largest single-wheel gap was 21 rendered physics samples at 60 Hz. No run lost all support. Maximum cross-track error was 0.280 m and the least upright component was 0.9903, about 8° of inclination.
+
+The native full-route probe revealed two obstructions on the baseline:
+
+- Near route meter 2,841, the VAZ-2101 repeatedly stopped on Bolshevistskaya near `[1131.66,2309.82]`. Its four wheels remained planted. A low shell collider touched a fixed cuboid centered at about `[1135.69,7.25,2314.08]`. The measured center of this viaduct support was 0.55 m from the southbound carriageway axis. The bridge workstream owns the support relocation.
+- Near route meter 6,265, the same car stopped at the leading edge of the mapped at-grade connection into bridge way 59719883 near `[4045.2,4102.63]`. Omitting only the adjacent pedestrian bridges in a disposable diagnostic repeated the same stop. Omitting only the road deck let the car continue. The center of that deck starts about 1 cm above the reference ground at the mapped node. A full-width level leading edge floats above the cross slope on one side. The renderer and native mesh now take the same left, middle and right terrain heights at a genuine low bridge end, blend to the deck within 8 m, and leave high ends and tile crops on their established profiles. The normal VAZ-2101 witness then reached route meter 6,320 with 0.15 m maximum deviation on that 90 m run. A separate test checks the raised opposite deck at the tile boundary.
+- After the at-grade fix the outbound continuation reached meter 10,487, where the same car stopped near `[7655.55,6045.49]` under the separate secondary-road bridge way 35861289. The export places the middle part of the software deck only about 1.1–1.36 m above the ground profile. Its OSM version 12 is a layer-1 road bridge from October 2016, and the two underlying trunk ways lack a measured clearance tag. A full center–Akademgorodok vehicle pass requires an updated reference profile at this crossing. [Road bridge history](https://api.openstreetmap.org/api/0.6/way/35861289/history) · [Underlying way history](https://api.openstreetmap.org/api/0.6/way/491762732/history)
+
+The isolated Ordzhonikidze run at 55 km/h found flat four-wheel support on the broad western section and alternating low street levels near the Krasny Prospekt approach. The measured discrepancy between the map height and the sampled contact was up to 8.7 cm on that approach. These runs did not reproduce the owner rollover. The straight northern control also needs an exact saved pose or a targeted route segment at the approach to Uchitelskaya to reproduce the 120 km/h observation.
+
+## Repeat the checks
+
+The two directed reference traces have lengths of 27.824 km toward Akademgorodok and 27.974 km toward the center. The fixture is derived from the uncut regional OSM build and the P2 driving graph. Known P2 turn restrictions are included when that graph is supplied. This verifies graph continuity and provides precise route coordinates. The production car probes are a separate test.
+
+```powershell
+node node_modules/esbuild/bin/esbuild tools/lab/akadem-road-native.ts --bundle --platform=node --format=esm --external:rapier-rigid --outfile=local/qa/roads058/akadem-road-native.mjs
+node local/qa/roads058/akadem-road-native.mjs akademgorodok 0 15229 15319
+node local/qa/roads058/akadem-road-native.mjs novosibirsk-center 0 12479 12569
+node local/qa/roads058/akadem-road-native.mjs akademgorodok 0 6230 6320
+```
+
+Model indexes 0, 1 and 2 select the production VAZ-2101, VAZ-21099 and VAZ-2114. Omit the final two arguments to start near the first route vertex and run toward its endpoint. The command uses the regular streamed data, native chassis and steering, brake and accelerator inputs with empty traffic. A long mixed-traffic drive, the final integration's rendered client, and an end-to-end run begun before the metro support on the integrated revision are separate acceptance checks.
