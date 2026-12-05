@@ -1,0 +1,54 @@
+name: Board and ride the integrated railway fleet
+on:
+  push:
+    branches: [qa/058-passenger-rail]
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run build
+      - run: |
+          mkdir "$RUNNER_TEMP/checked-web"
+          mv docs/play "$RUNNER_TEMP/checked-web/play"
+          node tools/lab/ci-web-files.cjs capture "$RUNNER_TEMP/checked-web/play" "$RUNNER_TEMP/checked-web/web-manifest.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: checked-web
+          path: ${{ runner.temp }}/checked-web
+          retention-days: 3
+  browser:
+    needs: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [rail-passenger-city, rail-passenger-south, tram-network, tram-13, vaz-righting]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v7
+        with:
+          name: checked-web
+          path: downloaded
+      - run: node tools/lab/ci-web-files.cjs verify downloaded/play downloaded/web-manifest.json
+      - run: node tools/lab/ci-browser.cjs downloaded/play ${{ matrix.scenario }}
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/proof
+          NSK_TITLE_TIMEOUT_MS: 150000
+      - uses: actions/upload-artifact@v6
+        if: "!cancelled()"
+        with:
+          name: ${{ matrix.scenario }}-proof
+          path: ${{ runner.temp }}/proof
+          retention-days: 3
