@@ -987,6 +987,7 @@ export async function createSquare(
   environment.registerOutdoorMaterials(pocketRoot);
   environment.registerOutdoorMaterials(transport.root);
   environment.registerOutdoorMaterials(trams.root);
+  for (const material of trams.emissiveMaterials) environment.registerEmissive(material, material.emissiveIntensity + .8);
   const effects: VehicleEffectPose[] = [];
   const environmentFocus = new T.Vector3();
   const underground = new T.Color(0x202728);
