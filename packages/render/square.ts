@@ -920,7 +920,8 @@ export async function createSquare(
   }
   function trafficStep(dt: number, obstacles: readonly DrivingObstacle[]) {
     const trafficAt = frameProfile.stamp();
-    props.step(dt, [...obstacles, ...activeWalkerObstacles()]);
+    props.step(dt, [...obstacles, ...walkerObstacles.filter((_, index) => pedestrians[index].admitted &&
+      !physicalPeople.has(ambientIds.get(pedestrians[index])!))]);
     frameProfile.record('roadTraffic', trafficAt);
     const pedestriansAt = frameProfile.stamp();
     const vehicles = [...obstacles, ...props.getObstacles()];
@@ -1278,7 +1279,8 @@ export async function createSquare(
     restoreParkedTrafficClaims: props.restoreParkedTrafficClaims,
     pedestrianObstacles: () => [...activeWalkerObstacles(),...managedPeople.streetObstacles()],
     streetCharacters: () => [...pedestrians.flatMap(npc => npc.admitted ? [{ id:ambientIds.get(npc)!,
-      ...npc.contact.position, yaw:npc.yaw, speed:npc.contact.fall() ? 0 : npc.speed }] : []), ...managedPeople.streetCharacters()],
+      ...npc.contact.position, yaw:npc.yaw, speed:physicalPeople.has(ambientIds.get(npc)!)
+        ? npc.speed : Math.hypot(npc.contact.velocity.x,npc.contact.velocity.z) }] : []), ...managedPeople.streetCharacters()],
     peopleDoorOccupancy: managedPeople.doorOccupancy,
     peopleSeatTaken: managedPeople.playerSeatTaken,
     tramSeatContacts: () => tramSeated ? {player:measureTramSeat(actor.root,'mature'),civilian:trams.passengerSeat} : undefined,

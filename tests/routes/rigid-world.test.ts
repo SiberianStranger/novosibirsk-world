@@ -518,6 +518,38 @@ test('Mirrored freefall commands accelerate opposite ways while road release ret
     assert.ok(road.body.linvel().z > 53 && road.flightPose!.bank === 0);
   } finally { world.dispose(); }
 });
+
+test('nearby NPC impacts promote at most four known street identities and release their bodies', t => {
+  const map = new StreetMap(JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8')));
+  const city = new CityRigidPhysics(map,()=>true,undefined,()=> 'asphalt');
+  try {
+    city.begin({x:0,z:0});
+    const y = map.elevation(0,0);
+    city.engine.addGround({ center:{ x:0,y:y-.4,z:0 },size:{ x:50,y:.8,z:50 } });
+    city.drive('npc-impact-car',{ x:-4.2,z:0,yaw:Math.PI/2,speed:7.5 },zeroDrive);
+    const candidates = Array.from({length:8}, (_,index) => ({ id:`person/${index}`, x:.3 + index * .40, y,z:.64, yaw:0,speed:0 }));
+    let peak = 0, fallen: string | undefined, recovered = false;
+    for (let tick=0;tick<1200;tick++) {
+      const pos = city.frame('npc-impact-car');
+      if (pos) city.drive('npc-impact-car',{ x:pos.position.x,z:pos.position.z,yaw:pos.yaw,speed:pos.speed },fallen ? stop : zeroDrive);
+      city.registerStreetCharacters(candidates,rigidStep);
+      city.step(rigidStep);
+      const frames = city.streetCharacterFrames();
+      peak = Math.max(peak,frames.size);
+      assert.ok(frames.size <= 4 && [...frames.keys()].every(id => candidates.some(candidate => candidate.id === id)));
+      for (const [id, frame] of frames) {
+        const candidate = candidates.find(candidate => candidate.id === id)!;
+        Object.assign(candidate,{ x:frame.x,z:frame.z,y:frame.fall ? y : frame.y,yaw:frame.yaw });
+        if (frame.fall) fallen ??= id;
+        else if (id === fallen) recovered = true;
+      }
+      if (recovered && !frames.has(fallen!)) break;
+    }
+    assert.ok(peak === 4 && fallen && recovered && !city.streetCharacterFrames().has(fallen), JSON.stringify({peak,fallen,recovered}));
+    assert.equal(city.engine.pedestrians.filter(person => person.id === fallen).length,0);
+    t.diagnostic(JSON.stringify({ peak, fallen, recovered }));
+  } finally { city.engine.dispose(); }
+});
 test('native vehicle contacts respond to speed, direction and a moving recipient', t => {
   for (const kmh of [20,50,75]) for (const angle of [45,90]) for (const moving of [false,true]) {
     const world = testRoad();

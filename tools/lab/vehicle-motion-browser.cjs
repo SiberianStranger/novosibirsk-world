@@ -96,6 +96,8 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
     const canvas = document.querySelector('#world');
     const samples = window.occupantBailout = [];
     const next = [0.09, 0.29, 0.50];
+    const getUp = [0.1, 0.45, 0.86];
+    let impact = false;
     function frame() {
       const state = window.nskProbe();
       const pose = state.playerPresentation.fall;
@@ -103,8 +105,14 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
       if (pose?.staged && next.length && pose.age >= next[0]) {
         next.shift();
         samples.push({ phase: 'release', pose, height: body.foot.y, image: canvas.toDataURL() });
-      } else if (pose && !pose.staged && body?.mode === 'falling' && body.directions) {
+      } else if (!impact && pose && !pose.staged && body?.mode === 'falling' && body.orientations) {
+        impact = true;
         samples.push({ phase: 'native', pose, height: body.foot.y, image: canvas.toDataURL() });
+      } else if (pose && body?.mode === 'rising' && getUp.length && body.age >= getUp[0]) {
+        getUp.shift();
+        samples.push({ phase: 'get-up', pose, height: body.foot.y, image: canvas.toDataURL() });
+      } else if (impact && !pose && body?.mode === 'standing' && body.grounded) {
+        samples.push({ phase: 'recovered', height: body.foot.y, image: canvas.toDataURL() });
         return;
       }
       requestAnimationFrame(frame);
@@ -112,15 +120,17 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
     requestAnimationFrame(frame);
   })()`);
   await key('KeyE', 'e', 69);
-  await observe('airborne exit reaches native ragdoll', s => !s.aircraft.occupied &&
-    s.pedestrianPhysics?.mode === 'falling' && s.pedestrianPhysics.directions);
-  const sequence = await waitFor('render captured the native pose', () =>
-    evaluate(`window.occupantBailout.at(-1)?.phase === 'native' && window.occupantBailout`), 14000);
+  await holdKey('KeyW','w',87, () => observe('body pitch changes while still airborne', s =>
+    s.playerPresentation?.fall?.staged && s.pedestrianPhysics?.bailoutSeed?.pitch > .24, 30000));
+  const sequence = await waitFor('render captured contact, recovery and standing', () =>
+    evaluate(`window.occupantBailout.at(-1)?.phase === 'recovered' && window.occupantBailout`), 120000);
   const release = sequence.filter(sample => sample.phase === 'release');
   assert.ok(release.length >= 2 && release.at(-1).pose.age - release[0].pose.age > .15,
     JSON.stringify(sequence.map(({ image, ...sample }) => sample)));
   const spread = release.map(sample => Math.max(...sample.pose.armSpread));
   assert.ok(Math.max(...spread) - Math.min(...spread) > .28, JSON.stringify(spread));
+  assert.equal(sequence.filter(sample => sample.phase === 'native').length,1);
+  assert.ok(sequence.filter(sample => sample.phase === 'get-up').length >= 2);
   if (output) {
     await mkdir(output, { recursive: true });
     for (const [index, sample] of sequence.entries()) {

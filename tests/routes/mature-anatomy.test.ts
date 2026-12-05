@@ -13,7 +13,7 @@ import { makeMi2 } from '../../packages/render/mi2';
 import { createDriving } from '../../packages/simulation/driving';
 import { ambientSaveId } from '../../packages/simulation/car-takeover';
 import { bailoutDuration } from '../../packages/simulation/bailout';
-import { bailoutDirections, createHumanRagdoll, ragdollDirections, removeRagdoll } from '../../packages/simulation/human-ragdoll';
+import { bailoutDirections, createHumanRagdoll, ragdollDirections, ragdollLocalPose, removeRagdoll } from '../../packages/simulation/human-ragdoll';
 import { initRigidPhysics, RigidWorld } from '../../packages/simulation/rigid-world';
 import { readRigidWalker } from '../../packages/simulation/rigid-checkpoint';
 
@@ -95,7 +95,22 @@ test('an aircraft release opens asymmetric limbs and seeds those same directions
       angularVelocity: { x: 0, y: 0, z: 0 }, steering: 0, bailout: { ...end, age: .3 } };
     assert.deepEqual(readRigidWalker(checkpoint)?.bailout, checkpoint.bailout);
     assert.equal(readRigidWalker({ ...checkpoint, bailout: { ...end, age: 2 } }), undefined);
+    const saved = { ...checkpoint, mode:'falling', y:rig.pelvis.translation().y,
+      orientation:rig.pelvis.rotation(), joints:ragdollLocalPose(rig) };
+    const decoded = readRigidWalker(JSON.parse(JSON.stringify(saved)));
+    assert.deepEqual(decoded?.joints, saved.joints);
+    assert.equal(readRigidWalker({ ...saved, joints:{ ...saved.joints, unexpected:orientation } }),undefined);
+    assert.equal(readRigidWalker({ ...saved, joints:{ ...saved.joints, head:{ x:0,y:0,z:0,w:0 } } }),undefined);
+    const pelvis = rig.pelvis.translation();
     removeRagdoll(world.world, rig);
+    pedestrian.body.setTranslation(pelvis,true);
+    pedestrian.body.setRotation(saved.orientation,true);
+    const restored = createHumanRagdoll(world.world,pedestrian.body,undefined,decoded?.joints);
+    assert.ok(vector(restored.pelvis.translation()).distanceTo(vector(pelvis)) < 1e-5);
+    for (const [name, direction] of Object.entries(ragdollDirections(restored))) {
+      assert.ok(vector(direction).distanceTo(vector(actual[name])) < 1e-4,name);
+    }
+    removeRagdoll(world.world,restored);
   } finally {
     world.dispose();
   }
