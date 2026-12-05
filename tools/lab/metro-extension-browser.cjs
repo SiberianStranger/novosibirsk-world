@@ -18,7 +18,9 @@ function sibiLocal(x, z) {
   return { x:c*dx-s*dz, z:s*dx+c*dz };
 }
 
-module.exports = async function checkMetroExtension({ probe, begin, key, holdKey, pause, save, writeSave, importFile, capture, evaluate, waitFor }) {
+module.exports = async function checkMetroExtension({ probe, begin, key, holdKey, pause, save, writeSave, importFile, capture, evaluate, resize, waitFor }) {
+  // Keep the full client view while limiting pixel work on the hosted software renderer.
+  await resize(900, 560);
   await begin();
   await pause();
   const opening = (await save()).snapshot;
@@ -105,15 +107,18 @@ module.exports = async function checkMetroExtension({ probe, begin, key, holdKey
     const moving=await save();
     assert.equal(moving.snapshot.passenger.metroOrigin,origin);
     await importFile(moving.filename);
-    let lastLog=Date.now();
+    let lastLog=Date.now(), previousElapsed=moving.snapshot.passenger.elapsed;
     await waitFor('train arrives '+name,async()=>{
       const p=await ride();
       if(Date.now()-lastLog>45000){
+        assert.ok(p.zone==='arrived' || p.elapsed>previousElapsed+1,
+          `The running train must advance between observation windows (${p.elapsed})`);
         console.log('Approaching '+name,p.elapsed,p.clock,p.zone);
+        previousElapsed=p.elapsed;
         lastLog=Date.now();
       }
       return p.zone==='arrived'&&p.station===1-origin;
-    },520000).catch(async error=>{
+    },650000).catch(async error=>{
       const p=await probe();
       throw new Error(error.message+' '+JSON.stringify({ride:p.passenger,phase:p.phase,overlay:p.overlay}),{cause:error});
     });

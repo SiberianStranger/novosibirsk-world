@@ -1036,7 +1036,7 @@ export async function createSquare(
       const transportAt = frameProfile.stamp();
       transport.update(activity.passenger, dt, activity.scheduledBuses,busPose?activeMap.elevation(busPose.x,busPose.z):0);
       trams.root.visible = !belowStreet;
-      trams.update(activity.tramRide?.frame ?? p, activity.trams ?? [], dt);
+      if (!belowStreet) trams.update(activity.tramRide?.frame ?? p, activity.trams ?? [], dt);
       frameProfile.record('transportPresentation', transportAt);
       setDistrictDetailVisibility(detail,activity.grid,options.district.featureCells);
     } else {
