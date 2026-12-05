@@ -6,6 +6,7 @@ import {StreetMap} from '../../packages/world/area';
 import {makeKalininaIsland,makeKalininaLandmarks} from '../../packages/render/kalinina-landmarks';
 import {makeDistrictDetail} from '../../packages/render/district-detail';
 import {northArchitecture} from '../../packages/render/north-architecture';
+import {neptuneFins, neptuneRails, palaceArches, palaceWindows, schoolWindows} from '../../packages/render/north-measurements';
 import {northStreetFurniture} from '../../packages/render/north-street-furniture';
 import {kalininaIsland} from '../../packages/world/kalinina-island';
 
@@ -58,7 +59,7 @@ test('the Book east glazing stays in front of masonry at both sides of the mappe
 
 test('northern landmarks are grounded to published footprint data with bounded geometry', () => {
   const survey = JSON.parse(readFileSync('apps/web/public/world/transit/north-corridor.json', 'utf8'));
-  const required = ['way/52498754', 'way/48119781', 'way/53145573', 'way/48119768', 'way/53454472'];
+  const required = ['way/52498754', 'way/48119781', 'way/53145573', 'way/48119768', 'way/53454472', 'way/48119780', 'way/51871646'];
   for (const id of required) {
     const site = survey.buildings.find((building: { id: string }) => building.id === id);
     assert.ok(site, id);
@@ -72,14 +73,33 @@ test('northern landmarks are grounded to published footprint data with bounded g
       (object instanceof T.Mesh ? (object.geometry.index?.count ?? 0) / 3 : 0), 0);
     assert.ok(triangles > 500 && triangles < 16_000, id + ': ' + triangles);
   }
+  assert.equal(neptuneFins.length - 1, 9);
+  assert.equal(neptuneRails.length, 8);
+  assert.equal(palaceArches.length, 3);
+  assert.deepEqual([...new Set(palaceWindows.map(([,y])=>y))].map(y=>palaceWindows.filter(([,z])=>y===z).length), [4,4]);
+  assert.equal(new Set(schoolWindows.map(([,y])=>y)).size, 4);
+
+  const pool = survey.buildings.find((b: {id:string}) => b.id === 'way/53145573');
+  const poolModel = northArchitecture(pool, 0, [0,0], () => 0)!;
+  const curtainWall = poolModel.children.find(object => (object as T.Mesh).material &&
+    ((object as T.Mesh).material as T.Material).name === 'Neptune historic curtain wall') as T.Mesh;
+  assert.equal(curtainWall.geometry.index?.count, 9 * 36);
   const furniture = northStreetFurniture(survey);
   furniture.update(2257, -5535, () => 0);
-  assert.ok(furniture.stats().instances < 2300);
+  assert.ok(furniture.stats().instances < 2300, JSON.stringify(furniture.stats()));
   assert.ok(furniture.group.children.some(object => object.visible && object.name === 'fence'));
   furniture.update(2630, -5980, () => 0);
   for (const kind of ['pine', 'rail', 'cable']) {
     assert.ok(furniture.group.children.some(object => object.visible && object.name === kind), kind);
   }
+  const shelterViews = [[1950,-5170],[2300,-5500]] as const;
+  for (const [x,z] of shelterViews) {
+    furniture.update(x,z,()=>0);
+    assert.ok(furniture.group.children.some(object=>object.visible && object.name==='stop-roof'), 'mapped shelter near '+x);
+    assert.ok(furniture.stats().instances < 2300, 'furniture budget near '+x);
+  }
+  furniture.update(2740,-5890,()=>0);
+  assert.ok(furniture.stats().instances < 2300, JSON.stringify(furniture.stats()));
   furniture.update(4900, -8400, () => 0);
   assert.deepEqual(furniture.stats(), { instances: 0, draws: 0 });
 });

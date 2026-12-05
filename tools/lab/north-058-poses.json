@@ -1,0 +1,17 @@
+{
+  "width": 960,
+  "height": 540,
+  "poses": [
+    {"id":"kalinin-street","x":-440,"z":-3467,"height":1.68,"heading":45,"pitch":0,"hfov":78,"grounded":true},
+    {"id":"university-front","x":380,"z":-4053,"height":1.68,"heading":328,"pitch":7,"hfov":80,"grounded":true},
+    {"id":"university-rear","x":268,"z":-4139,"height":1.68,"heading":141,"pitch":11,"hfov":78,"grounded":true},
+    {"id":"neptune-facade","x":1531,"z":-4797,"height":1.68,"heading":310,"pitch":4,"hfov":79,"grounded":true},
+    {"id":"kosmos-approach","x":1508,"z":-4856,"height":1.68,"heading":37,"pitch":4,"hfov":82,"grounded":true},
+    {"id":"palace-square","x":1931,"z":-5155,"height":1.68,"heading":135,"pitch":7,"hfov":78,"grounded":true},
+    {"id":"gymnasium-approach","x":1935,"z":-5166,"height":1.68,"heading":309,"pitch":5,"hfov":81,"grounded":true},
+    {"id":"anniversary-street","x":2255,"z":-5447,"height":1.68,"heading":310,"pitch":0,"hfov":84,"grounded":true},
+    {"id":"uchitelskaya-street","x":2678,"z":-5865,"height":2.50,"heading":61,"pitch":0,"hfov":86,"grounded":true},
+    {"id":"church-front","x":2798,"z":-5890,"height":1.68,"heading":61,"pitch":16,"hfov":82,"grounded":true},
+    {"id":"north-roofline","x":2620,"z":-5570,"height":125,"heading":49,"pitch":-28,"hfov":88,"grounded":true}
+  ]
+}

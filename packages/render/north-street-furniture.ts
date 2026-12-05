@@ -12,7 +12,7 @@ export interface NorthCorridor {
   points:{kind:string;position:Point;tags?:Record<string,string>}[];
   utilities:{id:string;points:Point[];tags?:Record<string,string>}[];
 }
-type Piece='paint'|'pole'|'cable'|'lamp'|'trunk'|'foliage'|'pine'|'fence'|'rail';
+type Piece='paint'|'pole'|'cable'|'lamp'|'trunk'|'foliage'|'pine'|'fence'|'rail'|'stop-roof'|'stop-glass'|'stop-plate'|'bench';
 type V3=[number,number,number];
 type Part={kind:Piece;a:V3;b:V3;w:number;d:number};
 const cell=120;
@@ -22,6 +22,8 @@ const parksWithFence = new Set(['way/51871592','way/51871600']);
 const railJunction = { minX: 2110, maxX: 3290, minZ: -6190, maxZ: -5340 };
 const district = (x: number, z: number) => x >= railJunction.minX && x <= railJunction.maxX &&
   z >= railJunction.minZ && z <= railJunction.maxZ;
+const northStreetEdge = (x: number, z: number) => x >= -390 && x <= 2950 && z <= -3460 && z >= -6110;
+const sideStreetIds = new Set(['улица 25 лет Октября', 'Учительская улица', 'улица Учительская']);
 const axisY=new T.Vector3(0,1,0);
 
 function sample(points:Point[],step:number,visit:(x:number,z:number,dx:number,dz:number)=>void){
@@ -119,20 +121,27 @@ export function northStreetFurniture(data:NorthCorridor,hasAuthoredLanePaint:(os
     }
   };
   const streetTrees: Point[] = [];
+  const parkBounds = (data.surfaces ?? []).filter(surface => woodedParks.has(surface.id.split('@')[0]))
+    .map(surface => polyBounds(surface.rings[0]));
   for (const road of data.roads) {
-    if (!['primary','secondary'].includes(road.kind) || !road.points.some(([x,z]) =>
-      x > -390 && x < 690 && z < -3460 && z > -4350)) continue;
+    const localStreet = sideStreetIds.has(road.tags?.name ?? road.name ?? '');
+    if ((!['trunk', 'primary', 'secondary'].includes(road.kind) && !localStreet) ||
+        !road.points.some(([x,z]) => northStreetEdge(x,z))) continue;
     const nearby = localWays(polyBounds(road.points));
-    sample(road.points, 15, (x,z,dx,dz) => {
-      if (x <= -390 || x >= 690 || z >= -3460 || z <= -4350) return;
+    const olderAvenue = road.points.some(([x]) => x < 690);
+    sample(road.points, olderAvenue ? 15 : localStreet ? 27 : 26, (x,z,dx,dz) => {
+      if (!northStreetEdge(x,z)) return;
       for (const side of [-1,1]) {
-        const gap = road.width / 2 + 3.6;
+        const gap = road.width / 2 + (localStreet ? 3.5 : 4.5);
         const tx = x + side * dz * gap, tz = z - side * dx * gap;
+        if (!olderAvenue && parkBounds.some(b => tx >= b.minX - 4 && tx <= b.maxX + 4 &&
+            tz >= b.minZ - 4 && tz <= b.maxZ + 4)) continue;
         if (!clear(nearby,tx,tz,1.35) || streetTrees.some(([a,b]) => Math.hypot(a-tx,b-tz) < 9) ||
           mappedTrees.some(p => Math.hypot(tx-p.position[0],tz-p.position[1]) < 6)) continue;
         streetTrees.push([tx,tz]);
         const variance = Math.abs(Math.sin(tx * 1.7 + tz));
-        plant(tx,tz,13 + variance * 5.5,false,5.1 + variance * 1.65);
+        const avenuePine = x > 2010 && variance > .72;
+        plant(tx, tz, (localStreet ? 10 : 13) + variance * 5.5, avenuePine, 4.2 + variance * 2.05);
       }
     });
   }
@@ -213,6 +222,56 @@ export function northStreetFurniture(data:NorthCorridor,hasAuthoredLanePaint:(os
         }
       }
     }
+    if (p.kind === 'transport-stop' && p.tags?.shelter === 'yes' && northStreetEdge(x,z)) {
+      let nearest = 18;
+      let direction: Point | undefined;
+      let offset: Point | undefined;
+      for (const road of roadsByShape.values()) for (let i = 1; i < road.points.length; i++) {
+        const [a,b] = [road.points[i - 1],road.points[i]];
+        const distance = segmentDistance(x,z,a,b);
+        if (distance >= nearest) continue;
+        const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (length < .2) continue;
+        const dx = (b[0] - a[0]) / length, dz = (b[1] - a[1]) / length;
+        const side = Math.sign((x - a[0]) * -dz + (z - a[1]) * dx);
+        nearest = distance;
+        direction = [dx,dz];
+        offset = [-dz * side,dx * side];
+      }
+      if (direction && offset) {
+        const [dx,dz] = direction, [ox,oz] = offset;
+        const nearby = localWays({minX:x-7,maxX:x+7,minZ:z-7,maxZ:z+7});
+        const placement = [0, -1.8, 1.8, -3.6, 3.6].flatMap(along =>
+          [0, 1.2, 2.4, 3.6, 4.8, 6].map(back => [along,back] as const)).find(([along,back]) =>
+          [-2.35,0,2.35].every(u => [.55,2.14].every(v => clear(nearby,
+            x + (u + along) * dx + (v + back) * ox, z + (u + along) * dz + (v + back) * oz, .18))));
+        if (placement) {
+          const [along,back] = placement;
+          const at = (u: number, height: number, depth: number): V3 =>
+            [x + (u + along) * dx + (depth + back) * ox,height,z + (u + along) * dz + (depth + back) * oz];
+          add('stop-roof',at(-2.35,2.56,1.32),at(2.35,2.56,1.32),1.65,.14);
+          add('stop-glass',at(-2.08,1.36,2.08),at(2.08,1.36,2.08),.045,1.96);
+          for (const end of [-2.12,2.12]) {
+            add('fence',at(end,0,2.08),at(end,2.6,2.08),.10);
+            add('fence',at(end,0,.59),at(end,2.6,.59),.10);
+            add('stop-glass',at(end,1.38,.69),at(end,1.38,2.04),.045,1.94);
+          }
+          if (p.tags.bench === 'yes') {
+            add('bench',at(-1.55,.49,1.70),at(1.55,.49,1.70),.42,.10);
+            for (const end of [-1.36,1.36]) add('fence',at(end,0,1.71),at(end,.47,1.71),.08);
+          }
+        } else {
+          const sign = [0,-2.4,2.4,-4.8,4.8].flatMap(u =>
+            [0,.7,1.5,2.8,4.2,5.6].map(v => [x + u * dx + v * ox,z + u * dz + v * oz] as Point))
+            .find(([sx,sz]) => clear(nearby,sx,sz,.12));
+          if (sign) {
+            const [sx,sz] = sign;
+            add('pole',[sx,.02,sz],[sx,2.56,sz],.065);
+            add('stop-plate',[sx-.25*dx,2.44,sz-.25*dz],[sx+.25*dx,2.44,sz+.25*dz],.066,.38);
+          }
+        }
+      }
+    }
     if(p.kind==='tree'){
       add('trunk',[x,.05,z],[x,3.14,z],.30);
       add('foliage',[x,2.3,z],[x,7.2,z],3.85);
@@ -227,9 +286,16 @@ export function northStreetFurniture(data:NorthCorridor,hasAuthoredLanePaint:(os
   const geo={paint:new T.BoxGeometry(1,1,1),pole:new T.CylinderGeometry(.5,.55,1,6),
     cable:new T.CylinderGeometry(.5,.5,1,4),lamp:new T.BoxGeometry(1,1,1),
     trunk:new T.CylinderGeometry(.4,.55,1,6),foliage:new T.IcosahedronGeometry(.5,1),
-    pine:new T.CylinderGeometry(.025,.50,1,7),fence:new T.BoxGeometry(1,1,1),rail:new T.BoxGeometry(1,1,1)};
-  const color={paint:0xe1ddd0,pole:0x707373,cable:0x383c3c,lamp:0xe2dbc4,trunk:0x796954,foliage:0x688259,pine:0x465d3f,fence:0x5a6160,rail:0x75675b};
+    pine:new T.CylinderGeometry(.025,.50,1,7),fence:new T.BoxGeometry(1,1,1),rail:new T.BoxGeometry(1,1,1),
+    'stop-roof': new T.BoxGeometry(1,1,1), 'stop-glass': new T.BoxGeometry(1,1,1),
+    'stop-plate': new T.BoxGeometry(1,1,1), bench: new T.BoxGeometry(1,1,1)};
+  const color={paint:0xe1ddd0,pole:0x707373,cable:0x383c3c,lamp:0xe2dbc4,trunk:0x796954,foliage:0x688259,pine:0x465d3f,fence:0x5a6160,rail:0x75675b,
+    'stop-roof':0x385653,'stop-glass':0x92adad,'stop-plate':0x3c6685,bench:0x846850};
   const materials=new Map(Object.entries(color).map(([key,c])=>[key,new T.MeshStandardMaterial({color:c,roughness:.9})]));
+  const shelterGlass = materials.get('stop-glass')!;
+  shelterGlass.transparent = true;
+  shelterGlass.opacity = .42;
+  shelterGlass.depthWrite = false;
   const meshes=new Map<Piece,T.InstancedMesh>();
   const ground=new Map<string,number>();
   let last='',count=0;
@@ -267,7 +333,7 @@ export function northStreetFurniture(data:NorthCorridor,hasAuthoredLanePaint:(os
         direction.set(b[0]-a[0],by-ay,b[2]-a[2]);
         const length=direction.length();
         position.set((a[0]+b[0])/2,(ay+by)/2,(a[2]+b[2])/2);
-        if(kind==='paint'||kind==='lamp'&&Math.abs(by-ay)<.1){
+        if(kind==='paint'||kind==='stop-roof'||kind==='stop-glass'||kind==='stop-plate'||kind==='bench'||kind==='lamp'&&Math.abs(by-ay)<.1){
           rotation.setFromAxisAngle(axisY,Math.atan2(direction.x,direction.z));
           scale.set(w,d,length);
         }else{
