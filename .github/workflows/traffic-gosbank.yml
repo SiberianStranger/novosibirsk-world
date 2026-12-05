@@ -1,0 +1,72 @@
+name: Gosbank traffic verification
+
+on:
+  push:
+    branches: [work/056-traffic]
+  pull_request:
+    paths:
+      - 'packages/simulation/scheduled-buses.ts'
+      - 'packages/simulation/city-traffic.ts'
+      - 'packages/simulation/bus-driving.ts'
+      - 'tools/lab/*gosbank*'
+      - '.github/workflows/traffic-gosbank.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native traffic (${{ matrix.scenario }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scenario: normal
+            seed: 0
+            seconds: 380
+          - scenario: dense
+            seed: 41
+            seconds: 400
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: node tools/lab/traffic-lab.mjs --native --network --site=gosbank --scenario=${{ matrix.scenario }} --seed=${{ matrix.seed }} --seconds=${{ matrix.seconds }} --assert-gosbank --output="$RUNNER_TEMP/gosbank.json"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: gosbank-native-${{ matrix.scenario }}-${{ github.sha }}
+          path: ${{ runner.temp }}/gosbank.json
+          if-no-files-found: ignore
+          retention-days: 7
+  browser:
+    name: Gosbank in the ordinary browser game
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - run: node tools/lab/ci-browser.cjs docs/play gosbank-buses
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/gosbank-frames
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: gosbank-browser-${{ github.sha }}
+          path: ${{ runner.temp }}/gosbank-frames/
+          if-no-files-found: ignore
+          retention-days: 7
