@@ -1,0 +1,215 @@
+"""Build the two licensed game cars. See docs/research/zhiguli.md for reproduction."""
+from pathlib import Path
+import hashlib, json, struct, sys
+import numpy as np
+from scipy.spatial.transform import Rotation
+from fast_simplification import simplify
+
+SOURCES = {
+    '2101': ('vaz-2101_1970-1980.glb', 'ac6cfca940efe68917cae2654869ba8ef1a3ce484c93a60f345f5a2cd8e2d1d8'),
+    '2114': ('vaz_2114.glb', 'f064828683d61f8904bd8cf7ef5ea28fdc6e19f226eefbdd015565ff1c21c7a8'),
+}
+
+def read_glb(path):
+    with path.open('rb') as stream:
+        length = struct.unpack('<5I', stream.read(20))[3]
+        data = json.loads(stream.read(length))
+        stream.read(8)
+        blob = stream.read()
+
+    def attr(i):
+        a = data['accessors'][i]
+        view = data['bufferViews'][a['bufferView']]
+        dtype = {5126: '<f4', 5125: '<u4', 5123: '<u2', 5121: 'u1'}[a['componentType']]
+        width = {'SCALAR': 1, 'VEC3': 3}[a['type']]
+        assert view.get('byteStride', np.dtype(dtype).itemsize * width) == np.dtype(dtype).itemsize * width
+        return np.frombuffer(blob, dtype, count=a['count'] * width,
+                             offset=view.get('byteOffset', 0) + a.get('byteOffset', 0)).reshape(-1, width)
+
+    def walk(i, parent):
+        node = data['nodes'][i]
+        matrix = np.eye(4)
+        matrix[:3, :3] = Rotation.from_quat(node.get('rotation', [0, 0, 0, 1])).as_matrix() @ np.diag(node.get('scale', [1]*3))
+        matrix[:3, 3] = node.get('translation', [0]*3)
+        matrix = parent @ (np.array(node['matrix']).reshape(4, 4).T if 'matrix' in node else matrix)
+        if 'mesh' in node:
+            for primitive in data['meshes'][node['mesh']]['primitives']:
+                if primitive.get('mode', 4) != 4:
+                    continue
+                xyz = attr(primitive['attributes']['POSITION']) @ matrix[:3, :3].T + matrix[:3, 3]
+                faces = attr(primitive['indices']).reshape(-1, 3)
+                if np.linalg.det(matrix[:3, :3]) < 0:
+                    faces = faces[:, ::-1]
+                yield i, primitive['material'], xyz, faces
+        for child in node.get('children', []):
+            yield from walk(child, matrix)
+
+    return data['asset']['extras'], [part for i in data['scenes'][0]['nodes'] for part in walk(i, np.eye(4))]
+
+
+def classify(model, i, m):
+    # Per-node decisions are pinned to the hashes above. Preserve the thin glazing, lamps and grille.
+    if model == '2101':
+        if i in (41, 42, 45, 46, 48, 50, 51, 72, 73, 79, 81, 85, 87, 93, 94):
+            return
+        if i in (91, 96, 97):
+            return 'wheel', {91:'steel', 96:'rim', 97:'rubber'}[i], .18
+        if m == 0: return 'paint', 'white', .78
+        if m == 19: return 'glass', 'glass', 1
+        if i == 67: return 'brake', 'red', .5
+        if i == 64: return 'trim', 'light', .48
+        if m in (1, 4, 12): return 'trim', 'steel', .54 if i == 53 else .28
+        return 'trim', 'fabric' if m in (2, 6, 8, 10) else 'black', .17
+    if m in (56, 58): return 'glass', 'glass', 1
+    if i in (60, 63, 84, 220, 223, 226, 230, 243, 245, 251, 257):
+        return 'paint', 'white', .051 if i != 257 else .09
+    if i in (115, 116, 321, 322): return 'brake', 'red', .17
+    if i in (142, 145, 86, 228): return 'trim', 'amber', .12
+    if i in (143, 146, 247): return 'trim', 'light', .16
+    if i in (77, 306, 233, 252): return 'trim', 'steel', .07
+    if i in (102, 104, 215, 217, 326, 328): return 'trim', 'fabric', .045
+    if i in (61, 64, 76, 85, 90, 94, 106, 221, 224, 227, 231, 241, 249, 258, 259, 264,
+             265, 268, 271, 275, 294, 305, 312):
+        return 'trim', 'black', .026 if i not in (241, 275, 76, 305) else .095
+
+
+def reduce(xyz, faces, ratio):
+    # Weld UV seams within a single material only. QEM can then collapse flat panels across UV islands.
+    target = max(8, int(len(faces) * ratio))
+    source = xyz[faces].reshape(-1, 3)
+    # Some source parts have double walls and many tiny disconnected fasteners. Cluster
+    # in physical units, selecting the finest grid which leaves a useful QEM budget.
+    extent = np.ptp(source, axis=0).max()
+    for cell in [0.00001, .002, .005, .01, .018, .028, .045, .07, .10, .15, .22]:
+        _, remap = np.unique(np.rint(source / cell).astype(np.int32), axis=0, return_inverse=True)
+        remap = remap.ravel()
+        counts = np.bincount(remap)
+        points = np.stack([np.bincount(remap, weights=coord) / counts for coord in source.T], axis=1)
+        tris = remap.reshape(-1, 3).astype(np.int32)
+        key = np.sort(tris, axis=1)
+        good = (key[:, 0] != key[:, 1]) & (key[:, 1] != key[:, 2])
+        tris = tris[good][np.unique(key[good], axis=0, return_index=True)[1]]
+        if len(tris) <= target * 3 or cell >= extent / 6: break
+    if target < len(tris):
+        points, tris = simplify(points, tris, target_count=target, agg=8)
+    return points, tris
+
+
+def distant_wheel(segments):
+    # A closed tyre and hub preserve a circular silhouette even at ten screen pixels.
+    a = np.arange(segments) * (2*np.pi / segments)
+    def ring(x, r):
+        return np.column_stack((np.full(segments, x), np.cos(a)*r, np.sin(a)*r))
+    i = np.arange(segments)
+    j = (i+1) % segments
+    def strip(a, b, color):
+        return np.vstack([a, b]), np.vstack([np.stack([i, j, i+segments], 1),
+                                             np.stack([j, j+segments, i+segments], 1)]), color
+    def disc(a, color):
+        return a, np.stack([np.zeros(segments-2, int), i[1:-1], i[2:]], 1), color
+    outer = ring(.081, .292)
+    inner = ring(-.081, .292)
+    hub = ring(.081, .172)
+    return [strip(inner, outer, 'rubber'), strip(outer, hub, 'rubber'),
+            disc(hub, 'rim'), disc(inner[::-1], 'rubber')]
+
+
+def build(model, parts, lod):
+    result = {}
+    for i, m, xyz, faces in parts:
+        spec = classify(model, i, m)
+        if not spec: continue
+        name, color, ratio = spec
+        if lod > 0 and i in ({22, 24, 56, 62, 75, 76, 77, 102, 103} if model == '2101'
+                              else {76, 77, 249, 252, 275, 305, 306}): continue
+        if lod == 2 and color == 'fabric': continue
+        if name == 'wheel':
+            # Take one outer +X wheel, with cap and stamped rim. Mirror by rotating its axle.
+            centre = xyz[faces].mean(1)
+            faces = faces[(centre[:, 0] > 0) & (centre[:, 2] > 0)]
+            xyz = (xyz - [.708, .298, 1.162]) * [.98, .98, .98]
+        elif model == '2101':
+            xyz = (xyz + [0, 0, .0985]) * [.955, 1.03, .962]
+        else:
+            xyz = (xyz + [0, 0, .0175]) * [.94, 1.0, .942]
+        if name == 'wheel' and lod > 0:
+            result['wheel'] = distant_wheel(14 if lod == 1 else 9)
+            continue
+        if lod == 0 and name == 'wheel': ratio = {91:.20, 96:.22, 97:1}[i]
+        elif model == '2101' and i in (12, 33, 36): ratio = [1, .82, .48][lod]
+        elif model == '2114' and lod == 0 and name == 'paint': ratio *= 1.75
+        elif name == 'glass': ratio = [1, .65, .34][lod]
+        elif name == 'paint': ratio *= [1, .46, .245][lod]
+        else: ratio *= [1, .33, .14][lod]
+        x, t = reduce(xyz, faces, ratio)
+        if not len(t): continue
+        result.setdefault(name, []).append((x, t, color))
+    return result
+
+
+COLORS = dict(white='ffffff', glass='7596a4', rubber='222327', steel='b4b9b7', rim='bcb9ae',
+              black='262932', fabric='554e46', amber='f79d35', light='edefdc', red='b72420')
+
+
+def write_glb(file, credits, levels):
+    data = dict(asset=dict(version='2.0', generator='Siberian Kino / zhiguli', extras=credits),
+                scene=0, scenes=[dict(nodes=[])], nodes=[], meshes=[], materials=[], buffers=[], bufferViews=[], accessors=[])
+    blob = bytearray()
+    def add(array, dtype, component, shape, normalized=False):
+        blob.extend(bytes(-len(blob) % 4))
+        raw = array.astype(dtype).tobytes()
+        a = dict(bufferView=len(data['bufferViews']), componentType=component, count=len(array), type=shape)
+        if normalized: a['normalized'] = True
+        if component == 5126:
+            a.update(min=array.astype(dtype).min(0).tolist(), max=array.astype(dtype).max(0).tolist())
+        data['bufferViews'].append(dict(buffer=0, byteOffset=len(blob), byteLength=len(raw)))
+        blob.extend(raw)
+        data['accessors'].append(a)
+        return len(data['accessors'])-1
+    for lod, groups in enumerate(levels):
+        for name, parts in groups.items():
+            xyz, rgb, faces, offset = [], [], [], 0
+            for x, t, color in parts:
+                xyz.append(x)
+                # glTF vertex colours are linear, in contrast to CSS paint values.
+                linear = (np.array(list(bytes.fromhex(COLORS[color]))) / 255) ** 2.2
+                rgb.append(np.tile(np.rint(linear * 255), (len(x), 1)))
+                faces.append(t + offset)
+                offset += len(x)
+            assert offset < 65536
+            attr = dict(POSITION=add(np.vstack(xyz), '<f4', 5126, 'VEC3'),
+                        COLOR_0=add(np.column_stack((np.vstack(rgb), np.full(offset, 255))), 'u1', 5121, 'VEC4', True))
+            p = dict(attributes=attr, indices=add(np.vstack(faces).ravel(), '<u2', 5123, 'SCALAR'), material=len(data['materials']))
+            mat = dict(name=name, doubleSided=True, pbrMetallicRoughness=dict(metallicFactor=.1, roughnessFactor=.56))
+            if name == 'glass':
+                mat.update(alphaMode='BLEND')
+                mat['pbrMetallicRoughness']['baseColorFactor'] = [1, 1, 1, .36]
+            data['materials'].append(mat)
+            data['meshes'].append(dict(primitives=[p]))
+            data['scenes'][0]['nodes'].append(len(data['nodes']))
+            data['nodes'].append(dict(mesh=len(data['meshes'])-1, name=f'{name}{lod}'))
+            print(file.stem, lod, name, len(np.vstack(faces)))
+    blob.extend(bytes(-len(blob) % 4))
+    data['buffers'].append(dict(byteLength=len(blob)))
+    raw = json.dumps(data, separators=(',', ':')).encode()
+    raw += b' ' * (-len(raw) % 4)
+    file.write_bytes(struct.pack('<4sIII4s', b'glTF', 2, 28+len(raw)+len(blob), len(raw), b'JSON') +
+                     raw + struct.pack('<I4s', len(blob), b'BIN\0') + blob)
+
+
+if __name__ == '__main__':
+    for model, (name, sha) in SOURCES.items():
+        source = Path(sys.argv[1]) / name
+        if hashlib.sha256(source.read_bytes()).hexdigest() != sha:
+            raise ValueError(f'Unexpected source for {model}')
+        credits, parts = read_glb(source)
+        credits['sourceSHA256'] = sha
+        credits['modifications'] = 'Part selection, rescaling, QEM simplification, replacement vertex colours, isolated glass and lamps'
+        levels = [build(model, parts, lod) for lod in range(3)]
+        if model == '2101':
+            wheels = [level['wheel'] for level in levels]
+            wheel_credit = credits.copy()
+        else:
+            for group, wheel in zip(levels, wheels): group['wheel'] = wheel
+            credits['wheels'] = wheel_credit
+        write_glb(Path(sys.argv[2]) / f'vaz-{model}.glb', credits, levels)
