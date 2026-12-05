@@ -104,18 +104,30 @@ test('native route 8 stages on the restored historic Tsvetnoy approach', async (
   const native = new CityRigidPhysics(map, (x, z) => map.legacyCovered(x, z), region, (x, z) => map.ground(x, z));
   try {
     const fleet = createScheduledBusTraffic([route], (x, z, radius) => !map.ambientDrivingOpen(x, z, radius), native);
-    for (let step = 0; step < 150; step++) {
-      native.begin(observer);
-      fleet.step(1 / 60, [], observer);
+    let seated: { slot: number; origin: number } | undefined;
+    let focus = observer;
+    for (let step = 0; step < 1650; step++) {
+      native.begin(focus);
+      fleet.step(1 / 60, [], focus, undefined, seated);
       native.step(1 / 60);
       fleet.syncPhysical();
       const [frame] = fleet.frames();
-      if (!frame.open) continue;
-      assert.equal(frame.platformId, 'south-2022/node/995127855');
-      assert.ok(frame.physical && frame.physical.upright > .85);
-      assert.equal(fleet.atDoor(observer)?.origin, 0);
+      if (frame.open && !seated) {
+        assert.equal(frame.platformId, 'south-2022/node/995127855');
+        assert.ok(frame.physical && frame.physical.upright > .98);
+        seated = fleet.atDoor(observer);
+        assert.equal(seated?.origin, 0);
+      }
+      if (!seated) continue;
+      focus = frame.pose;
+      assert.ok(frame.physical && frame.physical.upright > .93, 'the bus tips during terminal departure');
+      if (fleet.inspect()[0].distance <= 85) continue;
+      assert.equal(frame.physical.wheels.filter(wheel => wheel.planted).length, 4);
+      const checkpoint = readAmbientBus(fleet.capture(seated));
+      assert.ok(checkpoint?.physical && checkpoint.speed > 3);
+      assert.ok(fleet.accepts(checkpoint, false));
       return;
     }
-    assert.fail('The native route 8 body never opened at the documented origin');
+    assert.fail('The occupied native bus did not clear the terminal junction');
   } finally { native.engine.dispose(); }
 });
