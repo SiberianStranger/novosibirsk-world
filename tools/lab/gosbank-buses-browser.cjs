@@ -32,6 +32,7 @@ module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capt
   let fleetFrame;
   let peakCrowd = 0;
   let peakCars = 0;
+  const movingCars = new Set();
   const movingCarModels = new Set();
   let nextReport = 20;
   const end = await waitFor(`${observationSeconds} simulated seconds of ordinary traffic at ${name}`, async () => {
@@ -43,7 +44,10 @@ module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capt
     peakCrowd = Math.max(peakCrowd, state.people.people);
     const cars = state.cityPhysics.vehicles.filter(car => car.id.startsWith('ambient/'));
     peakCars = Math.max(peakCars, cars.length);
-    for (const car of cars) if (Math.abs(car.speed) > 1 && car.model !== undefined) movingCarModels.add(car.model);
+    for (const car of cars) if (Math.abs(car.speed) > 1) {
+      movingCars.add(car.id);
+      if (car.model !== undefined) movingCarModels.add(car.model);
+    }
     const fleet = state.buses.filter(bus => distance(site, bus.pose) < 94);
     const native = new Set(state.cityPhysics.vehicles.map(body => body.id));
     const touched = new Set();
@@ -92,14 +96,15 @@ module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capt
       console.log('CENTRAL_BUS_SAMPLE ' + JSON.stringify({ site: name, time, peakCrowd, peakCars, buses: fleet.length }));
       nextReport += 20;
     }
-    return time >= observationSeconds && peakCars >= 3 && fleetFrame ? time : false;
+    return time >= observationSeconds && (atCityHall ? movingCars.size >= 3 : peakCars >= 3) && fleetFrame ? time : false;
   }, 900000);
   const moving = [...reports.values()].filter(bus => bus.native && bus.travel >= 24);
-  assert.ok(peakCars >= 3 && peakCrowd > 0, 'ordinary traffic and the regional pedestrian crowd were present');
+  assert.ok((atCityHall ? movingCars.size >= 3 : peakCars >= 3) && peakCrowd > 0,
+    'ordinary traffic and the regional pedestrian crowd were present');
   assert.ok(moving.length >= 3, `three native buses must continue through the area ${JSON.stringify([...reports.values()])}`);
   assert.deepEqual(congestion, [], 'a bus held its position through consecutive signal phases');
   assert.ok(fleetFrame, 'the crossing was observed with two buses nearby');
   const endFrame = await capture(`${name}-buses-after-flow`);
   console.log('CENTRAL_BUS_FLOW ' + JSON.stringify({ site: name, seconds: end, peakCars, peakCrowd,
-    movingCarModels: [...movingCarModels].sort(), moving, fleetFrame, endFrame }));
+    uniqueMovingCars: movingCars.size, movingCarModels: [...movingCarModels].sort(), moving, fleetFrame, endFrame }));
 };

@@ -271,10 +271,11 @@ function reserveKrasnyLaneMerge(path: TrafficPath) {
     phase: 1, junction: -1, exclusive: true, unsignalized: true }];
 }
 
-function reserveSouthernCarriageway(path: TrafficPath) {
+function reserveRouteTapers(path: TrafficPath) {
   const tapers = [
     { point: [301.3, 1334] as Point, direction: -1, junction: -4 },
     { point: [292, 1576] as Point, direction: 1, junction: -5 },
+    { point: [-1330, -691] as Point, direction: -1, junction: -6 },
   ];
   for (const { point, direction, junction } of tapers) {
     const { station, gap } = stationAlong(path, point);
@@ -368,7 +369,7 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
     }
     const { path } = buildLane(ways, false, 0, laneCoverage, true);
     reserveKrasnyLaneMerge(path);
-    reserveSouthernCarriageway(path);
+    reserveRouteTapers(path);
     if (coverage && [0, path.length].some((distance) => {
       const { x, z } = path.at(distance);
       return covered([x, z]);
@@ -471,7 +472,7 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
   });
   for (const { path } of lanes) {
     reserveKrasnyLaneMerge(path);
-    reserveSouthernCarriageway(path);
+    reserveRouteTapers(path);
   }
   // Residential one-way ways 29276716 and 1078422677 share the north portal bend.
   for (const { path, corridor } of lanes) {
