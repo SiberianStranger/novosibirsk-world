@@ -214,7 +214,7 @@ export function createCitySession(
     return ride.vehiclePose ?? actor;
   };
   const aboveStreet = (actor: Walker) => {
-    const elevation = surface.elevation(actor.x, actor.z);
+    const elevation = surface.supportElevation(actor.x,actor.z,actor.rigidFeet??Infinity);
     return walkerFeetHeight(actor, elevation) - elevation;
   };
 
@@ -387,7 +387,7 @@ export function createCitySession(
     if (motion.jump || Math.hypot(motion.side, motion.forward) < 0.025 ||
         actor.vehicleRide || actor.dropping || actor.squatting || pedestrianFall) return;
     const body = physics?.pedestrianFrame();
-    const height = surfaceAt(actor).elevation(actor.x, actor.z);
+    const height = surfaceAt(actor).supportElevation(actor.x,actor.z,actor.rigidFeet??Infinity);
     const aboveStreet = body ? body.foot.y - height : walkerFeetHeight(actor, height) - height;
     if (aboveStreet > 0.24 || body && body.mode !== 'standing') return;
     const tramTurn = trams?.board({ ...from, yaw: actor.yaw }, attempted ?? actor);
@@ -709,7 +709,7 @@ export function createCitySession(
         }
       }
       if (motion.jump && !crouched && person.launched && priorFlight === 0)
-        actor.flightBase = surface.elevation(actor.x, actor.z);
+        actor.flightBase = surface.supportElevation(actor.x,actor.z,actor.rigidFeet??Infinity);
     } else {
       removeStreetBody(actor);
       if (walking && street) {

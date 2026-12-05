@@ -84,6 +84,8 @@ import { fromTrafficLocal, starterDeck, trafficDeck } from '../simulation/traffi
 import { makeOpera, makeMonument } from './landmarks';
 import { makeStreetProps } from './street-props';
 import { centralAvenuePavement, hasCentralLaneMarkings, makeRoadscape } from './roadscape';
+import { makeObBridges } from './ob-bridges';
+import { historicBridgeExcluded, rebuiltObSpan } from '../world/ob-bridges';
 import { advanceWalkLink, confirmedCrossings, crossingClear, walkLine, type WalkLine } from '../world/pedestrian-crossings';
 import { createPedestrian, loadCivilianModel } from './pedestrian';
 import {
@@ -410,7 +412,7 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   for (const way of world.roads) {
     const pause = yieldIfBusy();
     if (pause) await pause;
-    if ((way.layer ?? 0) < 0) continue;
+    if ((way.layer ?? 0) < 0 || rebuiltObSpan(way.id) || historicBridgeExcluded(way.id)) continue;
     drawWay(cover[wayCover(way,false)], way, streetLevels.road, curb);
     if (railway && vokzalRoadLanes.has(way.id)) continue;
     if (!['primary', 'secondary', 'tertiary'].includes(way.kind)) continue;
@@ -651,6 +653,8 @@ export async function createSquare(
   const streetTextures={grass:photo(loader,'grass.jpg',true),asphalt:photo(loader,'asphalt.jpg',true),paving:photo(loader,'paving.jpg',true)};
   const regional = options.region && regionalScene(options.region, facade(731, "#bdb09c"),streetTextures);
   if (regional) root.add(regional.root);
+  const obBridges=makeObBridges(streetTextures.asphalt);
+  root.add(obBridges.root);
   await assembledStep('renderer');
   const curbRims=await addGround(root, world, loader, yieldIfBusy,streetTextures);
   await assembledStep('district-ground');
@@ -1191,6 +1195,7 @@ export async function createSquare(
     }
     const endCensus = observeDrawCalls(scene);
     const submitAt = frameProfile.stamp();
+    obBridges.update(activeCamera.position.x,activeCamera.position.y,activeCamera.position.z);
     renderer.render(scene, activeCamera);
     frameProfile.record('renderSubmit', submitAt);
     endCensus?.();
