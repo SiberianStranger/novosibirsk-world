@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "referenceDate": "2022-01-31",
+  "place": "Novosibirsk",
+  "depotTotalsOnReferenceDate": {"right": null, "left": null},
+  "cityTotals": [
+    {
+      "sourceYear": 2020,
+      "source": "https://novo-sibirsk.ru/upload/iblock/c4b/200720-KSODD-Novosibirsk-_bez-oglavleniya-s-ksot_.pdf#page=40",
+      "inventory": 159,
+      "serviceable": 108,
+      "released": 90,
+      "routes": 11,
+      "publishedModelCategories": {"71-605": 77, "BKM": 39, "71-619КТ": 24, "70-608КМ": 10, "Tatra KT4DM": 5, "LM-99": 3, "71-623": 1}
+    },
+    {
+      "sourceYear": 2021,
+      "source": "https://novo-sibirsk.ru/dep/info/news/272250/",
+      "inventory": 159,
+      "routes": 11,
+      "serviceable": null,
+      "released": null
+    }
+  ],
+  "depotAssignments": [
+    {
+      "depot": "right",
+      "series": "71-619К",
+      "cohortYear": 2019,
+      "recordedCount": 20,
+      "fleetNumbers": ["3124", "3125", "3126", "3127", "3128", "3129", "3130", "3131", "3132", "3133", "3134", "3135", "3136", "3137", "3138", "3139", "3140", "3141", "3142", "3143"],
+      "evidenceType": "municipal-transfer-and-public-assignment",
+      "sources": ["https://novo-sibirsk.ru/news/221395/", "https://novo-sibirsk.ru/news/231830/", "https://ttransport.ru/company/1127.html?model_id=48"]
+    },
+    {
+      "depot": "right",
+      "series": "71-619А family",
+      "cohortYear": 2020,
+      "recordedCount": 10,
+      "fleetNumbers": ["3144", "3145", "3146", "3147", "3148", "3149", "3150", "3151", "3152", "3153"],
+      "plannedRoutes": ["11", "13", "14"],
+      "evidenceType": "municipal-transfer-and-commissioning-plan",
+      "sources": ["https://novo-sibirsk.ru/dep/info/news/262465/", "https://novo-sibirsk.ru/news/284886/", "https://ttransport.ru/company/1127.html?model_id=47"]
+    },
+    {
+      "depot": "right",
+      "series": "71-619КТ",
+      "recordedCount": 2,
+      "fleetNumbers": ["3119", "3120"],
+      "evidenceType": "public-assignment",
+      "sources": ["https://ttransport.ru/company/1127.html?model_id=49"]
+    },
+    {
+      "depot": "left",
+      "series": "71-619КТ",
+      "recordedCount": 2,
+      "fleetNumbers": ["2184", "2185"],
+      "evidenceType": "public-assignment",
+      "sources": ["https://ttransport.ru/company/1128.html?model_id=49"]
+    },
+    {
+      "depot": "left",
+      "series": "71-608КМ",
+      "cohortYear": 2016,
+      "recordedCount": 9,
+      "fleetNumbers": ["2191", "2192", "2193", "2194", "2195", "2197", "2198", "2199", "2200"],
+      "evidenceType": "public-assignment",
+      "sources": ["https://novo-sibirsk.ru/news/68342/", "https://ttransport.ru/company/1128.html?model_id=45"]
+    },
+    {
+      "depot": "left",
+      "series": "71-617",
+      "cohortYear": 2016,
+      "recordedCount": 1,
+      "fleetNumbers": ["2196"],
+      "evidenceType": "public-training-car-assignment",
+      "sources": ["https://ttransport.ru/company/1128.html?model_id=733"]
+    },
+    {
+      "depot": "left",
+      "series": "LM-99",
+      "recordedCount": 3,
+      "fleetNumbers": ["2050", "2182", "2183"],
+      "evidenceType": "public-assignment",
+      "sources": ["https://ttransport.ru/company/1128.html?model_id=51", "https://ttransport.ru/company/1128.html?model_id=976"]
+    }
+  ],
+  "datedSightings": [
+    {"date": "2021-01-23", "depot": "right", "series": "71-605A", "car": "3053", "route": "11", "activity": "going-to-line", "source": "https://relay.transphoto.org/articles/193/?st=30"},
+    {"date": "2021-01-23", "depot": "right", "series": "71-605", "car": "3104", "route": "14", "activity": "going-to-line", "source": "https://relay.transphoto.org/articles/193/?st=30"},
+    {"date": "2021-03-16", "depot": "left", "series": "BKM 62103", "car": "2114", "route": "18", "activity": "on-route", "source": "https://relay.transphoto.org/articles/10396/?st=90"},
+    {"date": "2021-04-23", "depot": "left", "series": "71-608КМ", "car": "2199", "route": "2", "activity": "on-route", "source": "https://relay.transphoto.org/articles/10396/?st=90"},
+    {"date": "2021-05-17", "depot": "right", "series": "71-619К", "car": "3136", "route": "13", "activity": "on-route", "source": "https://relay.transphoto.org/articles/10396/?st=90"},
+    {"date": "2021-07-19", "depot": "right", "series": "71-619К", "car": "3137", "route": "14", "activity": "on-route", "source": "https://relay.transphoto.org/articles/193/?st=30"},
+    {"date": "2021-09-30", "depot": "right", "series": "71-605", "car": "3032", "route": null, "activity": "at-depot", "source": "https://ns572185.ip-51-161-115.net/vehicle/9996/"},
+    {"date": "2021-12-31", "depot": "right", "series": "71-605A", "car": "3041", "route": "14", "activity": "on-route", "source": "https://relay.transphoto.org/articles/10396/?st=90"},
+    {"date": "2022-01-11", "depot": "right", "series": "71-605A", "car": "3116", "route": "14", "activity": "on-route", "source": "https://relay.transphoto.org/articles/10396/?st=90"},
+    {"date": "2022-01-11", "depot": "right", "series": "71-605A", "car": "3053", "route": "11", "activity": "on-route", "source": "https://relay.transphoto.org/articles/10396/?st=90"},
+    {"date": "2022-01-28", "depot": "right", "series": "71-619К", "car": "3135", "route": "13", "activity": "going-to-line", "source": "https://relay.transphoto.org/articles/193/?st=30"}
+  ],
+  "withdrawalRecords": [
+    {"date": "2021-07", "depot": "left", "series": "71-608КМ", "car": "2197", "source": "https://relay.transphoto.org/vehicle/1162/"},
+    {"date": "2021-08", "depot": "left", "series": "71-605A", "car": "2024", "source": "https://relay.transphoto.org/vehicle/83612/"},
+    {"date": "2022", "depot": "left", "series": "LM-99KЭ", "car": "2182", "source": "https://relay.transphoto.org/vehicle/9976/"}
+  ],
+  "modellingCandidate": {
+    "title": "USSR Tram 71-605 (hollow)",
+    "author": "Darkkostas25",
+    "date": "2020-04-06",
+    "license": "CC-BY-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://sketchfab.com/3d-models/ussr-tram-71-605-hollow-d35bc393ef41411184f5a4e50d1efd6b",
+    "evidence": "https://api.sketchfab.com/v3/models/d35bc393ef41411184f5a4e50d1efd6b",
+    "triangles": 39778
+  }
+}
