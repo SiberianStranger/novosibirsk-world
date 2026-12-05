@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {jubileeShopFront} from './jubilee-shop';
 import { northArchitecture } from './north-architecture';
-import { campusAggregate, campusArchitecture } from './south-campus';
+import { campusAggregate, southArchitecture } from './south-campus';
 import { dachaProfile } from '../world/south-dacha';
 import { southStreetFurniture } from './south-street-furniture';
 import { insideSurface, type Point, type StreetMap } from '../world/area';
@@ -154,7 +154,7 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
     const roofFaces=cabin ? cabinRoofs : roofs;
     if (cabin) { cabinWalls.tint=cabin.wall; cabinRoofs.tint=cabin.roof; }
     if(house.id==='way/51916603')group.add(jubileeShopFront(base,top-base,origin));
-    const landmark=campusArchitecture(house,base,origin) ?? northArchitecture(house,base,origin,(x,z)=>tile.footprintHeight(x,z));
+    const landmark=southArchitecture(house,base,origin) ?? northArchitecture(house,base,origin,(x,z)=>tile.footprintHeight(x,z));
     if(landmark)group.add(landmark);
     const loops=house.rings.map(loop=>{
       const pts=loop.map(([x,z])=>new T.Vector2(x,z));
