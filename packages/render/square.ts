@@ -968,10 +968,9 @@ export async function createSquare(
     }
     if (!aircraft?.occupied) pilotCamera.reset();
     const isDriving = !!activity?.driving.occupied || !!aircraft?.occupied;
-    const atCarWheel = activity?.driving.occupied && activity.driving.vehicleId !== options.network.bus.id;
     const vehicleSeat = aircraft?.occupied ? {
       ...airframe.pilotSeat, carrier: airframe.root.matrixWorld, pilot: true as const,
-    } : atCarWheel ? carCockpit(activity.driving) : undefined;
+    } : activity?.car.occupied ? carCockpit(activity.car) : undefined;
     const activeMap = pocket ? options.pocket : map;
     root.visible = !belowStreet && !pocket;
     if (root.visible) {
