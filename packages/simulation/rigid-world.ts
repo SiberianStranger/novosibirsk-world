@@ -690,7 +690,7 @@ export class RigidWorld {
     }
     if (p.mode === 'falling') {
       p.quiet = grounded && magnitude(velocity) < .8 ? p.quiet + rigidStep : 0;
-      if (ground === undefined || p.age < .72) return;
+      if (!floor || ground === undefined || p.age < .72) return;
       if (p.moveBeforeRise && p.escape && Math.hypot(p.escape.x-position.x,p.escape.z-position.z) < .17 && clear)
         p.moveBeforeRise = false;
       if ((!clear || p.moveBeforeRise || !grounded && floor.timeOfImpact < 1.6) && p.age > .9 && magnitude(velocity) < 2) {
