@@ -575,7 +575,8 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
     if (state.zone === 'street') return streetAction(person, explicit);
     const exit = state.zone === 'passage' ? metroExit() : undefined;
     if (exit && (explicit || !gates.some(gate => gate.portal === exit))) return 'exit-street';
-    if (state.zone === 'platform' && boardable()) return readyToBoard() ? 'board' : 'wait';
+    if (state.zone === 'platform' && boardable() && !(platformDoorsOpen() && berthOrigin()!==state.station))
+      return readyToBoard() ? 'board' : 'wait';
     if (state.mode === 'metro') {
       return cabinDoorsOpen() && atCabinDoor() ? 'alight' : 'none';
     }
@@ -970,7 +971,9 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
         (state.elapsed < 0 || state.mode === 'bus' && Boolean(bus && !bus.occupied)));
     const remainingMeters = metroLength - distance;
     const moving = scene === 'metro' && state.zone === 'onboard' && state.elapsed >= 0;
-    const phase: MetroJourney['phase'] = state.zone === 'arrived' ? 'arrived'
+    const incoming=state.zone==='arrived' ||
+      state.zone==='platform'&&platformDoorsOpen()&&berthOrigin()!==state.station;
+    const phase: MetroJourney['phase'] = incoming ? 'arrived'
       : moving ? (remainingMeters < 180 ? 'approaching' : state.elapsed < 8 ? 'departing' : 'en-route')
       : doorsOpen ? 'boarding' : 'waiting';
     const portal = entrance?.portal ?? (state.zone === 'passage' ? metroExit() : undefined);

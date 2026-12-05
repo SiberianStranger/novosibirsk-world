@@ -522,7 +522,7 @@ function refreshMovement() {
     label('air-engine',air.running ? fl.stop : fl.start);
     label('air-up',fl.up); label('air-down',fl.down); label('air-left',fl.left); label('air-right',fl.right);
   }
-  const pose = passenger.vehiclePose ?? actor;
+  const pose = passenger.scene === 'station' ? city.travelPose(actor) : passenger.vehiclePose ?? actor;
   const locationKey = passenger.scene === 'street'
     ? streetLabel.update(activity.pocket ? city.pocket.data : region.localMap(pose.x, pose.z), pose.x, pose.z, performance.now()) : '';
   if (passenger.scene !== 'street') streetLabel.reset();

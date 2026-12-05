@@ -115,6 +115,7 @@ export function journeyHud(passenger: PassengerPresentation, network: PassengerN
     lines.direction = scene === 'metro' && doorsOpen && action !== 'alight' ? c.metroDoor
       : action === 'exit-street' ? portal ? entranceName(portal, locale, true) : l.exitAhead
       : scene === 'station' && state.zone === 'passage' ? l.platformAhead
+      : scene === 'station' && phase === 'arrived' ? c.exitOrBoard
       : scene === 'station' && state.zone === 'platform' ? doorsOpen ? l.boardingAhead : c.exitOrBoard : '';
     return lines;
   }

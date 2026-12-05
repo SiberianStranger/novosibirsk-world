@@ -103,6 +103,9 @@ test('walking and both directions of the Dzerzhinskaya route use the new platfor
     assert.ok(resumed.presentation().metroJourney!.lengthMeters>1500);
     const step=resumed.snapshot();
     toward(resumed,1.45,step.z,()=>resumed.snapshot().zone==='platform');
+    assert.equal(resumed.presentation().metroJourney?.phase,'arrived');
+    assert.equal(resumed.presentation().metroJourney?.next,null);
+    assert.equal(resumed.presentation().waitSeconds,0);
     const z=metroTrackZ(metroLayout.firstDoorZ+(origin===0?3*metroLayout.carPitch+4.7:0),-1);
     assert.ok(Math.abs(resumed.snapshot().z-z)<.12);
     // Use the clear aisle along the track, then cross to the end passage.
