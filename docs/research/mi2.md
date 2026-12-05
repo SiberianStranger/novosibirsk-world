@@ -14,7 +14,7 @@ The model has one vertex-coloured airframe mesh, one three-blade main rotor and 
 
 Walk to the cockpit door and press **E** to board. **I** starts the engines. Allow time for the rotors to accelerate. Hold **Shift** to climb or **Ctrl** to descend. **W/S** change pitch and **A/D** change bank. **Z/X** turn the nose left or right. The arrow keys and mouse orbit the aircraft independently. The wheel changes the orbit distance. A spring pulls the camera back on acceleration and draws it closer under braking.
 
-On a loaded surface, **E** takes the pilot out through a clear door. This also works on a flat roof with space for the wheels and the pilot. In flight or during a fast roll, **E** releases the pilot with the aircraft velocity. The native physics world takes over the fall, ragdoll and recovery. The unpiloted aircraft coasts as the rotors wind down.
+On a loaded surface, **E** takes the pilot out through a clear door. This also works on a flat roof with space for the wheels and the pilot. The walking camera follows the native support height. Its collision sweep starts at the player and keeps the camera outside the parked cabin. In flight or during a fast roll, **E** releases the pilot with the aircraft velocity. The native physics world takes over the fall, ragdoll and recovery. The unpiloted aircraft coasts as the rotors wind down.
 
 ## Simulation and checks
 

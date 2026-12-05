@@ -1,6 +1,6 @@
 import { flightCamera } from './flight-camera';
 import {podorozhnikKiosk,kioskCollisionBoxes} from '../world/centre-kiosk';
-import { makeMi2, shortenParkedMi2Orbit } from './mi2';
+import { makeMi2, parkedMi2CameraOpen } from './mi2';
 import { parkedMi2, operaApron, type AircraftState } from '../simulation/aircraft';
 import { cityAirspace } from '../world/airspace';
 import { frameProfile, createGpuTimer, observeDrawCalls } from '../diagnostics/frame-profile';
@@ -1023,7 +1023,6 @@ export async function createSquare(
     const animationAt = frameProfile.stamp();
     const elevation = activeMap.elevation(p.x, p.z);
     const feet = walkerFeetHeight(p, elevation);
-    const airborne = Math.max(0, feet - elevation);
     const phase = p.jumpElapsed > 0 ? Math.min(1, p.jumpElapsed / walkerFlightTime(p, elevation)) : 0;
     const animationTime = JUMP_DURATION * (p.dropping ? 0.65 + 0.35 * phase : phase);
     actor.root.position.set(p.x, feet + 0.01, p.z);
@@ -1120,12 +1119,11 @@ export async function createSquare(
       const elevatedView = !isDriving && followHeight-elevation > .45;
       const shot = chase.step({ pose, elevation: eyeGround - seatedCameraDepth(seat) * .26,
         airborne: Math.min(2,rise), crouched:p.squatting, driving: activity?.driving }, dt,
-      (x, z, radius, y) => elevatedView
+      (x, z, radius, y) => (!aircraft || isDriving || parkedMi2CameraOpen(aircraft,x,y,z,radius)) && (elevatedView
         ? y-radius >= cameraAirspace.floor(x,z) && !cameraAirspace.blocked(x,z,y,radius)
-        : activeMap.cameraOpen(x, y, z, radius));
+        : activeMap.cameraOpen(x, y, z, radius)));
       camera.position.set(...shot.eye);
       target.set(...shot.target);
-      if (aircraft && !isDriving) shortenParkedMi2Orbit(camera.position,target,aircraft);
       camera.lookAt(target);
     }
     const yaw = Math.atan2(

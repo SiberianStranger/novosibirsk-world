@@ -9,8 +9,9 @@ import { RegionalWorld, type RegionalManifest } from '../../packages/world/regio
 import { aircraftDoor, clearAircraft, helicopter, mi2, neutralFlight, operaApron, parkedMi2, type FlightInput } from '../../packages/simulation/aircraft';
 import { createSnapshot, parseSave } from '../../packages/simulation/save';
 import { spawnWalker } from '../../packages/simulation/walk';
-import { makeMi2, shortenParkedMi2Orbit } from '../../packages/render/mi2';
-import { Box3, Vector3 } from 'three';
+import { makeMi2, parkedMi2CameraOpen } from '../../packages/render/mi2';
+import { createChaseCamera } from '../../packages/render/chase-camera';
+import { Box3 } from 'three';
 
 const map = new StreetMap(JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8')) as Square);
 const space = cityAirspace(map);
@@ -55,10 +56,21 @@ test('aircraft component geometry uses the documented rotor diameter and three d
   assert.ok(Math.abs(radius-mi2.rotorRadius)<.004);
   const s=parkedMi2(floor);s.rpm=1;model.update(s,1/60);
   assert.ok(rotor.rotation.y>0 && tail.rotation.x>rotor.rotation.y);
-  Object.assign(s,{x:0,y:0,z:0,yaw:0});
-  const walkerTarget=new Vector3(2,1.6,1.5),orbitEye=new Vector3(-3,2,1.5);
-  shortenParkedMi2Orbit(orbitEye,walkerTarget,s);
-  assert.ok(orbitEye.x>=1.3 && orbitEye.x<2);
+});
+
+test('the ordinary rooftop orbit stays outside the Mi-2 with its look target in the cabin', () => {
+  const s={...parkedMi2(9.77),x:340.57,z:-13.01,yaw:-.16};
+  const {x,z}=aircraftDoor(s);
+  const cameraYaw=Math.atan2(s.x-x,s.z-z);
+  const pose={x,z,cameraYaw,cameraPitch:.18,cameraDistance:4.1};
+  const open=(x:number,z:number,radius:number,y:number)=>parkedMi2CameraOpen(s,x,y,z,radius);
+  const camera=createChaseCamera();
+  const shot=camera.step({pose,elevation:s.y,airborne:0},1/60,open);
+  assert.equal(parkedMi2CameraOpen(s,...shot.target,.24),false);
+  assert.ok(parkedMi2CameraOpen(s,...shot.eye,.24));
+  assert.ok(shot.eye[1]>s.y+1 && Math.hypot(shot.eye[0]-s.x,shot.eye[2]-s.z)>Math.hypot(x-s.x,z-s.z)+.5);
+  const reverseOrbit=camera.step({pose:{...pose,cameraYaw:cameraYaw+Math.PI},elevation:s.y,airborne:0},1/60,open);
+  assert.ok(parkedMi2CameraOpen(s,...reverseOrbit.eye,.24));
 });
 
 test('touchdown waits for collision data across the rotor footprint', () => {

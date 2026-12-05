@@ -75,19 +75,20 @@ module.exports = async function checkAircraft({probe,begin,key,holdKey,pause,sav
   assert.ok(Math.abs(landed.aircraft.y-9.77)<.04);
   await capture('05-roof-touchdown');
   await key('KeyE','e',69);
-  await until('standing on roof with the camera above it',`(() => {
+  const clearRoofView = `(() => {
     const p=window.nskProbe(), body=p.pedestrianPhysics;
-    return !p.aircraft.occupied && body?.grounded && Math.abs(body.foot.y-9.77)<.06 && p.cameraPosition[1]>body.foot.y+1;
-  })()`);
+    const [cx,cy,cz]=p.cameraPosition, a=p.aircraft;
+    const eyeDistance=Math.hypot(cx-a.x,cz-a.z), personDistance=Math.hypot(p.x-a.x,p.z-a.z);
+    return !a.occupied && body?.grounded && Math.abs(body.foot.y-9.77)<.06 && cy>body.foot.y+1 &&
+      eyeDistance>personDistance+.5;
+  })()`;
+  await until('standing on roof with the camera clear of the cabin',clearRoofView);
   const outside=await record('roof exit');
   assert.ok(!outside.aircraft.running && Math.abs(outside.pedestrianPhysics.foot.y-9.77)<.06);
   await capture('05-exit-on-foot');
   await pause();const parked=await save();await importFile(parked.filename);
   assert.equal((await record('parked save restored')).aircraft.occupied,false);
-  await until('restored roof support and camera',`(() => {
-    const p=window.nskProbe();
-    return Math.abs(p.pedestrianPhysics?.foot.y-9.77)<.06 && p.cameraPosition[1]>10.77;
-  })()`);
+  await until('restored roof support and camera',clearRoofView);
   await pause();
   // Start the regional leg just before a real tile boundary. Cross it using normal cyclic.
   const leg={...saved.snapshot.aircraft,x:-1500,z:1900,y:260,yaw:0,pitch:0,roll:0,velocityX:0,velocityY:0,velocityZ:0};
