@@ -60,7 +60,8 @@ test('central stone frontages have recessed individual windows and open balcony 
    }
  }
  const university=groups.find(g=>g.id==='way/29110443')!;
- const ball = university.detail.children.find(mesh=>(mesh as T.Mesh).geometry.getAttribute('position').count>3000) as T.Mesh;
+ const ball=university.detail.children.find(mesh=>(mesh as T.Mesh<T.BufferGeometry,T.Material>).material.name===
+   'Carved balcony stone') as T.Mesh;
  assert.ok(ball, 'the university has an indexed balustrade batch');
  const position=ball.geometry.getAttribute('position');
  const ys=Array.from({length:position.count},(_,i)=>position.getY(i));

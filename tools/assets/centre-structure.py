@@ -23,7 +23,7 @@ def ashlar(destination, name, color, source=None):
         sample, sample_blur = sample.load(), sample_blur.load()
     image = Image.new('RGB', (width, height))
     pixels = image.load()
-    tints = [[random.uniform(-6, 6) for _ in range(4)] for _ in range(4)]
+    tints = [[random.uniform(-3.5, 3.5) for _ in range(4)] for _ in range(4)]
     for y in range(height):
         row, joint_y = divmod(y, 48)
         for x in range(width):
@@ -32,8 +32,8 @@ def ashlar(destination, name, color, source=None):
             if source:
                 sx = x if x < 128 else 255 - x
                 sy = y if y < 96 else 191 - y
-                grain += (sample[sx, sy] - sample_blur[sx, sy]) * .20
-            edge = -17 if joint_x == 0 or joint_y == 0 else 4 if joint_x == 1 or joint_y == 1 else 0
+                grain += max(-3, min(3, (sample[sx, sy] - sample_blur[sx, sy]) * .15))
+            edge = -11 if joint_x == 0 or joint_y == 0 else 3 if joint_x == 1 or joint_y == 1 else 0
             value = tints[row][stone_x] + grain + edge
             pixels[x, y] = tuple(max(0, min(255, round(channel + value))) for channel in color)
     image.save(destination / f'{name}-ashlar.jpg', quality=89, subsampling=0, optimize=True)
@@ -68,8 +68,8 @@ def leaf_border(canvas):
 
 
 def bake(destination, fonts):
-    ashlar(destination, 'hall', (159, 156, 147), ('hall-front.jpg', (35, 17, 101, 58)))
-    ashlar(destination, 'university', (148, 145, 133), ('university-front.jpg', (417, 34, 587, 73)))
+    ashlar(destination, 'hall', (158, 157, 152), ('hall-front.jpg', (35, 17, 101, 58)))
+    ashlar(destination, 'university', (148, 147, 141), ('university-front.jpg', (417, 34, 587, 73)))
     ashlar(destination, 'arcade', (150, 153, 153))
 
     clinic = Image.new('RGBA', (1352, 80))

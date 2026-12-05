@@ -8,9 +8,9 @@ module.exports = async function checkFacadeWalk({ begin, pause, save, writeSave,
   await pause();
   const standing = (await save()).snapshot;
   const plan = [
-    { id: 'university-balconies', start: [11, -302], look: [21.45, -294.7], pitch: .37, direction: ['KeyD', 'd', 68] },
-    { id: 'city-hall', start: [75, 19.0], look: [84.9, 20], pitch: .19, direction: ['KeyD', 'd', 68] },
-    { id: 'arcade', start: [-74, -210], look: [-78.1, -221.3], pitch: .10, direction: ['KeyA', 'a', 65] },
+    { id: 'university-balconies', start: [11, -306], look: [22, -307.9], pitch: -.17, direction: ['KeyD', 'd', 68] },
+    { id: 'city-hall', start: [75, 21], look: [84.9, 19.2], pitch: -.13, direction: ['KeyD', 'd', 68] },
+    { id: 'arcade', start: [-66, -211], look: [-68.7, -220], pitch: -.12, direction: ['KeyA', 'a', 65] },
   ];
   const results = [];
   for (const [index, {id, start: [x,z], look: [toX,toZ], pitch, direction}] of plan.entries()) {
@@ -23,7 +23,7 @@ module.exports = async function checkFacadeWalk({ begin, pause, save, writeSave,
     const frames = [];
     await holdKey(...direction, async () => {
       for (let i = 0; i < 4; i++) {
-        await simulatedTime(340);
+        await simulatedTime(215);
         const live = await probe();
         const frame = await capture(`${id}-${i + 1}`);
         frames.push({x: live.x, z: live.z, sha256: frame.sha256});
