@@ -127,8 +127,8 @@ export function makeDistrictDetail(world: Square, loader: THREE.TextureLoader) {
     detailGroups.set(id, { layer: 'buildings', group: detail });
     replacedIds.add(id);
   }
-  for (const { id, ids, mass, detail } of makeOperaFrontages(world, loader)) {
-    root.add(mass, detail);
+  for (const { id, ids, lod, detail } of makeOperaFrontages(world, loader)) {
+    root.add(lod);
     detailGroups.set(id, { layer: 'buildings', group: detail });
     ids.forEach(claimed => replacedIds.add(claimed));
   }

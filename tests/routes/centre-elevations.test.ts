@@ -60,6 +60,18 @@ test('the Opera perimeter claims interlocking public footprints only once',()=>{
      seen.add(id);
    }
    assert.ok(group.mass.children.every(m=>(m as T.Mesh).geometry.index!.count>0));
+   const full=group.mass.children.reduce((total,m)=>total+(m as T.Mesh).geometry.index!.count,0);
+   assert.ok(group.far.geometry.index!.count < full * .5,'the far level removes window reveals and small relief');
+   const camera=new T.PerspectiveCamera();
+   group.lod.updateMatrixWorld(true);
+   camera.position.copy(group.lod.position).add(new T.Vector3(0,0,500));
+   camera.updateMatrixWorld(true);
+   group.lod.update(camera);
+   assert.equal(group.far.visible,true);
+   camera.position.copy(group.lod.position).add(new T.Vector3(0,0,38));
+   camera.updateMatrixWorld(true);
+   group.lod.update(camera);
+   assert.equal(group.far.visible,false);
  }
  assert.equal(seen.size,operaFrontageIds.size);
 });
