@@ -69,6 +69,11 @@ module.exports = async function checkSurfaces({probe, begin, holdKey, pause, sav
       await still('university-walking-motion');
     });
     assert.ok(report.at(-1).walkingGround >= -.051);
+    await pause();
+    await importFile(await writeSave('surfaces-at-city-hall', {...seed, x:86.6, z:40, yaw,
+      cameraYaw:yaw,cameraPitch:.18,velocityX:0,velocityZ:0,rigidWalker:undefined}));
+    await still('city-hall-walking');
+    await capture('city-hall-hud');
   } finally {
     if (process.env.NSK_BROWSER_CAPTURES) {
       const directory = path.resolve(process.env.NSK_BROWSER_CAPTURES);

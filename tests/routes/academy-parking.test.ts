@@ -36,6 +36,15 @@ test('the mapped walk, building and curb bound paving at the architecture univer
   assert.equal(wayCover({...crossing,surface:'grass'},true),'grass');
 });
 
+test('the mapped paving reaches City Hall across the narrow frontage without filling the broad road verge',()=>{
+  const cell=JSON.parse(readFileSync('apps/web/public/world/p2/cells/c0_0.json','utf8')) as Square;
+  const building=cell.buildings.find(b=>b.id==='way/29160127');
+  assert.ok(building);
+  const pads=[...frontagePaving({...cell,buildings:[building]})].flat();
+  assert.ok(pads.some(p=>insideRing(86.6,40,p)));
+  assert.ok(!pads.some(p=>insideRing(78.5,40,p)));
+});
+
 test('the academy median holds two diagonal rows and leaves the adjacent avenue lanes open',()=>{
   const square=district();
   const area=square.surfaces.find(s=>s.id===academyParkingId)!,a=academyParking(square.surfaces)!;
