@@ -214,6 +214,42 @@ test('ordinary city controls fly to a mapped roof, disembark, reboard and bail i
   } finally {native.engine.dispose();}
 });
 
+test('the short visual replay seed reaches contact, rising and gait after steering in air',async t=>{
+  await initRigidPhysics();
+  const json=(name:string)=>JSON.parse(readFileSync('apps/web/public/world/'+name+'.json','utf8'));
+  const actor=spawnWalker(map);
+  const district={world:map.data,streetMap:map,update:()=>({center:'c0_-1'})} as Parameters<typeof createCitySession>[0];
+  const native=new CityRigidPhysics(map,()=>true,undefined,()=> 'asphalt');
+  const game=createCitySession(district,map,json('p3/transit'),json('p2/manifest').starterCar,[],()=>native);
+  const traffic={trafficStep(){},trafficObstacles:()=>[],reseatTraffic(){}};
+  const tick=(forward=0)=>game.tick(actor,{side:0,forward,turn:0,run:false},zeroDrive,1/60,traffic,neutralFlight);
+  try {
+    const initial=game.aircraft();
+    const aircraft={...initial,y:initial.y+27,occupied:true,grounded:false,running:true,rpm:1,velocityZ:4,velocityY:0};
+    const file=parseSave(JSON.stringify(createSnapshot({...actor,x:aircraft.x,z:aircraft.z,yaw:aircraft.yaw,
+      aircraft,locale:'en',worldRelease:'mi2-visual-seed'})));
+    const prepared=game.prepare(file,traffic);
+    assert.ok(prepared);
+    game.restore(prepared,actor,traffic);
+    tick();
+    assert.equal(game.interact(actor,traffic),'exited-aircraft');
+    let fell=false, rose=false, steered=false, time=0;
+    const statuses: Array<{ t:number; y:number; mode:string; x:number; z:number }> = [];
+    for (let frame=0;frame<1080;frame++) {
+      tick(steered ? 0 : 1);
+      const p=native.pedestrianFrame();
+      if (!p) continue;
+      steered ||= (p.bailoutSeed?.pitch ?? 0) > .24;
+      fell ||= p.mode === 'falling';
+      rose ||= p.mode === 'rising';
+      if (frame % 60 === 0) statuses.push({t:frame/60,y:p.position.y,mode:p.mode,x:p.position.x,z:p.position.z});
+      if (rose && p.mode === 'standing' && p.grounded) { time=(frame+1)/60; break; }
+    }
+    assert.ok(steered && fell && rose && time>0,JSON.stringify({steered,fell,rose,time,statuses}));
+    t.diagnostic(JSON.stringify({steered,fell,rose,time,statuses}));
+  } finally {native.engine.dispose();}
+});
+
 test('touchdown keeps longitudinal speed, with forward cyclic still applied',()=>{
   const s=parkedMi2(0),air=helicopter(s,{ready:()=>true,blocked:()=>false,landable:()=>true,floor:()=>0});
   s.occupied=true;air.toggleEngine();
