@@ -23,11 +23,13 @@ class CatalogueApiTest(unittest.TestCase):
             "id": "test-model",
             "title": "Test asset",
             "variants": [{"id": "original", "format": "obj", "path": "модель.obj", "textures": 1}],
-            "files": [{"path": "model.bin"}, {"path": "ref.html"}],
+            "files": [{"path": "model.bin"}, {"path": "ref.html"}, {"path": "material.webp"}],
         }
         self.original_bytes = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
         (self.root / "модель.obj").write_bytes(self.original_bytes)
         (self.root / "model.bin").write_bytes(b"registered resource")
+        self.image_header = b"RIFF\x04\x00\x00\x00WEBP"
+        (self.root / "material.webp").write_bytes(self.image_header)
         (self.root / "private.json").write_text("off list", encoding="utf-8")
         (self.root / "ref.html").write_text("<script>alert(1)</script>", encoding="utf-8")
         self.write_catalogue([self.asset])
@@ -78,6 +80,9 @@ class CatalogueApiTest(unittest.TestCase):
         self.assertEqual(self.call("/library/%D0%BC%D0%BE%D0%B4%D0%B5%D0%BB%D1%8C.obj", raw=True),
                          self.original_bytes)
         self.assertEqual(self.call("/library/model.bin", raw=True), b"registered resource")
+        with urlopen(self.server.origin + "/library/material.webp", timeout=5) as response:
+            self.assertEqual(response.headers["Content-Type"], "image/webp")
+            self.assertEqual(response.read(), self.image_header)
         for path in ("private.json", "%2e%2e/catalogue.json", "ref.html", "comments.sqlite3"):
             self.call("/library/" + path, status=404)
         self.call("/api/catalogue", status=403, host="example.test")

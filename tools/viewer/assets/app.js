@@ -20,6 +20,7 @@ const usageText = {
   map: 'Цвет', normalMap: 'Нормали', roughnessMap: 'Шероховатость', metalnessMap: 'Металличность',
   aoMap: 'Затенение', emissiveMap: 'Свечение', alphaMap: 'Прозрачность', bumpMap: 'Рельеф',
 };
+const imageFormats = new Set(['apng', 'avif', 'bmp', 'gif', 'jpg', 'jpeg', 'png', 'webp', 'tga', 'dds', 'exr', 'tif', 'tiff', 'ktx', 'ktx2']);
 const state = {
   assets: [], counts: {}, asset: null, variant: null, variants: [], textures: [],
   modelInfo: null, mode: 'model', drafts: new Map(), requests: new Map(), pending: new Set(),
@@ -106,6 +107,7 @@ function variantLabel(variant) {
   const kind = variantKind(variant);
   const type = { original: 'Исходник', normalized: 'Нормализована', optimized: 'Оптимизирована' };
   if (/lod/i.test(variant.id)) return variant.label || variant.id.toUpperCase();
+  if (imageFormats.has(variant.format)) return `Текстура, ${variant.path?.split('/').at(-1)}`;
   if (kind === 'original' && variant.name) return `Исходник, ${variant.name}`;
   return [type[kind] || variant.label || kind, variant.format.toUpperCase()].join(', ');
 }
@@ -115,7 +117,9 @@ function variantOptions(variants) {
   return variants.map((variant, index) => {
     const label = labels[index];
     if (labels.indexOf(label) === labels.lastIndexOf(label)) return option(variant.id, label);
-    const suffix = variantKind(variant) === 'original' ? variant.path?.split('/').at(-1) : variant.id.split('-').at(-1);
+    const source = variant.sourceMember?.split('/').at(-1);
+    const suffix = source ?? (variantKind(variant) === 'original'
+      ? variant.path?.split('/').at(-1) : variant.id.split('-').at(-1));
     return option(variant.id, `${label}, ${suffix || variant.id}`);
   });
 }
@@ -244,7 +248,7 @@ function selectAsset(asset) {
   const preferred = state.variants.find(item => item.id === previousVariant) ?? state.variants[0] ?? null;
   if (preferred) $('variant').value = preferred.id;
   selectVariant(preferred);
-  useMode(!hasModel && hasImages ? 'texture' : 'model');
+  useMode((!hasModel && hasImages) || imageFormats.has(preferred?.format) ? 'texture' : 'model');
   $('comment-body').value = state.drafts.get(asset.id) ?? '';
   $('comment-status').textContent = '';
   $('comment-form').querySelector('button').disabled = state.pending.has(asset.id);
@@ -351,6 +355,10 @@ function renderStats() {
     ?? (variantKind(variant) !== 'original' && ['glb', 'gltf'].includes(variant.format) ? 'м' : null);
   addField(list, 'Формат', variant.format.toUpperCase());
   addField(list, 'Размер файла', bytes(runtime?.bytes ?? variant.bytes));
+  if (imageFormats.has(variant.format)) {
+    addField(list, 'Файл', variant.path);
+    return;
+  }
   addField(list, 'Треугольники', fmt(stats.triangles ?? runtime?.triangles));
   addField(list, 'Вершины', fmt(stats.vertices ?? runtime?.vertices));
   if (Number.isFinite(stats.materials ?? runtime?.materials)) {
@@ -364,10 +372,9 @@ function renderStats() {
     addField(list, 'Анимации', fmt(Array.isArray(stats.animations) ? stats.animations.length :
       stats.animations ?? runtime.animations.length));
   }
+  addField(list, 'Файл в архиве', variant.sourceMember);
   addField(list, 'Файл', variant.path);
 }
-
-const imageFormats = new Set(['apng', 'avif', 'bmp', 'gif', 'jpg', 'jpeg', 'png', 'webp', 'tga', 'dds', 'exr', 'tif', 'tiff', 'ktx', 'ktx2']);
 
 function externalTextures(asset, variant = null) {
   const items = new Map();
@@ -378,6 +385,7 @@ function externalTextures(asset, variant = null) {
   };
   for (const file of asset.files ?? []) add(file.path, file.name);
   for (const item of asset.dependencies ?? []) add(item.path, item.file);
+  for (const texture of asset.variants ?? []) add(texture.path);
   for (const resource of [...(variant?.resources ?? []), ...(Array.isArray(variant?.textures) ? variant.textures : [])]) {
     add(typeof resource === 'string' ? resource : resource.path, resource.name);
   }
@@ -390,11 +398,21 @@ function renderTextures() {
   state.textures = [...(state.modelInfo?.textures ?? []), ...externalTextures(state.asset, state.variant)];
   select.replaceChildren(...state.textures.map((item, index) => option(String(index),
     usageText[item.usage] ? `${item.name} / ${usageText[item.usage]}` : item.name)));
-  if (Number(previous) < state.textures.length) select.value = previous || '0';
+  const selectedTexture = state.textures.findIndex(item => item.path && item.path === state.variant?.path);
+  if (selectedTexture >= 0) select.value = String(selectedTexture);
+  else if (Number(previous) < state.textures.length) select.value = previous || '0';
   $('mode-texture').disabled = !state.textures.length;
   const documented = state.variant?.embeddedTextures ?? [];
   const textureList = $('texture-list');
   textureList.replaceChildren(...documented.map(name => node('li', name)));
+  const describe = size => [`${size.width} × ${size.height} px`, bytes(size.bytes)].filter(Boolean).join(', ');
+  for (const item of state.variant?.textureMetrics ?? []) {
+    if (!item.original?.width || !item.result?.width) continue;
+    const summary = node('li', item.name || 'Текстура');
+    summary.append(node('small', `Исходник ${describe(item.original)}`),
+      node('small', `Результат ${describe(item.result)}`));
+    textureList.append(summary);
+  }
   for (const item of state.textures) {
     if (!item.path && documented.includes(item.name)) continue;
     const size = imageSize(item.texture?.image);
@@ -475,6 +493,7 @@ function renderClips() {
 
 function selectVariant(variant) {
   const sequence = ++state.modelSequence;
+  const wasImage = imageFormats.has(state.variant?.format);
   state.variant = variant;
   state.modelInfo = null;
   $('stage').dataset.modelState = 'idle';
@@ -487,6 +506,8 @@ function selectVariant(variant) {
   renderStats();
   renderTextures();
   renderClips();
+  if (imageFormats.has(variant?.format)) useMode('texture');
+  else if (supported && wasImage) useMode('model');
   viewer.load(supported ? variant : null).then(() => {
     if (sequence !== state.modelSequence || !supported) return;
     const messages = [];

@@ -30,6 +30,8 @@ TYPES = {
     ".js": "text/javascript", ".wasm": "application/wasm",
     ".glb": "model/gltf-binary", ".gltf": "model/gltf+json",
     ".fbx": "application/octet-stream", ".obj": "text/plain",
+    ".webp": "image/webp", ".avif": "image/avif",
+    ".tif": "image/tiff", ".tiff": "image/tiff",
 }
 MAX_BODY = 16 * 1024 * 1024
 MAX_COMMENT = 10000

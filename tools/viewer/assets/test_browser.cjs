@@ -167,8 +167,14 @@ async function main() {
     const benchNormalized = await checkMetrics(page, 'soviet-bench-2');
     assert.ok(benchNormalized > benchOptimized, 'Optimized bench has fewer triangles');
     await page.screenshot({ path: path.join(output, 'bench-normalized.png') });
+    await page.locator('#search').fill('brick');
+    await page.locator('.result[data-id="brick"]').click();
+    await page.locator('#variant').selectOption('material-brick');
+    await page.locator('#texture-canvas').waitFor();
+    assert.match(await page.locator('#texture-info').textContent(), /\d+ × \d+ px/);
+    await page.screenshot({ path: path.join(output, 'prepared-material.png') });
     assert.deepEqual(failures.filter(message => !message.includes('favicon.ico')), []);
-    const result = { serverPid: server.pid, assets: ['old-soviet-chair', 'vaz-2101', 'vaz-2114', 'soviet-bench-2'],
+    const result = { serverPid: server.pid, assets: ['old-soviet-chair', 'vaz-2101', 'vaz-2114', 'soviet-bench-2', 'brick'],
       orbitChangedPixels: true, embeddedTexture: true, original: true, lod: true,
       commentRefresh: true, commentRestart: true, commentImport: true, importIdempotent: true };
     await fs.writeFile(path.join(output, 'browser-check.json'), JSON.stringify(result, null, 2));
