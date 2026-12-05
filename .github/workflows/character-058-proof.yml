@@ -1,0 +1,48 @@
+name: 058 Character motion proof
+
+on:
+  push:
+    branches: [ci/058-character-motion-proof]
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    name: Character replay (${{ matrix.client }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        client: [city, yard]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - if: matrix.client == 'city'
+        run: |
+          npm run build
+          node tools/lab/ci-browser.cjs docs/play vehicle-motion
+        env:
+          NSK_CHARACTER_ONLY: '1'
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/character-captures
+      - if: matrix.client == 'yard'
+        run: |
+          npm run build:rigid
+          node tools/lab/ci-browser.cjs local/qa/rigid-web rigid
+        env:
+          NSK_RIGID_CHARACTER: '1'
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/character-captures
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: character-${{ matrix.client }}-${{ github.sha }}
+          path: ${{ runner.temp }}/character-captures/
+          if-no-files-found: ignore
+          retention-days: 7
