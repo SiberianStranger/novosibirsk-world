@@ -17,7 +17,7 @@ The game VAZ-21099 is a separate reconstruction made from the CC BY 2114 with th
 
 ## Reproduction
 
-Use Python with NumPy 2.3.3, SciPy 1.16.3 and fast-simplification 0.2.0. The two source files must match the hashes in the script. Run from the repository root. Use an empty private directory for the optional catalogue output.
+Use Python with NumPy 2.3.3, SciPy 1.16.3 fast-simplification 0.2.0 and meshoptimizer 0.2.30a0. The surface comparison also needs Numba and OpenCV. The two source files must match the hashes in the script. Run from the repository root. Use an empty private directory for the optional catalogue output.
 
 ~~~powershell
 python tools/assets/zhiguli/build.py "$HOME/Downloads" apps/web/public/scenery/cars
@@ -34,7 +34,23 @@ The starter uses slot 0. Each traffic car keeps slot index + 1, paint and number
 
 The middle level covers 24â€“70 m. The distant shell uses measured cross-sections with common edges for roof, windows and pillars. It omits the interior and mirrors and simplifies the lamps, bumpers and wheel covers. The game saloon retains the dashboard and some fender details of the 2114. The rigid-body diagnostic sandbox still uses a procedural shell.
 
-## Repair method
+## Source-based hatchback revision for 0.5.8
+
+The owner’s close views 05–07 reopened the defects after the 0.5.7 camera sweep. Matched projections showed broken window seals, missing portions of the door moulding and doubled handles. The old test sampled the bonnet centre and missed the joint with the fender. The saloon silhouette comparison against its own near mesh was only a measure of consistency across detail levels.
+
+The hatchback now uses all 4,352 source triangles of bonnet 251 at near and middle distances. It keeps both panels of the pressing, reconstructs crease normals on the original positions, and uses the source normal of the closest-facing corner on welded outer trim. The door frames and handles remain part of the source doors. No post-collapse aperture cutting or duplicate procedural handles are applied to this car. At the two outer front lip probes (X ±0.51 m, Z 1.862 m), the original transformed normals have absolute Y components 0.86323 and 0.86355. The panel test compares this pair with the stamped edge separately from the flat centre.
+
+Run `python tools/assets/zhiguli/surfaces.py "$HOME/Downloads" local/depth.json` from the repository root. Sixteen orthographic views at 210 pixels per metre sample the nearest surface including glazing but excluding wheels. The denominator is 2,929,210 source foreground pixels per level. Recession includes missing pixels. Trim selection and the lack of distant mirrors also affect the counts.
+
+| Level | Triangles with wheels | Missing before / after | Recessed over 20 mm before / after | Forward over 20 mm before / after |
+| --- | ---: | ---: | ---: | ---: |
+| Near | 60,028 | 1.687% / 0.499% | 13.611% / 1.606% | 2.826% / 0.910% |
+| Middle | 20,267 | 1.756% / 0.828% | 14.873% / 3.363% | 2.921% / 2.255% |
+| Far | 1,618 | 3.653% / 3.653% | 14.549% / 14.549% | 39.172% / 39.172% |
+
+The closed distant envelope remains an approximation. A source reduction to 1,986 triangles tore the glazing and distorted the hood, so it was rejected. The hatchback file is 3,053,468 bytes with SHA-256 `3e2fe21f1a2816ad037068df6bf0f05ffe46193d87efc7b9857d554fa4678276`. These CPU comparisons do not measure runtime performance or certify the saloon.
+
+## Historical 0.5.7 repair method
 
 In 0.5.6 the upper bonnet of the 2114 shared 70 mm near and 150 mm mid clustering cells with its reinforcement, separated in places by only 15 mm. Independent edge collapses left open classic door corners and crossed window apertures. The old exporter omitted normals. Recomputing them across folded sheet returns distorted reflections. A black material on the entire node 241 turned the painted panel under the headlights into a dark slot.
 

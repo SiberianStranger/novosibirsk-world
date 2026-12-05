@@ -13,7 +13,7 @@ SOURCES = {
     '2114': ('vaz_2114.glb', 'f064828683d61f8904bd8cf7ef5ea28fdc6e19f226eefbdd015565ff1c21c7a8'),
 }
 
-def read_glb(path):
+def read_glb(path, source_normals=None):
     with path.open('rb') as stream:
         length = struct.unpack('<5I', stream.read(20))[3]
         data = json.loads(stream.read(length))
@@ -43,6 +43,9 @@ def read_glb(path):
                 faces = attr(primitive['indices']).reshape(-1, 3)
                 if np.linalg.det(matrix[:3, :3]) < 0:
                     faces = faces[:, ::-1]
+                if source_normals is not None:
+                    n = attr(primitive['attributes']['NORMAL']) @ np.linalg.inv(matrix[:3, :3])
+                    source_normals[i] = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1.e-12)
                 yield i, primitive['material'], xyz, faces
         for child in node.get('children', []):
             yield from walk(child, matrix)
@@ -117,6 +120,72 @@ def distant_wheel(segments):
     hub = ring(.081, .172)
     return [strip(inner, outer, 'rubber'), strip(outer, hub, 'rubber'),
             disc(hub, 'rim'), disc(inner[::-1], 'rubber')]
+
+
+def samara(parts, normals, lod):
+    """Select the stock hatchback components without cutting any body apertures."""
+    import meshoptimizer as opt
+    groups = {}
+    scale = np.array([.94, 1., .942])
+    for i, m, xyz, faces in parts:
+        spec = classify('2114', i, m)
+        if not spec or i in (249, 252) or lod and i in (76, 77, 305, 306):
+            continue
+        name, color, ratio = spec
+        x = (xyz + [0, 0, .0175]) * scale
+        n = normals[i] / scale
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1.e-12)
+        skin = name in ('paint', 'glass', 'brake') or i in (61, 64, 90, 94, 221, 224, 231, 258, 142, 143, 145, 146)
+        if i == 251:
+            # The original crown and reinforcement meet at a folded edge.
+            # Keep the complete stamping at both playable distances.
+            _, keep, ids = np.unique(np.round(x, 6), axis=0, return_index=True, return_inverse=True)
+            entry = (x[keep], ids.ravel()[faces], color)
+        elif skin:
+            # Retain the source position/normal pairs. Only indices may change.
+            source_x, source_n = x, n
+            weld = lod or i in (61, 64, 90, 94, 221, 224, 231, 258)
+            packed = x if weld else np.column_stack((x, n))
+            _, keep, ids = np.unique(np.round(packed, 6), axis=0, return_index=True, return_inverse=True)
+            x, n = x[keep], n[keep]
+            idx = np.ascontiguousarray(ids.ravel()[faces].ravel(), dtype=np.uint32)
+            if name != 'glass' and (lod or i not in (142, 143, 145, 146)):
+                dst = np.empty_like(idx)
+                length = opt.simplify(dst, idx, np.ascontiguousarray(x, dtype=np.float32),
+                                      target_index_count=int(len(idx) * (.08 if lod else .24)),
+                                      target_error=.009 if lod else .002, options=4)
+                idx = dst[:length]
+            keep, ids = np.unique(idx, return_inverse=True)
+            if weld:
+                # Select the authored normal at each surviving corner that faces the
+                # new triangle. This preserves creases even when UV seams are welded.
+                tri = idx.reshape(-1, 3)
+                a, b, c = x[tri].transpose(1, 0, 2)
+                fn = np.repeat(np.cross(b-a, c-a), 3, axis=0)
+                remap = np.unique(np.round(source_x, 6), axis=0, return_inverse=True)[1].ravel()
+                order = np.argsort(remap, kind='stable')
+                counts = np.bincount(remap)
+                first = (np.cumsum(counts) - counts)[idx]
+                best = np.full(len(idx), -np.inf)
+                selected = np.empty(len(idx), dtype=np.int32)
+                for j in range(counts.max()):
+                    mask = np.flatnonzero(counts[idx] > j)
+                    candidate = order[first[mask] + j]
+                    score = (source_n[candidate] * fn[mask]).sum(1)
+                    take = score > best[mask]
+                    selected[mask[take]] = candidate[take]
+                    best[mask[take]] = score[take]
+                keep, ids = np.unique(selected, return_inverse=True)
+                x, n = source_x, source_n
+            entry = (x[keep], ids.reshape(-1, 3), color, n[keep])
+        else:
+            pts, tris = reduce(x, faces, ratio * (.45 if lod else 1), .018 if lod else .009)
+            if i in (259, 271, 294):
+                pts[:, 1] = np.minimum(pts[:, 1], (.915 if i == 294 else 1.337) - .121 * pts[:, 0]**2)
+            entry = (pts, tris, color)
+        groups.setdefault(name, []).append(entry)
+    groups['trim'].extend(radiator())
+    return groups
 
 
 def build(model, parts, lod, sedan=False):
@@ -226,10 +295,13 @@ def write_glb(file, credits, levels):
     for lod, groups in enumerate(levels):
         for name, parts in groups.items():
             xyz, rgb, faces, normals, offset = [], [], [], [], 0
-            for x, t, color in parts:
-                x, t, n = split_normals(x, t)
-                if name == 'paint' and lod < 2 and file.stem != 'vaz-2101':
-                    soft_door_normals(x, n)
+            for x, t, color, *authored in parts:
+                if authored:
+                    n = authored[0]
+                else:
+                    x, t, n = split_normals(x, t)
+                    if name == 'paint' and lod < 2 and file.stem == 'vaz-21099':
+                        soft_door_normals(x, n)
                 xyz.append(x)
                 normals.append(n)
                 # glTF vertex colours are linear, in contrast to CSS paint values.
@@ -265,13 +337,14 @@ if __name__ == '__main__':
         source = Path(sys.argv[1]) / name
         if hashlib.sha256(source.read_bytes()).hexdigest() != sha:
             raise ValueError(f'Unexpected source for {model}')
-        credits, parts = read_glb(source)
+        normals = {} if model == '2114' else None
+        credits, parts = read_glb(source, normals)
         credits['sourceSHA256'] = sha
         credits['modifications'] = ('Rescaled and simplified components, reconstructed crease normals, '
                                     'isolated glass and lamps, vertex colours and hand-profiled far shell')
         if model == '2114':
-            credits['modifications'] += ', reprofiled bonnet, doors, handles and grille'
-        levels = [build(model, parts, lod) for lod in range(3)]
+            credits['modifications'] += ', source door frames, mouldings, handles and complete bonnet; authored normals retained on exterior panels; added radiator strips'
+        levels = [samara(parts, normals, lod) if normals is not None and lod < 2 else build(model, parts, lod) for lod in range(3)]
         if model == '2101':
             wheels = [level['wheel'] for level in levels]
             wheel_credit = credits.copy()
@@ -282,5 +355,5 @@ if __name__ == '__main__':
         if model == '2114':
             adjusted = [build(model, parts, lod, sedan=True) for lod in range(3)]
             for group, wheel in zip(adjusted, wheels): group['wheel'] = wheel
-            credits['modifications'] += ', original saloon conversion inspired by the VAZ-21099, new boot, backlight, lamps and bumpers'
+            credits['modifications'] = 'Rescaled and simplified components, reconstructed crease normals, isolated glass and lamps, vertex colours and hand-profiled far shell, reprofiled bonnet, doors, handles and grille, original saloon conversion inspired by the VAZ-21099, new boot, backlight, lamps and bumpers'
             write_glb(Path(sys.argv[2]) / 'vaz-21099.glb', credits, adjusted)
