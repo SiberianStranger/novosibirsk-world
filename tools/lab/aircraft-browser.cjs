@@ -66,7 +66,8 @@ module.exports = async function checkAircraft({probe,begin,key,holdKey,pause,sav
   assert.ok(after.aircraft.y<moving.aircraft.y-5 && !after.aircraft.running);
   await pause();
   // Place the approach over a mapped 9.77 m roof, then fly the actual descent.
-  const overRoof={...saved.snapshot.aircraft,x:340.57,z:-13.01,y:45,yaw:-.16,
+  const level={pitchRate:0,rollRate:0,yawRate:0,heldCyclic:0,lateralCyclic:0};
+  const overRoof={...saved.snapshot.aircraft,...level,x:340.57,z:-13.01,y:45,yaw:-.16,
     pitch:0,roll:0,velocityX:0,velocityY:0,velocityZ:0};
   await importFile(await writeSave('roof-approach',{...saved.snapshot,x:overRoof.x,z:overRoof.z,yaw:overRoof.yaw,
     cameraYaw:.2,cameraPitch:.18,aircraft:overRoof}));
@@ -91,7 +92,7 @@ module.exports = async function checkAircraft({probe,begin,key,holdKey,pause,sav
   await until('restored roof support and camera',clearRoofView);
   await pause();
   // Start the regional leg just before a real tile boundary. Cross it using normal cyclic.
-  const leg={...saved.snapshot.aircraft,x:-1500,z:1900,y:260,yaw:0,pitch:0,roll:0,velocityX:0,velocityY:0,velocityZ:0};
+  const leg={...saved.snapshot.aircraft,...level,x:-1500,z:1900,y:260,yaw:0,pitch:0,roll:0,velocityX:0,velocityY:0,velocityZ:0};
   await importFile(await writeSave('regional-flight-approach',{
     ...saved.snapshot,x:leg.x,z:leg.z,yaw:0,cameraYaw:0,aircraft:leg,
   }));

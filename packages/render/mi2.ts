@@ -165,24 +165,25 @@ function cabinSkin(body:Builder,panes:Builder) {
 // character and the control geometry share the same contact points.
 function cabinInterior(body:Builder) {
   const pilotSeat={
-    hip:vec(.5,1.12,1.55),rightHand:vec(.34,1.42,1.98),leftHand:vec(.83,1.27,1.79),
+    hip:vec(.5,1.22,1.55),rightHand:vec(.34,1.52,1.98),leftHand:vec(.83,1.37,1.79),
     rightFoot:vec(.34,.73,2.18),leftFoot:vec(.66,.73,2.18),
   };
   const fabric=0x786e59,vinyl=0x433e35,deck=0x454f54,instruments=0x243036;
-  body.box(0,.655,.04,1.65,.065,4.62,deck);
-  body.box(0,.69,2.42,1.47,.05,.43,deck);
-  body.box(0,1.26,-2.23,1.46,1.06,.055,deck);
+  body.box(0,.682,.36,1.34,.051,3.76,deck);
+  body.box(0,.746,-1.71,1.03,.046,.40,deck);
+  body.box(0,.69,2.42,1.18,.05,.43,deck);
+  body.box(0,1.41,-2.23,1.21,1.02,.055,deck);
   for(const side of [-1,1]){
     const x=.5*side;
-    const seat=(z:number)=>{
-      body.box(x,.825,z,.38,.28,.37,deck);
-      body.box(x,.985,z,.49,.11,.45,fabric);
-      body.box(x,1.295,z-.238,.48,.59,.095,vinyl);
-      body.box(x,1.32,z-.188,.435,.51,.05,fabric);
-      body.box(x,1.655,z-.235,.305,.17,.09,vinyl);
-      for(const dx of [-.16,.16])body.rod(vec(x+dx,.705,z-.23),vec(x+dx,.93,z+.19),.021,.021,metal);
+    const seat=(z:number,rise=0)=>{
+      body.box(x,.825+rise*.5,z,.38,.28+rise,.37,deck);
+      body.box(x,.985+rise,z,.49,.11,.45,fabric);
+      body.box(x,1.295+rise,z-.238,.48,.59,.095,vinyl);
+      body.box(x,1.32+rise,z-.188,.435,.51,.05,fabric);
+      body.box(x,1.655+rise,z-.235,.305,.17,.09,vinyl);
+      for(const dx of [-.16,.16])body.rod(vec(x+dx,.705,z-.23),vec(x+dx,.93+rise,z+.19),.021,.021,metal);
     };
-    seat(pilotSeat.hip.z);
+    seat(pilotSeat.hip.z,.10);
     seat(.17);seat(-.97);
     // Short pedals just ahead of the pilot, braced from the floor.
     for(const foot of [pilotSeat.leftFoot,pilotSeat.rightFoot]){
@@ -235,8 +236,8 @@ export function makeMi2() {
     [1.55,.85,2.48,3.39],[1.81,.70,2.5,3.23],[1.96,.42,2.51,2.95],[2.0,.045,2.58,2.65]],paint,28);
   for(const side of [-1,1]){
     panel(side,-2.85,2.94,-.4,-.245,cream,.014);
-    body.rod(vec(side*.61,1.55,3.13),vec(side*.26,1.83,3.039),.013,.012,metal,8);
-    body.rod(vec(side*.10,1.789,3.080),vec(side*.69,1.82,2.973),.016,.014,frame,8);
+    body.rod(vec(side*.61,1.55,3.13),vec(side*.26,1.735,3.11),.013,.012,metal,8);
+    body.rod(vec(side*.10,1.706,3.138),vec(side*.69,1.725,3.026),.016,.014,frame,8);
     body.rod(vec(side*.32,.744,3.42),vec(side*.32,.706,3.50),.086,.079,frame,16);
     body.rod(vec(side*.32,.706,3.50),vec(side*.32,.70,3.512),.064,.064,0xf4edcd,16);
     panel(side,.946,.967,-1.03,.92,frame,.023);
