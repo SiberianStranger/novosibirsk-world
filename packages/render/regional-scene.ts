@@ -208,7 +208,7 @@ function structures(tile:RegionalTile,group:T.Group,wall:T.Material,roof:T.Mater
       const points=row.map(([x,y,z],j)=>bridges.vertex(x,y,z,j/2,i));
       if(i)for(let j=1;j<points.length;j++)bridges.quad(previous[j-1],points[j-1],points[j],previous[j]);
       previous=points;
-    });
+    },tile.data.roads);
   }
   for (const way of tile.data.paths) {
     if (!way.bridge || !way.deckHeightsM || rebuiltObSpan(way.id)) continue;

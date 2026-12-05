@@ -753,7 +753,7 @@ test('Bolshevistskaya road bridge ends meet the cross slope without flattening c
   const crossSections=(way:typeof road)=>{
     const sections:[number,number,number][][]=[];
     roadBridgeSections(way,tile.data.bounds,(x,z)=>tile.terrain(x,z),(i,t,x,z)=>tile.deckAt(way,i,t,x,z),
-      section=>sections.push(section));
+      section=>sections.push(section),tile.data.roads);
     return sections;
   };
   for(const section of [crossSections(road)[0],crossSections(road).at(-1)!]){
@@ -764,6 +764,62 @@ test('Bolshevistskaya road bridge ends meet the cross slope without flattening c
   assert.ok(Math.abs(boundary[0][1]-boundary[2][1])<1e-8);
   const [x,y,z]=boundary[1];
   assert.ok(y-tile.terrain(x,z)>.4);
+});
+
+test('a connected Berdsk creek deck meets its real ground approach despite a 1.3 m DEM discrepancy',async()=>{
+  const {region}=create();
+  await region.prepare([{x:10414.54,z:15474.27}]);
+  const tile=region.tileAt(10414.54,15474.27)!;
+  const road=tile.data.roads.find(way=>way.id.startsWith('way/49425127@'))!;
+  const [x,z]=road.points[0];
+  assert.ok(tile.deckAt(road,1,0,x,z)-tile.terrain(x,z)>1.25);
+  assert.ok(tile.data.roads.some(way=>way.id.startsWith('way/92409502@') && way.points.at(-1)!.join(',')===road.points[0].join(',')));
+  const rows:[number,number,number][][]=[];
+  roadBridgeSections(road,tile.data.bounds,(x,z)=>tile.terrain(x,z),(i,t,x,z)=>tile.deckAt(road,i,t,x,z),
+    row=>rows.push(row),tile.data.roads);
+  for(const [x,y,z] of rows[0])assert.equal(y,tile.terrain(x,z));
+  assert.ok(rows[2][1][1]-tile.terrain(rows[2][1][0],rows[2][1][2])>.9);
+});
+
+test('Inya road overpass preserves both lower carriageways and connects its mapped upper approaches',async t=>{
+  const {region}=create();
+  await region.prepare([{x:7661,z:6047}]);
+  const tile=region.tileAt(7661,6047)!;
+  const ids=['49901892','35861289','146358649'];
+  const upper=ids.map(id=>tile.data.roads.find(way=>way.id.startsWith('way/'+id+'@'))!);
+  let maximumRamp=0;
+  for(const [index,way] of upper.entries()){
+    assert.ok(way.bridge && way.deckHeightsM);
+    if(index){
+      const old=upper[index-1];
+      assert.deepEqual(old.points.at(-1),way.points[0]);
+      assert.equal(old.deckHeightsM!.at(-1),way.deckHeightsM[0]);
+    }
+    for(let j=1;j<way.points.length;j++){
+      const a=way.points[j-1],b=way.points[j];
+      const grade=Math.abs(way.deckHeightsM[j]-way.deckHeightsM[j-1])/Math.hypot(a[0]-b[0],a[1]-b[1]);
+      maximumRamp=Math.max(maximumRamp,grade);
+    }
+  }
+  const bridge=upper[1];
+  const lower=['491762732','491762738'].map(id=>tile.data.roads.find(way=>way.id.startsWith('way/'+id+'@'))!);
+  let minClearance=Infinity,samples=0;
+  for(const way of lower)assert.ok(!way.bridge);
+  for(let i=1;i<bridge.points.length;i++){
+    const [a,b]=[bridge.points[i-1],bridge.points[i]],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
+    for(let j=0;j<=200;j++)for(const offset of [-.5,0,.5]){
+      const t=j/200,x=a[0]+t*dx-offset*bridge.width*dz/length,z=a[1]+t*dz+offset*bridge.width*dx/length;
+      const inside=lower.some(way=>way.points.some((p,k)=>k>0 && segmentDistance(x,z,way.points[k-1],p)<way.width/2));
+      if(!inside)continue;
+      const ground=tile.terrain(x,z),deck=tile.deckAt(bridge,i,t,x,z);
+      assert.equal(tile.elevation(x,z),ground,'the lower approach retains ground support');
+      minClearance=Math.min(minClearance,deck-ground);
+      samples++;
+    }
+  }
+  assert.ok(samples>=100 && minClearance>=5,JSON.stringify({samples,minClearance}));
+  assert.ok(maximumRamp<.12,JSON.stringify({maximumRamp}));
+  t.diagnostic(JSON.stringify({samples,minClearance,maximumRamp}));
 });
 
 for(const route of berdskCrossings) test('normal sedan passes under Berdsk footbridge '+route.bridge,async t=>{

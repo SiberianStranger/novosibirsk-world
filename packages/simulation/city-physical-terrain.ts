@@ -259,7 +259,7 @@ export class CityPhysicalTerrain {
         const points=row.map(point=>mesh.point(...point));
         if(i)for(let j=1;j<points.length;j++)mesh.quad(previous[j-1],points[j-1],points[j],previous[j]);
         previous=points;
-      });
+      },tile.data.roads);
     }
     for (const way of tile.data.paths) {
       if (!way.bridge || !way.deckHeightsM || rebuiltObSpan(way.id) || historicBridgeExcluded(way.id)) continue;

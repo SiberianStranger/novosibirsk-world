@@ -1,5 +1,6 @@
 import { insideSurface, polyBounds, segmentDistance, type Point, type Square, type Surface, type Way } from './area';
 import { bridgeApproachGround, obBridgeBounds, obRoadBridges, rebuiltObSpan } from './ob-bridges';
+import { prepareInyaRoadOverpass } from './inya-road-overpass';
 
 export const TILE_SIZE = 2048;
 const STEP = 32;
@@ -33,6 +34,7 @@ export class RegionalTile {
   readonly spacing: number;
   private readonly bins = new Map<number, Bin>();
   private readonly deckOffsets = new Map<RegionWay, number[]>();
+  private readonly roadOverpasses: ReadonlySet<RegionWay>;
   private readonly mask: Surface[];
   private readonly full: boolean;
   constructor(public readonly data: RegionalData, values: Uint16Array, readonly reference: number,
@@ -107,6 +109,7 @@ export class RegionalTile {
         const x=bounds.minX+(i%this.nodes)*this.spacing,z=bounds.minZ+Math.floor(i/this.nodes)*this.spacing;
         this.heights[i]=bridgeApproachGround(x,z,this.heights[i],this.spacing);
       }
+    this.roadOverpasses=new Set(prepareInyaRoadOverpass(data.roads,(x,z)=>this.terrain(x,z),reference));
     this.resolveOverpasses();
   }
 
@@ -229,7 +232,7 @@ export class RegionalTile {
     const segments=this.bin(x,z)?.ways ?? [];
     const roadBelow=segments.some(s=>!s.path && !s.way.bridge && segmentDistance(x,z,s.a,s.b)<=s.radius);
     for (const s of segments) {
-      if (roadBelow && this.deckOffsets.has(s.way)) continue;
+      if (roadBelow && (this.deckOffsets.has(s.way) || this.roadOverpasses.has(s.way))) continue;
       if (!s.way.bridge || !s.way.deckHeightsM || rebuiltObSpan(s.way.id) ||
         segmentDistance(x,z,s.a,s.b)>s.radius) continue;
       const t=clamp(((x-s.a[0])*(s.b[0]-s.a[0])+(z-s.a[1])*(s.b[1]-s.a[1]))/s.length2,0,1);

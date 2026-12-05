@@ -49,24 +49,28 @@ export function bridgeSections(way: BridgeWay, elevation: (segment: number, t: n
 type BridgeVertex = [number, number, number];
 type GroundAt = (x:number,z:number)=>number;
 type BridgeDeckAt = (segment:number,t:number,x:number,z:number)=>number;
+type RoadConnection = BridgeWay & {kind?:string;layer?:number;bridge?:boolean;tunnel?:boolean};
 
 /** Tie a road deck's true ground ends into the full cross slope of the terrain. */
-export function roadBridgeSections(way:BridgeWay,bounds:{minX:number;maxX:number;minZ:number;maxZ:number},
-  terrain:GroundAt,deck:BridgeDeckAt,emit:(row:[BridgeVertex,BridgeVertex,BridgeVertex],index:number)=>void) {
+export function roadBridgeSections(way:RoadConnection,bounds:{minX:number;maxX:number;minZ:number;maxZ:number},
+  terrain:GroundAt,deck:BridgeDeckAt,emit:(row:[BridgeVertex,BridgeVertex,BridgeVertex],index:number)=>void,
+  roads:readonly RoadConnection[] = []) {
   const points=way.points;
   const last=points.length-1;
   if(last<1)return;
   const groundEnd=(i:number)=>{
     const [x,z]=points[i];
     // The ends created by a tile crop belong to the same deck as its neighbor.
-    if(x<=bounds.minX || x>=bounds.maxX || z<=bounds.minZ || z>=bounds.maxZ)return false;
-    return Math.abs(deck(i===0?1:i,i===0?0:1,x,z)-terrain(x,z))<.10;
+    if(x<=bounds.minX || x>=bounds.maxX || z<=bounds.minZ || z>=bounds.maxZ)return 0;
+    const difference=Math.abs(deck(i===0?1:i,i===0?0:1,x,z)-terrain(x,z));
+    const approach=roads.some(other=>!other.bridge && !other.tunnel && (other.layer??0)===0 &&
+      other.kind===way.kind && [other.points[0],other.points.at(-1)].some(p=>p?.[0]===x && p?.[1]===z));
+    return difference<.10 || approach ? Math.max(8,12*difference) : 0;
   };
-  const startAtGrade=groundEnd(0), endAtGrade=groundEnd(last);
+  const startRun=groundEnd(0), endRun=groundEnd(last);
   const length=points.slice(1).reduce((sum,[x,z],i)=>sum+Math.hypot(x-points[i][0],z-points[i][1]),0);
   bridgeSections(way,(i,t,x,z)=>Math.max(terrain(x,z),deck(i,t,x,z))+.035,(x,y,z,ox,oz,index,distance)=>{
-    const gradeDistance=Math.min(startAtGrade?distance:Infinity,endAtGrade?length-distance:Infinity);
-    const t=Math.max(0,Math.min(1,gradeDistance/8));
+    const t=Math.max(0,Math.min(1,startRun?distance/startRun:Infinity,endRun?(length-distance)/endRun:Infinity));
     const amount=t*t*(3-2*t);
     const vertex=(side:number):BridgeVertex=>{
       const px=x+side*ox,pz=z+side*oz;

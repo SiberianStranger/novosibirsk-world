@@ -84,7 +84,7 @@ function covered(x:number,z:number) {
         const points=row.map(([x,,z]):Point=>[x,z]);
         if(i)for(let j=1;j<points.length;j++)faces.push([previous[j-1],points[j-1],points[j],previous[j]]);
         previous=points;
-      });
+      },tile.data.roads);
     }
     probeFaces.set(tile.id,faces);
   }
