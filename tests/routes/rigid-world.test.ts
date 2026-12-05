@@ -318,13 +318,18 @@ test('a physical pedestrian changes position and rotates on contact then rises w
   } finally { world.dispose(); }
 });
 
-test('the ragdoll preserves contacts while escaping the gap between two native sedans', t => {
+for (const arriving of [false, true]) test(`the ragdoll escapes the gap between two native sedans (arriving: ${arriving})`, t => {
   const world = testRoad();
   try {
     const left = world.addVehicle('left', { x: -1.02, y: 0, z: 0, yaw: 0 });
-    const right = world.addVehicle('right', { x: 1.02, y: 0, z: .45, yaw: 0 });
+    const right = world.addVehicle('right', { x: 1.02, y: 0, z: arriving ? 1.25 : .45, yaw: 0 });
     left.input = right.input = stop;
     steps(world,.35);
+    const rightStart = right.body.translation().z;
+    if (arriving) {
+      right.input = zeroDrive;
+      right.body.setLinvel({ x:0,y:0,z:-2.1 },true);
+    }
     const walker = world.addPedestrian('caught', { x: 0, y: .36, z: 0, yaw: 0 });
     const capsule = walker.body;
     walker.body.lockRotations(false,true);
@@ -332,7 +337,9 @@ test('the ragdoll preserves contacts while escaping the gap between two native s
     walker.mode = 'falling';
     let caught = 0, greatestStep = 0, elapsed = 0, visited = '';
     let previous = walker.body.translation();
-    for (let i = 0; i < 12 / rigidStep; i++) {
+    let priorMode = walker.mode as string;
+    for (let i = 0; i < (arriving ? 18 : 12) / rigidStep; i++) {
+      if (arriving && (i === 48 || rightStart - right.body.translation().z > .80)) right.input = stop;
       world.step();
       const position = walker.body.translation();
       greatestStep = Math.max(greatestStep, Math.hypot(position.x-previous.x,position.z-previous.z));
@@ -341,12 +348,15 @@ test('the ragdoll preserves contacts while escaping the gap between two native s
         assert.equal(capsule.isEnabled(),false);
         caught++;
       }
-      if (i % 120 === 0) visited += `${i / 120}:${walker.mode}:${position.x.toFixed(2)},${position.z.toFixed(2)}${walker.escape ? '*' : ''} `;
+      if (i % 120 === 0 || walker.mode !== priorMode) visited += `${(i / 120).toFixed(2)}:${walker.mode}:${position.x.toFixed(2)},${position.y.toFixed(2)},${position.z.toFixed(2)}:${walker.quiet.toFixed(2)}/${walker.interruptedRise ?? 0}${walker.escape ? '*' : ''} `;
+      priorMode = walker.mode;
       if (walker.mode === 'standing') { elapsed = (i+1) * rigidStep; break; }
     }
     assert.ok(caught > 30 && elapsed > 1.5 && greatestStep < .16, JSON.stringify({ caught,elapsed,greatestStep,visited }));
     assert.ok(Math.abs(previous.z) > 1.8 || Math.abs(previous.x) > 1.9);
-    t.diagnostic(JSON.stringify({ caught, elapsed, greatestStep, visited }));
+    const approached = rightStart - right.body.translation().z;
+    if (arriving) assert.ok(approached > .5, `second sedan moved only ${approached} m`);
+    t.diagnostic(JSON.stringify({ arriving, approached, caught, elapsed, greatestStep, visited }));
   } finally { world.dispose(); }
 });
 

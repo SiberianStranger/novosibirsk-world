@@ -131,7 +131,13 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
   await holdKey('KeyW','w',87, () => observe('body pitch changes while still airborne', s =>
     s.playerPresentation?.fall?.staged && s.pedestrianPhysics?.bailoutSeed?.pitch > .24, 30000));
   const sequence = await waitFor('render captured contact, recovery and standing', () =>
-    evaluate(`window.occupantBailout.at(-1)?.phase === 'recovered' && window.occupantBailout`), 120000);
+    evaluate(`window.occupantBailout.at(-1)?.phase === 'recovered' && window.occupantBailout`), 120000).catch(async failure => {
+    const state = await probe();
+    const samples = await evaluate(`window.occupantBailout.map(({image,...sample})=>sample)`);
+    await capture('fall-sequence-failure');
+    throw new Error(`${failure.message}: ${JSON.stringify({ x:state.x,z:state.z,pedestrian:state.pedestrianPhysics,
+      visible:state.playerPresentation?.visible,samples })}`,{ cause:failure });
+  });
   const release = sequence.filter(sample => sample.phase === 'release');
   assert.ok(release.length >= 2 && release.at(-1).pose.age - release[0].pose.age > .15,
     JSON.stringify(sequence.map(({ image, ...sample }) => sample)));

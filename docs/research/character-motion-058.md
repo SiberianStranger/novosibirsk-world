@@ -42,7 +42,11 @@ Up to four nearby street NPCs enter the same world when the predicted vehicle co
 
 ## Verification
 
-At 120 Hz the standard sedan hit recovered in 2.52 s. Peak temporary overshoot was 0.132 rad at the shoulder and anchor drift was 18.4 mm. It exercised at least 0.429 rad knee and 2.669 rad elbow bend. The two-sedan squeeze recovered in 7.88 s, kept the capsule disabled for the 264 samples inside the central gap and moved the pelvis at most 12.4 mm per fixed step horizontally. A mirrored air input test produced opposite lateral and fore-aft acceleration. The road release retained more than 53 m/s of a 55.5 m/s seed after one simulated second in air. The NPC test admitted four of eight candidates, recovered the struck person under the same ID and removed its native body. The save round trip recreated the pelvis position and each link direction from JSON.
+At 120 Hz the standard sedan hit recovered in 2.52 s. Peak temporary overshoot was 0.132 rad at the shoulder and anchor drift was 18.4 mm. It exercised at least 0.429 rad knee and 2.669 rad elbow bend.
+
+The squeeze between stopped sedans recovered in 9.15 s. With a second sedan advancing 0.97 m it recovered in 15.44 s. An interrupted rise first moves the character to a fresh position with more clearance, and the next rise applies horizontal force toward that starting point to keep support under the body. The capsule stayed disabled for all 264 and 1,079 samples in the central gap respectively. The largest horizontal pelvis movement was 12.4 mm per fixed step.
+
+A mirrored air input test produced opposite lateral and fore-aft acceleration. The road release retained more than 53 m/s of a 55.5 m/s seed after one simulated second in air. The NPC test admitted four of eight candidates, recovered the struck person under the same ID and removed its native body. The save round trip recreated the pelvis position and each link direction from JSON.
 
 Four seeded articulated releases struck a wall at 30, 80, 120, and 200 km/h of initial forward speed. The pelvis remained on the near side of the wall and all four cases returned to standing by the six-second mark. Anchor drift peaked at 52 mm in the 200 km/h case. Rapier's iterative solve can temporarily exceed a joint stop during compounded wall and ground contacts. The measured maximum was 0.665 rad in the 30 km/h case. The largest continuous excursion above 0.24 rad lasted 35 steps, about 0.29 s.
 

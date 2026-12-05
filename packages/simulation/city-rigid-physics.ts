@@ -69,6 +69,10 @@ export class CityRigidPhysics {
         if (person.recoveryFloor !== undefined) person.recoveryFloor += this.origin.y - next.y;
         if (person.escape) person.escape = vector(person.escape.x + this.origin.x - next.x,
           person.escape.y + this.origin.y - next.y, person.escape.z + this.origin.z - next.z);
+        if (person.getUp) {
+          const { x, y, z } = person.getUp.anchor;
+          person.getUp.anchor = vector(x + this.origin.x - next.x, y + this.origin.y - next.y, z + this.origin.z - next.z);
+        }
         if (person.ragdoll) bodies.push(person.ragdoll.capsule, ...person.ragdoll.bodies.values(), ...person.ragdoll.frames);
         else bodies.push(person.body);
       }
