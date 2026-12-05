@@ -142,6 +142,65 @@
       "heading": 187,
       "pitch": 0,
       "hfov": 56
+    },
+    {
+      "id": "sibirskaya-vault-and-stairs",
+      "metro": "sibirskaya",
+      "x": 1.37,
+      "z": 49,
+      "height": 1.64,
+      "heading": 181,
+      "pitch": 6,
+      "hfov": 89
+    },
+    {
+      "id": "sibirskaya-mosaic-aisle",
+      "metro": "sibirskaya",
+      "x": -4.32,
+      "z": 47.6,
+      "height": 1.63,
+      "heading": 272,
+      "pitch": 2,
+      "hfov": 78
+    },
+    {
+      "id": "sibirskaya-central-stair-landing",
+      "metro": "sibirskaya",
+      "x": 0,
+      "z": 72.5,
+      "height": 5.2,
+      "heading": 1,
+      "pitch": -16,
+      "hfov": 85
+    },
+    {
+      "id": "garina-station-axis-light-wells",
+      "metro": "garina",
+      "x": 0,
+      "z": 38.3,
+      "height": 1.57,
+      "heading": 180,
+      "pitch": 4,
+      "hfov": 92
+    },
+    {
+      "id": "garina-novosibirsk-relief",
+      "metro": "garina",
+      "x": 0.15,
+      "z": 106.4,
+      "height": 1.65,
+      "heading": 181,
+      "pitch": 14,
+      "hfov": 65
+    },
+    {
+      "id": "garina-fourth-entrance",
+      "x": -1356.71,
+      "z": -588.8,
+      "height": 1.70,
+      "heading": 240,
+      "pitch": 5,
+      "hfov": 84
     }
   ]
 }

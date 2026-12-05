@@ -19,7 +19,7 @@ const englishEntrances: Record<string, string> = {
   'garina-4': 'Novosibirsk-Glavny railway station, Lenin and Shamshurina streets',
 };
 
-function stopName(name: string, locale: SaveLocale) {
+export function transitStopName(name: string, locale: SaveLocale) {
   const names: Readonly<Partial<Record<string, string>>> = strings[locale].transitStops;
   if(locale==='en'&&name==='Сибирская')return 'Sibirskaya';
   if(locale==='en'&&name==='Площадь Гарина-Михайловского')return 'Ploshchad Garina-Mikhaylovskogo';
@@ -35,7 +35,7 @@ function entranceName(portal: MetroPortal, locale: SaveLocale, exiting = false) 
 export function metroEntrances(network: PassengerNetwork, locale: SaveLocale): MapMarker[] {
   return allMetroLines(network).flatMap(line=>line.stops).flatMap((stop) => (stop.portals ?? []).map((portal) => ({
     id: 'metro-' + portal.id, point: portal.position,
-    label: `${stopName(stop.label, locale)} · ${entranceName(portal, locale)}`,
+    label: `${transitStopName(stop.label, locale)} · ${entranceName(portal, locale)}`,
   })));
 }
 
@@ -69,7 +69,7 @@ export function journeyHud(passenger: PassengerPresentation, network: PassengerN
   const busAtCurb = scene === 'street' && (action === 'board' || action === 'wait');
   if (scene === 'street' && !metroJourney?.portal && action !== 'enter-metro' && !busAtCurb) return null;
   const l = strings[locale], c = copy[locale];
-  const station = (value: string) => stopName(value, locale);
+  const station = (value: string) => transitStopName(value, locale);
   const route = scene === 'bus' || busAtCurb ? `${locale === 'ru' ? 'Автобус' : 'Bus'} ${passenger.route}`
     : locale === 'en' ? ({'Ленинская линия':'Leninskaya Line','Дзержинская линия':'Dzerzhinskaya Line'}[passenger.route]??passenger.route) : passenger.route;
   const lines = { route, stops: '', status: '', direction: '' };
