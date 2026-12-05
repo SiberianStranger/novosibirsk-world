@@ -134,7 +134,8 @@ async function main() {
       : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']),
     'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
-  const memory=['oblast', 'city-physics', 'city-hall-traffic'].includes(scenario)
+  const aerialSurface=scenario==='surfaces' && process.env.NSK_SURFACE_057==='1';
+  const memory=['oblast', 'city-physics', 'city-hall-traffic'].includes(scenario) || aerialSurface
     ? require('./browser-process-memory.cjs').trackProcessTree(browser.pid) : null;
   let browserError;
   let diagnostics = '';
@@ -533,7 +534,15 @@ async function main() {
         return;
       }
       if (scenario === 'surfaces') {
+        const cpu=async()=>Object.fromEntries((await send('Performance.getMetrics')).metrics.map(({name,value})=>[name,value]));
+        if (aerialSurface) await send('Performance.enable');
+        const start=aerialSurface ? await cpu() : null;
         await require('./surface-browser.cjs')({ ...session, waitFor });
+        if(start) {
+          const end=await cpu();
+          console.log('AERIAL_057_BUDGET '+JSON.stringify({memory:await memory.report(),
+            taskSeconds:end.TaskDuration-start.TaskDuration,scriptSeconds:end.ScriptDuration-start.ScriptDuration}));
+        }
         assert.deepEqual(issues, []);
         return;
       }
