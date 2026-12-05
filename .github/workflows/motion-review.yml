@@ -1,0 +1,56 @@
+name: Player motion review
+
+on:
+  push:
+    branches: [work/056-motion]
+
+permissions:
+  contents: read
+
+jobs:
+  views:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [published-055, candidate]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify the published client entry script
+        if: matrix.build == 'published-055'
+        run: echo '467ba0a0131d82fa48d67d51e2326ccb1ce0f6ecf95430080f8981d02757dd2c  docs/play/assets/index-DOugXNCl.js' | sha256sum --check
+      - run: npm ci
+        if: matrix.build == 'candidate'
+      - run: npm run build
+        if: matrix.build == 'candidate'
+      - run: node tools/lab/ci-browser.cjs docs/play motion
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/motion
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: motion-${{ matrix.build }}-${{ github.sha }}
+          path: ${{ runner.temp }}/motion/
+          if-no-files-found: error
+          retention-days: 7
+
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
