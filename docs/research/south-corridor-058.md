@@ -19,9 +19,9 @@ The railway station at Seyatel uses the mapped footprint and the 2020 photograph
 
 ## Allotments and street furniture
 
-The regional importer estimates 8 m for many buildings without an explicit height or floor count. The prior regional renderer applies generic residential window bands and a flat top regardless of garden use. The new profile applies to a mapped allotment house or a small residential footprint contained by mapped allotment land use. It respects a supplied height and floor count. Rectangular footprints receive a gabled roof along the longer axis. Irregular footprints retain their outline and a flat top. Shared vertex-coloured façade and roof batches carry the local profile variation. House-level siding colours and roof materials are estimates. Other buildings continue through the existing renderer.
+The regional importer estimates 8 m for many buildings without an explicit height or floor count. The prior regional renderer applies generic residential window bands and a flat top regardless of garden use. The new profile applies to a mapped allotment house or a small residential footprint contained by mapped allotment land use. It respects a supplied height and floor count. Rectangular footprints receive a gabled roof along the longer axis. Irregular footprints retain their outline and a flat top. Shared vertex-coloured façade and roof batches carry the local profile variation. Native roof colliders and the renderer use the same eaves and ridge coordinates. House-level siding colours and roof materials are estimates. Other buildings continue through the existing renderer.
 
-The regional scene draws bus-stop signs from the published southern platform points. Shelter frames are limited to stops explicitly marked as sheltered. Their scale and material are modeled from period street furniture rather than attributed to a specific installation. The near tile owns these meshes and unloads them with its street props.
+The regional scene draws bus-stop signs from the published southern platform points. Shelter frames are limited to stops explicitly marked as sheltered. Their scale and material use representative period street furniture. The near tile owns these meshes and unloads them with its street props.
 
 ## Bus service
 

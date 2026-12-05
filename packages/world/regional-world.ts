@@ -3,7 +3,7 @@ import { OblastStream, type OblastCatalog } from './oblast-stream';
 import { RegionalTile, TILE_SIZE, type RegionalData } from './regional-tile';
 import { AerialOverview, aerialViewRange } from './aerial-overview';
 import { historicBridgeExcluded } from './ob-bridges';
-import { historicalTsvetnoyApproach } from './south-corridor';
+import { campusBuildingAggregates, historicalTsvetnoyApproach } from './south-corridor';
 
 type Bounds = Square['bounds'];
 type TileRef = { id: string; ix: number; iz: number; url: string; sha256: string; terrainUrl: string; terrainSha256: string };
@@ -161,6 +161,12 @@ export class RegionalWorld {
     if (!data || !values || base && extension?.heights) throw new Error('Missing or duplicated regional terrain '+id);
     data.roads=data.roads.filter(road=>!historicBridgeExcluded(road.id));
     data.paths=data.paths.filter(route=>!historicBridgeExcluded(route.id));
+    if (data.id === 'r5_9' || data.id === 'r5_10') {
+      data.buildings=data.buildings.filter(building=>!campusBuildingAggregates.has(building.id));
+      const canopy=data.buildings.find(building=>building.id==='way/474129856');
+      // The dated street photograph shows open circulation under this canopy.
+      if (canopy) canopy.baseHeight=2.94;
+    }
     if (data.id === 'r5_10' && !data.roads.some(road=>road.id.startsWith('way/51547858')))
       data.roads.push(historicalTsvetnoyApproach);
     const decoded=(base ? base[0].payload.byteLength+base[1].payload.byteLength : 0)+(extension?.decodedBytes ?? 0);

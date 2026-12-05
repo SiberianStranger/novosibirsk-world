@@ -1,8 +1,8 @@
 import * as T from 'three';
 import {jubileeShopFront} from './jubilee-shop';
 import { northArchitecture } from './north-architecture';
-import { campusAggregate, southArchitecture } from './south-campus';
-import { dachaProfile } from '../world/south-dacha';
+import { southArchitecture } from './south-campus';
+import { dachaGable, dachaProfile } from '../world/south-dacha';
 import { southStreetFurniture } from './south-street-furniture';
 import { insideSurface, type Point, type StreetMap } from '../world/area';
 import type { RegionalTile, RegionWay } from '../world/regional-tile';
@@ -134,7 +134,6 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
   const cabinWalls=new Faces(origin), cabinRoofs=new Faces(origin), cabinDetails=new Faces(origin);
   const allotments=tile.data.surfaces.filter(surface => surface.kind === 'allotments');
   for (const house of houses) {
-    if (house.id === campusAggregate || house.id === 'way/463266521') continue;
     const ring=house.rings[0];
     const cabin=dachaProfile(house,allotments);
     const base=buildingDatum(ring,(x,z)=>tile.footprintHeight(x,z),Math.min(32,tile.spacing),house.id);
@@ -191,18 +190,15 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
     }
     if(landmark)continue;
     if (cabin?.shape === 'gable' && loops[0].length === 4) {
-      const ring=loops[0];
-      const start=ring[0].distanceTo(ring[1])+ring[2].distanceTo(ring[3]) <
-        ring[1].distanceTo(ring[2])+ring[3].distanceTo(ring[0]) ? 0 : 1;
-      const [a,b,c,d]=[0,1,2,3].map(i=>ring[(i+start)%4]);
-      const m=a.clone().lerp(b,.5), n=c.clone().lerp(d,.5);
-      const hip=(p:T.Vector2,y:number)=>roofFaces.vertex(p.x,y,p.y,p.x/4,p.y/4);
+      const gable=dachaGable(house.rings[0]);
+      const [a,b,c,d]=gable.corners,[m,n]=gable.ridge;
+      const hip=([x,z]:Point,y:number)=>roofFaces.vertex(x,y,z,x/4,z/4);
       const ca=hip(a,top), cb=hip(b,top), cc=hip(c,top), cd=hip(d,top);
       const ra=hip(m,base+cabin.ridge), rb=hip(n,base+cabin.ridge);
       roofFaces.quad(ca,ra,rb,cd); roofFaces.quad(ra,cb,cc,rb);
       for (const [left,right,peak] of [[a,b,m],[c,d,n]])
-        wallFaces.triangle(wallFaces.vertex(left.x,top,left.y,0,1),wallFaces.vertex(right.x,top,right.y,.19,1),
-          wallFaces.vertex(peak.x,base+cabin.ridge,peak.y,.095,1.35));
+        wallFaces.triangle(wallFaces.vertex(left[0],top,left[1],0,1),wallFaces.vertex(right[0],top,right[1],.19,1),
+          wallFaces.vertex(peak[0],base+cabin.ridge,peak[1],.095,1.35));
       continue;
     }
     const triangles=T.ShapeUtils.triangulateShape(loops[0],loops.slice(1));
