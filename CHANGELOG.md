@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.7 — Calibrated vehicles, route 13 and Ob crossings
+
+Integration candidate.
+
+- Calibrate the three VAZ models separately and reshape the hood, grille, lights, doors and glazing in all three detail levels. Vary ambient vehicle models and paint. Use the player's character in the driver's seat and a civilian in ambient traffic.
+- Offer boarding only when the stopped car and its door can admit the player. Allow manual recovery of a stopped overturned car in ordinary play. Adjust lane and bus clearance reservations around the central approaches.
+- Model period trams and the full January 2022 route 13. Add rail joints and suspension response, numbered stops, contact wires, open-door passenger access, seats, line sound and ride saves.
+- Add Mi-2 angular inertia, transparent glazing and a cockpit for the player. Animate a gradual airborne release before native ragdoll and recovery.
+- Refine road and water ownership at the city boundary and retain distant terrain and building volume across all camera bearings. Reconstruct the Oktyabrsky, Dimitrovsky, Bugrinsky and metro bridges from height-aware profiles.
+
+The [candidate acceptance table](ROADMAP.md#acceptance-for-057) tracks runtime verification and limits.
+
 ## 0.5.6 — Railway station, metro interchange and Mi-2 handling
 
 Published December 5, 2026 (Moscow time). [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.6) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47490165184) · [Public Pages hashes](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47492119122) · [Windows packaging](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47491980632).

@@ -1,5 +1,9 @@
 # Release handoff
 
+## Integration in progress for 0.5.7
+
+The 0.5.7 worktree starts from published 0.5.6. The new source joins individually calibrated vehicles, the mature player's cabin poses, Mi-2 handling and airborne release, historical route 13, separate terrain and bridge supports, and the next central and waterfront detail passes. Use the [0.5.7 acceptance table](../../ROADMAP.md#acceptance-for-057) to track the work until exact integrated verification.
+
 ## Published 0.5.6
 
 Source tag `v0.5.6` resolves to `870d0a5a4b4f4d8a722d68fa17b96f52faee45d2`. The tagged source passed 240 unit tests, 25 browser scenarios and three mapped driving routes. Close views include the rooftop exit, the station forecourt and both new metro halls. The local viewer, asset conversion pipeline and survey tools have their own launch and verification paths. [Source checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47490165184) · [Acceptance and limits](../../ROADMAP.md#acceptance-for-056).

@@ -12,6 +12,16 @@ Version 0.5.6 extends the detailed city to Novosibirsk-Glavny, adds a walkable i
 | P5. Region | 43,443 terrain addresses cover the pinned oblast boundary and the Kamen access road. Six directed journeys from Kargat are verified | Add local landmarks, rail passenger services, broader seasonal and land-cover detail; evaluate neighboring regions separately |
 | P6. Full release | Planned | Complete final journeys on both platforms and target laptops. Verify offline installation, updates, migrations, and rollback |
 
+## Acceptance for 0.5.7
+
+| Area | Candidate acceptance |
+| --- | --- |
+| VAZ models and driving | Inspect all nine model levels from multiple angles and repeat the calibration matrix on the production chassis profiles. Verify the recorded model in each of the three driver seats, ordinary E and P, takeover, contact and saved steering state. [Calibration](docs/research/vehicle-dynamics-057.md) · [Acceptance method](docs/research/vehicle-acceptance-057.md) · [Fleet](docs/research/zhiguli.md) |
+| Mi-2 | Compare timed cyclic response, inspect both pilot windows, and repeat roof exit, airborne release, save restoration and native recovery in the ordinary client. The angular response and cockpit details include authored estimates. [Aircraft](docs/research/mi2.md) |
+| Tram and traffic | Verify the complete route 13 stop sequence in both directions. Board, sit, crouch, save during a ride and leave through a regular open door. Replay busy approaches and report traffic movement alongside memory measurements. [January 2022 evidence](docs/research/novosibirsk-trams-2022.md) |
+| City, waterfront and Ob crossings | Inspect street-level façades and the waterfront. Compare all-azimuth river views and moving road samples to the published build. Drive all three bridges in both directions, verify deck and shore support at different heights, and verify save restoration on the deck. |
+| Two-client delivery | The exact candidate must pass both GIS circuits, all registered game browsers, paired frame profiling and the native Windows save round trip with the verified web payload. |
+
 ## Acceptance for 0.5.6
 
 | Area | Coverage and open verification |

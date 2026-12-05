@@ -2,7 +2,7 @@ name: Game build and checks
 
 on:
   push:
-    branches: [main, ci/game-update, fix/0.5.2-integration, work/0.5.3-integration, work/0.5.4-integration, work/055-integration, work/056-integration]
+    branches: [main, ci/game-update, fix/0.5.2-integration, work/0.5.3-integration, work/0.5.4-integration, work/055-integration, work/056-integration, work/057-integration]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -136,11 +136,11 @@ jobs:
     if: ${{ needs.web.result == 'success' }}
     needs: web
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ startsWith(matrix.scenario, 'people-') && 38 || contains(fromJSON('["metro","metro-extension","surfaces"]'), matrix.scenario) && 30 || 18 }}
+    timeout-minutes: ${{ startsWith(matrix.scenario, 'people-') && 38 || contains(fromJSON('["metro","metro-extension","surfaces","aerial-surfaces","tram-13","city-hall-traffic","vehicle-motion"]'), matrix.scenario) && 30 || 18 }}
     strategy:
       fail-fast: false
       matrix:
-        scenario: [walking, diagnostics, seating, people-bus, people-metro, people-spawn, p2, p3, metro, metro-extension, survey, streaming-survey, architecture-survey, facade-walk, station-corridor, loading, region, oblast, aircraft, surfaces, motion, gosbank-buses, city-physics, car-takeover, car-takeover-natural]
+        scenario: [walking, diagnostics, seating, people-bus, people-metro, people-spawn, p2, p3, metro, metro-extension, survey, streaming-survey, architecture-survey, facade-walk, station-corridor, loading, region, oblast, aircraft, surfaces, aerial-surfaces, motion, vehicle-motion, tram-13, vaz-righting, city-hall-traffic, gosbank-buses, city-physics, car-takeover, car-takeover-natural]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -212,7 +212,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Save integrated diagnostics, aircraft and architecture evidence
-        if: contains(fromJSON('["diagnostics","aircraft","architecture-survey","streaming-survey","facade-walk","station-corridor","metro-extension","surfaces","motion","gosbank-buses"]'), matrix.scenario) && !cancelled()
+        if: contains(fromJSON('["diagnostics","aircraft","architecture-survey","streaming-survey","facade-walk","station-corridor","metro-extension","surfaces","aerial-surfaces","motion","vehicle-motion","tram-13","vaz-righting","city-hall-traffic","gosbank-buses"]'), matrix.scenario) && !cancelled()
         uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.scenario }}-${{ github.sha }}
@@ -254,7 +254,7 @@ jobs:
 
   windows-candidate:
     name: Windows candidate and native saves
-    if: github.event_name == 'push' && github.ref_name == 'work/056-integration'
+    if: github.event_name == 'push' && github.ref_name == 'work/057-integration'
     needs: web
     runs-on: windows-2025
     timeout-minutes: 25
@@ -284,15 +284,15 @@ jobs:
           $manifest = Join-Path $inputPath 'web-manifest.json'
           $web = Join-Path $inputPath 'play'
           node tools/lab/ci-web-files.cjs verify $web $manifest
-          ./apps/desktop/Build-Portable.ps1 -WebDist $web -Version 'v0.5.6'
-          $archive = 'local/desktop/Siberian-Kino-v0.5.6-windows-x64.zip'
+          ./apps/desktop/Build-Portable.ps1 -WebDist $web -Version 'v0.5.7'
+          $archive = 'local/desktop/Siberian-Kino-v0.5.7-windows-x64.zip'
           $output = Join-Path $env:RUNNER_TEMP 'portable-payload'
           New-Item -ItemType Directory -Path $output | Out-Null
           tar.exe -xf $archive -C $output 'Siberian Kino/content'
           node tools/lab/ci-web-files.cjs verify (Join-Path $output 'Siberian Kino/content') $manifest
           Get-Content -LiteralPath "$archive.sha256"
       - name: Verify offline Windows startup and native file dialogs
-        run: ./tools/lab/ci-desktop.ps1 -Archive 'local/desktop/Siberian-Kino-v0.5.6-windows-x64.zip'
+        run: ./tools/lab/ci-desktop.ps1 -Archive 'local/desktop/Siberian-Kino-v0.5.7-windows-x64.zip'
 
   windows:
     name: Windows portable
@@ -347,7 +347,9 @@ jobs:
                 'Browser scenario (diagnostics)', 'Browser scenario (aircraft)', 'Browser scenario (architecture-survey)',
                 'Browser scenario (streaming-survey)', 'Browser scenario (facade-walk)',
                 'Browser scenario (station-corridor)', 'Browser scenario (metro-extension)',
-                'Browser scenario (surfaces)', 'Browser scenario (motion)', 'Browser scenario (gosbank-buses)')
+                'Browser scenario (surfaces)', 'Browser scenario (aerial-surfaces)', 'Browser scenario (motion)',
+                'Browser scenario (vehicle-motion)', 'Browser scenario (tram-13)', 'Browser scenario (vaz-righting)',
+                'Browser scenario (city-hall-traffic)', 'Browser scenario (gosbank-buses)')
             foreach ($name in $required) {
               if (-not ($jobs | Where-Object { $_.name -ceq $name -and $_.conclusion -ceq 'success' })) {
                 throw "Required job did not pass in the selected run: $name"

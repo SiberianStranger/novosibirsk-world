@@ -2,7 +2,7 @@ name: Frame profiling
 
 on:
   push:
-    branches: [work/054-profile, work/054-profile-integrated, work/055-performance, work/055-integration]
+    branches: [work/054-profile, work/054-profile-integrated, work/055-performance, work/055-integration, work/057-integration]
 
 permissions:
   contents: read
@@ -10,7 +10,7 @@ permissions:
 jobs:
   profile:
     env:
-      NSK_PROFILE_BASE: ${{ startsWith(github.ref_name, 'work/055-') && 'cfe1be30ab02b161657865de2b734ed8c83ef47d' || '7915bc8' }}
+      NSK_PROFILE_BASE: ${{ github.ref_name == 'work/057-integration' && '870d0a5a4b4f4d8a722d68fa17b96f52faee45d2' || startsWith(github.ref_name, 'work/055-') && 'cfe1be30ab02b161657865de2b734ed8c83ef47d' || '7915bc8' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     steps:
