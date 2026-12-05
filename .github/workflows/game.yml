@@ -159,6 +159,11 @@ jobs:
       - run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" ${{ matrix.scenario }}
         env:
           NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures
+      - name: Inspect both historical tram types in the ordinary scene
+        if: matrix.scenario == 'tram-13'
+        run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" tram-13-views
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures/tram-views
       - name: Survey both banks and every rebuilt Ob crossing
         if: matrix.scenario == 'ob-bridges'
         run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" architecture-survey ob-bridges-poses.json
