@@ -1,4 +1,4 @@
-import { railStock, type RailStockDoor, type RailStockId, type RailStockInterior } from '../world/rail-stock';
+import { railStock, type RailStockDoor, type RailStockId, type RailStockInterior, type RailStockSeat } from '../world/rail-stock';
 import type { RailInfrastructure } from '../world/rail-infrastructure';
 import type { RailCarFrame, RailPose, RailServiceSnapshot, RailTrainFrame, RailXYZ } from './rail-service';
 
@@ -74,6 +74,17 @@ export function railInteriorOpen(interior: RailStockInterior, x: number, z: numb
 
 export function railOccupiedSeatIds(model: RailStockId) {
   return (railStock[model].interior?.seats ?? []).filter((_, i) => i % 7 === 2).map(seat => seat.id);
+}
+
+function reachableSeat(rider: RailRider, car: RailCarFrame, layout: RailStockInterior) {
+  const occupied = railOccupiedSeatIds(car.model);
+  let best: RailStockSeat | undefined, distance = Infinity;
+  for (const seat of layout.seats) {
+    if (occupied.includes(seat.id) || Math.hypot(seat.standX - rider.x, seat.standZ - rider.z) >= .48) continue;
+    const reach = Math.hypot(seat.x - rider.x, seat.z - rider.z);
+    if (reach < distance) { best = seat; distance = reach; }
+  }
+  return best;
 }
 
 function duration(points: RailXYZ[]) { return points.slice(1).reduce((sum, p, i) => sum + span(points[i], p), 0) / 1.22; }
@@ -210,10 +221,7 @@ export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastr
     const frame = current();
     if (!rider || !frame || rider.transition) return false;
     const { layout, car } = frame;
-    const selected = rider.seat ? layout.seats.find(place => place.id === rider!.seat)
-      : layout.seats.filter(place => !railOccupiedSeatIds(car.model).includes(place.id))
-        .filter(place => Math.hypot(place.standX - rider!.x, place.standZ - rider!.z) < .48)
-        .sort((a, b) => Math.hypot(a.x - rider!.x, a.z - rider!.z) - Math.hypot(b.x - rider!.x, b.z - rider!.z))[0];
+    const selected = rider.seat ? layout.seats.find(place => place.id === rider!.seat) : reachableSeat(rider,car,layout);
     if (!selected) return false;
     if (rider.seat) {
       rider.x = selected.standX;
@@ -251,7 +259,12 @@ export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastr
       layout.seats.some(p => p.id === saved.seat && Math.hypot(p.x - saved.x, p.z - saved.z) < .01 && Math.abs(theta(p.yaw - saved.yaw)) < .02);
   }
 
-  return { reach, board, alight, walk, seat, presentation, validate,
+  function canSit() {
+    const frame = current();
+    return !!(rider && !rider.transition && frame && (rider.seat || reachableSeat(rider,frame.car,frame.layout)));
+  }
+
+  return { reach, board, alight, walk, seat, canSit, presentation, validate,
     rider: () => rider,
     snapshot: () => rider && structuredClone(rider),
     restore: (next?: RailRider) => { rider = next && structuredClone(next); },

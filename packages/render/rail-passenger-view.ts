@@ -100,5 +100,5 @@ export function createRailTrainScene(assetUrl: (relative: string) => string, civ
     }
   }
 
-  return { root, update };
+  return { root, update, ready: (id: string) => entries.get(id)?.car.root.visible === true };
 }

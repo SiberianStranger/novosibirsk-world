@@ -18,8 +18,8 @@ for (const trip of [
   { run: 'south-emu', end: 'Черепаново', direction: 1, minimum: 100_000 },
 ] as const) test('board and restore a moving passenger on ' + trip.run, () => {
   const infra = attachCityRailBridge(new RailInfrastructure(input, () => NaN));
-  const service = createRegionalRailService(infra);
-  const rider = createRailBoarding(service,infra,() => true);
+  let service = createRegionalRailService(infra);
+  let rider = createRailBoarding(service,infra,() => true);
   let start: ReturnType<typeof rider.reach>;
   for (let i = 0; i < 550 && !start; ++i) {
     service.tick(.5);
@@ -40,6 +40,10 @@ for (const trip of [
     }
   }
   assert.ok(start,'a supported platform door must be reachable');
+  const approach = railWorld(start.car,{ ...start.points[0], x: start.points[0].x + .92 * start.door.side });
+  const doorApproach = { x: approach.x, z: approach.z,
+    yaw: Math.atan2(-start.door.side * Math.cos(start.car.yaw),start.door.side * Math.sin(start.car.yaw)) };
+  assert.equal(infra.platformAt(approach.x,approach.z)?.platform.id,start.train.stop?.platformId);
   assert.notEqual(rider.board(start),undefined);
   const boardingPosition = rider.presentation()!.world;
   for (let i = 0; i < 360 && rider.rider()?.transition; i++) {
@@ -48,6 +52,18 @@ for (const trip of [
     rider.walk(1/120,neutral);
     const after = rider.presentation()!.world;
     assert.ok(Math.hypot(after.x-before.x,after.y-before.y,after.z-before.z) < .03);
+    if (i === 60) {
+      const saved = readRailPassengerSave(JSON.parse(JSON.stringify({ service: service.snapshot(), rider: rider.snapshot() })))!;
+      assert.ok(saved.rider?.transition);
+      const reload = createRegionalRailService(infra);
+      assert.ok(reload.restore(saved.service));
+      const counterpart = createRailBoarding(reload,infra,() => true);
+      assert.ok(counterpart.validate(saved.rider,reload.frame));
+      counterpart.restore(saved.rider);
+      assert.deepEqual(counterpart.presentation()?.world,after);
+      service = reload;
+      rider = counterpart;
+    }
   }
   const boarded = rider.presentation()!;
   assert.equal(boarded.rider.transition,undefined);
@@ -79,6 +95,8 @@ for (const trip of [
       assert.ok(counterpart.validate(checkpoint.rider!,reload.frame));
       counterpart.restore(checkpoint.rider);
       assert.deepEqual(counterpart.presentation(),frame);
+      service = reload;
+      rider = counterpart;
       restored = true;
     }
     if (frame.train.stop?.name === trip.end && frame.train.direction === trip.direction &&
@@ -109,4 +127,17 @@ for (const trip of [
   assert.equal(support.platform.id,terminal.train.stop?.platformId);
   assert.ok(Math.abs(landing.y - support.y) < .01);
   assert.equal(rider.rider(),undefined);
+  let reverse: ReturnType<typeof rider.reach>, reverseWait = 0;
+  for (let i = 0; i < 7000 && !reverse; i++) {
+    service.tick(.5);
+    reverseWait += .5;
+    if (service.frame(trip.run)?.direction === trip.direction) continue;
+    reverse = rider.reach(landing,landing.yaw);
+  }
+  assert.ok(reverse,JSON.stringify({ landing, final: service.snapshot().trains.find(t=>t.id===trip.run) }));
+  assert.equal(reverse.train.id,trip.run);
+  assert.equal(reverse.train.direction,-trip.direction);
+  assert.notEqual(rider.board(reverse),undefined);
+  console.log('RAIL_PASSENGER ' + JSON.stringify({ run: trip.run, approach: doorApproach, car: boarded.car.id,
+    distance: terminal.train.distance - boardedDistance, reverseWait, terminal: trip.end }));
 });

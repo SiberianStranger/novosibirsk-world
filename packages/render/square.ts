@@ -1377,6 +1377,7 @@ export async function createSquare(
     peopleDoorOccupancy: managedPeople.doorOccupancy,
     peopleSeatTaken: managedPeople.playerSeatTaken,
     tramSeatContacts: () => tramSeated ? {player:measureTramSeat(actor.root,'mature'),civilian:trams.passengerSeat} : undefined,
+    railCarVisible: (id: string) => trainScene?.ready(id) ?? false,
     peopleTrace: () => [...managedPeople.frames(),...pedestrians.flatMap(npc=>npc.admitted ? [{
       ...npc.contact.position,yaw:npc.yaw,space:'street' as const,id:ambientIds.get(npc)!,
       action:'walk' as const,speed:Math.hypot(npc.contact.velocity.x,npc.contact.velocity.z),

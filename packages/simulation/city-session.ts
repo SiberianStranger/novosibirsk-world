@@ -235,8 +235,7 @@ export function createCitySession(
     if (physics?.canRightOverturnedCar(actor)) return 'right' as const;
   }
   const travelPose = (actor: Walker) => {
-    const train = rail?.presentation();
-    if (train) return train.world;
+    if (rail?.rider()) return actor;
     const tram = trams?.riding();
     if (tram) return tram;
     const ride = passenger.presentation(actor);
@@ -997,6 +996,7 @@ export function createCitySession(
         passenger: present,
         tramRide,
         railRide: rail?.presentation(),
+        railSeatAvailable: rail?.canSit() ?? false,
         railTrains: regionalRail?.frames(travelPose(actor),rail?.rider()?.runId) ?? [],
         trams: trams?.frames(travelPose(actor)) ?? [],
         scheduledBuses: scheduledBuses.frames(),

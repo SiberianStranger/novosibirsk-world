@@ -309,14 +309,14 @@ export class CityRigidPhysics {
   }
 
   pedestrian(position: DrivePose & Partial<Pick<Walker, 'rigidWalker' | 'jumpElapsed' | 'jumpOrigin' | 'flightBase' | 'dropping' |
-    'velocityX' | 'velocityZ'>>, velocity: Vector3, jump: boolean, priorFlight = position.jumpElapsed ?? 0) {
+    'velocityX' | 'velocityZ' | 'rigidFeet'>>, velocity: Vector3, jump: boolean, priorFlight = position.jumpElapsed ?? 0) {
     if (!this.person) {
       const saved = position.rigidWalker;
       const legacyFlight = { jumpElapsed: priorFlight, jumpOrigin: position.jumpOrigin, flightBase: position.flightBase, dropping: position.dropping };
       const oldExtent = saved?.mode === 'standing'
         ? 0.28 + Math.abs(rotate(saved.orientation, vector(0, 1, 0)).y) * (pedestrianHalfHeight - 0.28) : pedestrianHalfHeight;
-      const height = saved ? saved.y - oldExtent :
-        walkerFeetHeight(legacyFlight, this.map.elevation(position.x, position.z));
+      const height = saved ? saved.y - oldExtent : position.rigidFeet ??
+        walkerFeetHeight(legacyFlight, this.map.supportElevation(position.x, position.z, Infinity));
       // A saved seeded ragdoll reports the pelvis centre. Its first
       // reconstruction adds the same ten-centimetre offset to the capsule.
       const pelvisOffset = saved && !saved.joints && (saved.mode === 'falling' && (saved.bailout || saved.age > 0) || saved.mode === 'rising')

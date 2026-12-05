@@ -557,7 +557,7 @@ function refreshMovement() {
     : carAction === 'enter' ? l.enterCar : rightCar ? (locale === 'ru' ? 'Поставить машину на колёса' : 'Right the car') : '';
   const waiting = passenger.action === 'wait' ? `${action} ${passenger.waitSeconds} ${l.second}` : action;
   const readyToInteract = !!action && passenger.action !== 'wait' && carAction !== 'handover';
-  const vehicleSeat = rail?.rider.transition ? undefined : rail?.rider ?? activity.tramRide?.cab;
+  const vehicleSeat = rail ? activity.railSeatAvailable ? rail.rider : undefined : activity.tramRide?.cab;
   const seatLabel = vehicleSeat ? vehicleSeat.seat !== undefined
     ? (ru ? 'Встать' : 'Stand up') : (ru ? 'Сесть у свободного места' : 'Sit by a free seat')
     : seating.hint ? (ru ? 'Встать' : 'Stand up') :
@@ -1645,6 +1645,8 @@ async function boot() {
         value: () => {
           const walkingGround = city.surfaceAt(actor).elevation(actor.x, actor.z);
           const activity = city.activity(actor);
+          const railInfra = city.surface.railway, bridge = railInfra?.ways.get(25770565);
+          const bridgePoint = bridge && activity.railRide && railInfra?.project(bridge,activity.railRide.car.x,activity.railRide.car.z);
           const fixture = labMode === 'takeover' && view?.trafficCars().at(-1);
           const takeover = fixture && view ? {
             fixture: { ...fromTrafficLocal(fixture, -1.65, 0.28), yaw: fixture.yaw, index: view.trafficCars().length - 1 },
@@ -1676,6 +1678,10 @@ async function boot() {
             transitAction: activity.passenger.action,
             tramRide: activity.tramRide,
             railRide: activity.railRide,
+            railSeatAvailable: activity.railSeatAvailable,
+            railCarVisible: activity.railRide && view?.railCarVisible(activity.railRide.car.id),
+            railBridge: bridgePoint && bridge && bridgePoint.distance < 2.5 &&
+              bridgePoint.s > .07 * bridge.length && bridgePoint.s < .93 * bridge.length,
             railTrains: activity.railTrains,
             railBoarding: city.railBoardingHint(actor),
 
