@@ -7,11 +7,34 @@ const trips = [
   { id:'bugrinsky',x:2574.81,z:6164.10,yaw:2.17719,boundary:6144,axis:'z' },
 ];
 
+const aircraftViews={
+  railway:{x:435,z:1770,y:168,yaw:-.96,pitch:.40,tile:'r-1_1'},
+  approaches:{x:774,z:2720,y:193,yaw:.72,pitch:.40,tile:'r0_1'},
+};
+
 module.exports=async function checkObBridges({ probe,begin,key,holdKey,pause,save,writeSave,importFile,capture,waitFor }) {
   await begin();
   await pause();
   const opening=(await save()).snapshot;
   const { rigidWalker, rigidFeet, ...standing }=opening;
+  const aerial=process.env.NSK_OB_058_AERIAL;
+  if(aerial){
+    const target=aircraftViews[aerial];
+    assert.ok(target,'unknown bridge aerial pose');
+    const {x,z,y,yaw,pitch,tile}=target;
+    const aircraft={...opening.aircraft,x,z,y,yaw,rpm:1,running:true,occupied:true,grounded:false,
+      velocityX:0,velocityY:0,velocityZ:0,pitch:0,roll:0};
+    await importFile(await writeSave('ob-airborne-'+aerial,{
+      ...standing,x,z,yaw,cameraYaw:yaw,cameraPitch:pitch,velocityX:0,velocityZ:0,aircraft,
+    }));
+    await waitFor('regional banks and bridge geometry are visible in ordinary flight',async()=>{
+      const state=await probe();
+      return state.aircraft.occupied&&state.aircraft.y>95&&state.drawnRegionalTiles.includes(tile)&&
+        state.regional.overview.resident.length>0;
+    },95000);
+    await capture('ob-flight-'+aerial);
+    return;
+  }
   await importFile(await writeSave('ob-walk-under-both-bridges',{
     ...standing,x:960.8,z:2387.5,yaw:.81,cameraYaw:.81,cameraPitch:.11,velocityX:0,velocityZ:0,
   }));
