@@ -55,8 +55,13 @@ module.exports=async function checkTram13({ probe, begin, key, holdKey, pause, s
   await importFile(await writeSave('tram13-street-approach', {
     ...street, x:step.x,z:step.z,yaw,cameraYaw:yaw,velocityX:0,velocityZ:0,
   }));
-  await photo('approach');
-  await move('w','walk through the standing tram door', p=>p.tramRide?.frame.id==='tram-3135');
+  await move('w','walk through the standing tram door', p=>p.tramRide?.frame.id==='tram-3135')
+    .catch(async error => {
+      const state = await probe();
+      await photo('approach-failed');
+      throw Error(`Standing door: ${JSON.stringify({x:state.x,z:state.z,yaw:state.yaw,phase:state.phase,overlay:state.overlay,
+        tram:state.trams.find(item=>item.id==='tram-3135')})}`,{cause:error});
+    });
   await photo('boarded');
   await typed('c');
   await waitFor('C crouches inside the tram',async()=>(await probe()).tramRide?.cab.squatting);
@@ -105,6 +110,6 @@ module.exports=async function checkTram13({ probe, begin, key, holdKey, pause, s
     await move('d','walk off to the boarding side '+direction,p=>!p.tramRide);
     await photo('alighted-'+direction);
   }
-  assert.equal(hashes.size,7);
+  assert.equal(hashes.size,6);
   console.log('TRAM13_PROOF '+JSON.stringify({ seated:true,crouch:true,restore:true,crossings,distinctFrames:hashes.size }));
 };

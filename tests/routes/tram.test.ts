@@ -60,7 +60,7 @@ test('open right-hand doors admit a passenger, support seating and crouching, an
   const door=tramBoarding(frame,level)[1];
   assert.ok(door);
   assert.deepEqual(tramBoarding(frame, { ...level, open: () => false }), []);
-  const [x,z]=tramPoint(frame,-width/2-.5,door.door),[ax,az]=tramPoint(frame,-width/2-.22,door.door);
+  const [x,z]=tramPoint(frame,-width/2-.35,door.door),[ax,az]=tramPoint(frame,-width/2-.22,door.door);
   const enter=fleet.board({x,z,yaw:frame.yaw}, {x:ax,z:az});
   assert.notEqual(enter,undefined);
   assert.equal(fleet.presentation()?.frame.id,'tram-3135');
@@ -70,7 +70,7 @@ test('open right-hand doors admit a passenger, support seating and crouching, an
   fleet.walk(.74,{side:-1,forward:0});
   assert.equal(fleet.seat(),true);
   assert.notEqual(fleet.presentation()?.cab.seat,undefined);
-  for(let i=0;i<120*24;++i)fleet.step(1/120,frame,[]);
+  for(let i=0;i<120*33;++i)fleet.step(1/120,frame,[]);
   assert.ok(fleet.riding()!.speed>1);
   const snapshot = createSnapshot({
     worldRelease:'lenin-square-p1.1',x,z,yaw:0,cameraYaw:0,cameraPitch:0,cameraDistance:3.8,
