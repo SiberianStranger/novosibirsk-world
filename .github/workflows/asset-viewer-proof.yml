@@ -1,0 +1,46 @@
+name: Local asset viewer browser proof
+
+on:
+  push:
+    branches: [verify/056-asset-viewer-browser]
+
+permissions:
+  contents: read
+
+jobs:
+  viewer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install pinned viewer and browser test libraries
+        run: |
+          npm ci --ignore-scripts --no-audit
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit playwright@1.65.1
+          python -m pip install --disable-pip-version-check Pillow==11.3.0
+      - name: Prepare attributed three-record fixture and check loopback API
+        run: |
+          python -B tools/viewer/assets/build_browser_fixture.py "$RUNNER_TEMP/viewer-fixture"
+          python -B tools/viewer/assets/test_server.py
+      - name: Exercise the ordinary viewer in an isolated Chrome profile
+        run: |
+          export CHROME_BIN="$(command -v google-chrome)"
+          node tools/viewer/assets/test_browser.cjs "$RUNNER_TEMP/viewer-fixture" "$RUNNER_TEMP/viewer-proof" public-fixture
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: asset-viewer-browser-proof
+          path: |
+            ${{ runner.temp }}/viewer-proof/*.png
+            ${{ runner.temp }}/viewer-proof/browser-check.json
+          if-no-files-found: warn
+          retention-days: 7
