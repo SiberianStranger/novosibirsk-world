@@ -103,11 +103,27 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
     const wrists = ['L', 'R'].map((side, i) => {
       const hand = bone(`${side}_Hand`);
       const sign = i === 0 ? 1 : -1;
-      const palmNormal = direction(hand.name, `${side}_Index1`)
-        .cross(direction(hand.name, `${side}_Thumb1`)).normalize().multiplyScalar(sign);
-      palmNormal.applyQuaternion(hand.getWorldQuaternion(new Quaternion()).invert());
-      return { hand, sign, palmNormal };
+      // In the source hand frame +Y runs toward the fingers and mirrored
+      // +X is palm-side. The thumb base sits obliquely across that frame.
+      const palmNormal = new Vector3(sign, 0, 0);
+      const tipBones = ['Index3', 'Mid3', 'Ring3', 'Pinky3'].map(name => {
+        const index = mesh.skeleton.bones.findIndex(joint => joint.name === `${side}_${name}`);
+        assert.ok(index >= 0, `LOD ${lod} carries the source ${side}_${name} joint`);
+        return index;
+      });
+      const index = mesh.geometry.getAttribute('skinIndex'), weight = mesh.geometry.getAttribute('skinWeight');
+      const tips = tipBones.map(boneIndex => Array.from({ length: index.count }, (_, row) => row).filter(row => {
+        for (let slot = 0; slot < 4; slot++) {
+          if (index.getComponent(row, slot) === boneIndex && weight.getComponent(row, slot) > 0.58) return true;
+        }
+        return false;
+      }));
+      assert.ok(tips.every(vertices => vertices.length > 0), `LOD ${lod} retains weighted ${side} fingertip geometry`);
+      const knuckles = ['Index1', 'Mid1', 'Ring1', 'Pinky1'].map(name => bone(`${side}_${name}`));
+      return { side, hand, sign, palmNormal, tips, knuckles };
     });
+    const gripReach = { walk: [] as number[], run: [] as number[], sprint: [] as number[] };
+    const torsoPitch = { walk: [] as number[], run: [] as number[], sprint: [] as number[] };
     let greatestDorsiflexion = 0, deepestKnee = 0, maximumCuff = 0, soleLow = 1, maximumGroundLift = 0;
     const vertex = new Vector3(), a = new Vector3(), b = new Vector3();
     const previous = new Map<string, Quaternion>();
@@ -171,9 +187,27 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
       if (style === 'walk' || style === 'run' || style === 'sprint') {
         const stance = position('L_Foot').x - position('R_Foot').x;
         assert.ok(stance >= 0.17, `${label} the ankle paths preserve hip-width separation`);
-        for (const { hand, sign, palmNormal } of wrists) {
-          const normal = palmNormal.clone().applyQuaternion(hand.getWorldQuaternion(new Quaternion()));
+        const trunk = position('NeckTwist01').sub(position('Pelvis'));
+        const lean = degrees(Math.atan2(trunk.z, trunk.y));
+        torsoPitch[style].push(lean);
+        const [minElbow, maxElbow] = style === 'walk' ? [10, 33] : style === 'run' ? [49, 100] : [55, 106];
+        for (const { side, hand, sign, palmNormal, tips, knuckles } of wrists) {
+          const rotation = hand.getWorldQuaternion(new Quaternion());
+          const normal = palmNormal.clone().applyQuaternion(rotation);
           assert.ok(normal.y < 0.16 && normal.x * sign < -0.60, `${label} ${hand.name} palm stays mostly medial`);
+          const forearm = direction(`${side}_Forearm`, hand.name);
+          const flexion = degrees(direction(`${side}_Upperarm`, `${side}_Forearm`).angleTo(forearm));
+          assert.ok(flexion > minElbow && flexion < maxElbow, `${label} ${hand.name} elbow flex ${flexion.toFixed(1)}°`);
+          const alongPalm = new Vector3(0, 1, 0).applyQuaternion(rotation);
+          assert.ok(degrees(alongPalm.angleTo(forearm)) < 9, `${label} ${hand.name} wrist follows its forearm`);
+          if (!skin) continue;
+          const reach = tips.map((vertices, digit) => {
+            const origin = position(knuckles[digit].name);
+            const offsets = vertices.map(index => mesh.getVertexPosition(index, vertex)
+              .applyMatrix4(mesh.matrixWorld).sub(origin).dot(alongPalm));
+            return Math.max(...offsets);
+          });
+          gripReach[style].push(reach.reduce((sum, value) => sum + value, 0) / reach.length);
         }
       }
       for (const index of samples) {
@@ -208,6 +242,14 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
       mixer.stopAllAction();
       mixer.uncacheRoot(scene);
     }
+    const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+    assert.ok(Math.min(...torsoPitch.run) > 7 && Math.max(...torsoPitch.run) < 11, `LOD ${lod} has a modest run lean`);
+    assert.ok(Math.min(...torsoPitch.sprint) > 9 && Math.max(...torsoPitch.sprint) < 14, `LOD ${lod} leans into the sprint`);
+    assert.ok(mean(gripReach.walk) - mean(gripReach.run) > 0.006, `LOD ${lod} actually curls its running fingertips`);
+    assert.ok(mean(gripReach.run) - mean(gripReach.sprint) > 0.012, `LOD ${lod} closes the hand further in sprint`);
+    console.log(JSON.stringify({ lod, torsoPitch: Object.fromEntries(Object.entries(torsoPitch).map(([name, values]) =>
+      [name, [Math.min(...values), Math.max(...values)]])), fingertipReachMm: Object.fromEntries(Object.entries(gripReach)
+      .map(([name, values]) => [name, 1000 * mean(values)])) }));
 
     const idle = AnimationClip.findByName(animations, 'Idle')!;
     const animator = createMatureLocomotion(scene, idle, capture);
