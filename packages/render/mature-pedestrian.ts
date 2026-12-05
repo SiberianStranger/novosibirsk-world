@@ -94,7 +94,7 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
   });
   const hip = model.getObjectByName('Hip')!;
   const releaseHip = new THREE.Vector3();
-  let leavingPilotSeat = false;
+  let leavingVehicleSeat = false;
   let vehicleSeat: VehicleSeatPose | undefined;
   let fall: PedestrianFall | undefined;
   let level = 0;
@@ -178,21 +178,19 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
         drivingSeat.time += dt;
         locomotion.update(dt, 0, 0, yaw, false, drivingSeat);
         driver.apply(vehicle);
-        leavingPilotSeat = vehicle.pilot === true;
-        if (leavingPilotSeat) {
-          for (const { bone, rotation } of releaseBones) rotation.copy(bone.quaternion);
-          releaseHip.copy(hip.position);
-        }
+        leavingVehicleSeat = true;
+        for (const { bone, rotation } of releaseBones) rotation.copy(bone.quaternion);
+        releaseHip.copy(hip.position);
       } else if (fall) {
         if ('bodyDriven' in fall && fall.bodyDriven === true) locomotion.update(dt, 0, 0, yaw);
-        if (fall.airborneBailout && leavingPilotSeat) {
+        if (fall.airborneBailout && leavingVehicleSeat) {
           const seated = 1 - THREE.MathUtils.smoothstep(fall.age, 0, .23);
           for (const { bone, rotation } of releaseBones) bone.quaternion.slerp(rotation, seated);
           hip.position.lerp(releaseHip, seated);
-        } else leavingPilotSeat = false;
+        } else leavingVehicleSeat = false;
         contact.apply(fall);
       } else {
-        leavingPilotSeat = false;
+        leavingVehicleSeat = false;
         locomotion.update(dt, mantle ? 0 : speed, mantle ? 0 : jumpElapsed, yaw, squatting, seat);
         if (mantle) mantlePose.apply(mantle);
       }

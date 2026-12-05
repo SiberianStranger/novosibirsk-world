@@ -50,6 +50,7 @@ import { bakeTramPassenger, createTramSeatFit, measureTramSeat } from './tram-se
 import type { TramFrame, TramRideFrame } from '../simulation/tram';
 import { driverDoorReach, planTrafficDriverExit, type presentDriverExit } from '../simulation/car-takeover';
 import { vehicleFootprint, type DrivePose, type DrivingFrame, type DrivingObstacle } from '../simulation/driving';
+import type { StreetCharacterFrame } from '../simulation/street-character';
 import type { PassengerPresentation, PassengerNetwork } from '../simulation/passenger';
 import type { ScheduledBusFrame } from '../simulation/scheduled-buses';
 import { createPedestrianContact, type PedestrianFall } from '../simulation/pedestrian-contact';
@@ -81,6 +82,7 @@ interface Activity {
   departingDriver?: ReturnType<typeof presentDriverExit>;
   pedestrianFall?: PedestrianFall;
   pedestrianPhysics?: ReturnType<CityRigidPhysics['pedestrianFrame']>;
+  streetCharacters?: ReadonlyMap<string, StreetCharacterFrame>;
 }
 
 import type { SurveyView } from '../world/survey';
@@ -887,6 +889,8 @@ export async function createSquare(
     contact.reset(pose);
     return { ...npc, contact, yaw: pose.yaw, admitted: false };
   });
+  const ambientIds = new Map(pedestrians.map((npc,index) => [npc, `ambient/${index}`]));
+  let physicalPeople: ReadonlyMap<string, StreetCharacterFrame> = new Map();
   const walkerObstacles = pedestrians.map(npc => Object.defineProperty(npc.contact.obstacle, 'crossing', {
     get() {
       if (!npc.admitted || !npc.crossing || npc.distance <= 0 || npc.distance >= npc.route.length) return undefined;
@@ -923,6 +927,12 @@ export async function createSquare(
     for (const npc of pedestrians) {
       if (!npc.admitted) continue;
       const { contact } = npc;
+      const native = physicalPeople.get(ambientIds.get(npc)!);
+      if (native) {
+        contact.reset(native);
+        npc.yaw = native.yaw;
+        continue;
+      }
       const anchor = walkerPosition(npc);
       const onRoute = Math.hypot(contact.position.x - anchor.x, contact.position.z - anchor.z) < 0.045;
       const next = onRoute && !contact.fall() ? advanceWalkLink(npc.route, npc.distance, npc.dir * npc.speed * dt,
@@ -1015,11 +1025,13 @@ export async function createSquare(
       const focus = ride?.scene === 'bus' || ride?.scene === 'tram' ? ride.vehiclePose ?? p : p;
       streetPlayer=ride?.scene==='street'&&!isDriving ? p : undefined;
       admitWalkers(streetPlayer);
+      physicalPeople = activity.streetCharacters ?? new Map();
       managedPeople.setPlayerSeat(activity.passenger,seatAnchor);
       if (dt > 0) {
         const streetCrowd=activeWalkerObstacles();
         managedPeople.seed(root.visible ? shelters.placements : [],focus,activity.passenger,streetCrowd);
-        managedPeople.step(dt,{ passenger:activity.passenger,buses:activity.scheduledBuses,observer:focus,streetCrowd });
+        managedPeople.step(dt,{ passenger:activity.passenger,buses:activity.scheduledBuses,observer:focus,
+          streetCrowd,streetCharacters:physicalPeople });
       }
     }
     frameProfile.record('residentSimulation', residentSimulationAt);
@@ -1106,6 +1118,15 @@ export async function createSquare(
     for (const npc of pedestrians) {
       npc.actor.root.visible = npc.admitted;
       if (!npc.admitted) continue;
+      const native = physicalPeople.get(ambientIds.get(npc)!);
+      if (native) {
+        const q = native.rotation;
+        npc.actor.root.position.set(native.x,native.y,native.z);
+        npc.actor.root.quaternion.set(q.x,q.y,q.z,q.w);
+        npc.actor.setFall(native.fall);
+        npc.actor.update(dt,native.fall ? 0 : npc.speed);
+        continue;
+      }
       const { x, z } = npc.contact.position;
       npc.actor.root.position.set(x, 0.01 + map.elevation(x, z), z);
       npc.actor.root.rotation.y = npc.yaw;
@@ -1186,6 +1207,8 @@ export async function createSquare(
     if (peopleRoot.visible) peopleRenderer.draw(managedPeople.frames(),camera.position,dt,person => {
       if (person.space !== 'street') return transport.peoplePose(person);
       if (belowStreet) return;
+      const native = physicalPeople.get(person.id);
+      if (native) return { position:new T.Vector3(native.x,native.y,native.z),yaw:native.yaw,physical:native };
       const y = person.seat?.floor ?? person.y ?? map.elevation(person.x,person.z);
       return { position:new T.Vector3(person.x,y+.006,person.z),yaw:person.yaw };
     });
@@ -1254,11 +1277,13 @@ export async function createSquare(
     claimParkedTraffic: props.claimParkedTraffic,
     restoreParkedTrafficClaims: props.restoreParkedTrafficClaims,
     pedestrianObstacles: () => [...activeWalkerObstacles(),...managedPeople.streetObstacles()],
+    streetCharacters: () => [...pedestrians.flatMap(npc => npc.admitted ? [{ id:ambientIds.get(npc)!,
+      ...npc.contact.position, yaw:npc.yaw, speed:npc.contact.fall() ? 0 : npc.speed }] : []), ...managedPeople.streetCharacters()],
     peopleDoorOccupancy: managedPeople.doorOccupancy,
     peopleSeatTaken: managedPeople.playerSeatTaken,
     tramSeatContacts: () => tramSeated ? {player:measureTramSeat(actor.root,'mature'),civilian:trams.passengerSeat} : undefined,
-    peopleTrace: () => [...managedPeople.frames(),...pedestrians.flatMap((npc,index)=>npc.admitted ? [{
-      ...npc.contact.position,yaw:npc.yaw,space:'street' as const,id:`ambient/${index}`,
+    peopleTrace: () => [...managedPeople.frames(),...pedestrians.flatMap(npc=>npc.admitted ? [{
+      ...npc.contact.position,yaw:npc.yaw,space:'street' as const,id:ambientIds.get(npc)!,
       action:'walk' as const,speed:Math.hypot(npc.contact.velocity.x,npc.contact.velocity.z),
     }] : [])],
     resetPeople() {

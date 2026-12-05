@@ -44,6 +44,7 @@ export function createPedestrianFallPose(root: T.Group, model: T.Object3D, matur
   // Each target is the direction of a simulated link in world coordinates.
   // Convert the correction back through the animated bone's parent before applying it.
   const targets = [
+    ['pelvis','Hips_6','Pelvis','Torso_8','Spine01'],
     ['torso','Torso_8','Spine01','Neck_9','Spine02'],
     ['head','Head_10','Head','',''],
     ['armL','UpperArm.L_13','L_Upperarm','LowerArm.L_14','L_Forearm'],
@@ -65,7 +66,9 @@ export function createPedestrianFallPose(root: T.Group, model: T.Object3D, matur
       : key.startsWith('foot') ? new T.Vector3(0,0,1)
       : origin.sub(bone.parent.getWorldPosition(new T.Vector3()));
     const bindAxis = direction.normalize().applyQuaternion(bone.getWorldQuaternion(new T.Quaternion()).invert());
-    return [{ key, bone, bindAxis, baseline: new T.Quaternion() }];
+    const neutral = root.getWorldQuaternion(new T.Quaternion()).invert()
+      .multiply(bone.getWorldQuaternion(new T.Quaternion()));
+    return [{ key, bone, bindAxis, neutral, baseline: new T.Quaternion() }];
   });
   const worldQ = new T.Quaternion(), parentQ = new T.Quaternion(), correction = new T.Quaternion();
   const current = new T.Vector3(), desired = new T.Vector3();
@@ -88,12 +91,20 @@ export function createPedestrianFallPose(root: T.Group, model: T.Object3D, matur
     },
     apply(fall: PedestrianFall | undefined) {
       if (!fall) return;
-      if (fall.directions) {
-        const weight = fall.recovering ? 1 - T.MathUtils.smoothstep(fall.age,0,.6)
+      if (fall.directions || fall.orientations) {
+        const weight = fall.orientations ? fall.airborneBailout ? T.MathUtils.smoothstep(fall.age,.01,.25) : 1
+          : fall.recovering ? 1 - T.MathUtils.smoothstep(fall.age,0,.6)
           : fall.airborneBailout ? T.MathUtils.smoothstep(fall.age, .025, .22) : 1;
-        for (const { key, bone, bindAxis, baseline } of targets) {
+        for (const { key, bone, bindAxis, neutral, baseline } of targets) {
           baseline.copy(bone.quaternion);
-          const aim = fall.directions[key];
+          const physical = fall.orientations?.[key];
+          if (physical) {
+            correction.set(physical.x,physical.y,physical.z,physical.w).multiply(neutral);
+            bone.parent!.getWorldQuaternion(parentQ).invert();
+            bone.quaternion.slerp(parentQ.multiply(correction), weight);
+            continue;
+          }
+          const aim = fall.directions?.[key];
           if (!aim) continue;
           bone.getWorldQuaternion(worldQ);
           current.copy(bindAxis).applyQuaternion(worldQ);

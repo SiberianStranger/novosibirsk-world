@@ -1,4 +1,5 @@
 import type { DrivePoint, DrivingObstacle } from './driving';
+import type { Quaternion } from './rigid-world';
 
 export interface PedestrianFall {
   /** Heading of the impulse, in world coordinates. */
@@ -12,6 +13,7 @@ export interface PedestrianFall {
   recovering?: true;
   recoveryFloor?: number;
   directions?: Record<string,{ x: number; y: number; z: number }>;
+  orientations?: Record<string, Quaternion>;
 }
 
 export const pedestrianMass = 78;

@@ -1,6 +1,7 @@
 import Rapier, { type Collider, type ColliderDesc, type DynamicRayCastVehicleController, type RigidBody } from 'rapier-rigid';
 import { findMantle, mantleDuration, mantleFeet, mantleLandingClear, type Mantle } from './ledge-mantle';
-import { createHumanRagdoll, ragdollDirections, removeRagdoll, type HumanRagdoll } from './human-ragdoll';
+import { createHumanRagdoll, driveHumanRagdoll, removeRagdoll, type HumanRagdoll } from './human-ragdoll';
+import type { HumanJointPose } from './street-character';
 import type { BailoutPose } from './bailout';
 import { clamp, starterCar } from './car-physics';
 import { sedan } from './car-ground';
@@ -8,6 +9,7 @@ import { urbanBus } from './bus-driving';
 import type { DriveInput } from './driving';
 import { starterShell } from './traffic-car-body';
 import { vazProfiles, type VazModel } from './vaz-profiles';
+import { crawlPose, getUpDuration, getUpPose, getUpRoot } from './character-recovery';
 
 export const rigidStep = 1 / 120;
 const gravity = 9.81;
@@ -96,6 +98,10 @@ export type RigidPedestrian = {
   airborne: boolean; launched: boolean; unsupported: number; stepTime: number; stepY: number;
   heading: number; before: Vector3; mantle?: Mantle; jumpStart?: { y:number; apex:number }; ragdoll?: HumanRagdoll; lastDirections?: Record<string,Vector3>; recoveryFloor?: number;
   bailoutSeed?: BailoutPose;
+  flightPose?: BailoutPose;
+  restoredJoints?: HumanJointPose;
+  getUp?: { prone: boolean; tilt: number; height: number };
+  escape?: Vector3;
 };
 type Route = { points: readonly { x: number; z: number }[]; speed: number; next: number };
 export const pedestrianHalfHeight = 0.82;
@@ -607,10 +613,13 @@ export class RigidWorld {
   private upright(p: RigidPedestrian) {
     p.body.setAngvel(stopped, true);
     p.body.setRotation(course(p.yaw), true);
+    p.body.setLinearDamping(.12);
     p.body.lockRotations(true, true);
     p.heading = p.yaw;
     p.lastDirections = undefined;
     p.recoveryFloor = undefined;
+    p.getUp = undefined;
+    p.escape = undefined;
     p.bailoutSeed = undefined;
     p.mode = 'standing';
     p.age = 0;
@@ -621,61 +630,128 @@ export class RigidWorld {
     removeRagdoll(this.world,rig);
   }
 
-  private recover(p: RigidPedestrian) {
-    if (p.mode === 'falling') {
-      if (!p.ragdoll) {
-        p.ragdoll = createHumanRagdoll(this.world, p.body, p.bailoutSeed);
-        for (const body of p.ragdoll.bodies.values()) this.owners.set(body.collider(0).handle,p);
-        p.body = p.ragdoll.pelvis;
+  private riseClear(p: RigidPedestrian, position: Vector3, floor: number, width = .305) {
+    let clear = true;
+    this.world.intersectionsWithShape({ ...position, y: floor + pedestrianHalfHeight + .036 }, identity,
+      new Rapier.Capsule(pedestrianHalfHeight + .025 - width, width), () => { clear = false; return false; },
+      Rapier.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined,
+      collider => this.owners.get(collider.handle) !== p);
+    return clear;
+  }
+
+  private escapeSpace(p: RigidPedestrian, position: Vector3, ground: number) {
+    for (const radius of [.46, .76, 1.18, 1.68, 2.2, 2.8]) {
+      for (let edge = 0; edge < 12; edge++) {
+        const turn = p.yaw + edge * Math.PI / 6;
+        const probe = { x: position.x + Math.sin(turn) * radius, y: position.y + .45,
+          z: position.z + Math.cos(turn) * radius };
+        const floor = this.floor(probe, 2);
+        if (!floor) continue;
+        const y = probe.y - floor.timeOfImpact;
+        if (Math.abs(y - ground) > .36 || !this.riseClear(p, probe, y, .49)) continue;
+        const path = subtract({ ...probe, y: Math.max(position.y, y + .23) }, position);
+        const hit = this.world.castShape(position, identity, path, new Rapier.Ball(.135), 0, .98, false,
+          Rapier.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined,
+          collider => this.owners.get(collider.handle) !== p && collider.handle !== floor.collider.handle);
+        if (!hit) return probe;
       }
-      const rig = p.ragdoll, pelvis = rig.pelvis, position = pelvis.translation();
-      const floor = this.floor(position);
-      const supported = floor && floor.timeOfImpact < .46;
-      p.quiet = supported && magnitude(pelvis.linvel()) < .8 ? p.quiet + rigidStep : 0;
-      if (!supported || p.age < .8 || (p.quiet < .2 && p.age < 2.4)) return;
-      // Keep the torso orientation for the first recovery frame, with the old capsule
-      // tangent to the ground so switching back does not introduce penetration.
-      const rotation = pelvis.rotation(), velocity = pelvis.linvel();
-      const extent = .28 + Math.abs(rotate(rotation,up).y) * (pedestrianHalfHeight-.28);
-      p.lastDirections = ragdollDirections(rig);
-      p.recoveryFloor = position.y - floor.timeOfImpact;
-      p.body = rig.capsule;
-      this.clearRagdoll(rig);
-      p.ragdoll = undefined;
-      p.body.setTranslation({ ...position, y: position.y - floor.timeOfImpact + extent + .008 },true);
-      p.body.setRotation(rotation,true);
-      p.body.setLinvel(velocity,true);
-      p.body.setAngvel(stopped,true);
-      p.body.setEnabled(true);
+    }
+  }
+
+  private recover(p: RigidPedestrian) {
+    if (!p.ragdoll) {
+      p.ragdoll = createHumanRagdoll(this.world, p.body, p.bailoutSeed, p.restoredJoints);
+      p.restoredJoints = undefined;
+      for (const body of p.ragdoll.bodies.values()) this.owners.set(body.collider(0).handle,p);
+      p.body = p.ragdoll.pelvis;
+      p.mode = 'falling';
+    }
+    const rig = p.ragdoll, pelvis = rig.pelvis, position = pelvis.translation(), velocity = pelvis.linvel();
+    const floor = this.floor(position, 1.75);
+    const grounded = floor && floor.timeOfImpact < .48;
+    const ground = floor && position.y - floor.timeOfImpact;
+    const clear = ground !== undefined && this.riseClear(p, position, ground, .49);
+    if (p.mode === 'rising' && (!clear || p.contactImpulse > 60)) {
+      p.mode = 'falling';
+      p.age = p.quiet = 0;
+      p.getUp = undefined;
+    }
+    if (p.mode === 'falling') {
+      p.quiet = grounded && magnitude(velocity) < .8 ? p.quiet + rigidStep : 0;
+      if (ground === undefined || p.age < .72) return;
+      if ((!clear || !grounded && floor.timeOfImpact < 1.6) && p.age > .9 && magnitude(velocity) < 2) {
+        const still = magnitude(velocity) < .12;
+        if ((!p.escape || still) && Math.round(p.age / rigidStep) % 28 === 0)
+          p.escape = this.escapeSpace(p, position, ground) ?? p.escape;
+        if (p.escape) {
+          const pull = subtract(p.escape, position);
+          const planar = Math.hypot(pull.x, pull.z);
+          if (planar > .08) {
+            const force = { x: 685 * pull.x / planar - velocity.x * 490,
+              y: 198, z: 685 * pull.z / planar - velocity.z * 490 };
+            pelvis.applyImpulse(scale(force, rigidStep * .63), true);
+            rig.bodies.get('torso')!.applyImpulse(scale(force, rigidStep * .37), true);
+          }
+        }
+        return;
+      }
+      if (!grounded || p.quiet < .18) return;
+      p.escape = undefined;
+      const facing = rotate(pelvis.rotation(), forward), long = rotate(pelvis.rotation(), up);
+      const prone = facing.y < 0;
+      p.yaw = Math.atan2(prone ? -long.x : long.x, prone ? -long.z : long.z);
+      p.getUp = { prone, tilt: Math.atan2(-facing.y, Math.hypot(facing.x,facing.z)), height: floor.timeOfImpact };
       p.mode = 'rising';
       p.age = 0;
     }
-    const { body } = p;
-    const velocity = body.linvel(), spin = body.angvel(), position = body.translation();
-    const upright = rotate(body.rotation(), up);
-    const floor = this.floor(position);
-    if (!floor) return;
-    const yError = pedestrianHalfHeight + 0.008 - floor.timeOfImpact;
-    const lift = clamp(gravity + yError * 56 - velocity.y * 12, 0, 32);
-    body.applyImpulse({ x: -velocity.x * pedestrianMass * rigidStep * 7,
-      y: pedestrianMass * rigidStep * lift, z: -velocity.z * pedestrianMass * rigidStep * 7 }, true);
-    const tilt = upright.y < -0.98 ? 1 : -upright.z;
-    body.applyTorqueImpulse({ x: rigidStep * clamp(tilt * 820 - spin.x * 147, -310, 310),
-      y: -rigidStep * spin.y * 22, z: rigidStep * clamp(upright.x * 820 - spin.z * 147, -310, 310) }, true);
-    if (upright.y > 0.985 && Math.abs(yError) < 0.07 && Math.abs(velocity.y) < 0.55) this.upright(p);
-    else if (p.age > 1.4 && Math.abs(yError) < 0.025) {
-      // Near a wall the last few degrees can stall. Check the vertical capsule has clearance.
-      let clear = true;
-      this.world.intersectionsWithShape({ ...position, y: position.y + yError + 0.02 }, identity,
-        new Rapier.Capsule(pedestrianHalfHeight - 0.28, 0.28), () => { clear = false; return false; },
-        undefined, undefined, undefined, body);
-      if (clear) this.upright(p);
+    const rise = p.getUp;
+    if (!rise || ground === undefined) return;
+    const target = getUpRoot(p.age, p.yaw, rise.prone, rise.tilt, rise.height);
+    const q = pelvis.rotation(), t = target.rotation;
+    const delta = {
+      x: -t.w * q.x + t.x * q.w - t.y * q.z + t.z * q.y,
+      y: -t.w * q.y + t.x * q.z + t.y * q.w - t.z * q.x,
+      z: -t.w * q.z - t.x * q.y + t.y * q.x + t.z * q.w,
+      w: t.w*q.w + t.x*q.x + t.y*q.y + t.z*q.z,
+    };
+    const spin = pelvis.angvel(), sign = delta.w < 0 ? -1 : 1;
+    const motor = (err: number, rate: number) => rigidStep * clamp(err * sign * 270 - rate * 27, -130, 130);
+    pelvis.applyTorqueImpulse({ x: motor(delta.x, spin.x), y: motor(delta.y, spin.y), z: motor(delta.z, spin.z) }, true);
+    const error = ground + target.height - position.y;
+    const lift = clamp(gravity * .78 + error * 99 - velocity.y * 17, 0, 36);
+    for (const body of [pelvis, rig.bodies.get('torso')!]) {
+      body.applyImpulse({ x: -velocity.x * 235 * rigidStep,
+        y: pedestrianMass * rigidStep * lift * (body === pelvis ? .65 : .35),
+        z: -velocity.z * 235 * rigidStep }, true);
     }
+    if (p.age < getUpDuration || Math.abs(error) > .07 || magnitude(velocity) > .65 ||
+        rotate(q, up).y < .95 || !this.riseClear(p, position, ground)) return;
+    p.body = rig.capsule;
+    this.clearRagdoll(rig);
+    p.ragdoll = undefined;
+    p.body.setTranslation({ ...position, y: ground + pedestrianHalfHeight + .01 }, true);
+    p.body.setLinvel(velocity, true);
+    p.body.setEnabled(true);
+    this.upright(p);
   }
 
   private balance(p: RigidPedestrian) {
     p.age += rigidStep;
     if (p.mode !== 'standing') { this.recover(p); return; }
+    const flight = p.flightPose;
+    if (flight) {
+      if (flight.source === 'road') p.body.setLinearDamping(0);
+      const velocity = p.body.linvel();
+      const pressure = clamp(-velocity.y / 24, 0, 1);
+      const acceleration = rotate(course(p.yaw), {
+        x: -(flight.bank ?? 0) * pressure * 3.5, y: 0, z: (flight.pitch ?? 0) * pressure * 3.1,
+      });
+      const drag = flight.source === 'road' ? 0 : .035 * pressure;
+      p.body.applyImpulse(scale({ x: acceleration.x - velocity.x * drag,
+        y: Math.min(5.7, velocity.y ** 2 * .0037) * pressure,
+        z: acceleration.z - velocity.z * drag }, pedestrianMass * rigidStep), true);
+      return;
+    }
     const { body } = p;
     const velocity = body.linvel(), position = body.translation();
     if (!p.mantle && p.launched && p.jumpStart && this.ticks%4 === 0 &&
@@ -770,9 +846,19 @@ export class RigidWorld {
     for (const vehicle of this.vehicles) this.drive(vehicle);
     for (const pedestrian of this.pedestrians) {
       this.balance(pedestrian);
+      if (pedestrian.ragdoll) driveHumanRagdoll(pedestrian.ragdoll, pedestrian.getUp
+        ? getUpPose(pedestrian.age, pedestrian.getUp.prone)
+        : pedestrian.escape && !pedestrian.flightPose ? crawlPose(pedestrian.age) : undefined);
       pedestrian.before = pedestrian.body.linvel();
     }
-    this.world.step(this.contacts);
+    this.world.step(this.contacts, {
+      filterContactPair: (a,b) => {
+        const owner = this.owners.get(a);
+        const parents = owner && 'mode' in owner && owner.ragdoll?.parents;
+        return parents && (parents.get(a) === b || parents.get(b) === a) ? null : Rapier.SolverFlags.COMPUTE_IMPULSE;
+      },
+      filterIntersectionPair: () => true,
+    });
     for (const vehicle of this.vehicles) this.holdParkingBrake(vehicle);
     this.ticks++;
     this.contacts.drainContactForceEvents(event => {

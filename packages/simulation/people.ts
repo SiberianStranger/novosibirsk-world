@@ -164,6 +164,7 @@ export function createPeople<Plan, Inputs>(options: {
   canWalk(person: Person<Plan>, point: PersonPoint, inputs: Inputs): boolean;
   decide(person: Person<Plan>, inputs: Inputs, seconds: number): void;
   coarse?(person: Person<Plan>, inputs: Inputs): boolean;
+  externallyDriven?(person: Person<Plan>, inputs: Inputs): boolean;
   reroute?(person: Person<Plan>, obstruction: PersonPoint): void;
 }) {
   const people = new Map<string, Person<Plan>>();
@@ -185,6 +186,7 @@ export function createPeople<Plan, Inputs>(options: {
         seconds += step;
         ticks++;
         for (const person of people.values()) {
+          if (options.externallyDriven?.(person, inputs)) continue;
           const far = options.coarse?.(person,inputs) ?? false;
           if (far && ticks % 3 !== 0) continue;
           if (far) farSteps++;
