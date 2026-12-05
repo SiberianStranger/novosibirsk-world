@@ -3,8 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { DrivingFrame } from '../simulation/driving';
 import { ambientIndex } from '../simulation/car-takeover';
-import { vazProfiles } from '../simulation/vaz-profiles';
-import { trafficBodyBase, vazModelAt, type TrafficCarFrame } from '../simulation/traffic-car-body';
+import { vazProfiles, vazModelAt, type VazModel } from '../simulation/vaz-profiles';
+import { trafficBodyBase, type TrafficCarFrame } from '../simulation/traffic-car-body';
 import { bakeSteeringPose } from './bus-driver';
 
 const models = ['2101', '2114', '21099'] as const;
@@ -119,11 +119,11 @@ function numberPlates(root: T.Group, capacity: number) {
 type Pose = Pick<TrafficCarFrame, 'x' | 'z' | 'yaw' | 'physical' | 'steeringSide'> & {
   pitch?: number; roll?: number; speed?: number; signal?: number; groundHeight?: number;
   telemetry?: DrivingFrame['telemetry'];
-  model?: number;
+  model?: VazModel;
 };
 
 function carModel(pose: Pose, index: number) {
-  const physical = pose.physical as (Pose['physical'] & { model?: number }) | undefined;
+  const physical = pose.physical as (Pose['physical'] & { model?: VazModel }) | undefined;
   return pose.model ?? physical?.model ?? vazModelAt(index);
 }
 
@@ -218,8 +218,8 @@ export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.B
     brake.setColorAt(brake.count, (physical?.brake ?? telemetry?.brake ?? 0) > .05 ? braking : unlit);
     for (const mesh of [shell, trim, glass, brake]) mesh.setMatrixAt(mesh.count++, frame.matrix);
     // Only controlled/claimed frames carry telemetry. Their occupant is the player's own rig.
-    if (lod === 0 && occupied && !telemetry) attach(drivers, (pose.steeringSide === 'right' ? -1 : 1) * (samara ? .333 : .403),
-      .131, samara ? .27 : .346, .83);
+    if (lod === 0 && occupied && !telemetry) attach(drivers, (pose.steeringSide === 'right' ? -1 : 1) * (samara ? .327 : .399),
+      samara ? .078 : .109, samara ? .287 : .382, .83);
     if (lod < 2) plates.add(id, model, frame.matrix);
     if (blink && pose.signal) {
       attach(signals, pose.signal * [.563, .657, .716][model], [.53, .625, .64][model], [1.749, 1.919, 1.995][model]);
