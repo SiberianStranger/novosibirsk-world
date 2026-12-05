@@ -36,7 +36,7 @@ test('Mi-2 clears the Opera footprint and flies a return circuit on its own dyna
   assert.deepEqual(parseSave(JSON.stringify(save)).aircraft,{...s});
   run(178/60,{cyclicForward:-1});run(16);
   assert.ok(Math.hypot(s.x-operaApron.x,s.z-operaApron.z)<1.2,JSON.stringify(s));
-  run(1,{pedals:-1});assert.ok(s.yaw>.8,JSON.stringify(s));
+  run(3.25,{pedals:-1});assert.ok(s.yaw>.8,JSON.stringify(s));
   run(20,{collective:-1});
   assert.ok(s.grounded && flight.exit(()=>true));
   assert.equal(s.running,false);
@@ -123,7 +123,7 @@ test('Mi-2 flies 3.1 km out of the detailed district and returns to the Opera ap
     assert.ok(stop(),'flight leg exceeded its time limit '+JSON.stringify({flight,s}));
   }
   await advance({collective:1},()=>s.y>138,25);
-  await advance({pedals:1},()=>s.yaw<=-Math.PI/2+.24,3);
+  await advance({pedals:1},()=>s.yaw<=-Math.PI/2+.13,5);
   await advance({},()=>Math.abs(s.yaw+Math.PI/2)<.009,3);
   await advance({cyclicForward:1},()=>s.x<operaApron.x-3100,105);
   assert.ok(exitedDistrict && region.metrics.fetched>0);
@@ -152,11 +152,13 @@ test('cyclic loads the wheels, skids on contact, then banks and turns under a fr
   const camera=flightCamera(),p=spawnWalker(map),heading=s.yaw;
   const initial=camera.update(1/60,p,s),before=s.velocityZ;
   run(1,{});assert.ok(s.velocityZ>before*.95);
-  for(let i=0;i<115;i++) {run(1,{cyclicRight:1,pedals:1,collective:1});camera.update(1/60,p,s);}
-  assert.ok(s.roll>1.1 && Math.abs(s.yaw-heading)>2.5,JSON.stringify(s));
+  for(let i=0;i<415;i++) {run(1,{cyclicRight:1,collective:1});camera.update(1/60,p,s);}
+  assert.ok(s.roll>1.1 && Math.cos(s.yaw-heading)<-.95,JSON.stringify(s));
+  assert.ok(s.velocityZ < -20 && Math.cos(Math.atan2(s.velocityX,s.velocityZ)-heading)<-.93,
+    'both the nose and the velocity vector must reverse');
   assert.equal(camera.update(1/60,p,s).yaw,initial.yaw);
   p.cameraYaw+=.7;assert.ok(Math.abs(camera.update(1/60,p,s).yaw-initial.yaw)>.04);
-  run(900,{collective:-1});assert.ok(s.grounded);
+  run(1200,{collective:-1});assert.ok(s.grounded);
 });
 
 test('ordinary city controls fly to a mapped roof, disembark, reboard and bail into Rapier',async()=>{
@@ -239,4 +241,63 @@ test('spring arm length responds to real acceleration and pulls in during brakin
   const hover=run(600,{collective:1}),accelerating=run(135,{cyclicForward:1});
   const braking=run(90,{cyclicForward:-1});
   assert.ok(accelerating>hover+2 && braking<accelerating-1,JSON.stringify({hover,accelerating,braking}));
+});
+
+
+const freeAir={ready:()=>true,blocked:()=>false,landable:()=>true,floor:()=>0};
+function handlingTrial(speed:number,hz=60) {
+  const s={...parkedMi2(240),yaw:0,grounded:false,occupied:true,running:true,rpm:1,velocityZ:speed};
+  const air=helicopter(s,freeAir);
+  const advance=(seconds:number,cyclicRight=0,pedals=0)=>{
+    for(let i=0;i<Math.round(seconds*hz);i++)
+      air.step(1/hz,{...neutralFlight,cyclicRight,pedals});
+    return s.roll*180/Math.PI;
+  };
+  return {s,advance};
+}
+test('short lateral taps, release, speed bands and rate limits are symmetric at 30/60/120 Hz',()=>{
+  for(const hz of [30,60,120]) for(const sign of [-1,1]) {
+    const {s,advance}=handlingTrial(30,hz);
+    assert.ok(advance(.1,sign)*sign<.6);
+    assert.ok(advance(.15,sign)*sign<2.3);
+    const half=advance(.25,sign)*sign;
+    assert.ok(half>4 && half<8,JSON.stringify({hz,sign,half}));
+    const full=advance(.5,sign)*sign;
+    assert.ok(full>17 && full<23);
+    const rate=s.rollRate!;
+    assert.ok(rate*sign>0 && Math.abs(rate)<=Math.PI/6);
+    assert.ok(advance(1/hz,-sign)*sign>full,'a reversal cannot reverse angular speed in one tick');
+    assert.ok(Math.abs(s.rollRate!-rate)*hz<=48*Math.PI/180+1e-8);
+    assert.ok(advance(2.6,-sign)*sign < -12);
+    assert.ok(Math.abs(advance(3.5))<.2);
+    const tap=handlingTrial(30,hz);
+    tap.advance(.1,sign);
+    let peak=0;
+    for(let i=0;i<hz*3;i++)peak=Math.max(peak,Math.abs(tap.advance(1/hz)));
+    assert.ok(peak<4.5 && peak>.2,JSON.stringify({hz,sign,peak}));
+  }
+  const hover=handlingTrial(0);
+  assert.ok(hover.advance(2,1)<10.5);
+  const yaw=handlingTrial(0);
+  yaw.advance(4,0,1);
+  assert.ok(Math.abs(yaw.s.yawRate!+Math.PI/9)<.0001);
+  const high=handlingTrial(55);
+  assert.ok(high.advance(.5,1)<handlingTrial(30).advance(.5,1));
+});
+test('a loaded mid-bank checkpoint preserves cyclic lag, rates and trajectory',()=>{
+  const {s,advance}=handlingTrial(28);
+  advance(2.25,-1);
+  const snapshot=createSnapshot({...spawnWalker(map),x:s.x,z:s.z,yaw:s.yaw,aircraft:s,locale:'en',worldRelease:'bank-test'});
+  const saved=parseSave(JSON.stringify(snapshot)).aircraft!;
+  const restored=helicopter(saved,freeAir);
+  for(let i=0;i<120;i++){
+    const side=i<40?-1:1;
+    advance(1/60,side);
+    restored.step(1/60,{...neutralFlight,cyclicRight:side});
+  }
+  assert.deepEqual(saved,s);
+  assert.throws(()=>parseSave(JSON.stringify({...snapshot,aircraft:{...s,rollRate:20}})));
+  const legacy={...s};
+  for(const k of ['rollRate','pitchRate','yawRate','heldCyclic','lateralCyclic'] as const)delete legacy[k];
+  assert.deepEqual(parseSave(JSON.stringify({...snapshot,aircraft:legacy})).aircraft,legacy);
 });

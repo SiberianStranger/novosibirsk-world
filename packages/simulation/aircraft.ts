@@ -34,6 +34,9 @@ export interface AircraftState {
   yaw: number; pitch: number; roll: number;
   velocityX: number; velocityY: number; velocityZ: number;
   rpm: number;
+  // Optional in pre-0.5.7 checkpoints. Angles and angular rates use radians.
+  rollRate?: number; yawRate?: number; pitchRate?: number;
+  lateralCyclic?: number; heldCyclic?: number;
   running: boolean; occupied: boolean; grounded: boolean;
 }
 export function parkedMi2(y: number): AircraftState {
@@ -69,7 +72,9 @@ export function landingHeight(space:Airspace,x:number,z:number,y:number,radius=1
 }
 export function helicopter(s: AircraftState, space: Airspace, type: HelicopterType = mi2) {
   let landingBlocked = false;
-  let pitchRate=0,rollRate=0,yawRate=0;
+  const rad=Math.PI/180;
+  let pitchRate=s.pitchRate??0,rollRate=s.rollRate??0,yawRate=s.yawRate??0;
+  let filtered=s.lateralCyclic??0,held=s.heldCyclic??0;
   let wheelsLoaded=s.grounded;
   const clearanceRadius = Math.max(type.rotorRadius,type.tailOffset+type.tailRadius);
   const nearDoor = (x:number,z:number,feet?:number) => {
@@ -102,15 +107,32 @@ export function helicopter(s: AircraftState, space: Airspace, type: HelicopterTy
     const speed=Math.hypot(s.velocityX,s.velocityZ);
     const altitude=s.y-landingHeight(space,s.x,s.z,s.y);
     const free=clamp((altitude-.38)/5,0,1);
-    // Damped angular motion. Loaded wheels resist tipping but allow taxiing.
-    const servo=(error:number,rate:number)=>rate+(22*error-7.2*rate)*dt;
-    pitchRate=servo(power*cyclic*(.145+.80*free)-s.pitch,pitchRate);
-    rollRate=servo(power*lateral*(.16+1.12*free)-s.roll,rollRate);
+    // RLE 2.5.1 §0.5 gives operating bank limits, not step-response
+    // measurements. Blend the bands over 10 km/h around each threshold.
+    const kmh=3.6*speed;
+    const band=10+20*clamp((kmh-55)/10,0,1)-10*clamp((kmh-175)/10,0,1);
+    filtered+=(lateral-filtered)*(1-Math.exp(-dt/.22));
+    // A sustained, nearly full stick at speed is a deliberate game manoeuvre.
+    // A reversal must build up again even if the previous bank was held.
+    held=Math.abs(lateral)>.9 && lateral*filtered>0 && speed>14 && free>.8 ?
+      Math.min(4,held+dt) : 0;
+    const blend=clamp((held-1.45)/2.2,0,1)*clamp((kmh-50)/20,0,1);
+    const bank=rad*(band+(67-band)*blend*blend*(3-2*blend));
+    const demand=power*filtered*(.09+(bank-.09)*free);
+    // Estimated damped roll dynamics, with finite torque and rate authority.
+    // Published hover yaw limit is separate from the roll-rate estimate.
+    const angularAcceleration=clamp(8*(demand-s.roll)-4.85*rollRate,-48*rad,48*rad);
+    rollRate=clamp(rollRate+angularAcceleration*dt,-30*rad,30*rad);
+    pitchRate+=(22*(power*cyclic*(.145+.80*free)-s.pitch)-7.2*pitchRate)*dt;
     s.pitch=clamp(s.pitch+pitchRate*dt,-1.08,1.08);
     s.roll=clamp(s.roll+rollRate*dt,-1.42,1.42);
     const forwardSpeed=s.velocityX*Math.sin(s.yaw)+s.velocityZ*Math.cos(s.yaw);
-    const turn=Math.sin(s.roll)*clamp(forwardSpeed/14,-1,1)*.87;
-    yawRate+=(-power*(axis(input.pedals)*1.24+turn)*(s.grounded?.38:1)-yawRate)*(1-Math.exp(-5*dt));
+    // Tilt rotates the force vector. Coordinated yaw follows the same turn
+    // without rotating the existing world-space momentum.
+    const turn=clamp(9.81*Math.tan(s.roll)/Math.max(12,speed),-.68,.68)*clamp(forwardSpeed/12,-1,1);
+    const pedalRate=rad*(20+9*clamp(speed/24,0,1));
+    yawRate+=(-power*(axis(input.pedals)*pedalRate+turn)*(s.grounded?.38:1)-yawRate)*(1-Math.exp(-2.65*dt));
+    Object.assign(s,{pitchRate,rollRate,yawRate,lateralCyclic:filtered,heldCyclic:held});
     const yaw=angle(s.yaw+yawRate*dt),a=Math.sin(yaw),c=Math.cos(yaw);
     const up=Math.cos(s.pitch)*Math.cos(s.roll),collective=axis(input.collective);
     // Partial collective compensation holds a cruise attitude. Steep banks
