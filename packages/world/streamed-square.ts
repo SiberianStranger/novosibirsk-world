@@ -1,4 +1,5 @@
 import { segmentDistance, StreetMap, type Point, type Square, type Way } from './area';
+import { stationBuildingEnvelope } from './station-corridor';
 
 const layers = ['buildings', 'surfaces', 'roads', 'paths', 'points'] as const;
 export type FeatureLayer = typeof layers[number];
@@ -327,6 +328,7 @@ export async function loadStreamedSquare(manifestUrl: URL, options: LoaderOption
     metrics.features[layer] = records.size;
     ensure(records.size === manifest.featureCounts[layer], 'wrong merged count for ' + layer);
   }
+  world.buildings = world.buildings.map(stationBuildingEnvelope);
   const owner = (layer: FeatureLayer, id: string, position: Point) => {
     const candidates = memberships.get(layer + ':' + id);
     if (!candidates) return undefined;
