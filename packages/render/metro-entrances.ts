@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { entranceRuns, metroBuildingOpenings, metroDoorSpan, metroEntrancePosts, metroPavilions, metroStationOpeningEdge,
+import { entranceRuns, metroBuildingOpenings, metroDoorShaftEnd, metroDoorSpan, metroEntrancePosts, metroPavilions, metroStationOpeningEdge,
   metroStreetTreads, streetStairHeight, type StreetMouth } from '../world/metro-entrances';
 import { finish, graphic, lettering, MetroMesh, stone } from './metro-mesh';
 
@@ -105,9 +105,44 @@ export function makeMetroMouth(site:StreetMouth){
         const facing=stone('Krylova polished stone street surround',[126,101,91],.81,true);
         const glass=new T.MeshStandardMaterial({color:0x435257,transparent:true,opacity:.71,roughness:.2,side:T.DoubleSide});
         const frame=finish(0xb6b2a3,.07,.50,.24);
+        const shell=stone('Krylova entrance stair lining',[134,125,107],1.08,true);
+        const ceiling=finish(0x55504b,.045);
         const box=(u:number,v:number,y:number,width:number,height:number,depth:number,material:T.Material)=>{
           const [x,z]=point(u,v);m.box(material,x,y,z,width,height,depth,yaw);
         };
+        const outside=stone('Krylova belt-course and ground floor',site.number==='6'?[183,156,129]:[158,132,113],1.15,true);
+        for(const side of [-1,1]){
+          const wing=site.id==='krasny-6-corner'?1.63:2.12;
+          const center=side*(doors/2+stoneWidth+wing/2-.05);
+          box(-.027,center,1.556,wing,3.112,.13,outside);
+          for(let row=0;row<8;row++){
+            const h=.389;
+            box(-.055,center,row*h+h/2,wing,h-.016,.13,outside);
+          }
+        }
+        const length=runs[0].length;
+        const count=Math.ceil(length/.4);
+        const cuts=Array.from({length:count+1},(_,i)=>.08+(length-.08)*i/count);
+        const section=(u:number)=>{
+          const [x,z]=point(u,0);
+          return {u,base:streetStairHeight(site,x,z)??0,half:doors/2+.1+(cut-doors/2-.08)*Math.min(1,u/1.2)};
+        };
+        const edge=(u:number,y:number,side:number,half:number):[number,number,number]=>{
+          const [x,z]=point(u,side*half);return [x,y,z];
+        };
+        for(let i=1;i<cuts.length;i++){
+          const a=section(cuts[i-1]),b=section(cuts[i]);
+          for(const side of [-1,1]){
+            const h1=a.base+2.45,h2=b.base+2.45;
+            m.quad(shell,edge(a.u,a.base-.15,side,a.half),edge(a.u,h1,side,a.half),
+              edge(b.u,h2,side,b.half),edge(b.u,b.base-.15,side,b.half));
+          }
+          m.quad(ceiling,edge(a.u,a.base+2.44,-1,a.half),edge(b.u,b.base+2.44,-1,b.half),
+            edge(b.u,b.base+2.44,1,b.half),edge(a.u,a.base+2.44,1,a.half));
+        }
+        const back=metroDoorShaftEnd(site)!;
+        m.box(ceiling,back.x,back.y,back.z,back.width,back.height,back.depth,back.yaw);
+        box(1.45,0,2.24,.78,.075,.18,finish(0xdfceb0,.15));
         box(-.08,0,2.70,doors+2*stoneWidth,.56,.18,facing);
         box(-.05,0,2.24,doors,.34,.065,glass);
         box(-.105,0,2.045,doors,.072,.082,frame);
@@ -118,12 +153,17 @@ export function makeMetroMouth(site:StreetMouth){
           box(-.11,side*.769,.12,.34,.10,.082,frame);
         }
         const [lx,lz]=point(-.177,0);
-        m.add(lettering(name,'СТАНЦИЯ','#806a5e','#e7e3d5'),new T.PlaneGeometry(.69,.12).rotateY(yaw+Math.PI),[lx,2.79,lz]);
-        m.add(lettering(name,name,'#806a5e','#e7e3d5'),new T.PlaneGeometry(doors+2*stoneWidth-.08,.22).rotateY(yaw+Math.PI),[lx,2.55,lz]);
+        const title=lettering(name,name,'rgba(0,0,0,0)','#e7e3d5'),subtitle=lettering(name,'СТАНЦИЯ','rgba(0,0,0,0)','#e7e3d5');
+        title.alphaTest=subtitle.alphaTest=.28;
+        m.add(subtitle,new T.PlaneGeometry(.69,.12).rotateY(yaw+Math.PI),[lx,2.79,lz]);
+        m.add(title,new T.PlaneGeometry(doors+2*stoneWidth-.08,.22).rotateY(yaw+Math.PI),[lx,2.55,lz]);
         const [mx,mz]=point(-.21,doors/2+.80);
-        const crest=lettering('Wall-mounted metro crest','М','rgba(0,0,0,0)','#bd4538',256);
-        crest.alphaTest=.28;
-        m.add(crest,new T.PlaneGeometry(.72,.64).rotateY(yaw+Math.PI),[mx,3.48,mz]);
+        const crest=new T.Shape([
+          new T.Vector2(-.34,-.30),new T.Vector2(-.17,.28),new T.Vector2(0,.02),
+          new T.Vector2(.17,.28),new T.Vector2(.34,-.30),new T.Vector2(.17,-.30),
+          new T.Vector2(.10,-.09),new T.Vector2(0,-.22),new T.Vector2(-.10,-.09),new T.Vector2(-.17,-.30),
+        ]);
+        m.add(finish(0xb74438,.12),new T.ShapeGeometry(crest).rotateY(yaw+Math.PI),[mx,3.48,mz]);
       }else if(site.entry){
         const [x,z]=point(-.13,0);
         const masonry=stone('Metro entrance stone surround',[153,141,118],1.08,true);

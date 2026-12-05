@@ -5,7 +5,7 @@ import type { Collider } from 'rapier-rigid';
 import polygonClipping from 'polygon-clipping';
 import { ShapeUtils, Vector2 } from 'three';
 import { insideSurface, OPERA_ID, polyBounds, type Point, type StreetMap, type Surface, type Way } from '../world/area';
-import { metroBuildingOpenings, metroEntrancePosts, metroParapets, metroPavilions, metroRebuiltBuildingIds, metroStationOpeningEdge,
+import { metroBuildingOpenings, metroDoorShaftEnd, metroEntrancePosts, metroParapets, metroPavilions, metroRebuiltBuildingIds, metroStationOpeningEdge,
   metroStreetLevel, metroStreetTreads, mouthRings, streetMetroMouths } from '../world/metro-entrances';
 import { bridgeSections, roadBridgeSections, footbridgeStructure, foundationEdge, buildingDatum, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
 import { landmarkLocal, landmarkWorld, memorialApron, memorialApronHeight, memorialSolids, memorialFigureSolids,
@@ -333,6 +333,8 @@ export class CityPhysicalTerrain {
     for (const site of streetMetroMouths) {
       for (const step of metroStreetTreads(site)) box(step.x, step.y - 0.104, step.z, step.width, 0.21, step.depth, step.yaw);
       for (const post of metroEntrancePosts(site)) box(post.x,post.y,post.z,post.width,post.height,post.depth,post.yaw);
+      const end=metroDoorShaftEnd(site);
+      if(end)box(end.x,end.y,end.z,end.width,end.height,end.depth,end.yaw);
     }
     for(const {buildingId,ring,height} of metroPavilions.values()){
       const opening=metroBuildingOpenings.get(buildingId)!;

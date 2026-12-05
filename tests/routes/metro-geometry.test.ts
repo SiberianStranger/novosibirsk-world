@@ -70,7 +70,8 @@ test('street entrances provide numbered branches, real descending treads and a m
   if(e.kind==='building'){assert.equal(mouthRings(e).length,0);continue;}
   const [a,b]=e.line;const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2;const floor=streetStairHeight(e,x,z)!;
   assert.ok(floor<-(e.drop??3)*.1,e.id);
-  const hits=ray(g,new T.Vector3(x,2,z),new T.Vector3(0,-1,0));assert.ok(hits.length&&Math.abs(hits[0].point.y-floor)<.18);
+  const hits=ray(g,new T.Vector3(x,e.entry==='stone-doorway'?floor+.35:2,z),new T.Vector3(0,-1,0));
+  assert.ok(hits.length&&Math.abs(hits[0].point.y-floor)<.18,e.id);
   const p=createPassenger(net),last=e.line.at(-1)!;
   assert.equal(p.interact({x:last[0],z:last[1]}).result,'enter-metro');
   assert.ok(stationFloor(p.snapshot().z,p.snapshot().x,net.metro.stops[0].portals)<-2.6);

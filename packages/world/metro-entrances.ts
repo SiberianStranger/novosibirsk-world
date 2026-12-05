@@ -170,6 +170,14 @@ export function metroEntrancePosts(site:StreetMouth) {
     yaw:Math.atan2(run.tx,run.tz)}));
 }
 
+export function metroDoorShaftEnd(site:StreetMouth) {
+  if(site.entry!=='stone-doorway')return;
+  const run=entranceRuns(site).at(-1)!;
+  const [x,z]=run.b;
+  return {x:x+run.tx*.10,z:z+run.tz*.10,y:(streetStairHeight(site,x,z)??0)+1.14,
+    width:site.width+.24,height:2.8,depth:.19,yaw:Math.atan2(run.tx,run.tz)};
+}
+
 export function metroStreetStair(x:number,z:number){
   for(const site of streetMetroMouths){
     const [a,b]=site.line[0];if(Math.abs(x-a)>28||Math.abs(z-b)>28)continue;
