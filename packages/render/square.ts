@@ -353,6 +353,11 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
     if (!cellIds.has(`c${x+1}_${z}`)) floorRect(maxX,minZ,maxX+lip,maxZ);
     if (!cellIds.has(`c${x}_${z-1}`)) floorRect(minX,minZ-lip,maxX,minZ);
     if (!cellIds.has(`c${x}_${z+1}`)) floorRect(minX,maxZ,maxX,maxZ+lip);
+    for (const dx of [-1,1]) for (const dz of [-1,1]) {
+      if (cellIds.has(`c${x+dx}_${z}`) || cellIds.has(`c${x}_${z+dz}`) || cellIds.has(`c${x+dx}_${z+dz}`)) continue;
+      const px=dx<0 ? minX : maxX, pz=dz<0 ? minZ : maxZ;
+      floorRect(px+(dx<0 ? -lip : 0),pz+(dz<0 ? -lip : 0),px+(dx>0 ? lip : 0),pz+(dz>0 ? lip : 0));
+    }
   }
   for (const patches of frontagePaving(world)) {
     const pause = yieldIfBusy();
@@ -421,8 +426,13 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   const lenina = leninaStreet(world.roads);
   for (const apron of lenina.aprons) flat(street, [apron], streetLevels.road, 3);
   for (const [a,b] of lenina.lines) stripe(paint, a, b, .085, .066);
-  for (const bucket of [core, river, garden, woodland, yard, frontage, parked, street, curb, walk, paint, lawn, soil])
+  for (const bucket of [core, river, garden, woodland, yard, frontage, parked, street, walk, paint, lawn, soil])
     await bucket.finish(group, 'Ground and roads', yieldIfBusy);
+  const curbRims=new T.Group();
+  curbRims.name='Street curb rims';
+  await curb.finish(curbRims,'Curb rims',yieldIfBusy);
+  group.add(curbRims);
+  return curbRims;
 }
 function shadeTexture() {
   const c = document.createElement('canvas');
@@ -623,7 +633,7 @@ export async function createSquare(
   const regional = options.region && regionalScene(options.region, facade(731, "#bdb09c"),streetTextures);
   if (regional) root.add(regional.root);
   await assembledStep('renderer');
-  await addGround(root, world, loader, yieldIfBusy,streetTextures);
+  const curbRims=await addGround(root, world, loader, yieldIfBusy,streetTextures);
   await assembledStep('district-ground');
   root.add(makeRoadscape(world));
   await assembledStep('roadscape');
@@ -1112,6 +1122,11 @@ export async function createSquare(
     });
     frameProfile.record('residentPresentation', residentPresentationAt);
     const activeCamera = survey?.span && surveyOrtho ? surveyOrtho : camera;
+    const altitude=options.region?.flightView?.height ?? 0;
+    // At long slant range the rims cover less than half an output pixel.
+    // Leave a gap between the thresholds so hovering does not toggle the mesh.
+    const rimPixels=(curbExtraWidth/2)*canvas.height/(2*Math.tan(T.MathUtils.degToRad(camera.fov/2))*Math.max(1,altitude));
+    curbRims.visible=survey!==null || !aircraft?.occupied || rimPixels>(curbRims.visible ? .42 : .52);
     if (survey?.span && surveyOrtho) {
       surveyOrtho.left = -survey.span / 2;
       surveyOrtho.right = survey.span / 2;
