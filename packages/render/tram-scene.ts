@@ -27,7 +27,11 @@ export function tramCameraOpen(frames: readonly TramFrame[], x: number, y: numbe
   for (const frame of frames) {
     const spec = tramModels[frame.model];
     const [side, along] = tramLocal(frame,x,z);
-    if (Math.abs(side) > spec.width / 2 + radius + .065 || Math.abs(along) > spec.length / 2 + radius) continue;
+    if (Math.abs(along) > spec.length / 2 + radius) continue;
+    const jamb = frame.doors && frame.model === '71-619K' && side < -spec.width / 2 &&
+      side > -spec.width / 2 - spec.doorWidth / 2 - radius - .07 &&
+      spec.doors.some(door => Math.abs(Math.abs(along-door) - spec.doorWidth/2) < .16 + radius);
+    if (!jamb && Math.abs(side) > spec.width / 2 + radius + .065) continue;
     const floorY = frame.y + Math.tan(frame.grade) * along;
     if (y > floorY + .23 - radius && y < floorY + spec.roof + radius + .14) return false;
   }

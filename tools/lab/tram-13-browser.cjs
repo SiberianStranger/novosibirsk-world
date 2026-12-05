@@ -37,8 +37,17 @@ function approachAcrossDistrict(direction) {
   throw Error('Missing east district crossing');
 }
 
-function cameraClear(state) {
+function platformCamera(state, id) {
+  const car=state.trams.find(item=>item.id===id);
+  if (!car || !state.cameraPosition || state.tramRide) return false;
+  const [x,,z]=state.cameraPosition;
+  const localX=(x-car.x)*Math.cos(car.yaw)-(z-car.z)*Math.sin(car.yaw);
+  return localX < -(car.model==='71-605'?1.30:1.25)-1.05;
+}
+
+function cameraClear(state, id) {
   assert.ok(state.cameraPosition && !state.tramRide);
+  assert.ok(platformCamera(state,id),'The eye stays outside the open doors on the boarding side');
   const [a,y,b]=state.cameraPosition, targetY=state.walkingFeet+1.2;
   for (let j=0;j<12;++j) {
     const t=j/12, x=a+(state.x-a)*t, z=b+(state.z-b)*t, level=y+(targetY-y)*t;
@@ -137,7 +146,11 @@ module.exports=async function checkTram13({ probe, begin, key, holdKey, pause, s
     });
     await waitFor('tram arrives at a real accessible stop '+direction,async()=>(await probe()).tramRide?.canExit,165000);
     await move('d','walk off to the boarding side '+direction,p=>!p.tramRide);
-    cameraClear(await probe());
+    const outside=await waitFor('camera clears open folding doors '+direction,async()=>{
+      const state=await probe();
+      return platformCamera(state,id)&&state;
+    });
+    cameraClear(outside,id);
     await photo('alighted-'+direction);
   }
   assert.equal(hashes.size,7);

@@ -405,7 +405,11 @@ export function createCitySession(
     const exit = trams.walk(dt, motion);
     if (exit) {
       Object.assign(actor, { x: exit.x, z: exit.z, yaw: exit.yaw, velocityX: 0, velocityZ: 0, squatting: false });
-      actor.cameraYaw = angle(actor.cameraYaw + exit.yawDelta);
+      const orbit = angle(actor.cameraYaw);
+      // An interior view along the aisle would put the street camera against
+      // the open doorway. Keep an outward camera, or turn it onto the platform.
+      const streetOrbit = Math.sin(orbit) >= .62 ? orbit : Math.PI / 2 + Math.sign(Math.cos(orbit)) * .22;
+      actor.cameraYaw = angle(exit.yawDelta + streetOrbit);
       clearFlight(actor);
       traffic.reseatTraffic(trafficExclusions(actor));
       return 0;
