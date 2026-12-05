@@ -138,7 +138,7 @@ export const metroTransfers: Record<MetroTransferId, Transfer> = {
   vestibule: {
     nodes: [
       at('krasny',0,114,-6.1),at('krasny',0,125,-3.15),at('krasny',0,140,-3.15),
-      [-209,-1454.7,-3.15],[-203,-1456.6,-3.15],at('sibirskaya',0,-22,-3.15),
+      [-211,-1454.7,-3.15],[-207,-1455.2,-3.15],at('sibirskaya',0,-22,-3.15),
       at('sibirskaya',0,-17,-3.15),at('sibirskaya',0,9,-14.6),at('sibirskaya',0,14,-14.6),
     ],
     widths: [2.2,2.2,3.4,4.2,4.2,3.6,3.2,2.2,2.2],
@@ -191,7 +191,7 @@ export function metroTransferOpen(id:MetroTransferId,kind:'krasny'|'sibirskaya',
   });
 }
 
-export const dzerzhinskyBenchZ = { sibirskaya: [32,91], garina: [43,70,94] };
+export const dzerzhinskyBenchZ = { sibirskaya: [32,91], garina: [40,70,94] };
 const columnZ = {
   garina:Array.from({length:17},(_,i)=>16+i*6),
   sibirskaya:Array.from({length:22},(_,i)=>16.75+i*4.5),
