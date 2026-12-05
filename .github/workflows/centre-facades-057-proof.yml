@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ matrix.revision == 'baseline' && '3a64c80' || github.sha }}
+          ref: ${{ matrix.revision == 'baseline' && '3a64c80d4a6b41b2efebf32bcf3823572ec4dd06' || github.sha }}
           persist-credentials: false
       - uses: actions/checkout@v6
         if: matrix.revision == 'baseline'
