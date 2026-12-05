@@ -1,0 +1,21 @@
+{
+  "width": 1024,
+  "height": 700,
+  "poses": [
+    {"id":"university-cross-street","x":-16,"z":-277,"height":1.68,"heading":91,"pitch":10,"hfov":82,"grounded":true},
+    {"id":"university-left-oblique","x":9.5,"z":-301.0,"height":1.68,"heading":102,"pitch":21,"hfov":68,"grounded":true},
+    {"id":"university-pedestrian","x":12,"z":-297.7,"height":1.68,"heading":78,"pitch":26,"hfov":76,"grounded":true},
+    {"id":"university-right-oblique","x":16,"z":-285.5,"height":1.68,"heading":43,"pitch":21,"hfov":67,"grounded":true},
+    {"id":"university-other-wing","x":19,"z":-246,"height":1.68,"heading":78,"pitch":21,"hfov":76,"grounded":true},
+    {"id":"cityhall-across-avenue","x":46,"z":54,"height":1.68,"heading":74.9,"pitch":12,"hfov":94,"grounded":true},
+    {"id":"cityhall-close-entrances","x":77.1,"z":42.7,"height":1.68,"heading":92,"pitch":22,"hfov":78,"grounded":true},
+    {"id":"cityhall-close-north-oblique","x":75.2,"z":9.7,"height":1.68,"heading":146,"pitch":14,"hfov":73,"grounded":true},
+    {"id":"cityhall-close-south-oblique","x":83.4,"z":63.0,"height":1.68,"heading":24,"pitch":13,"hfov":71,"grounded":true},
+    {"id":"cityhall-corner-return","x":76.4,"z":-4.2,"height":1.68,"heading":119,"pitch":17,"hfov":82,"grounded":true},
+    {"id":"cityhall-side-pedestrian","x":96.7,"z":-9.5,"height":1.68,"heading":170,"pitch":27,"hfov":79,"grounded":true},
+    {"id":"arcade-across-street","x":-75,"z":-193,"height":1.68,"heading":350,"pitch":5,"hfov":84,"grounded":true},
+    {"id":"arcade-pedestrian","x":-76.5,"z":-211.5,"height":1.68,"heading":346,"pitch":10,"hfov":88,"grounded":true},
+    {"id":"arcade-left-oblique","x":-91.2,"z":-216.0,"height":1.68,"heading":52,"pitch":9,"hfov":81,"grounded":true},
+    {"id":"arcade-right-oblique","x":-58.8,"z":-205.6,"height":1.68,"heading":313,"pitch":10,"hfov":76,"grounded":true}
+  ]
+}

@@ -12,7 +12,7 @@ const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
 if (scenario === 'profile') require('./local-admission.cjs')('browser-smoke');
 const profileHardware = scenario === 'profile' && process.env.NSK_PROFILE_GL === 'hardware';
-assert.ok(['aircraft', 'surfaces', 'walking', 'diagnostics', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'survey', 'streaming-survey', 'architecture-survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'profile'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['aircraft', 'surfaces', 'walking', 'diagnostics', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'survey', 'streaming-survey', 'architecture-survey', 'facade-walk', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'profile'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -432,21 +432,24 @@ async function main() {
       return;
     }
     if (scenario === 'architecture-survey') {
-      const plans = await Promise.all(['centre-facades-055-poses.json', 'northern-historic-survey-poses.json'].map(async file =>
+      const filenames = process.argv[4] ? [process.argv[4]] : ['centre-facades-055-poses.json', 'northern-historic-survey-poses.json'];
+      const plans = await Promise.all(filenames.map(async file =>
         JSON.parse(await fs.readFile(path.join('tools/lab', file), 'utf8'))));
       const poses = plans.flatMap(plan => plan.poses).map(({ id, grounded, ...pose }) => [id, { ...pose, grounded: grounded ? '1' : '0' }]);
       await send('Page.navigate', { url: url + '?' + new URLSearchParams({ survey: 1, ...poses[0][1] }) });
       await waitFor('integrated facade survey', () => evaluate("document.documentElement?.dataset.survey === 'ready'", 120000), 120000);
-      const output = process.env.NSK_BROWSER_CAPTURES, frames = new Set();
+      const output = process.env.NSK_BROWSER_CAPTURES, frames = new Set(), captures=[];
       if (output) await fs.mkdir(output, { recursive: true });
       for (const [id, pose] of poses) {
-        await evaluate('window.nskSetSurveyPose(' + JSON.stringify(pose) + ')', 120000);
+        const render = await evaluate('window.nskSetSurveyPose(' + JSON.stringify(pose) + ')', 120000);
         const frame = await send('Page.captureScreenshot', { format: 'png' }, 60000);
         assert.ok(frame.data.length > 5000, `Empty view of ${id}`);
         frames.add(require('node:crypto').createHash('sha256').update(frame.data, 'base64').digest('hex'));
+        captures.push({ id, pose, render });
         if (output) await fs.writeFile(path.join(output, id + '.png'), frame.data, 'base64');
       }
       assert.equal(frames.size, poses.length);
+      if (output) await fs.writeFile(path.join(output, 'poses.json'), JSON.stringify(captures, null, 2));
       assert.deepEqual(issues, []);
       return;
     }
@@ -493,7 +496,7 @@ async function main() {
     if (scenario !== 'walking') {
       const probe = () => evaluate('window.nskProbe()');
       const session = {
-        probe, begin, key, holdKey, pause, save, writeSave, importFile, selectFile, evaluate, mouse, issues,
+        probe, begin, key, holdKey, pause, save, writeSave, importFile, selectFile, evaluate, mouse, issues, simulatedTime,
         failAssetOnce(path) {
           Object.assign(transient, { path, remaining: 1 });
           return 'HTTP 503 ' + new URL(path, url).href;
@@ -530,6 +533,11 @@ async function main() {
       }
       if (scenario === 'profile') {
         await checkFrameProfile(session, renderer);
+        assert.deepEqual(issues, []);
+        return;
+      }
+      if (scenario === 'facade-walk') {
+        await require('./facade-walk.cjs')(session);
         assert.deepEqual(issues, []);
         return;
       }

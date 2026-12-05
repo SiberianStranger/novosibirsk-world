@@ -1,7 +1,8 @@
 import * as T from 'three';
 import polygonClipping from 'polygon-clipping';
 import {bankRoofFrame} from '../world/bank-structure';
-import {gosbankElevation, cooperativeElevation, universityElevation, hallElevation, telecomElevation, decorateArcade, towerBalcony, towerCrown} from './centre-elevations';
+import {gosbankElevation, cooperativeElevation, telecomElevation, towerPilasters, towerBalcony, towerCrown} from './centre-elevations';
+import {hallElevation, universityElevation} from './centre-stone-facades';
 import { centerFrontages, type CenterFrontage } from '../world/center-frontages';
 import type { Building, Point, Square } from '../world/area';
 import { DetailBatch } from './district-batch';
@@ -283,7 +284,7 @@ function bulgarianHouse(w: Work, fs: Face[], tower: boolean) {
     solid(mass, f, m.trim, 0, h-.19, .27, f.span+.35, .38, .72);
   }
   if (!tower) return;
-  decorateArcade(w,fs[0]);
+  towerPilasters(w,fs[0]);
   const f = fs[0], depth = 15.68;
   solid(mass, f, m.trim, 0,h+.18,-depth/2,f.span+.95,.42,depth+.85);
   const roof = new T.CylinderGeometry(4.7, 9.25, 2.8, 4).rotateY(Math.PI/4);
@@ -294,7 +295,12 @@ function bulgarianHouse(w: Work, fs: Face[], tower: boolean) {
   const start: Point = [-97.84,-230.11], finish: Point = [-60.05,-216.68];
   const dx = finish[0]-start[0], dz = finish[1]-start[1], length = Math.hypot(dx,dz);
   const angle = Math.atan2(-dz,dx);
+  const onArcade = (fraction: number, height: number, depth: number): [number, number, number] =>
+    [start[0] + dx * fraction + Math.sin(angle) * depth, f.at(0, height, 0)[1],
+      start[1] + dz * fraction + Math.cos(angle) * depth];
   const breaks = [0, 3.30, 9.98, 16.67, 23.36, 30.05, 36.74, length];
+  const ashlar = w.centre('arcade-ashlar');
+  if (ashlar.map) ashlar.map.wrapS = ashlar.map.wrapT = T.RepeatWrapping;
   for (let i=1;i<breaks.length;i++) {
     const bay = breaks[i]-breaks[i-1];
     const wall = new T.Shape(), half = bay/2, clear = half-.47, spring = 2.20;
@@ -303,11 +309,27 @@ function bulgarianHouse(w: Work, fs: Face[], tower: boolean) {
     wall.bezierCurveTo(clear*.48,3.64,clear,spring+1.42,clear,spring);
     wall.lineTo(clear,0); wall.lineTo(half,0); wall.lineTo(half,4.24); wall.lineTo(-half,4.24); wall.closePath();
     const t=(breaks[i]+breaks[i-1])/(2*length);
-    mass.add(stone,new T.ExtrudeGeometry(wall,{depth:.56,curveSegments:8,bevelEnabled:false}),
-      [start[0]+dx*t,f.at(0,0,0)[1],start[1]+dz*t],angle);
+    const geometry = new T.ExtrudeGeometry(wall,{depth:.56,curveSegments:12,bevelEnabled:false});
+    const p = geometry.getAttribute('position'), n = geometry.getAttribute('normal'), uv = geometry.getAttribute('uv');
+    for (let j = 0; j < uv.count; j++) {
+      const u = Math.abs(n.getX(j)) > .65 ? p.getZ(j) : p.getX(j);
+      const v = Math.abs(n.getY(j)) > .65 ? p.getZ(j) : p.getY(j);
+      uv.setXY(j, (t * length + u) / 2.8, v / 1.9);
+    }
+    mass.add(ashlar, geometry, onArcade(t,0,0),angle);
   }
-  const mid: [number,number,number]=[(start[0]+finish[0])/2,f.at(0,4.35,0)[1],(start[1]+finish[1])/2];
-  mass.box(m.trim,mid,[length+.18,.22,.92],angle);
+  const rail = paint(0x5f6669, .66), paintedPanel = paint(0xd2d0c5, .61);
+  mass.box(rail,onArcade(.5,4.29,.575),[length+.10,.700,.16],angle);
+  mass.box(m.trim,onArcade(.5,3.94,.36),[length+.18,.105,.70],angle);
+  mass.box(m.trim,onArcade(.5,4.65,.37),[length+.16,.09,.68],angle);
+  for (const [fraction, name, width] of [[.43,'arcade-clinic-letters.png',11.55],[.805,'arcade-studio-letters.png',10.85]] as const) {
+    const depth = .672;
+    mass.box(paintedPanel,onArcade(fraction,4.29,depth),[width,.696,.045],angle);
+    const letters = w.centre(name);
+    letters.alphaTest = .28;
+    letters.roughness = .72;
+    mass.add(letters,new T.PlaneGeometry(width,.684),onArcade(fraction,4.29,depth+.024),angle);
+  }
 }
 
 const renderers: Record<Key, (w: Work, fs: Face[]) => void> = {
