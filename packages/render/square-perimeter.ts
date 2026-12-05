@@ -327,6 +327,7 @@ function bulgarianHouse(w: Work, fs: Face[], tower: boolean) {
     mass.box(paintedPanel,onArcade(fraction,4.29,depth),[width,.696,.045],angle);
     const letters = w.centre(name);
     letters.alphaTest = .28;
+    letters.alphaToCoverage = true;
     letters.roughness = .72;
     mass.add(letters,new T.PlaneGeometry(width,.684),onArcade(fraction,4.29,depth+.024),angle);
   }

@@ -277,7 +277,11 @@ export function universityElevation(w: CentreWork, faces: CentreFace[]) {
     ...openings(universityCentre.filter((_, i) => i > 0 && i !== 4 && i < 8), [[432,505]]),
     ...universityDoors.map(bounds => ({bounds, door: true})),
   ];
-  const wingOpenings = openings(universityWings, [[101,155],[187,239],[267,311],[350,402],[433,506]]);
+  const wingOpenings = [
+    ...openings(universityWings, [[101,155],[187,239],[267,311],[433,506]]),
+    ...openings([[23,39],[75,89],[103,123],[135,149],[186,203],
+      [819,834],[875,892],[902,922],[931,948],[986,1002]], [[350,402]]),
+  ];
   for (const opening of wingOpenings) {
     const [a, t, b, s] = opening.bounds;
     if (t !== 267 || b - a > 20) continue;
@@ -290,7 +294,9 @@ export function universityElevation(w: CentreWork, faces: CentreFace[]) {
   // Sample only the clear lower window so the old slab never reappears on it.
   for (const opening of wingOpenings) {
     const [a, t, b, s] = opening.bounds;
-    if (t === 350 && b - a < 20) opening.art = [a + 1, t + 7, b - 1, s - 1];
+    if (t === 350 && b - a < 20 && universityWings.some(([l,r]) => a === l && b === r)) {
+      opening.art = [a + 1, t + 7, b - 1, s - 1];
+    }
   }
   for (const [face, range, apertures, cornice, piers] of [
     [left, [0,223], wingOpenings, 64, [[4,21],[45,68],[154,177],[205,220]]],
@@ -309,8 +315,9 @@ export function universityElevation(w: CentreWork, faces: CentreFace[]) {
       face === left ? [[64,153]] : [[865,956]];
     for (const [a,b] of atticPanels) {
       const t = face === middle ? 33 : 16, s = face === middle ? 59 : 46;
-      facade.block([a, t, b, s], facade.front - .01, facade.front + .055, stone, true);
-      facade.block([a + 4, t + 3, b - 4, s - 3], facade.front + .054, facade.front + .067, w.m.trim);
+      for (const border of [[a,t,b,t+2],[a,s-2,b,s],[a,t+2,a+2,s-2],[b-2,t+2,b,s-2]] as const) {
+        facade.block(border, facade.front - .01, facade.front + .045, stone, true);
+      }
     }
     for (const [a, b] of piers) {
       facade.pier(a + 1, b - 1, 184, 403, .43);
