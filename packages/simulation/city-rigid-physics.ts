@@ -6,11 +6,12 @@ import { clamp, type DrivingSurface } from './car-physics';
 import type { DriveInput, DrivePose } from './driving';
 import type { RigidCheckpoint } from './rigid-checkpoint';
 import { JUMP_APEX, walkerFeetHeight, walkerVerticalSpeed, type Walker } from './walk';
-import { bailoutDirections, ragdollDirections } from './human-ragdoll';
+import { bailoutDirections, bailoutOrientations, ragdollDirections, ragdollLocalPose, ragdollOrientations } from './human-ragdoll';
 import type { BailoutPose } from './bailout';
 import { RigidWorld, rigidBus, rigidSedan, rigidVazProfiles, pedestrianHalfHeight, rigidVehicleFrame, rotate, zeroDrive,
   type RigidPedestrian, type RigidVehicle, type Vector3 } from './rigid-world';
 import type { VazModel } from './vaz-profiles';
+import { streetCharacterBudget, type StreetCharacterFrame, type StreetCharacterIntent } from './street-character';
 
 type TerrainOptions = ConstructorParameters<typeof CityPhysicalTerrain>;
 type Registration = DrivePose & { speed: number; sideways?: number; yawRate?: number; rigid?: RigidCheckpoint; model?: VazModel; occupied?: boolean };
@@ -36,6 +37,8 @@ export class CityRigidPhysics {
   private streetFurniture: readonly StreetFurnitureBox[] = [];
   private readonly furnitureColliders = new Map<StreetFurnitureBox, ReturnType<RigidWorld['addGround']>>();
   private person?: RigidPedestrian;
+  private readonly streetCharacters = new Map<string, { actor: RigidPedestrian; held: number }>();
+  private streetFrames = new Map<string, StreetCharacterFrame>();
   private present = new Set<string>();
   readonly stats = { promotions: 0, evictions: 0, rebases: 0, peakVehicles: 0 };
 
@@ -64,7 +67,9 @@ export class CityRigidPhysics {
           pt.x += this.origin.x-next.x; pt.y += this.origin.y-next.y; pt.z += this.origin.z-next.z;
         }
         if (person.recoveryFloor !== undefined) person.recoveryFloor += this.origin.y - next.y;
-        if (person.ragdoll) bodies.push(person.ragdoll.capsule, ...person.ragdoll.bodies.values());
+        if (person.escape) person.escape = vector(person.escape.x + this.origin.x - next.x,
+          person.escape.y + this.origin.y - next.y, person.escape.z + this.origin.z - next.z);
+        if (person.ragdoll) bodies.push(person.ragdoll.capsule, ...person.ragdoll.bodies.values(), ...person.ragdoll.frames);
         else bodies.push(person.body);
       }
       for (const body of bodies) {
@@ -277,7 +282,7 @@ export class CityRigidPhysics {
         walkerFeetHeight(legacyFlight, this.map.elevation(position.x, position.z));
       // A saved seeded ragdoll reports the pelvis centre. Its first
       // reconstruction adds the same ten-centimetre offset to the capsule.
-      const pelvisOffset = saved?.bailout && saved.mode === 'falling'
+      const pelvisOffset = saved && !saved.joints && (saved.mode === 'falling' && (saved.bailout || saved.age > 0) || saved.mode === 'rising')
         ? rotate(saved.orientation, vector(0, .10, 0)) : vector(0, 0, 0);
       this.person = this.engine.addPedestrian('player', {
         ...this.local(vector(position.x - pelvisOffset.x, height - pelvisOffset.y, position.z - pelvisOffset.z)), yaw: position.yaw,
@@ -289,7 +294,8 @@ export class CityRigidPhysics {
           this.person.body.setRotation(saved.orientation, true);
           this.person.body.setAngvel(saved.angularVelocity, true);
         }
-        this.person.mode = saved.mode;
+        this.person.mode = saved.mode === 'rising' ? 'falling' : saved.mode;
+        this.person.restoredJoints = saved.joints;
         this.person.age = saved.age;
         if (saved.mode === 'falling') this.person.bailoutSeed = saved.bailout;
       } else {
@@ -324,19 +330,71 @@ export class CityRigidPhysics {
   }
 
   pedestrianFrame(bailout?: BailoutPose) {
-    if (!this.person) return;
-    const { body, mode, age, contactImpulse, grounded, airborne } = this.person;
+    return this.person && this.characterFrame(this.person, bailout);
+  }
+
+  private characterFrame(person: RigidPedestrian, bailout?: BailoutPose) {
+    const { body, mode, age, contactImpulse, grounded, airborne } = person;
     const position = this.absolute(body.translation()), rotation = body.rotation();
-    const foot = rotate(rotation, vector(0, this.person.ragdoll ? -.92 : -pedestrianHalfHeight, 0));
-    const climb = this.person.mantle;
+    const foot = rotate(rotation, vector(0, person.ragdoll ? -.92 : -pedestrianHalfHeight, 0));
+    const climb = person.mantle;
     const mantle = climb && { ...climb, start:this.absolute(climb.start),edge:this.absolute(climb.edge),landing:this.absolute(climb.landing) };
     return { position, rotation, mantle, foot: vector(position.x + foot.x, position.y + foot.y, position.z + foot.z),
-      recoveryFloor: this.person.recoveryFloor === undefined ? undefined : this.origin.y + this.person.recoveryFloor,
-      directions: this.person.ragdoll ? ragdollDirections(this.person.ragdoll) :
-        bailout ? bailoutDirections(rotation, bailout) : this.person.lastDirections,
+      recoveryFloor: person.recoveryFloor === undefined ? undefined : this.origin.y + person.recoveryFloor,
+      directions: person.ragdoll ? ragdollDirections(person.ragdoll) :
+        bailout ? bailoutDirections(rotation, bailout) : person.lastDirections,
+      orientations: person.ragdoll ? ragdollOrientations(person.ragdoll) :
+        bailout ? bailoutOrientations(rotation, bailout) : undefined,
+      joints: person === this.person && person.ragdoll ? ragdollLocalPose(person.ragdoll) : undefined,
+      yaw: person.yaw,
       velocity: body.linvel(), angularVelocity: body.angvel(), mode, age, contactImpulse, grounded, airborne,
-      bailoutSeed: this.person.bailoutSeed };
+      bailoutSeed: person.bailoutSeed };
   }
+
+  registerStreetCharacters(candidates: readonly StreetCharacterIntent[], dt: number) {
+    const active = new Map(candidates.map(person => [person.id, person]));
+    for (const [id, slot] of this.streetCharacters) {
+      const pose = active.get(id);
+      slot.held -= dt;
+      if (!pose || !this.near(pose) || slot.actor.mode === 'standing' && slot.held <= 0) {
+        this.engine.remove(slot.actor);
+        this.streetCharacters.delete(id);
+      } else if (slot.actor.mode === 'standing') {
+        slot.actor.yaw = pose.yaw;
+        slot.actor.target = vector(Math.sin(pose.yaw) * pose.speed, 0, Math.cos(pose.yaw) * pose.speed);
+      }
+    }
+    if (this.streetCharacters.size >= streetCharacterBudget) return;
+    const moving = Array.from(this.vehicles.values()).flatMap(car => {
+      const velocity = car.body.linvel();
+      const speed = Math.hypot(velocity.x, velocity.z);
+      return speed < 2 ? [] : [{ car, velocity, speed, position: this.absolute(car.body.translation()) }];
+    });
+    const risks = candidates.flatMap(person => {
+      if (this.streetCharacters.has(person.id) || !this.near(person)) return [];
+      const y = person.y ?? this.map.elevation(person.x,person.z);
+      let eta = Infinity;
+      for (const { car, position, velocity, speed } of moving) {
+        const dx = person.x - position.x, dz = person.z - position.z;
+        if (Math.abs(position.y - y) > 2.4 || Math.hypot(dx,dz) > 24) continue;
+        const along = (dx * velocity.x + dz * velocity.z) / speed;
+        const across = Math.abs(dx * velocity.z - dz * velocity.x) / speed;
+        const half = car.profile.length / 2;
+        if (along < -half || across > car.profile.width * .5 + .74) continue;
+        eta = Math.min(eta, Math.max(0, (along - half) / speed));
+      }
+      return eta < .48 ? [{ person, y, eta }] : [];
+    }).sort((a,b) => a.eta - b.eta || a.person.id.localeCompare(b.person.id));
+    for (const { person, y } of risks.slice(0, streetCharacterBudget - this.streetCharacters.size)) {
+      const pose = this.local(vector(person.x, y, person.z));
+      const actor = this.engine.addPedestrian(person.id, { ...pose, yaw: person.yaw });
+      actor.target = vector(Math.sin(person.yaw) * person.speed, 0, Math.cos(person.yaw) * person.speed);
+      actor.body.setLinvel(actor.target, true);
+      this.streetCharacters.set(person.id, { actor, held: 1.05 });
+    }
+  }
+
+  streetCharacterFrames() { return this.streetFrames; }
 
   pedestrianSupportedBy(id: string) {
     const capsule = this.person?.body.collider(0), vehicle = this.vehicles.get(id);
@@ -367,6 +425,13 @@ export class CityRigidPhysics {
       }
     }
     this.engine.step(dt);
+    this.streetFrames = new Map([...this.streetCharacters].map(([id, { actor }]) => {
+      const p = this.characterFrame(actor);
+      const fall = p.mode !== 'standing' ? { direction: p.yaw, age: p.age, speed: Math.hypot(p.velocity.x, p.velocity.z),
+        bodyDriven: true as const, orientations: p.orientations, directions: p.directions,
+        ...(p.mode === 'rising' ? { recovering: true as const } : {}) } : undefined;
+      return [id, { ...p.foot, yaw: p.yaw, rotation: p.rotation, fall }];
+    }));
   }
 
   hasVehicle(id: string) { return this.vehicles.has(id); }
@@ -401,6 +466,9 @@ export class CityRigidPhysics {
     this.syncTrams([]);
     for (const id of this.vehicles.keys()) this.remove(id);
     this.removePedestrian();
+    for (const { actor } of this.streetCharacters.values()) this.engine.remove(actor);
+    this.streetCharacters.clear();
+    this.streetFrames.clear();
     this.focus = undefined;
   }
 }

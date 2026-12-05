@@ -8,11 +8,12 @@ import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { performance } from 'node:perf_hooks';
-import { ragdollDirections } from '../../packages/simulation/human-ragdoll.ts';
+import { humanJointMeasurements, ragdollDirections } from '../../packages/simulation/human-ragdoll.ts';
 import { createRigidYard } from '../../packages/simulation/rigid-yard.ts';
 import { createChaseCamera } from '../../packages/render/chase-camera.ts';
 import { createDrivableCar } from '../../packages/render/drivable-car.ts';
 import type { DrivingFrame } from '../../packages/simulation/driving.ts';
+import { advanceBailout, type BailoutPose } from '../../packages/simulation/bailout';
 import { RigidWorld, initRigidPhysics, rigidBus, rigidPose, rigidSedan, rigidSpeed, rigidStep, rigidVehicleFrame, rotate,
   zeroDrive, type Quaternion, type RigidVehicle, type Vector3 } from '../../packages/simulation/rigid-world.ts';
 
@@ -262,7 +263,8 @@ test('a physical pedestrian changes position and rotates on contact then rises w
     const car = world.addVehicle('driver', { x: -4.2, y: 0, z: 0, yaw: Math.PI / 2 });
     steps(world, 0.6);
     car.body.setLinvel({ x: 7.5, y: 0, z: 0 }, true);
-    let kneeFlex = 0, elbowFlex = 0, ragdollFrames = 0;
+    let kneeFlex = 0, elbowFlex = 0, ragdollFrames = 0, peakDrift = 0, peakOvershoot = 0;
+    let kneeMin = Infinity, kneeMax = -Infinity, worst = '';
     let fell = false, rose = false, mostTilt = 1, fastestSpin = 0, began = 0, recovered = Infinity;
     for (let i = 0; i < 2160; i++) {
       world.step();
@@ -273,11 +275,25 @@ test('a physical pedestrian changes position and rotates on contact then rises w
           (a.x*b.x+a.y*b.y+a.z*b.z) / (vectorLength(a)*vectorLength(b)))));
         kneeFlex = Math.max(kneeFlex,angle(arms.thighL,arms.shinL),angle(arms.thighR,arms.shinR));
         elbowFlex = Math.max(elbowFlex,angle(arms.armL,arms.forearmL),angle(arms.armR,arms.forearmR));
+        for (const joint of humanJointMeasurements(rig)) {
+          peakDrift = Math.max(peakDrift, joint.drift);
+          for (let axis = 0; axis < 3; axis++) {
+            const overshoot = Math.max(joint.limits[axis][0] - joint.angles[axis], joint.angles[axis] - joint.limits[axis][1]);
+            if (overshoot > peakOvershoot) {
+              peakOvershoot = overshoot;
+              worst = `${joint.name}:${axis}:${joint.angles[axis].toFixed(3)}:${walker.mode}`;
+            }
+          }
+          if (joint.name === 'shinL') {
+            kneeMin = Math.min(kneeMin, joint.angles[0]);
+            kneeMax = Math.max(kneeMax, joint.angles[0]);
+          }
+        }
         if (!ragdollFrames++) {
           assert.equal(rig.capsule.isEnabled(),false);
           assert.equal(rig.bodies.size,13);
-          assert.equal(world.world.impulseJoints.len(),14);
-          assert.ok(Math.abs([...rig.bodies.values()].reduce((mass,b) => mass+b.mass(),0) - 78) < .01);
+          assert.equal(world.world.impulseJoints.len(),24);
+          assert.ok(Math.abs([...rig.bodies.values(),...rig.frames].reduce((mass,b) => mass+b.mass(),0) - 78) < .01);
         }
       }
       if (walker.mode === 'falling') { if (!fell) began = i; fell = true; car.input = stop; }
@@ -290,12 +306,70 @@ test('a physical pedestrian changes position and rotates on contact then rises w
     const shift = Math.hypot(final.position.x, final.position.z - 0.75);
     assert.ok(fell && rose && mostTilt < 0.78 && fastestSpin > 0.5 && shift > 0.5,
       JSON.stringify({ fell, rose, mostTilt, fastestSpin, shift, final, mode: walker.mode, impulse: walker.impactImpulse }));
-    assert.ok(kneeFlex > .35 && elbowFlex > .35 && ragdollFrames > 60);
+    assert.ok(kneeFlex > .35 && elbowFlex > .35 && ragdollFrames > 60,
+      JSON.stringify({ kneeFlex, kneeMin, kneeMax, elbowFlex, ragdollFrames, peakDrift, peakOvershoot, worst }));
+    assert.ok(peakDrift < .05 && peakOvershoot < .23, JSON.stringify({ peakDrift, peakOvershoot, worst }));
     assert.equal(world.world.impulseJoints.len(),0);
     assert.ok(walker.body.isEnabled() && walker.body.numColliders() === 1);
     assert.equal(walker.mode, 'standing');
     assert.ok(recovered < 4.8 && fastestSpin < 9.5, JSON.stringify({ recovered, fastestSpin }));
-    t.diagnostic(JSON.stringify({ impulse: walker.impactImpulse, shiftM: shift, lowestUp: mostTilt, peakSpin: fastestSpin, kneeFlex, elbowFlex, ragdollFrames, recovered }));
+    t.diagnostic(JSON.stringify({ impulse: walker.impactImpulse, shiftM: shift, lowestUp: mostTilt, peakSpin: fastestSpin,
+      kneeFlex, kneeMin, kneeMax, elbowFlex, ragdollFrames, recovered, peakDrift, peakOvershoot, worst }));
+  } finally { world.dispose(); }
+});
+
+test('the ragdoll preserves contacts while escaping the gap between two native sedans', t => {
+  const world = testRoad();
+  try {
+    const left = world.addVehicle('left', { x: -1.02, y: 0, z: 0, yaw: 0 });
+    const right = world.addVehicle('right', { x: 1.02, y: 0, z: .45, yaw: 0 });
+    left.input = right.input = stop;
+    steps(world,.35);
+    const walker = world.addPedestrian('caught', { x: 0, y: .36, z: 0, yaw: 0 });
+    const capsule = walker.body;
+    walker.body.lockRotations(false,true);
+    walker.body.setAngvel({ x: 3, y: 0, z: 1.4 },true);
+    walker.mode = 'falling';
+    let caught = 0, greatestStep = 0, elapsed = 0, visited = '';
+    let previous = walker.body.translation();
+    for (let i = 0; i < 12 / rigidStep; i++) {
+      world.step();
+      const position = walker.body.translation();
+      greatestStep = Math.max(greatestStep, Math.hypot(position.x-previous.x,position.z-previous.z));
+      previous = position;
+      if (walker.ragdoll && Math.abs(position.x) < .31 && Math.abs(position.z) < 1.5) {
+        assert.equal(capsule.isEnabled(),false);
+        caught++;
+      }
+      if (i % 120 === 0) visited += `${i / 120}:${walker.mode}:${position.x.toFixed(2)},${position.z.toFixed(2)}${walker.escape ? '*' : ''} `;
+      if (walker.mode === 'standing') { elapsed = (i+1) * rigidStep; break; }
+    }
+    assert.ok(caught > 30 && elapsed > 1.5 && greatestStep < .16, JSON.stringify({ caught,elapsed,greatestStep,visited }));
+    assert.ok(Math.abs(previous.z) > 1.8 || Math.abs(previous.x) > 1.9);
+    t.diagnostic(JSON.stringify({ caught, elapsed, greatestStep, visited }));
+  } finally { world.dispose(); }
+});
+
+test('Mirrored freefall commands accelerate opposite ways while road release retains horizontal momentum', () => {
+  const world = testRoad();
+  try {
+    const east = world.addPedestrian('east', { x: 12, y: 70, z: 0, yaw: 0 });
+    const west = world.addPedestrian('west', { x: -12, y: 70, z: 0, yaw: 0 });
+    const road = world.addPedestrian('road', { x: 0, y: 70, z: 0, yaw: 0 });
+    const original: BailoutPose = { source:'aircraft', age:.3, side:-1 };
+    east.flightPose = west.flightPose = original;
+    road.flightPose = { ...original, source:'road' };
+    for (const person of [east,west,road]) person.body.setLinvel({ x: 0, y: -19, z: person === road ? 55.5 : 0 },true);
+    for (let tick=0; tick<120; tick++) {
+      east.flightPose = advanceBailout(east.flightPose!, rigidStep, 1, -1);
+      west.flightPose = advanceBailout(west.flightPose!, rigidStep, -1, 1);
+      road.flightPose = advanceBailout(road.flightPose!, rigidStep, 1, 1);
+      world.step();
+    }
+    const first = east.body.linvel(), second = west.body.linvel();
+    assert.ok(first.x > 1.7 && second.x < -1.7 && first.z > 1.5 && second.z < -1.5);
+    assert.ok(Math.abs(first.x + second.x) < 1e-3 && Math.abs(first.z + second.z) < 1e-3);
+    assert.ok(road.body.linvel().z > 53 && road.flightPose!.bank === 0);
   } finally { world.dispose(); }
 });
 test('native vehicle contacts respond to speed, direction and a moving recipient', t => {

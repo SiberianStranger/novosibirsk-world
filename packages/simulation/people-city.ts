@@ -7,6 +7,7 @@ import type { ScheduledBusFrame } from './scheduled-buses';
 import { busFloor, busSeats, metroSeats, streetBenchSeats, type Seat } from './seating';
 import { metroCabinPoint, metroDepartureRun, metroLayout, metroTrackSide } from '../world/metro-layout';
 import { plazaEntranceWalk, streetMetroMouths } from '../world/metro-entrances';
+import type { StreetCharacterFrame } from './street-character';
 
 export interface PeopleStop {
   id: string;
@@ -36,6 +37,7 @@ interface Inputs {
   observer?: PersonPoint;
   streetCrowd?: readonly PersonPoint[];
   alighting?: ReadonlySet<number>;
+  streetCharacters?: ReadonlyMap<string, StreetCharacterFrame>;
 }
 type Agent = Person<Plan>;
 const peopleBudget = 24;
@@ -343,6 +345,13 @@ export function createCityPeople(network: PassengerNetwork, ground: {
 
   const people = createPeople<Plan,Inputs>({
     budget: peopleBudget,
+    externallyDriven(person, inputs) {
+      if (person.pose.space !== 'street') return false;
+      const frame = inputs.streetCharacters?.get(person.id);
+      if (!frame) return false;
+      Object.assign(person.pose, { x: frame.x, y: frame.fall ? undefined : frame.y, z: frame.z, yaw: frame.yaw });
+      return true;
+    },
     coarse(person,inputs) {
       if (person.action === 'board' || person.action === 'alight') return false;
       if (person.pose.space === 'street') return !!inputs.observer && gap(person.pose,inputs.observer) > 105;
@@ -459,6 +468,11 @@ export function createCityPeople(network: PassengerNetwork, ground: {
       people.step(dt,{ ...inputs,buses,alighting });
     },
     frames:people.frames,
+    streetCharacters() {
+      return Array.from(people.entries()).flatMap(person => person.pose.space === 'street' && !person.seated &&
+        person.action !== 'board' && person.action !== 'alight' && person.action !== 'leave'
+        ? [{ ...person.pose, id: person.id, speed: person.speed }] : []);
+    },
     setPlayerSeat(passenger: PassengerPresentation, pose?: Seat) {
       const space = spaceForPlayer(passenger);
       playerSeat = pose && space ? {space,pose,run:playerRun(passenger)} : undefined;

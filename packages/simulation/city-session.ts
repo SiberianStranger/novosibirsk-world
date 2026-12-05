@@ -16,7 +16,8 @@ import { makeCityTraffic, makeScheduledBusRoutes } from './city-traffic';
 import { createScheduledBusTraffic } from './scheduled-buses';
 import { legacyVazModelAt, vazModelAt, type VazModel } from './vaz-profiles';
 import { fallTiming, pedestrianMass, type PedestrianFall } from './pedestrian-contact';
-import { bailoutDuration, type BailoutPose } from './bailout';
+import { advanceBailout, type BailoutPose } from './bailout';
+import type { StreetCharacterIntent } from './street-character';
 import type { SaveSnapshot } from './save';
 import { starterDeck, type TrafficCarFrame } from './traffic-car-body';
 import { createTrafficRiding, walkerMeetsCarBody } from './traffic-riding';
@@ -35,6 +36,7 @@ type Traffic = {
   trafficObstacles(): readonly DrivingObstacle[];
   peopleDoorOccupancy?(): ReadonlySet<number>;
   pedestrianObstacles?(): readonly DrivingObstacle[];
+  streetCharacters?(): readonly StreetCharacterIntent[];
   trafficCars?(): readonly TrafficCarFrame[];
   claimTraffic?(index: number): boolean;
   restoreTrafficClaims?(indices: readonly number[]): void;
@@ -473,7 +475,7 @@ export function createCitySession(
       }
       if(bailout) {
         const left = (x - air.state.x) * Math.cos(yaw) - (z - air.state.z) * Math.sin(yaw);
-        airborneBailout = physics ? { age: 0, side: left < 0 ? -1 : 1 } : undefined;
+        airborneBailout = physics ? { age: 0, side: left < 0 ? -1 : 1, source: 'aircraft' } : undefined;
         if (actor.rigidWalker && airborneBailout) actor.rigidWalker.bailout = airborneBailout;
         actor.jumpElapsed=1e-8;
         if(!physics) {actor.flightBase=feet; actor.dropping=true;}
@@ -487,6 +489,22 @@ export function createCitySession(
       const landing = driving.exit([...parkedObstacles(), ...traffic.trafficObstacles(), ...passenger.busObstacles(), ...scheduledBuses.obstacles(), ...people]);
       if (!landing) return 'cannot-exit-car';
       Object.assign(actor, landing);
+      const release = landing as typeof landing & { yaw?: number; velocityX?: number; velocityZ?: number;
+        bailout?: boolean; rigidFeet?: number; velocityY?: number;
+        side?: -1 | 1; angularVelocity?: { x: number; y: number; z: number } };
+      if (physics && release.bailout && release.rigidFeet !== undefined) {
+        removeStreetBody(actor);
+        clearFlight(actor);
+        airborneBailout = { age: 0, side: release.side ?? -1, source: 'road' };
+        actor.jumpElapsed = 1e-8;
+        actor.rigidFeet = release.rigidFeet;
+        const yaw = release.yaw ?? actor.yaw;
+        actor.rigidWalker = { y: release.rigidFeet + .82,
+          orientation: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) },
+          velocity: { x: release.velocityX ?? 0, y: release.velocityY ?? 0, z: release.velocityZ ?? 0 },
+          angularVelocity: release.angularVelocity ?? { x: 0, y: 0, z: 0 },
+          steering: 0, mode: 'standing', age: 0, bailout: airborneBailout };
+      }
       return 'exited-car';
     }
     const oldRide = passenger.snapshot();
@@ -697,15 +715,20 @@ export function createCitySession(
       attempted = { x: actor.x + vx * dt, z: actor.z + vz * dt };
       const person = world.pedestrian(actor, { x: vx, y: 0, z: vz }, !!motion.jump && !crouched && !airborneBailout, priorFlight);
       if (airborneBailout) {
-        airborneBailout = { ...airborneBailout, age: Math.min(bailoutDuration, airborneBailout.age + dt) };
-        const { x, z } = person.body.linvel();
-        person.target = { x, y: 0, z };
-        if (person.mode !== 'standing') airborneBailout = undefined;
-        else if (airborneBailout.age >= bailoutDuration || person.grounded && priorFlight > dt) {
+        airborneBailout = advanceBailout(airborneBailout, dt, motion.forward, motion.side);
+        person.flightPose = airborneBailout;
+        person.bailoutSeed = airborneBailout;
+        if (person.mode !== 'standing' || (person.grounded && airborneBailout.age > .034) ||
+            (person.contactImpulse > 31 && airborneBailout.age > .04)) {
           person.bailoutSeed = airborneBailout;
+          const source = airborneBailout.source;
           airborneBailout = undefined;
+          person.flightPose = undefined;
           person.body.lockRotations(false, true);
-          person.body.setAngvel({ x: .85 * Math.cos(actor.yaw), y: .21, z: -.85 * Math.sin(actor.yaw) }, true);
+          if (person.mode === 'standing') {
+            const speed = source === 'road' ? 2.15 : .85;
+            person.body.setAngvel({ x: speed * Math.cos(actor.yaw), y: .21, z: -speed * Math.sin(actor.yaw) }, true);
+          }
           person.mode = 'falling';
           person.age = person.quiet = 0;
         }
@@ -736,6 +759,7 @@ export function createCitySession(
       }
     }
     const rigidStepAt = frameProfile.stamp();
+    if (traffic.streetCharacters) world.registerStreetCharacters(traffic.streetCharacters(), dt);
     world.step(dt);
     frameProfile.record('rigidStep', rigidStepAt);
     const syncAt = frameProfile.stamp();
@@ -754,11 +778,12 @@ export function createCitySession(
       if (p) {
         const factor = Math.min(1, SPRINT_SPEED / Math.max(0.001, Math.hypot(p.velocity.x, p.velocity.z)));
         const departing = airborneBailout ?? p.bailoutSeed;
-        Object.assign(actor, { x: p.position.x, z: p.position.z, rigidFeet: p.foot.y,
+        Object.assign(actor, { x: p.position.x, z: p.position.z, rigidFeet: p.foot.y, yaw: p.yaw,
           velocityX: Math.abs(p.velocity.x) < 0.001 ? 0 : p.velocity.x * factor,
           velocityZ: Math.abs(p.velocity.z) < 0.001 ? 0 : p.velocity.z * factor,
           rigidWalker: { y: p.position.y, orientation: p.rotation, velocity: p.velocity, angularVelocity: p.angularVelocity,
-            steering: 0, mode: p.mode, age: Math.min(120, p.age), ...(departing ? { bailout: departing } : {}) } });
+            steering: 0, mode: p.mode, age: Math.min(120, p.age), ...(departing ? { bailout: departing } : {}),
+            ...(p.joints ? { joints: p.joints } : {}) } });
         const starterFrame = driving.frame();
         if (p.airborne && p.mode === 'standing' && p.velocity.y < 0.42) {
           if (!starterFrame.occupied && driven && driven.upright > 0.9 && starterDeck(starterFrame, actor.x, actor.z) &&
@@ -778,9 +803,10 @@ export function createCitySession(
         if (p.mode !== 'standing') actor.squatting = false;
         pedestrianFall = airborneBailout ? { direction: actor.yaw, age: airborneBailout.age,
           speed: Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z), bodyDriven: true, airborneBailout: true,
-          directions: p.directions } :
+          directions: p.directions, orientations: p.orientations } :
           p.mode === 'standing' ? undefined : { direction: Math.atan2(p.velocity.x, p.velocity.z),
-          age: p.age, speed: Math.min(18, Math.hypot(p.velocity.x, p.velocity.z) + 3), bodyDriven: true, directions: p.directions, recoveryFloor: p.recoveryFloor,
+          age: p.age, speed: Math.min(18, Math.hypot(p.velocity.x, p.velocity.z) + 3), bodyDriven: true, directions: p.directions,
+          orientations: p.orientations, recoveryFloor: p.recoveryFloor,
           ...(p.mode === 'rising' ? { recovering: true as const } : {}) };
       }
     } else if (controlled.occupied) {
@@ -852,6 +878,7 @@ export function createCitySession(
         scheduledBuses: scheduledBuses.frames(),
         pedestrianFall,
         pedestrianPhysics: physics?.pedestrianFrame(),
+        streetCharacters: physics?.streetCharacterFrames(),
         pocket: surfaceAt(actor) === pocket, grid,
       };
     },

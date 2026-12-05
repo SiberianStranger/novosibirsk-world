@@ -1,8 +1,9 @@
 import { Group, Vector3 } from 'three';
 import { createPedestrian, type CivilianPedestrian } from './pedestrian';
 import type { PersonFrame } from '../simulation/people';
+import type { StreetCharacterFrame } from '../simulation/street-character';
 
-export interface PeopleDrawPose { position: Vector3; yaw: number }
+export interface PeopleDrawPose { position: Vector3; yaw: number; physical?: StreetCharacterFrame }
 
 export function createPeopleRenderer(root: Group, budget: number) {
   const slots: { actor: CivilianPedestrian; id?: string }[] = [];
@@ -47,6 +48,9 @@ export function createPeopleRenderer(root: Group, budget: number) {
       actor.root.visible=true;
       actor.root.position.copy(pose.position);
       actor.root.rotation.set(0,pose.yaw,0);
+      const q = pose.physical?.rotation;
+      if (q) actor.root.quaternion.set(q.x,q.y,q.z,q.w);
+      actor.setFall(pose.physical?.fall);
       actor.update(dt,frame.speed,frame.seat);
       visibleIds.push(frame.id);
     }
