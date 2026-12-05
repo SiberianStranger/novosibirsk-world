@@ -1116,6 +1116,26 @@ async function checkRigid({ send, evaluate, holdKey, key }) {
     element.dispatchEvent(new Event('change'));
   })()`);
   await waitFor('rigid yard draws', () => evaluate("document.body?.classList.contains('rigid-ready')"), 60000);
+  if (process.env.NSK_RIGID_CHARACTER === '1') {
+    const capture = async phase => {
+      const frame = await send('Page.captureScreenshot',{format:'png'},60000);
+      assert.ok(frame.data.length>6000);
+      if (process.env.NSK_BROWSER_CAPTURES) {
+        await fs.mkdir(process.env.NSK_BROWSER_CAPTURES,{recursive:true});
+        await fs.writeFile(path.join(process.env.NSK_BROWSER_CAPTURES,phase+'.png'),frame.data,'base64');
+      }
+    };
+    await select('layout','crossing');
+    await select('target','pedestrian');
+    await holdKey('KeyD','d',68,()=>waitFor('pedestrian crosses the sedan lane',async () =>
+      (await probe()).pedestrian.position.z < 13.72,30000));
+    await capture('01-on-foot');
+    for (const [phase,mode] of [['02-falling','falling'],['03-rising','rising'],['04-standing','standing']]) {
+      await waitFor('physical character '+mode,async () => (await probe()).pedestrian.mode === mode,90000);
+      await capture(phase);
+    }
+    return;
+  }
   await waitFor('four grounded sedan wheels', async () => (await vehicle('sedan')).wheels.every(wheel => wheel.planted), 30000);
   const initial = await vehicle('sedan');
   await holdKey('KeyW', 'w', 87, () => waitFor('rigid sedan responds to W', async () => {

@@ -3,7 +3,7 @@ import { createDrivableCar } from '../../../packages/render/drivable-car';
 import { createMaturePedestrian } from '../../../packages/render/mature-pedestrian';
 import { streetBus } from '../../../packages/render/passenger-scene';
 import { createRigidYard, type YardLayout } from '../../../packages/simulation/rigid-yard';
-import { ragdollDirections } from '../../../packages/simulation/human-ragdoll';
+import { ragdollDirections, ragdollOrientations } from '../../../packages/simulation/human-ragdoll';
 import { initRigidPhysics, pedestrianHalfHeight, rigidPose, rigidSpeed, rigidVehicleFrame, rotate, zeroDrive,
   type Quaternion, type RigidVehicle, type Vector3 } from '../../../packages/simulation/rigid-world';
 
@@ -171,6 +171,7 @@ async function play() {
       recoveryFloor: walker.recoveryFloor,
       recovering: walker.mode === 'rising' ? true : undefined,
       directions: walker.ragdoll ? ragdollDirections(walker.ragdoll) : walker.lastDirections,
+      orientations: walker.ragdoll && ragdollOrientations(walker.ragdoll),
     });
     person.update(dt, walker.mode === 'standing' ? Math.hypot(ped.velocity.x, ped.velocity.z) : 0);
 
