@@ -125,7 +125,7 @@ function facade(body: StationMesh, glass: StationMesh, detail: StationMesh, p: F
     if(!tower&&(key===2||key===4)&&!slot.entry){
       wallRect(glass,p,left+.10,bottom+.12,m-.08,top-.09,-depth+.008,curtainGlass[key%curtainGlass.length]);
     }
-    const frame=clinic?0xd3d5ca:slot.entry?doorFrame:hotel?0x6c625b:tower?0xb5a49a:0xb5b2a3;
+    const frame=clinic?0xd3d5ca:slot.entry?doorFrame:hotel?0x6c625b:tower?0x887b72:0xb5b2a3;
     const rim=clinic?.08:.067;
     const d=-depth+.021;
     wallRect(glass,p,left,bottom,left+rim,top,d,frame);
@@ -197,6 +197,17 @@ function entry(detail: StationMesh, decor: StationMesh, p: FaceProject, wall: Wa
       detail.box(p,mid+side*(width/2-.5),.21,2.67,.96,.41,.83,0x99897e);
     }
     for(const x of [-.30,0,.30])detail.box(p,mid+x*width,4.49,1.84,.33,.08,.29,0xd3cab0);
+    for(const x of [-.33,0,.33]){
+      const u=mid+x*span/bay*.93;
+      detail.box(p,u,1.53,-.12,span/bay*.26,2.69,.10,0x726458);
+      wallRect(detail,p,u-.41,.67,u+.41,2.91,-.064,0x384c4c);
+      detail.box(p,u+.37,1.26,-.02,.066,.30,.055,0xbeb2a0);
+    }
+    for(const side of [-1,1]){
+      const x=mid+side*(width/2-.55);
+      detail.box(p,x,2.23,2.67,.81,.34,.68,0xc1a699);
+      detail.box(p,x,4.29,2.67,.94,.39,.78,0xc1a699);
+    }
   }else if(isClinic){
     detail.box(p,mid,2.89,.47,width,.19,1.02,profile.trim);
     for(const side of [-1,1]){
@@ -204,13 +215,14 @@ function entry(detail: StationMesh, decor: StationMesh, p: FaceProject, wall: Wa
       detail.box(p,mid+side*width*.34,.93,.80,.045,.046,1.63,iron);
     }
   }
-  const y=hotel?4.92:height-.86;
+  const y=hotel?4.83:height-.86;
   const dimension=hotel?Math.min(width*.46,4.8):Math.min(width+2,7.4);
   const row=profile.label!, top=1-(row*48+4)/96,bottom=1-(row*48+44)/96;
-  const a=p(mid-dimension/2,y-.24,hotel?3.09:.025),b=p(mid+dimension/2,y-.24,hotel?3.09:.025);
-  const c=p(mid+dimension/2,y+.24,hotel?3.09:.025),d=p(mid-dimension/2,y+.24,hotel?3.09:.025);
+  const rise=hotel?.145:.24, depth=hotel?3.107:.025;
+  const a=p(mid-dimension/2,y-rise,depth),b=p(mid+dimension/2,y-rise,depth);
+  const c=p(mid+dimension/2,y+rise,depth),d=p(mid-dimension/2,y+rise,depth);
   const axis=p(1,0,0),origin=p(0,0,0),out=p(0,0,1);
-  const inverted=(axis[0]-origin[0])*(out[2]-origin[2])>(axis[2]-origin[2])*(out[0]-origin[0]);
+  const inverted=(axis[0]-origin[0])*(out[2]-origin[2])<(axis[2]-origin[2])*(out[0]-origin[0]);
   const [l,r]=inverted?[1,0]:[0,1];
   decor.face([a,b,c,d],hotel?0xbb312c:0xffebbe,[[l,bottom],[r,bottom],[r,top],[l,top]]);
 }

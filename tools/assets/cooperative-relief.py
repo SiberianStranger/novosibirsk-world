@@ -52,6 +52,29 @@ def signage(folder, fonts):
         atlas.save(folder / f'{name}-lettering.png', optimize=True)
 
 
+def store_glazing(folder):
+    """A four-cell atlas of neutral interiors and sky reflection through glass."""
+    atlas = Image.new('RGB', (384, 144))
+    source = Image.open(folder / 'coop-avenue.jpg').convert('RGB')
+    controls = [(347, 296, 357, 324), (361, 301, 366, 330), (811, 300, 819, 325), (868, 313, 876, 332)]
+    colors = [(54, 67, 67), (67, 77, 70), (60, 66, 59), (51, 62, 64)]
+    for index, (bounds, color) in enumerate(zip(controls, colors)):
+        w, h = 96, 144
+        plate = Image.new('RGB', (w, h), color)
+        draw = ImageDraw.Draw(plate)
+        for y in range(h):
+            tone = round(17 * (1 - y / h))
+            draw.line((0, y, w, y), fill=tuple(v + tone for v in color))
+        draw.polygon([(0, 13), (27, 3), (65, h), (46, h)], fill=tuple(c + 19 for c in color))
+        draw.rectangle((63, 53 + index * 5, 83, 111), fill=tuple(c - 14 for c in color))
+        draw.rectangle((12, 111, 93, 143), fill=tuple(c - 13 for c in color))
+        for y in [90, 116]:
+            draw.rectangle((42, y, 85, y + 4), fill=tuple(c + 7 for c in color))
+        grain = source.crop(bounds).resize((w, h), Image.Resampling.BICUBIC).filter(ImageFilter.GaussianBlur(2))
+        atlas.paste(Image.blend(plate.filter(ImageFilter.GaussianBlur(2.4)), grain, .23), (index * w, 0))
+    atlas.save(folder / 'coop-store-glazing.jpg', quality=89, optimize=True)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('asset_directory', type=Path)
@@ -59,3 +82,4 @@ if __name__ == '__main__':
     args = parser.parse_args()
     plaster(args.asset_directory)
     signage(args.asset_directory, args.fonts)
+    store_glazing(args.asset_directory)
