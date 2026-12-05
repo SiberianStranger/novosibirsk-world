@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { test } from 'node:test';
+import { Mesh, Vector3, InstancedMesh } from 'three';
+import { RailInfrastructure, type RailNetworkData } from '../../packages/world/rail-infrastructure';
+import { makeRailInfrastructure } from '../../packages/render/rail-infrastructure';
+
+const network = JSON.parse(gunzipSync(readFileSync('apps/web/public/world/rail-058/network.json.gz')).toString()) as RailNetworkData;
+const infra = new RailInfrastructure(network, () => NaN);
+
+test('January source ways and platforms survive partitioning', () => {
+  assert.equal(network.epoch, '2022-01-31T16:59:59Z');
+  assert.equal(infra.ways.size, 3544);
+  assert.equal(infra.platforms.size, 259);
+  assert.equal([...infra.ways.values()].filter(way => way.electric === 'contact' && way.voltage === 25000).length, 9);
+  const total = new Map<number, number>();
+  for (const spans of infra.tiles.values()) for (const span of spans) {
+    total.set(span.way.id, (total.get(span.way.id) ?? 0) + span.to - span.from);
+  }
+  for (const way of infra.ways.values()) assert.ok(Math.abs((total.get(way.id) ?? 0) - way.length) < .00001, String(way.id));
+});
+
+test('streampack-independent DSM profiles agree exactly at shared mapped nodes', () => {
+  const heights = new Map<number, number>();
+  for (const way of infra.ways.values()) for (const [i, node] of way.nodes.entries()) {
+    const y = infra.sample(way.id, way.points[i].s)?.y;
+    if (y === undefined) continue;
+    assert.ok(Number.isFinite(y));
+    const old = heights.get(node);
+    if (old !== undefined) assert.ok(Math.abs(y - old) < .00001, `${way.id}/${node}: ${y} vs ${old}`);
+    heights.set(node, y);
+  }
+  const transsib = infra.ways.get(25770565)!;
+  assert.ok(transsib.length > 830);
+  assert.ok([...infra.platforms.values()].filter(platform => platform.berths.length).length >= 200);
+});
+
+test('overlapping levels and dedicated bridge height stay separate', () => {
+  const sample: RailNetworkData = {
+    schemaVersion: 1, epoch: network.epoch,
+    nodes: { 1: [-10, 0], 2: [10, 0], 3: [0, -10], 4: [0, 10], 5: [-20, 0] },
+    ways: [[10, 1520, 'contact', 3000, 'bridge', 1, [1, 2]],
+      [20, 1520, 'none', null, 'ground', 0, [3, 4]], [30, 1520, 'none', null, 'ground', 0, [5, 1]]],
+    platforms: [], stations: [], switches: [], crossings: [],
+  };
+  const railway = new RailInfrastructure(sample, () => 2, id => id === 10 ? 9 : undefined);
+  assert.equal(railway.sample(10, 10)!.y, 9);
+  assert.ok(Math.abs(railway.sample(20, 10)!.y - 2.32) < .00001);
+  assert.equal(railway.sample(30, 10)!.y, 9);
+  assert.equal(railway.junctions.size, 0);
+});
+
+test('station and bridge vicinity allocate local native Three meshes with bounded instancing', () => {
+  const renderer = makeRailInfrastructure(infra);
+  for (const [x, z] of [[-1633.18, -719.33], [-67, 2160], [13291.95, 29213.2]]) {
+    renderer.update(x, 6, z);
+    const counts = renderer.stats();
+    assert.ok(counts.tiles > 0 && counts.tiles < 42, JSON.stringify({ x, z, ...counts }));
+    let instances = 0, meshes = 0;
+    const target = new Vector3();
+    renderer.root.updateMatrixWorld(true);
+    renderer.root.traverse(mesh => {
+      if (!(mesh instanceof Mesh)) return;
+      meshes++;
+      mesh.getWorldPosition(target);
+      assert.ok([target.x, target.y, target.z].every(Number.isFinite));
+      if (mesh instanceof InstancedMesh) instances += mesh.count;
+    });
+    assert.ok(meshes > 0 && meshes < 280, JSON.stringify({ x, z, meshes, instances, ...counts }));
+    assert.ok(instances > 0 && instances < 22000, JSON.stringify({ x, z, meshes, instances, ...counts }));
+  }
+  renderer.dispose();
+  assert.deepEqual(renderer.stats(), { tiles: 0, near: 0, gates: 0 });
+});

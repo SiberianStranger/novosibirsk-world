@@ -1,0 +1,340 @@
+import * as T from 'three';
+import { railTileKey, railTileSize, type RailInfrastructure, type RailPlatform, type RailSample, type RailSpan } from '../world/rail-infrastructure';
+
+type XYZ = [number, number, number];
+const rail = new T.MeshStandardMaterial({ color: 0x777879, roughness: .49, metalness: .44, side: T.DoubleSide });
+const railWeb = new T.MeshStandardMaterial({ color: 0x554741, roughness: .82, side: T.DoubleSide });
+const ballast = new T.MeshStandardMaterial({ color: 0x675d53, roughness: 1, side: T.DoubleSide });
+const sleeper = new T.MeshStandardMaterial({ color: 0x908c81, roughness: .95 });
+const concrete = new T.MeshStandardMaterial({ color: 0x9b9a93, roughness: .88, side: T.DoubleSide });
+const platformAsphalt = new T.MeshStandardMaterial({ color: 0x64696a, roughness: .95, side: T.DoubleSide });
+const platformEdge = new T.MeshStandardMaterial({ color: 0xd3c5a2, roughness: .87, side: T.DoubleSide });
+const steel = new T.MeshStandardMaterial({ color: 0x676b61, metalness: .23, roughness: .75 });
+const copper = new T.MeshStandardMaterial({ color: 0x493d34, roughness: .74 });
+const whitePaint = new T.MeshStandardMaterial({ color: 0xe9e1d2 });
+const redPaint = new T.MeshStandardMaterial({ color: 0xb63831 });
+const unitBox = new T.BoxGeometry(1, 1, 1);
+const unitTube = new T.CylinderGeometry(1, 1, 1, 5);
+const matrix = new T.Matrix4(), rotation = new T.Quaternion(), origin = new T.Vector3(), scale = new T.Vector3();
+const up = new T.Vector3(0, 1, 0), axis = new T.Vector3();
+
+function boxMatrix(x: number, y: number, z: number, width: number, height: number, depth: number, yaw = 0) {
+  origin.set(x, y, z);
+  rotation.setFromAxisAngle(up, yaw);
+  scale.set(width, height, depth);
+  return matrix.compose(origin, rotation, scale).clone();
+}
+
+function tubeMatrix(a: XYZ, b: XYZ, width: number) {
+  axis.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const length = axis.length();
+  origin.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  rotation.setFromUnitVectors(up, axis.normalize());
+  scale.set(width, length, width);
+  return matrix.compose(origin, rotation, scale).clone();
+}
+
+function instances(group: T.Group, transforms: readonly T.Matrix4[], geometry: T.BufferGeometry, material: T.Material) {
+  if (!transforms.length) return;
+  const object = new T.InstancedMesh(geometry, material, transforms.length);
+  transforms.forEach((transform, i) => object.setMatrixAt(i, transform));
+  object.computeBoundingSphere();
+  group.add(object);
+}
+
+class Surface {
+  private readonly positions: number[] = [];
+  constructor(private readonly x: number, private readonly z: number) {}
+
+  triangle(...points: [XYZ, XYZ, XYZ]) {
+    for (const p of points) this.positions.push(p[0] - this.x, p[1], p[2] - this.z);
+  }
+
+  quad(a: XYZ, b: XYZ, c: XYZ, d: XYZ) {
+    this.triangle(a, b, c);
+    this.triangle(a, c, d);
+  }
+
+  addTo(group: T.Group, material: T.Material) {
+    if (!this.positions.length) return;
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute('position', new T.Float32BufferAttribute(this.positions, 3));
+    geometry.computeVertexNormals();
+    const mesh = new T.Mesh(geometry, material);
+    mesh.position.set(this.x, 0, this.z);
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+}
+
+function cross(p: RailSample, side: number, y: number): XYZ {
+  return [p.x - p.dz * side, p.y + y, p.z + p.dx * side];
+}
+
+function strip(surface: Surface, a: RailSample, b: RailSample, l: number, r: number, yl: number, yr = yl) {
+  surface.quad(cross(a, l, yl), cross(a, r, yr), cross(b, r, yr), cross(b, l, yl));
+}
+
+function trackCuts(span: RailSpan, step: number) {
+  const points = [span.from, span.to];
+  const { from, to, way } = span;
+  for (let s = (Math.floor(from / step) + 1) * step; s < to; s += step) points.push(s);
+  let lo = 0, hi = way.points.length;
+  while (lo < hi) {
+    const mid = (hi + lo) >> 1;
+    if (way.points[mid].s <= from) lo = mid + 1;
+    else hi = mid;
+  }
+  while (lo < way.points.length && way.points[lo].s < to) points.push(way.points[lo++].s);
+  return points.sort((a, b) => a - b).filter((s, i, cuts) => !i || s - cuts[i - 1] > 1e-6);
+}
+
+function platformGeometry(infra: RailInfrastructure, platform: RailPlatform, deck: Surface, wall: Surface, border: Surface) {
+  const ring = platform.polygon;
+  const heights = ring.map(p => infra.platformHeight(platform, p.x, p.z));
+  const triangles = T.ShapeUtils.triangulateShape(ring.map(p => new T.Vector2(p.x, p.z)), []);
+  const top = (i: number): XYZ => [ring[i].x, heights[i], ring[i].z];
+  for (const [a, b, c] of triangles) deck.triangle(top(c), top(b), top(a));
+  const ramp = infra.rampVertices(platform);
+  if (ramp) {
+    const [[a, b], [c, d]] = ramp as [[XYZ, XYZ], [XYZ, XYZ]];
+    deck.quad(a, b, d, c);
+    wall.quad(a, c, [c[0], c[1] - .3, c[2]], [a[0], a[1] - 1.35, a[2]]);
+    wall.quad(b, d, [d[0], d[1] - .3, d[2]], [b[0], b[1] - 1.35, b[2]]);
+  }
+  for (let i = 0; i < ring.length; i++) {
+    const j = (i + 1) % ring.length;
+    const a = top(i), b = top(j);
+    wall.quad(a, b, [b[0], b[1] - 1.35, b[2]], [a[0], a[1] - 1.35, a[2]]);
+    const len = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
+    const nx = (b[2] - a[2]) / len * .045, nz = (a[0] - b[0]) / len * .045;
+    border.quad([a[0] - nx, a[1] + .012, a[2] - nz], [b[0] - nx, b[1] + .012, b[2] - nz],
+      [b[0] + nx, b[1] + .012, b[2] + nz], [a[0] + nx, a[1] + .012, a[2] + nz]);
+  }
+}
+
+function geometry(infra: RailInfrastructure, key: string, near: boolean, ownsTrack: (id: number, x: number, z: number) => boolean) {
+  const [tx, tz] = key.split(',').map(Number);
+  const group = new T.Group();
+  const x = tx * railTileSize, z = tz * railTileSize;
+  const head = new Surface(x, z), web = new Surface(x, z), bed = new Surface(x, z), deck = new Surface(x, z);
+  const wall = new Surface(x, z), border = new Surface(x, z);
+  const ties: T.Matrix4[] = [], poles: T.Matrix4[] = [], wire: T.Matrix4[] = [], shelters: T.Matrix4[] = [];
+  for (const span of infra.tiles.get(key) ?? []) {
+    const { way } = span;
+    if (way.structure === 'tunnel') continue;
+    const sample = (s: number) => infra.frame(way.id, s)!;
+    const cuts = trackCuts(span, near ? 3 : 10);
+    let a = sample(cuts[0]);
+    for (let i = 1; i < cuts.length; i++) {
+      const b = sample(cuts[i]);
+      if (ownsTrack(way.id, (a.x + b.x) / 2, (a.z + b.z) / 2)) {
+        const halfGauge = way.gauge / 2;
+        for (const side of [-halfGauge, halfGauge]) {
+          const width = near ? .034 : .057;
+          strip(head, a, b, side - width, side + width, 0);
+          if (near) {
+            strip(web, a, b, side - width, side - width, 0, -.13);
+            strip(web, a, b, side + width, side + width, -.13, 0);
+          }
+        }
+        const edge = halfGauge + .58, toe = edge + .44;
+        strip(bed, a, b, -edge, edge, -.19);
+        strip(bed, a, b, -toe, -edge, -.45, -.19);
+        strip(bed, a, b, edge, toe, -.19, -.45);
+        const raised = way.structure === 'bridge';
+        if (raised) {
+          strip(wall, a, b, -edge, -edge, -.18, -.86);
+          strip(wall, a, b, edge, edge, -.86, -.18);
+          strip(wall, a, b, -edge, edge, -.86);
+        }
+      }
+      a = b;
+    }
+    if (near) {
+      const spacing = way.gauge < 1 ? .68 : .60;
+      for (let i = Math.ceil(span.from / spacing - 1e-6); i * spacing < span.to - 1e-6; i++) {
+        const p = sample(i * spacing);
+        if (ownsTrack(way.id, p.x, p.z)) ties.push(boxMatrix(p.x, p.y - .16, p.z, way.gauge + .9, .13, .23, Math.atan2(-p.dz, p.dx)));
+      }
+    }
+    if (way.electric !== 'contact') continue;
+    const contact = way.voltage === 25000 ? 6.15 : 5.8;
+    const phase = 12 + way.id % 17;
+    const spacing = 53;
+    const wireAt = (s: number) => {
+      const p = sample(s), n = (s - phase) / spacing, t = n - Math.floor(n);
+      const stagger = (Math.floor(n) % 2 ? -1 : 1) * (.18 - .36 * t);
+      const contactPoint = cross(p, stagger, contact);
+      return { p, contact: contactPoint, messenger: cross(p, stagger, contact + 1.08 - 2.7 * t * (1 - t)) };
+    };
+    for (let i = Math.ceil((span.from - phase) / spacing); phase + spacing * i < span.to; i++) {
+      const s = phase + spacing * i, { p } = wireAt(s);
+      if (!ownsTrack(way.id, p.x, p.z)) continue;
+      const foot = cross(p, 2.8, -.44), postTop = cross(p, 2.8, contact + 1.48);
+      poles.push(tubeMatrix(foot, postTop, .116), tubeMatrix(cross(p, -.44, contact + 1.03), postTop, .052));
+      if (near) poles.push(tubeMatrix(cross(p, 2.8, contact - .6), cross(p, .07, contact + 1.03), .034));
+    }
+    const step = near ? spacing / 6 : spacing / 2;
+    const wireCuts = trackCuts(span, near ? 13 : 26);
+    if (near) for (let i = Math.ceil((span.from - phase) / step); phase + i * step < span.to; i++) {
+      const s = phase + i * step, p = wireAt(s);
+      wireCuts.push(s);
+      if (ownsTrack(way.id, p.p.x, p.p.z)) wire.push(tubeMatrix(p.contact, p.messenger, .009));
+    }
+    wireCuts.sort((a, b) => a - b);
+    let previous = wireAt(wireCuts[0]);
+    for (let i = 1; i < wireCuts.length; i++) {
+      if (wireCuts[i] - wireCuts[i - 1] < 1e-6) continue;
+      const next = wireAt(wireCuts[i]);
+      if (ownsTrack(way.id, (previous.p.x + next.p.x) / 2, (previous.p.z + next.p.z) / 2)) {
+        wire.push(tubeMatrix(previous.contact, next.contact, near ? .016 : .034));
+        if (near) wire.push(tubeMatrix(previous.messenger, next.messenger, .013));
+      }
+      previous = next;
+    }
+  }
+
+  for (const platform of infra.platformTiles.get(key) ?? []) {
+    const center = platform.polygon.reduce((p, v) => ({ x: p.x + v.x / platform.polygon.length, z: p.z + v.z / platform.polygon.length }), { x: 0, z: 0 });
+    if (railTileKey(center.x, center.z) !== key && platform.polygon.every(p => railTileKey(p.x, p.z) !== key)) continue;
+    if (railTileKey(platform.polygon[0].x, platform.polygon[0].z) !== key) continue;
+    platformGeometry(infra, platform, deck, wall, border);
+    if (!platform.shelter) continue;
+    const berth = platform.berths[0];
+    const sample = berth && infra.frame(berth.wayId, (berth.from + berth.to) / 2);
+    const y = infra.platformHeight(platform, center.x, center.z);
+    const yaw = sample ? Math.atan2(sample.dx, sample.dz) : 0;
+    shelters.push(boxMatrix(center.x, y + 2.62, center.z, 2.1, .14, 6, yaw));
+    for (const along of [-2.45, 2.45]) {
+      for (const across of [-.86, .86]) shelters.push(boxMatrix(
+        center.x + Math.sin(yaw) * along + Math.cos(yaw) * across, y + 1.26,
+        center.z + Math.cos(yaw) * along - Math.sin(yaw) * across, .1, 2.52, .1, yaw));
+    }
+  }
+  head.addTo(group, rail);
+  web.addTo(group, railWeb);
+  bed.addTo(group, ballast);
+  wall.addTo(group, concrete);
+  deck.addTo(group, platformAsphalt);
+  border.addTo(group, platformEdge);
+  instances(group, ties, unitBox, sleeper);
+  instances(group, poles, unitTube, steel);
+  instances(group, wire, unitTube, copper);
+  instances(group, shelters, unitBox, steel);
+  return group;
+}
+
+function barrier() {
+  const object = new T.Group(), pivot = new T.Group();
+  const base = new T.Mesh(unitBox, concrete);
+  base.scale.set(.6, .24, .55);
+  base.position.y = .12;
+  object.add(base);
+  const mechanism = new T.Mesh(unitBox, redPaint);
+  mechanism.position.y = .72;
+  mechanism.scale.set(.31, 1.05, .34);
+  object.add(mechanism);
+  pivot.position.y = 1.15;
+  for (let i = 0; i < 8; i++) {
+    const slat = new T.Mesh(unitBox, i % 2 ? redPaint : whitePaint);
+    slat.scale.set(.5, .12, .11);
+    slat.position.x = (i + .5) * .5;
+    pivot.add(slat);
+  }
+  object.add(pivot);
+  return { object, pivot };
+}
+
+export function makeRailInfrastructure(infra: RailInfrastructure,
+  ownsTrack: (wayId: number, x: number, z: number) => boolean = () => true) {
+  const root = new T.Group();
+  const tiles = new Map<string, { group: T.Group; near: boolean }>();
+  const gates = new Map<number, { object: T.Group; pivot: T.Group }[]>();
+  let previous = '', previousRevision: number | undefined;
+  const dispose = (group: T.Group) => {
+    group.traverse(node => {
+      if (node instanceof T.InstancedMesh) node.dispose();
+      else if (node instanceof T.Mesh) node.geometry.dispose();
+    });
+    root.remove(group);
+  };
+
+  function updateGates(x: number, z: number) {
+    for (const [id, crossing] of infra.crossings) {
+      if (crossing.kind !== 'level_crossing' || crossing.barrier === 'no') continue;
+      const near = Math.hypot(crossing.point.x - x, crossing.point.z - z) < 330;
+      let pair = gates.get(id);
+      if (!near) {
+        if (pair) { for (const item of pair) root.remove(item.object); gates.delete(id); }
+        continue;
+      }
+      if (!pair) {
+        const way = infra.ways.get(crossing.ways[0]);
+        const crossingS = way && infra.project(way, crossing.point.x, crossing.point.z);
+        const p = crossingS && infra.sample(way.id, crossingS.s);
+        if (!p) continue;
+        pair = [-1, 1].map(side => {
+          const item = barrier();
+          item.object.position.set(...cross(p, 4.5 * side, -.28));
+          item.object.rotation.y = Math.atan2(-p.dz, p.dx) + (side < 0 ? 0 : Math.PI);
+          root.add(item.object);
+          return item;
+        });
+        gates.set(id, pair);
+      }
+      for (const item of pair) item.pivot.rotation.z = infra.closedCrossings.has(id) ? 0 : Math.PI * .475;
+    }
+  }
+
+  return {
+    root,
+    update(x: number, y: number, z: number, revision?: number) {
+      updateGates(x, z);
+      const anchor = `${Math.floor(x / 64)},${Math.floor(z / 64)},${Math.floor(Math.max(0, y) / 45)}`;
+      if (anchor === previous && revision === previousRevision) return;
+      if (revision !== previousRevision) {
+        for (const tile of tiles.values()) dispose(tile.group);
+        tiles.clear();
+      }
+      previous = anchor;
+      previousRevision = revision;
+      const step = railTileSize;
+      const radius = Math.min(1760, 590 + Math.max(0, y) * 2);
+      const wanted = new Map<string, boolean>();
+      const detail: { key: string; distance: number }[] = [];
+      for (let tx = Math.floor((x - radius) / step); tx <= Math.floor((x + radius) / step); tx++) {
+        for (let tz = Math.floor((z - radius) / step); tz <= Math.floor((z + radius) / step); tz++) {
+          const key = `${tx},${tz}`;
+          if (!infra.tiles.has(key) && !infra.platformTiles.has(key)) continue;
+          const ox = Math.max(0, tx * step - x, x - (tx + 1) * step);
+          const oz = Math.max(0, tz * step - z, z - (tz + 1) * step);
+          const distance = Math.hypot(ox, oz);
+          if (distance > radius) continue;
+          wanted.set(key, false);
+          if (y <= 130 && distance <= 170) detail.push({ key, distance: Math.hypot((tx + .5) * step - x, (tz + .5) * step - z) });
+        }
+      }
+      for (const tile of detail.sort((a, b) => a.distance - b.distance).slice(0, 2)) wanted.set(tile.key, true);
+      for (const [key, tile] of tiles) {
+        if (wanted.get(key) === tile.near) continue;
+        dispose(tile.group);
+        tiles.delete(key);
+      }
+      for (const [key, near] of wanted) {
+        if (tiles.has(key)) continue;
+        const group = geometry(infra, key, near, ownsTrack);
+        tiles.set(key, { group, near });
+        root.add(group);
+      }
+    },
+    stats: () => ({ tiles: tiles.size, near: [...tiles.values()].filter(tile => tile.near).length, gates: gates.size }),
+    dispose() {
+      for (const tile of tiles.values()) dispose(tile.group);
+      tiles.clear();
+      for (const pair of gates.values()) for (const item of pair) root.remove(item.object);
+      gates.clear();
+      previous = '';
+    },
+  };
+}
