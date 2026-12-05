@@ -71,7 +71,7 @@ module.exports = async function checkAircraft({probe,begin,key,holdKey,pause,sav
   assert.ok(after.aircraft.y<moving.aircraft.y-5 && !after.aircraft.running);
   await pause();
   // Place the approach over a mapped 9.77 m roof, then fly the actual descent.
-  const level={pitchRate:0,rollRate:0,yawRate:0,heldCyclic:0,lateralCyclic:0};
+  const level={pitchRate:0,rollRate:0,yawRate:0,heldCyclic:0,longitudinalCyclic:0,lateralCyclic:0,rotorLoad:9.81};
   const overRoof={...saved.snapshot.aircraft,...level,x:340.57,z:-13.01,y:45,yaw:-.16,
     pitch:0,roll:0,velocityX:0,velocityY:0,velocityZ:0};
   await importFile(await writeSave('roof-approach',{...saved.snapshot,x:overRoof.x,z:overRoof.z,yaw:overRoof.yaw,
@@ -112,4 +112,38 @@ module.exports = async function checkAircraft({probe,begin,key,holdKey,pause,sav
   assert.ok(crossed.regional.overview.peakInFlight <= 2 && crossed.regional.overview.peakResident <= 9);
   assert.equal(crossed.regional.failures + crossed.regional.overview.failures, 0);
   await capture('06-regional-tile-crossing');
+
+  // Match the high-speed repro's approach speed while keeping terrain well below the aircraft.
+  await pause();
+  const cruise={...leg,x:90,z:500,y:245,velocityZ:54};
+  await importFile(await writeSave('matched-cruise-approach',{
+    ...saved.snapshot,x:cruise.x,z:cruise.z,yaw:0,cameraYaw:1.15,cameraPitch:.08,aircraft:cruise,
+  }));
+  await until('cruise approach ready','window.nskProbe().regional.flight.range > 2000');
+  const comparison=await record('high-speed level approach');
+  await capture('07-cruise-level');
+  let forward;
+  await holdKey('KeyW','w',87,async()=>{
+    for(const [name,pitch] of [['08-cruise-pitch-building',.048],['09-cruise-pitch-steady',.16]]) {
+      await until(name,`window.nskProbe().aircraft.pitch > ${pitch}`);
+      forward=await record(name);
+      assert.ok(forward.aircraft.pitch<.28 && forward.aircraft.velocityZ>34);
+      await capture(name);
+    }
+  });
+  let braking;
+  await holdKey('KeyS','s',83,async()=>{
+    await until('cruise cyclic reversal','window.nskProbe().aircraft.pitch < -.105');
+    braking=await record('cruise cyclic reversal');
+    assert.ok(braking.aircraft.velocityZ<forward.aircraft.velocityZ && braking.aircraft.velocityZ>20);
+    await capture('10-cruise-pitch-reversed');
+  });
+  await holdKey('ShiftLeft','Shift',16,()=>holdKey('KeyW','w',87,()=>holdKey('KeyD','d',68,async()=>{
+    await until('bank and climb share the thrust vector',
+      'window.nskProbe().aircraft.roll > .14 && window.nskProbe().aircraft.pitch > .025 && window.nskProbe().aircraft.velocityY > 2');
+    const turn=await record('bank and climb');
+    assert.ok(turn.aircraft.y>braking.aircraft.y && turn.aircraft.z>comparison.aircraft.z+20);
+    assert.ok(Math.abs(turn.cameraYaw-comparison.cameraYaw)<.01);
+    await capture('11-cruise-bank-and-climb');
+  })));
 };
