@@ -1240,25 +1240,29 @@ export async function createSquare(
     effects.length = 0;
     if (outdoors && activity && !survey && altitude < 160) {
       const addCarEffect = (car: DrivingFrame) => {
-        const y = car.telemetry.groundHeight;
+        const body = car.physical;
+        const y = body ? body.position.y - body.centerHeight : car.telemetry.groundHeight;
+        const supported = !body || body.wheels.some(wheel => wheel.planted);
         effects.push({ id: car.vehicleId, x: car.x, y, z: car.z, yaw: car.yaw, speed: car.speed,
           focus: car.occupied, running: car.occupied || Math.abs(car.speed) > .15,
-          dusty: activeMap.ground(car.x, car.z) === 'grass',
-          slipping: car.physical?.wheels.some(wheel => wheel.planted && wheel.slip > .16) ?? false });
+          dusty: supported && activeMap.ground(car.x, car.z) === 'grass',
+          slipping: body?.wheels.some(wheel => wheel.planted && wheel.slip > .16) ?? false });
       };
       addCarEffect(activity.car);
       if (activity.starterCar && activity.starterCar !== activity.car &&
           activity.starterCar.vehicleId !== activity.car.vehicleId) addCarEffect(activity.starterCar);
-      const controlledBus = ride?.busPose, controlledBody = ride?.busPhysical?.id;
+      const controlledBus = ride?.busPose, drivenPhysical = ride?.busPhysical, controlledBody = drivenPhysical?.id;
       if (controlledBus) effects.push({ id: controlledBody ?? 'bus/player', ...controlledBus,
-        y: activeMap.elevation(controlledBus.x, controlledBus.z), speed: ride.busSpeed, bus: true,
+        y: drivenPhysical ? drivenPhysical.position.y - drivenPhysical.centerHeight : activeMap.elevation(controlledBus.x, controlledBus.z),
+        speed: ride.busSpeed, bus: true,
         focus: ride.scene === 'bus' || Math.hypot(controlledBus.x - p.x, controlledBus.z - p.z) < 7 });
       for (const [index, bus] of activity.scheduledBuses.entries()) {
         const { x, z, yaw } = bus.pose, body = bus.physical?.id;
         if (!bus.active || (controlledBus && (body && body === controlledBody ||
             Math.hypot(x - controlledBus.x, z - controlledBus.z) < 1.0))) continue;
         if (Math.hypot(x - activeCamera.position.x, z - activeCamera.position.z) > 85) continue;
-        effects.push({ id: body ?? 'bus/' + index, x, y: activeMap.elevation(x, z), z, yaw, speed: bus.speed, bus: true });
+        const y = bus.physical ? bus.physical.position.y - bus.physical.centerHeight : activeMap.elevation(x, z);
+        effects.push({ id: body ?? 'bus/' + index, x, y, z, yaw, speed: bus.speed, bus: true });
       }
       if (root.visible) for (const [index, car] of props.cars().entries()) {
         if (!car.active || activity.acquiredCars?.some(owned => owned.index === index) ||

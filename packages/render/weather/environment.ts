@@ -46,7 +46,7 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
   scene.add(ambient, sun, sun.target);
   const fog = new T.FogExp2(day.horizon, weather.haze);
   const flightFog = new T.FogExp2(fog.color, fog.density);
-  const emitters = new Map<T.MeshStandardMaterial | T.MeshLambertMaterial, number>();
+  const emitters = new Map<T.MeshStandardMaterial | T.MeshLambertMaterial, { base: number; peak: number }>();
   const nightTints = new Map<T.MeshBasicMaterial, T.Color>();
   const nightTint = new T.Color();
   const wetSurfaces = new Map<T.MeshLambertMaterial | T.MeshStandardMaterial, { color: T.Color; amount: number }>();
@@ -54,7 +54,7 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
   let currentMapSize = 0, lastOutdoor = false, lastNight = 0, lastCloudStrength = 0;
 
   function registerEmissive(material: T.MeshStandardMaterial | T.MeshLambertMaterial, intensity: number) {
-    emitters.set(material, intensity);
+    emitters.set(material, { base: emitters.get(material)?.base ?? material.emissiveIntensity, peak: intensity });
   }
 
   function registerOutdoorMaterials(root: T.Object3D) {
@@ -146,7 +146,8 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
     ambient.intensity = outside ? mix(.91, 1.61, daylight) * mix(1, .82, overcast) : 1.65;
     sun.color.copy(uniforms.sunColor.value);
     sun.intensity = outside ? 2.15 * smooth(-.6, 15, solar.altitude) * mix(1, .55, overcast) : 1.0;
-    for (const [material, strength] of emitters) material.emissiveIntensity = outside ? lampStrength * strength : 0;
+    for (const [material, { base, peak }] of emitters)
+      material.emissiveIntensity = outside ? mix(base, peak, lampStrength) : base;
     for (const [material, dry] of wetSurfaces)
       material.color.copy(dry.color).multiplyScalar(1 - dry.amount * weather.rain);
     nightTint.setRGB(mix(.18, 1, daylight), mix(.24, 1, daylight), mix(.37, 1, daylight));
