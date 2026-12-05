@@ -11,6 +11,7 @@ import { busDoorHalfClearance, busDoorThreshold, urbanBus } from '../simulation/
 import { bakeSteeringPose } from './bus-driver';
 import type { ScheduledBusFrame } from '../simulation/scheduled-buses';
 import type { VehicleSeatPose } from './mature-vehicle-pose';
+import type { Quaternion, Vector3 } from '../simulation/rigid-world';
 
 const interiorOffset = -128;
 const matte = (color: number, emissiveIntensity = 0) => new THREE.MeshStandardMaterial({
@@ -95,7 +96,7 @@ export function busDriverGrips(): [THREE.Vector3, THREE.Vector3] {
   return [grip(-1), grip(1)];
 }
 
-export function busCockpit(physical: Pick<CityRigidFrame,'position' | 'rotation'>): VehicleSeatPose {
+export function busCockpit(physical: { position: Vector3; rotation: Quaternion }): VehicleSeatPose {
   const q = physical.rotation;
   const rotation = new THREE.Quaternion(q.x,q.y,q.z,q.w);
   const { x,y,z } = physical.position;
