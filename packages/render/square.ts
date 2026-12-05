@@ -325,6 +325,11 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   if(railway)cutouts.push({ring:stationCourtCut,bounds:polyBounds(stationCourtCut)});
   for(const bucket of [core,garden,woodland,lawn,soil,yard,frontage,river,parked,street,curb,walk,paint])bucket.cutouts=cutouts;
   if(railwayPaving)railwayPaving.cutouts=cutouts;
+  const avenue=centralAvenuePavement(world);
+  const underAvenue=avenue.length>3 ? [...cutouts,{ring:avenue,bounds:polyBounds(avenue)}] : cutouts;
+  // The road ribbons and the partitioned infill own this whole outline.
+  // An underlying coloured sheet can win a shallow depth comparison.
+  for(const bucket of [core,garden,woodland,lawn,soil,yard,frontage,parked,curb])bucket.cutouts=underAvenue;
   for(const mouth of mouths)group.add(makeMetroMouth(mouth));
   const baseRects = cellGrid ? cellGrid.ids.map(id => {
     const [ix,iz] = id.slice(1).split('_').map(Number), size=cellGrid.size;
@@ -392,9 +397,10 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
     const cfg = batches[s.kind];
     if (cfg) flat(cfg[0], s.rings, cfg[1], cfg[2]);
   }
-  const avenue = centralAvenuePavement(world);
   if (world.buildings.some((building) => building.id === OPERA_ID)) flat(walk, [operaApproachRing], operaApproach.height, 3);
   for (const part of avenueInfill(avenue,world.roads)) flat(street,part,streetLevels.road,3);
+  // The same materials can own a tagged road at the road elevation.
+  for(const bucket of [lawn,soil])bucket.cutouts=cutouts;
   const cover={asphalt:street,paving:walk,soil,grass:lawn};
   for (const way of world.roads) {
     const pause = yieldIfBusy();
@@ -421,14 +427,16 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
       }
     }
   }
-  // Footway edges run under the road ribbon. The shared graph still joins
-  // both banks, while the visible surface inside the carriageway is asphalt.
+  // Preserve mapped pedestrian connections while assigning the visible
+  // carriageway to the road surface.
+  for(const bucket of [street,walk,lawn,soil])bucket.cutouts=underAvenue;
   for (const path of world.paths) {
     const pause = yieldIfBusy();
     if (pause) await pause;
     if ((path.layer ?? 0) >= 0) drawWay(cover[wayCover(path,true)], path, streetLevels.path);
   }
   const lenina = leninaStreet(world.roads);
+  street.cutouts=cutouts;
   for (const apron of lenina.aprons) flat(street, [apron], streetLevels.road, 3);
   for (const [a,b] of lenina.lines) stripe(paint, a, b, .085, .066);
   for (const bucket of [core, river, garden, woodland, yard, frontage, parked, street, walk, paint, lawn, soil])
