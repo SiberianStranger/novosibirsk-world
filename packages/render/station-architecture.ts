@@ -5,7 +5,7 @@ import { genericBuildingSurfaces, type WallStrip } from './generic-buildings';
 import { facadeProject, stationGrain, StationLettering, StationMesh, wallRect, type FaceProject } from './station-mesh';
 import { makeRailwayArchitecture, railStationFront } from './station-railway';
 
-type Style = 'ribbon' | 'pilasters' | 'residence' | 'brick' | 'panel' | 'hotel' | 'shop' | 'glazed' | 'masonry' | 'railway';
+type Style = 'ribbon' | 'pilasters' | 'residence' | 'brick' | 'panel' | 'hotel' | 'shop' | 'glazed' | 'corner' | 'masonry' | 'railway';
 type Frontage = {
   ids: string[]; name: string; style: Style; wall: number; trim: number; base: number;
   pitch: number; road?: Point; labels?: [string, number][];
@@ -44,7 +44,9 @@ const frontages: Frontage[] = [
   { ids:['45017420'],name:'Garin-Mikhailovsky Square 2',style:'masonry',wall:0x858479,trim:0xaaa598,base:0x616158,pitch:3.5,road:[-1326,-594],
     labels:[['ВТБ',0x24476d],['КАФЕ',0x3d4238]] },
   { ids:['52078535'],name:'Northern station-square residential perimeter',style:'masonry',wall:0x898379,trim:0xa9a293,base:0x6a6159,pitch:3.7,road:[-1474,-753] },
-  { ids:['48119746','48119748'],name:'Chelyuskintsev 86 corner and adjoining wing',style:'glazed',wall:0xd1d0c6,trim:0xefede3,base:0x555c63,pitch:3.45,road:[-1409,-800] },
+  { ids:['48119746'],name:'Chelyuskintsev 86 corner',style:'corner',wall:0xd1d0c6,trim:0xefede3,base:0x555c63,pitch:3.78,road:[-1409,-800] },
+  { ids:['48119748'],name:'Chelyuskintsev residential wing',style:'masonry',wall:0x9d9078,trim:0xbab2a4,base:0x776d5c,pitch:3.37,
+    road:[-1409,-800] },
   { ids:[mainRailwayStationId.slice(4),'1255637747','1255637748','1255637749','120279400','91275201','91275241','91275225','91275217',
     '1256577495','1256577494','1257367801','1257367802'],name:'Novosibirsk-Glavny main building',
     style:'railway',wall:0x70bdb3,trim:0xe5e2d4,base:0x696d69,pitch:3.95,road:[-1450,-703] },
@@ -159,11 +161,12 @@ function drawRows(body: StationMesh, near: StationMesh, p: FaceProject, f: Front
   const cols = Math.max(1,Math.round(w.length/f.pitch)), bay = w.length/cols;
   const residential = f.style==='residence' || f.style==='panel';
   const ribbon = f.style==='ribbon', glazed = f.style==='glazed', pilasters = f.style==='pilasters', hotel = f.style==='hotel';
+  const corner=f.style==='corner';
   if (w.length<1.28 || levels<1) return;
   for (let row=0; row<levels; row++) {
     if (row===0 && towards && f.labels && (ribbon || residential || f.style==='masonry' || f.style==='shop')) continue;
     if (f.style==='shop' && (row===0 || b.height<4)) continue;
-    const line = grade+b.baseHeight+step*(row+.56), height = Math.min(2.65,step * (ribbon?.48:glazed?.77:pilasters?.56:hotel?.45:.48));
+    const line = grade+b.baseHeight+step*(row+.56), height = Math.min(2.65,step * (ribbon?.48:glazed||corner?.77:pilasters?.56:hotel?.45:.48));
     if (line-height/2 < lo+.14 || line+height/2 > hi-.19) continue;
     if (ribbon) {
       wallRect(body,p,start,line-height/2-.1,end,line+height/2+.1,.009,0x657780);
@@ -172,7 +175,7 @@ function drawRows(body: StationMesh, near: StationMesh, p: FaceProject, f: Front
     if (f.style==='panel' || hotel || glazed) wallRect(body,p,start,line-step*.52,end,line-step*.52+.035,.013,0x777d7d);
     for (let col=0; col<cols; col++) {
       const u = (col+.5)*bay, style = variation(w.a[0],col,row);
-      const wWindow = bay * (ribbon?.94:glazed?.91:pilasters?.58:hotel?.62:.58);
+      const wWindow = bay * (ribbon?.94:glazed?.91:corner?.65:pilasters?.58:hotel?.62:.58);
       if (u-wWindow/2 < start || u+wWindow/2 > end) continue;
       if (glazed && row!==0 && style%21===0) continue;
       glass(body,near,p,u,line,wWindow,height,f.trim,style,.020,!ribbon&&!hotel&&!glazed);
@@ -193,7 +196,7 @@ function drawRows(body: StationMesh, near: StationMesh, p: FaceProject, f: Front
       body.box(p,u,(low+hi-.2)/2,.095,pilasters?.56:.38,hi-.2-low,.24,pilasters?f.trim:0x9a4935);
     }
   }
-  if (f.style==='masonry' || f.style==='brick' || pilasters) for (const y of [grade+3.34,grade+b.height-.64,grade+b.height-.19]) {
+  if (f.style==='masonry' || f.style==='brick' || pilasters || corner) for (const y of [grade+3.34,grade+b.height-.64,grade+b.height-.19]) {
     if (y>lo+.05 && y<hi) body.box(p,(start+end)/2,y,.055,end-start,.13,.22,f.trim);
   }
 }
@@ -250,6 +253,16 @@ function streetElevations(body: StationMesh, near: StationMesh, distant: Station
   drawRows(body,near,p,f,w,b,grade,facing);
   drawStorefront(body,near,lettering,p,f,w,grade,facing);
   const [l,r] = bounds, wide = r-l;
+  if (f.style==='corner' && w.top>=b.height-.12 && wide>12) {
+    const atCorner=(a:Point)=>Math.hypot(a[0]+1394.57,a[1]+819.06)<.05;
+    const axis=atCorner(w.a) ? l+1.75 : atCorner(w.b) ? r-1.75 : undefined;
+    if (axis!==undefined) {
+      body.box(p,axis,grade+4.35,-.89,3.04,8.7,2.52,f.trim);
+      glass(body,near,p,axis,grade+4.32,2.38,7.12,0x8394a3,3,.453);
+      for (const j of [-1.37,1.37]) body.box(p,axis+j,grade+4.8,.39,.18,9.6,.28,f.trim);
+      body.box(p,axis,grade+8.45,.38,2.18,.31,.32,0xaab3b3);
+    }
+  }
   if (!facing || w.top < b.height-.12 || wide < 12 || b.height<11) return;
   if (f.style==='ribbon' && wide>24) {
     body.box(p,mid,grade+b.height+.32,.08,wide-.8,.11,.22,0x7a8d98);
@@ -279,12 +292,6 @@ function streetElevations(body: StationMesh, near: StationMesh, distant: Station
     for (let j=-3;j<=3;j++) near.box(p,axis+j*2.4,crown-5.4,.21,.54,7.7,.44,f.trim);
     body.face([p(axis-9,crown,.28),p(axis+9,crown,.28),p(axis,crown+2.47,.28)],f.trim);
     body.box(p,axis,crown-.12,.24,18.2,.24,.62,0x81796b);
-  }
-  if (f.name==='Chelyuskintsev 86 corner and adjoining wing' && wide>16 && b.id==='way/48119746') {
-    const axis=l+3.55;
-    body.box(p,axis,grade+4.35,.19,2.95,8.7,.47,f.trim);
-    glass(body,near,p,axis,grade+4.32,2.38,7.12,0x8394a3,3,.453);
-    for (const j of [-1.37,1.37]) body.box(p,axis+j,grade+4.8,.39,.18,9.6,.28,f.trim);
   }
 }
 

@@ -348,7 +348,7 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
     const pause = yieldIfBusy();
     if (pause) await pause;
     if (railwayPaving && s.id==='relation/4106721') {
-      flat(railwayPaving,s.rings,streetLevels.paving,3.1);
+      flat(railwayPaving,s.rings,streetLevels.path+.001,3.1);
       continue;
     }
     if (s.id === plazaPavingId) {

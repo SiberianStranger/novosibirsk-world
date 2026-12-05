@@ -2,7 +2,7 @@ import * as T from 'three';
 import type { Point, Square, StreetMap, Way } from '../world/area';
 import { insideSurface } from '../world/area';
 import { stationCourtDimensions, stationCourtQuads, stationCourtRailLines, stationParkingIds,
-  stationRampInnerRail, stationWorld, vokzalRoadLanes, type StationVector } from '../world/station-corridor';
+  stationPlazaRailLines, stationRampInnerRail, stationWorld, vokzalRoadLanes, type StationVector } from '../world/station-corridor';
 import { streetLevels } from '../world/street-levels';
 import { railwayProject } from './station-railway';
 import { facadeProject, StationLettering, StationMesh, wallRect, type FaceProject } from './station-mesh';
@@ -173,6 +173,14 @@ function stationCourtyard(root: T.Group,pavingTexture: T.Texture) {
       else globe(rails,p,v,y+.99,0,.17);
     }
   }
+  for(const {u0,u1,v,y} of stationPlazaRailLines) {
+    fence(rails,railwayProject,u0,u1,v,y,'pickets',0x6d787c);
+    for(let u=u0;u<=u1;u+=Math.min(9.2,(u1-u0)/3)) {
+      rails.box(railwayProject,u,y+.36,v,.81,.72,.71,mint);
+      rails.box(railwayProject,u,y+.74,v,.95,.13,.9,0x8ac9c0);
+      globe(rails,railwayProject,u,y+.872,v,.145);
+    }
+  }
   const d=stationCourtDimensions;
   const ramp=stationRampInnerRail;
   for (const u of ramp.lines) {
@@ -183,7 +191,8 @@ function stationCourtyard(root: T.Group,pavingTexture: T.Texture) {
       rod(rails,railwayProject(u,y,v),railwayProject(u,y+.91,v),.028,galvanized);
     }
   }
-  for (const u of [(d.left+d.right)/2]) {
+  {
+    const u=(d.left+d.right)/2;
     rod(rails,railwayProject(u,d.floor+.91,d.stairStart),railwayProject(u,d.top+.91,d.far),.032,galvanized);
     for(let i=0;i<7;i++){
       const s=i/6,v=d.stairStart+s*(d.far-d.stairStart), y=T.MathUtils.lerp(d.floor,d.top,s);

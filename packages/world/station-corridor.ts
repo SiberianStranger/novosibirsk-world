@@ -106,6 +106,10 @@ export const stationCourtRailLines = [
   {u:left-.04,v0:near,v1:far,y:top},
   {u:right+.04,v0:near,v1:far,y:top},
 ];
+export const stationPlazaRailLines = [
+  { u0:-62.2,u1:-34.5,v:27.5,y:top }, { u0:-31.4,u1:-9.2,v:27.5,y:top },
+  { u0:42.1,u1:62.2,v:27.5,y:top }, { u0:65.6,u1:84.2,v:27.5,y:top },
+];
 export const stationRampInnerRail = {
   lines:[leftRampEnd-.038,rightRampStart+.038], v0:rampStart+.95, v1:far,
   floorAt:(v:number)=>floor+(top-floor)*(v-rampStart)/(far-rampStart),
@@ -117,10 +121,15 @@ export function stationCourtRailQuads(): [StationVector, StationVector, StationV
     return [[a,y,b],[a,y+.91,b],[c,y+.91,d],[c,y,d]];
   });
   const { lines,v0,v1,floorAt }=stationRampInnerRail;
-  return [...outer,...lines.map((u): [StationVector,StationVector,StationVector,StationVector]=>{
+  const inner=lines.map((u): [StationVector,StationVector,StationVector,StationVector]=>{
     const [a,b]=stationWorld(u,v0),[c,d]=stationWorld(u,v1);
     return [[a,floorAt(v0),b],[a,floorAt(v0)+.91,b],[c,floorAt(v1)+.91,d],[c,floorAt(v1),d]];
-  })];
+  });
+  const plaza=stationPlazaRailLines.map(({u0,u1,v,y}): [StationVector,StationVector,StationVector,StationVector]=>{
+    const [a,b]=stationWorld(u0,v),[c,d]=stationWorld(u1,v);
+    return [[a,y,b],[a,y+.91,b],[c,y+.91,d],[c,y,d]];
+  });
+  return [...outer,...inner,...plaza];
 }
 
 // The source records for these walls had an 8 m fallback. Floor counts are
