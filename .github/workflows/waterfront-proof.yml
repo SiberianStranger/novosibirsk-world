@@ -1,0 +1,50 @@
+name: Waterfront verification
+
+on:
+  push:
+    branches: [ci/waterfront-057-proof]
+
+permissions:
+  contents: read
+
+jobs:
+  simulation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+
+  webgl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - name: Ordinary-use waterfront walk and flight
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/waterfront-proof"
+          export NSK_BROWSER_CAPTURES="$RUNNER_TEMP/waterfront-proof"
+          node tools/lab/ci-browser.cjs docs/play waterfront 2>&1 | tee "$RUNNER_TEMP/waterfront-proof/browser.log"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: waterfront-proof
+          path: ${{ runner.temp }}/waterfront-proof
+          retention-days: 7
+          if-no-files-found: ignore
