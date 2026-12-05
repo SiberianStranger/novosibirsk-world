@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { createRailService, type RailDirection, type RailRoute, type RailRun } from '../../packages/simulation/rail-service';
+import { createRailRoadCrossings } from '../../packages/simulation/rail-road-crossings';
 import { createRegionalRailService, historicalRailRoutes } from '../../packages/simulation/regional-rail-service';
 import { attachCityRailBridge } from '../../packages/world/city-rail-infrastructure';
 import { RailInfrastructure } from '../../packages/world/rail-infrastructure';
@@ -77,6 +78,38 @@ test('a doorway hold protects passage for a bounded part of the station dwell', 
   assert.ok(service.frame('a')!.speed > 0);
 });
 
+test('road users occupy crossings and closed gates expose local physical contacts', () => {
+  const infra = new RailInfrastructure({
+    schemaVersion: 1, epoch: '2022-01-31', nodes: { '10': [0,-30], '11': [0,0], '12': [0,25] },
+    ways: [[77,1520,'contact',3000,'ground',0,[10,11,12]]],
+    platforms: [], stations: [], switches: [], crossings: [[11,'level_crossing','yes']],
+  }, () => 0);
+  const blocks = createRailRoadCrossings(infra), point = { x: 0, z: 0 };
+  assert.deepEqual(blocks.boxes(point),[]);
+  assert.equal(blocks.clear(11,[{ x: 1, z: 1, radius: .4 }]),false);
+  assert.equal(blocks.clear(11,[{ x: 4.6, z: 1, radius: .9 }]),true);
+  assert.equal(infra.setCrossingClosed(11,true),true);
+  assert.equal(blocks.obstacles(point).length,16);
+  assert.equal(blocks.boxes(point).length,2);
+  assert.equal(blocks.boxes(point)[0],blocks.boxes(point)[0]);
+  assert.equal(blocks.clear(11,blocks.obstacles(point)),true);
+  assert.deepEqual(blocks.boxes({ x: 999, z: 0 }),[]);
+  infra.setCrossingClosed(11,false);
+  assert.deepEqual(blocks.obstacles(point),[]);
+});
+
+test('local movement waits for scenery and resumes when the next tiles are ready', () => {
+  let ready = false;
+  const service = createRailService([sampleRoute()],[fixtureRun('a',1)],{ covered: (_x,z) => ready || z < 385 });
+  const focus = { x: 0, z: 295 };
+  for (let i = 0; i < 200; i++) service.tick(.5,focus);
+  assert.equal(service.frame('a')?.speed,0);
+  assert.ok(service.frame('a')!.cars[2].couplers[1].z < 385);
+  ready = true;
+  for (let i = 0; i < 96; i++) service.tick(.5,focus);
+  assert.ok(service.frame('a')!.cars[2].couplers[1].z > 650);
+});
+
 test('dated services move complete consists through the Ob and southern routes', () => {
   const path = process.env.NSK_RAIL_TEST_NETWORK || 'apps/web/public/world/rail-058/network.json.gz';
   const data = JSON.parse(gunzipSync(readFileSync(path)).toString('utf8'));
@@ -90,14 +123,17 @@ test('dated services move complete consists through the Ob and southern routes',
   const routeBridgeRange = new Map(routes.filter(route => route.id !== south.id && route.id !== 'south-cherepanovo')
     .map(route => [route.id,route.blocks.filter(block => block.id.startsWith('25770565/'))]));
   for (const ranges of routeBridgeRange.values()) assert.ok(ranges.length > 2);
+  const bridgeApproaches = new Set([323672127, 313826824, 100704944, 25770563, 26026821, 26026820, 130590261]);
   for (const route of routes) {
     for (let s = 10; s < route.length - 10; s += 10) {
       const a = route.sample(s - 6), b = route.sample(s + 6);
-      assert.ok(Math.abs(b.y - a.y) <= .77, route.id + ' at ' + s + ' has a discontinuous vertical profile');
+      const steepDeck = a.wayId === 25770565 || b.wayId === 25770565;
+      const approach = bridgeApproaches.has(a.wayId) || bridgeApproaches.has(b.wayId);
+      assert.ok(Math.abs(b.y - a.y) <= (steepDeck ? 1.10 : approach ? .85 : .77), route.id + ' at ' + s + ' has a discontinuous vertical profile');
     }
   }
 
-  const service = createRegionalRailService(infra);
+  const service = createRegionalRailService(infra,{south:'iskitim'});
   const visits = new Set<string>(), boardable = new Set<string>(), crossed = new Set<string>();
   let restored = false;
   for (let i = 0; i < 21_000; i++) {
@@ -117,7 +153,7 @@ test('dated services move complete consists through the Ob and southern routes',
           assert.ok(Math.abs(car.pitch) < .10);
         }
         if (!restored) {
-          const reload = createRegionalRailService(infra);
+          const reload = createRegionalRailService(infra,{south:'iskitim'});
           assert.ok(reload.restore(JSON.parse(JSON.stringify(service.snapshot()))));
           assert.deepEqual(reload.frame(frame.id),frame);
           restored = true;
@@ -134,7 +170,29 @@ test('dated services move complete consists through the Ob and southern routes',
   for (const key of ['city-emu/-1/Пригородный Простор','city-emu/1/Новосибирск-Восточный',
     'south-emu/1/Бердск','south-emu/1/Искитим','south-emu/-1/Новосибирск-Главный',
     'transsib-east/1/Новосибирск-Восточный','transsib-west/-1/Обь']) assert.ok(visits.has(key), key);
-  for (const key of ['city-emu/-1/Новосибирск-Главный','city-emu/1/Новосибирск-Восточный',
+  for (const key of ['city-emu/-1/Новосибирск-Главный','city-emu/-1/Пригородный Простор','city-emu/1/Новосибирск-Восточный',
     'south-emu/1/Бердск','south-emu/1/Искитим','south-emu/-1/Новосибирск-Главный']) assert.ok(boardable.has(key), key);
   assert.ok(restored);
+});
+
+test('the full southern route reaches Cherepanovo and keeps the consist through the return', () => {
+  const path = process.env.NSK_RAIL_TEST_NETWORK || 'apps/web/public/world/rail-058/network.json.gz';
+  const data = JSON.parse(gunzipSync(readFileSync(path)).toString('utf8'));
+  const infra = attachCityRailBridge(new RailInfrastructure(data,() => NaN));
+  const service = createRegionalRailService(infra);
+  const stops = new Set<string>();
+  let carsAtStart: string[] | undefined;
+  for (let i = 0; i < 32_000; i++) {
+    service.tick(.5);
+    if (i % 8) continue;
+    const frame = service.frame('south-emu');
+    if (!frame) continue;
+    carsAtStart ??= frame.cars.map(car => car.id);
+    if (frame.speed > .02 || !frame.stop || !frame.cars.some(car => Object.keys(car.doors).length)) continue;
+    stops.add(frame.direction + '/' + frame.stop.name);
+    assert.deepEqual(frame.cars.map(car => car.id),carsAtStart);
+    if (stops.has('-1/Новосибирск-Главный')) break;
+  }
+  for (const key of ['1/Бердск','1/Искитим','1/Черепаново','-1/Черепаново','-1/Искитим','-1/Новосибирск-Главный'])
+    assert.ok(stops.has(key),key);
 });

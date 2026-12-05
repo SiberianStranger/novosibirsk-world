@@ -182,11 +182,6 @@ function chord(rear: RailXYZ, front: RailXYZ): RailPose {
     yaw: Math.atan2(dx, dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)), roll: 0 };
 }
 
-function doorProgress(m: Motion) {
-  return clamp(m.dwell / 1.15, 0, 1);
-}
-
-
 
 function carFrame(train: Train, car: Car, stop?: RailStop, center = train.m.s): RailCarFrame {
   const { m, route } = train;
@@ -203,7 +198,8 @@ function carFrame(train: Train, car: Car, stop?: RailStop, center = train.m.s): 
   const curvature = Math.atan2(Math.sin(turn), Math.cos(turn)) / (spec.bogieCenterZ[1] - spec.bogieCenterZ[0]);
   pose.roll = clamp(Math.atan2(m.speed ** 2 * curvature,9.81) * .23,-.055,.055);
   const doors: RailCarFrame['doors'] = {};
-  if (stop && m.speed < .04 && m.dwell > 0 && train.run.category !== 'freight') {
+  const doorSeconds = !route.stops[m.nextIndex] && m.wait > 0 ? Math.max(2.5,m.dwell) : m.dwell;
+  if (stop && m.speed < .04 && doorSeconds > 0 && train.run.category !== 'freight') {
     const key = stop.id + ':' + car.id;
     let released = train.berths.get(key);
     if (!released) {
@@ -214,13 +210,13 @@ function carFrame(train: Train, car: Car, stop?: RailStop, center = train.m.s): 
       }).map(door => door.id);
       train.berths.set(key,released);
     }
-    for (const id of released) doors[id] = doorProgress(m);
+    for (const id of released) doors[id] = clamp(doorSeconds / 1.15,0,1);
   }
   const end = (sign: RailDirection, height: number) => {
     const sample = routeSample(route, s + sign * car.facing * spec.couplerLengthM / 2);
     return { x: sample.x, z: sample.z, y: sample.y + height };
   };
-  return { ...pose, id: car.id, model: car.model, bogies, doors, doorSeconds: m.dwell,
+  return { ...pose, id: car.id, model: car.model, bogies, doors, doorSeconds,
     wheelDistanceM: s * car.facing, couplers: [end(-1, spec.rearCouplerY), end(1, spec.frontCouplerY)] };
 }
 
@@ -373,11 +369,11 @@ export function createRailService(routes: readonly RailRoute[], runs: readonly R
           const direction = -m.direction as RailDirection;
           if (!turn(train,{ ...m,direction })) {
             m.wait += frameStep;
-            // A passenger can still alight while the driver waits for a route.
-            m.dwell = 1.2;
+            // The doors remain available while the driver waits for a route.
             continue;
           }
           m.direction = direction;
+          m.wait = 0;
           m.nextIndex = m.stopIndex + direction;
           m.dwell = 10;
           m.doorsHeld = 0;
