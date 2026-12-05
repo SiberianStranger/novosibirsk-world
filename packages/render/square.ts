@@ -740,7 +740,7 @@ export async function createSquare(
       return response.json() as Promise<NorthCorridor>;
     });
     northRequest=dataRequest.then(data=>{
-      northFurniture=northStreetFurniture(data);
+      northFurniture=northStreetFurniture(data,id=>Boolean(station && vokzalRoadLanes.has(id)));
       root.add(northFurniture.group);
     }).catch(error=>{
       console.warn('Northern street furniture unavailable',error);

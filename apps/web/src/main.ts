@@ -1625,6 +1625,8 @@ async function boot() {
             atlasFollowPlayer,
             minimapZoom, minimapAutoScale, mapTransparency, diagnosticsEnabled,
             cameraPosition: view?.camera.position.toArray(),
+            cameraProjection: view?.camera.projectionMatrix.toArray(),
+            cameraView: view?.camera.matrixWorldInverse.toArray(),
             aircraft: { ...city.aircraft() }, driving: city.driving(), vehicleTelemetry: city.drivingTelemetry(),
             cityPhysics: city.physics?.report(),
             physicalDrive: activity.driving.physical,

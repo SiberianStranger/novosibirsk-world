@@ -655,6 +655,7 @@ async function main() {
       'scenery/square-facades.webp', 'scenery/plaza-slabs.webp', 'scenery/plaza-bond.webp', 'scenery/paving.jpg',
       'scenery/park-branches.webp', 'scenery/opera-sheet-roofs.webp',
       'scenery/centre/hall-front.jpg', 'scenery/centre/hall-side.jpg',
+      'scenery/cars/vaz-2101.glb', 'scenery/cars/vaz-2114.glb', 'scenery/cars/vaz-21099.glb',
     ]) {
       assert.ok(loaded.has(required), `Browser did not load ${required}`);
     }
@@ -772,6 +773,7 @@ async function checkNaturalTakeover({ probe, begin, pause, save, writeSave, impo
     await capture('car-takeover-natural-approach');
     throw error;
   }
+  await capture('car-takeover-natural-driver-and-plates');
   await key('KeyE', 'e', 69);
   await waitFor('reach and pull from the ambient traffic seat', async () => {
     const state = await probe();

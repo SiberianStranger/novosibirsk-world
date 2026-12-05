@@ -3,10 +3,12 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import Rapier from 'rapier-rigid';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
+import { northStreetFurniture } from '../../packages/render/north-street-furniture';
 import { CityPhysicalTerrain } from '../../packages/simulation/city-physical-terrain';
 import { initRigidPhysics, RigidWorld, rigidVehicleFrame } from '../../packages/simulation/rigid-world';
 import type { Point } from '../../packages/world/area';
-import { stationCourtDimensions, stationCourtHeight, stationWorld, stationLocal } from '../../packages/world/station-corridor';
+import { metroBuildingOpenings, metroStationOpeningEdge } from '../../packages/world/metro-entrances';
+import { stationCourtDimensions, stationCourtHeight, stationWorld, stationLocal, vokzalRoadLanes } from '../../packages/world/station-corridor';
 
 await initRigidPhysics();
 const base = new URL('https://game.test/world/p2/manifest.json');
@@ -19,6 +21,18 @@ const nativeScene=()=>{
   const terrain=new CityPhysicalTerrain(physics,map,(x,z)=>map.legacyCovered(x,z));
   return {physics,terrain};
 };
+
+test('the street furniture keeps lamps when the station renderer owns the lane paint',()=>{
+  const way=district.world.roads.find(w=>w.id==='way/132903876')!;
+  const data={roads:[{...way,id:'segment/8',osmId:way.id,tags:{lanes:'8',lit:'yes'}}],points:[],utilities:[]};
+  const baseline=northStreetFurniture(data);
+  const shared=northStreetFurniture(data,id=>vokzalRoadLanes.has(id));
+  for(const layer of [baseline,shared]) layer.update(-494,-348,()=>.052);
+  assert.ok(baseline.group.getObjectByName('paint'));
+  assert.equal(shared.group.getObjectByName('paint'),undefined);
+  assert.ok(shared.group.getObjectByName('pole'));
+  assert.ok(shared.group.getObjectByName('lamp'));
+});
 
 test('native courtyard support matches the model from four positions across each tread and ramp', t=>{
   const {physics,terrain}=nativeScene();
@@ -42,6 +56,35 @@ test('native courtyard support matches the model from four positions across each
       assert.equal(stationCourtHeight(...reference),undefined);
     assert.ok(district.world.buildings.find(b=>b.id==='way/124087636')!.height>20);
     t.diagnostic(JSON.stringify({samples,maxSupportResidualM:error,clip:stationCourtDimensions}));
+  } finally { terrain.clear(); physics.dispose(); }
+});
+
+test('the two integrated station building passages clear pedestrians at the actual footprint edges',()=>{
+  const {physics,terrain}=nativeScene();
+  try {
+    for (const [id, opening] of metroBuildingOpenings) {
+      const building=district.world.buildings.find(b=>b.id===id)!;
+      assert.ok(building, `Missing entrance building ${id}`);
+      const [x,z]=opening.origin;
+      terrain.sync({x,y:0,z},origin,[]);
+      physics.step();
+      let tested=0;
+      for (const ring of building.rings) for (let i=1;i<ring.length;i++) {
+        const [a,b]=[ring[i-1],ring[i]], dx=b[0]-a[0], dz=b[1]-a[1], length=Math.hypot(dx,dz);
+        for (const part of metroStationOpeningEdge(opening,a,b)) {
+          if (!part.arch || (part.to-part.from)*length < .6) continue;
+          const mid=(part.from+part.to)/2, px=a[0]+mid*dx, pz=a[1]+mid*dz;
+          const nx=dz/length, nz=-dx/length;
+          assert.ok(map.walkingOpen(px,pz,1,.06),id);
+          const ray=(y:number)=>physics.world.castRay(new Rapier.Ray(
+            {x:px-nx*.16,y,z:pz-nz*.16},{x:nx,y:0,z:nz}),.32,true);
+          assert.equal(ray(1.2),null,`Native wall crosses the walking opening at ${id}`);
+          assert.ok(ray(opening.top+.2),`Lintel is missing at ${id}`);
+          tested++;
+        }
+      }
+      assert.ok(tested>0,`The entrance does not cross a footprint edge at ${id}`);
+    }
   } finally { terrain.clear(); physics.dispose(); }
 });
 

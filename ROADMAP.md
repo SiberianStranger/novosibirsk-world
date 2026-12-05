@@ -1,6 +1,6 @@
 # Siberian Kino roadmap
 
-Version 0.5.5 adds Mi-2 flight, historic street frontages, a session journal and city atlas centring. Version 0.5.4 extends the detailed city through Kalinina Square to the north corridor and adds continuous passenger service on municipal route 34. Managed pedestrians retain their identities on bus and metro trips. Verified curb approaches, bus crouching and ledge climbing use the regular movement controls. The game retains the regional terrain and the 01К-02 approach to Kamen-na-Obi. [Version milestones and playable quality](knowledge/decisions/0005-release-milestones.md).
+The 0.5.6 candidate extends the detailed city to Novosibirsk-Glavny, adds a walkable interchange and two metro stations, and updates flight, street movement and the passenger car fleet. The published 0.5.5 adds Mi-2 flight, historic street frontages, a session journal and city atlas centring. The game retains managed pedestrian trips, continuous municipal route 34, the regional terrain and the 01К-02 approach to Kamen-na-Obi. [Version milestones and playable quality](knowledge/decisions/0005-release-milestones.md).
 
 | Stage | Available today | Further work and verification |
 | --- | --- | --- |
@@ -11,6 +11,16 @@ Version 0.5.5 adds Mi-2 flight, historic street frontages, a session journal and
 | P4. Metropolitan corridors | Roads, terrain, water and building massing connect the city, Tolmachevo, Pashino, Krasnoobsk, Akademgorodok, Koltsovo, Berdsk and the northern bypass | Improve street-level detail, elevation control, lower road decks and integrated-GPU measurements |
 | P5. Region | 43,443 terrain addresses cover the pinned oblast boundary and the Kamen access road. Six directed journeys from Kargat are verified | Add local landmarks, rail passenger services, broader seasonal and land-cover detail; evaluate neighboring regions separately |
 | P6. Full release | Planned | Complete final journeys on both platforms and target laptops. Verify offline installation, updates, migrations, and rollback |
+
+## Acceptance for 0.5.6
+
+| Area | Coverage and open verification |
+| --- | --- |
+| Mi-2 and aerial roads | Replay independent keyboard orbit, Z/X yaw, Shift climb, Ctrl descent onto a loaded roof, airborne exit, native recovery, and save restoration. Measure temporal stability across four moving camera legs. The assisted flight model uses simplified contact surfaces. [Aircraft](docs/research/mi2.md) · [Street surfaces](docs/research/street-surfaces-056.md) |
+| Street movement and traffic | Check walking and sprinting, C and F actions, the Gosbank bus merge and native collision recovery, bonnet support and takeover. The separate chapel delay is still visible in the full network report. [Player movement](docs/research/player-locomotion.md) · [Traffic](docs/research/center-traffic.md) |
+| Streets and stations | Inspect reconstructed centre façades from close moving views, follow the corridor by car, descend the court on foot, and ride both directions of the new metro segment. Use ordinary movement for the Krasny Prospekt interchange. Reference-derived interiors, depths and building details are modeled estimates. [Central façades](assets/source/centre-frontages-056.md) · [Station approach](docs/research/station-corridor-056.md) · [Metro](docs/research/metro-stations.md) |
+| Research applications | Verify comment backup and restore against the local viewer. The map and panorama capture fixtures exercise save, viewport alignment and batch resume. Both live imagery requests encountered Yandex HTTP 429. Live image capture remains unverified. [Asset library](docs/research/local-asset-library.md) · [Satellite capture](tools/geo/satellite-survey.md) · [Panorama archive](tools/geo/panorama-archive.md) |
+| Delivery | The integrated candidate must pass the standard browser build, asset manifest, portable Windows payload comparison and the native save dialog round trip. SwiftShader timings do not measure laptop GPU performance. |
 
 ## Acceptance for 0.5.5
 

@@ -25,17 +25,19 @@ Version 0.5.4 extends the detailed city north from Lenin Square through Kalinina
 
 From the repository root, run `npm ci` and then `npm run dev`. Run `npm run build` to write the browser build to `docs/play`. Run `npm test` to check saves, walking, driving, and passenger states.
 
-## 0.5.5
+## 0.5.6 candidate
 
-Version 0.5.5 expands the reconstructed 2021 to early-2022 centre and northern corridor. It adds an original Mi-2 on the Opera service apron, wider regional street detail, and an altitude-aware terrain overview. This release also contains changes to overturned-car exits, vehicle impacts, the Kalinina traffic merge, the memorial camera and pedestrian spawning. [Verification and remaining work](ROADMAP.md).
+The candidate extends the detailed route from Lenin Square to Novosibirsk-Glavny and adds the walkable station forecourt. The Dzerzhinskaya line connects Sibirskaya and Ploshchad Garina-Mikhaylovskogo, with two walking corridors to Krasny Prospekt. The street fleet uses VAZ-2101, VAZ-2114 and a reconstructed VAZ-21099. [Station corridor](docs/research/station-corridor-056.md) · [Metro stations](docs/research/metro-stations.md) · [Car models and attribution](docs/research/zhiguli.md) · [Verification](ROADMAP.md#acceptance-for-056).
 
-| Control | Action in 0.5.5 |
+| Control | Action in 0.5.6 |
 | --- | --- |
 | M | Open the local atlas at the player. Use Entire region for the province view |
-| E | Enter the Mi-2 beside its left cockpit door, exit after touchdown or leave a stationary overturned car from a safe side |
+| E | Enter the Mi-2 at the cockpit door. Step out on a clear landing surface or jump out in flight |
 | I | Start or stop the Mi-2 engines |
-| W/S, A/D, Q/X | Flight cyclic and yaw |
-| Space, Shift | Increase or decrease helicopter collective |
+| W/S, A/D | Pitch and bank in the Mi-2 |
+| Z/X | Turn the Mi-2 left or right |
+| Shift, Ctrl | Climb or descend in the Mi-2 |
+| Arrow keys | Orbit the Mi-2 camera independently from the aircraft |
 | Debug mode, then R | Toggle unlimited sprint for the current session |
 | Debug mode, then P | Push a nearby overturned car toward its wheels |
 | Save debug data | Download a bounded whole-session journal from the pause or error menu |
@@ -43,6 +45,10 @@ Version 0.5.5 expands the reconstructed 2021 to early-2022 centre and northern c
 The diagnostic journal uses browser-local storage for chronological events and periodic measurements. It can include game positions, input modes and render, timing, save and streaming details. The export reports unavailable storage, size limits and any retained-detail gaps. Error records include recognized technical messages and bundle positions. [Mi-2 controls](docs/research/mi2.md) · [Flight streaming](docs/research/aerial-streaming-055.md) · [Building typology catalogue](docs/research/building-typology-catalogue.md).
 
 See the [browser checks](tools/lab/README.md) and the [Windows packaging script](apps/desktop/Build-Portable.ps1) for platform-specific workflows.
+
+## Local research tools
+
+The Windows asset catalogue launcher opens the local model and texture library with source records, licences, WebGL preview and exportable comments. The survey tools collect paired satellite and map layers by zone and save selected panorama frames. [Asset catalogue launcher](start-asset-viewer.bat) · [Catalogue instructions](tools/viewer/assets/README.md) · [Satellite and map batch](tools/geo/satellite-survey.md) · [Panorama archive](tools/geo/panorama-archive.md).
 
 ## Project documentation
 

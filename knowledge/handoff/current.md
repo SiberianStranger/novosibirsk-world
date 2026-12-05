@@ -1,5 +1,9 @@
 # Release handoff
 
+## Integrated 0.5.6 candidate
+
+The candidate adds the station approach and forecourt, the Dzerzhinskaya journey and Krasny Prospekt interchange, the updated Mi-2, and the Zhiguli fleet. It also carries the close facade, street surfaces, locomotion and Gosbank corrections. The local viewer, asset conversion pipeline and survey applications have their own launch and verification paths. Use the [0.5.6 acceptance table](../../ROADMAP.md#acceptance-for-056) and the [change list](../../CHANGELOG.md#056--railway-station-metro-interchange-and-mi-2-handling) to track evidence before publishing.
+
 ## Published 0.5.2
 
 Source tag `v0.5.2` resolves to `607e3f50f1dedec14593c402bd08040b11fa71e0`. The exact source passed 149 unit tests, three complete GIS driving routes, and eleven Chromium scenarios. A second attempt passed the live-traffic takeover scenario after the first reached the red-light queue late under software rendering. Normal play confirmed street recovery, a moving bonnet squat, a takeover from the driver’s side, uninterrupted bus travel, and a full metro journey with a left arrival and right departure visible to a stationary platform passenger. [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/46526001951) · [Changelog](../../CHANGELOG.md#052--street-movement-and-transit).

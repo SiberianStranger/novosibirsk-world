@@ -58,6 +58,8 @@ Progress prints every 30 simulated seconds. The JSON contains each vehicle's rou
 
 The Gosbank scenario samples bus outlines every simulation step. Its local assertion checks prolonged waits within 118 m, meaningful bus overlap, progress on at least three buses, and circulation violations. The report retains all distant wait cycles and stopped vehicles. Run `node tools/lab/ci-browser.cjs docs/play gosbank-buses` after building to observe live delivery near the bank with the regular crowd and physics. [Gosbank measurements](../../docs/research/center-traffic.md#gosbank-bus-approaches)
 
+The GIS circuit driver uses the regular car controls. If it stalls while a nearby traffic vehicle is held by contact, it can reverse slowly into its approach lane, yield, and rejoin the mapped course. The report counts these maneuvers. Both circuits still require the full ordered cell traversal, alignment within the original distance bound, and a stopped finish beside the start. Failed runs list nearby vehicles and their wait reasons.
+
 ### Curb and lane maneuver regressions
 
 The mapped stop case loads the published Ordzhonikidze platform and runs the normal native bus controller with the full chassis. It checks the entry signal, stop identity, door alignment, and the distance from the outer door to the curb. The same source route and platform measured 6.97 m on revision 1530516. The curb-aware controller holds the door within 0.5 m of the edge. Separate cases hold a blocked bay, keep the doors open during a passenger crossing, reject a blocked departure gap, and allow a sedan to pass only on a mapped same-direction lane.

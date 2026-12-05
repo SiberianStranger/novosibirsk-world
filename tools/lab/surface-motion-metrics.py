@@ -43,9 +43,8 @@ def road_samples(directory):
     return sorted(points)
 
 
-def project(x, z, camera, aircraft, width, height):
-    # The 0.5.5 orbit and the surface-fix candidate look at this point on
-    # the cabin. Reproject to the same physical points while the view moves.
+def project_legacy(x, z, camera, aircraft, width, height):
+    # Captures recorded before the independent flight camera use this target.
     cx, cy, cz = camera
     tx, ty, tz = aircraft["x"], aircraft["y"]+2.25, aircraft["z"]
     fx, fy, fz = tx-cx, ty-cy, tz-cz
@@ -61,6 +60,25 @@ def project(x, z, camera, aircraft, width, height):
     pixels_per_metre = height/(2*math.tan(math.radians(56)/2)*forward)
     u = width/2+(x*rx+z*rz)*pixels_per_metre
     v = height/2-(x*ux+y*uy+z*uz)*pixels_per_metre
+    return u, v
+
+
+def apply_matrix(matrix, vector):
+    return [sum(matrix[r + 4*c] * v for c, v in enumerate(vector)) for r in range(4)]
+
+
+def project(x, z, row, width, height):
+    if row.get("cameraView") and row.get("cameraProjection"):
+        eye = apply_matrix(row["cameraView"], [x, .052, z, 1])
+        cx, cy, _, cw = apply_matrix(row["cameraProjection"], eye)
+        if cw <= 0:
+            return None
+        uv = (width*(1 + cx/cw)/2, height*(1 - cy/cw)/2)
+    else:
+        uv = project_legacy(x, z, row["camera"], row["aircraft"], width, height)
+    if uv is None:
+        return None
+    u, v = uv
     # Avoid the screen margins and the helicopter itself. Keep a sample only
     # if both builds show the road at that position over several frames.
     if not (30 <= u < width-30 and 100 <= v < height-90):
@@ -78,7 +96,7 @@ def analyze(folder, points, altitude):
             image = image.convert("L")
             width, height = image.size
             for i, (x,z) in enumerate(points):
-                pixel = project(x,z,row["camera"],row["aircraft"],width,height)
+                pixel = project(x,z,row,width,height)
                 if pixel:
                     traces[i].append(image.getpixel(pixel))
     return frames, traces

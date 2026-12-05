@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.6 — Railway station, metro interchange and Mi-2 handling
+
+Release candidate.
+
+- Rebuild the Mi-2 in a civilian blue and white livery. Integrate rotor thrust, angular response, loaded wheel contact, airborne exits and native ragdoll recovery. Add a spring orbit camera and rooftop entry, exit and save restoration.
+- Improve aerial road depth and detailed terrain transitions. Classify mapped paving, paths, grass and curb rims separately. Rebuild central stone façades, projecting balconies and mounted street lettering.
+- Rework hand articulation and torso lean in the player's run and sprint. Reserve the Gosbank traffic merge and check bus clearances with the full vehicle outline.
+- Add mapped building frontage, markings, parking, overhead wiring and vegetation along Vokzalnaya Magistral, plus the main and suburban stations and the walkable lowered forecourt.
+- Add Sibirskaya and Ploshchad Garina-Mikhaylovskogo, passenger service between them, their street entrances and two continuous passages to Krasny Prospekt.
+- Use optimized VAZ-2101, VAZ-2114 and reconstructed VAZ-21099 variants with interior meshes, translucent glazing, animated wheels, seated drivers and paired plates.
+- Add the separate local model catalogue and conversion pipeline with source records, metrics and comment backups. Simplify map image collection into resumable paired-layer batches and add panorama preview and image saving.
+
+Verification and known limits are recorded in the [acceptance table](ROADMAP.md#acceptance-for-056).
+
 ## 0.5.5 — Historic streets, Mi-2 flight and diagnostics
 
 Published December 3, 2026 (Moscow time). [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.5) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47027805446) · [Paired frame profile](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47027805503) · [Public Pages hashes](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47031568370) · [Anonymous Windows download and native dialogs](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47031533665).

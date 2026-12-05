@@ -142,6 +142,8 @@ function run(name: string) {
   recordBlocks = true;
   let progress = 0, elapsed = 0, idle = 0, queue = 0, maxDeviation = 0, pathLength = 0, peakSpeed = 0, lastAdvance = 0;
   let state = car.snapshot(), maxErrorAt: Point = start;
+  let yielding: { origin: Point; until: number; holding: boolean } | undefined;
+  let yieldCount = 0, lastYieldAt = -Infinity;
   const cells: string[] = [];
   const recent: unknown[] = [];
   while (elapsed < 1650 && (progress < count - 1 || rangeFrom(state, start) > 0.6 || state.speed > 0.32)) {
@@ -155,8 +157,11 @@ function run(name: string) {
       progress = i;
       lastAdvance = elapsed;
     }
-    // Deviation is measured against geometrically adjacent points including the immediately previous metre.
-    const deviation = Math.min(closest, ...[1, 2, 3].map((back) => rangeFrom(state, at(progress - back))));
+    // Include the approach behind the progress marker when yielding into the same lane.
+    let deviation = closest;
+    const previousSamples = elapsed-lastYieldAt < 25 ? 16 : 3;
+    for (let back=1; back<=Math.min(progress,previousSamples); back++)
+      deviation = Math.min(deviation, rangeFrom(state, at(progress-back)));
     if (deviation > maxDeviation) {
       maxDeviation = deviation;
       maxErrorAt = [state.x, state.z];
@@ -201,8 +206,30 @@ function run(name: string) {
     const stoppingAtFinish = remaining < 0.45;
     const brake = stoppingAtFinish && state.speed > 0.2 ? 1 : Math.max(0, Math.min(1, (state.speed - speed - 0.26) * 0.8));
     const throttle = stoppingAtFinish ? 0 : Math.max(0, (speed - state.speed) * 0.52 + 0.045);
+    if (!yielding && queued && Math.abs(state.speed)<.2 && elapsed-lastAdvance>3 && elapsed-lastYieldAt>20) {
+      const observations=traffic.inspect();
+      const blocked=traffic.states().some((other,index)=>other.active && Math.hypot(other.x-state.x,other.z-state.z)<5 &&
+        observations[index].wait?.reason==='contact');
+      if (blocked) {
+        yielding={origin:[state.x,state.z],until:elapsed+7,holding:false};
+        lastYieldAt=elapsed;
+        yieldCount++;
+      }
+    }
+    let controls={throttle:limit(throttle,0,1),steer,brake};
+    if (yielding) {
+      if (elapsed>=yielding.until) yielding=undefined;
+      else {
+        if (!yielding.holding && rangeFrom(state,yielding.origin)>=3.8) {
+          yielding.holding=true;
+          yielding.until=elapsed+3;
+        }
+        controls=yielding.holding ? {throttle:0,steer:0,brake:1} :
+          {throttle:-limit((2.1+state.speed)*.28,0,.41),steer:0,brake:state.speed < -2.35 ? .2 : 0};
+      }
+    }
     const previous = state;
-    state = car.step(dt, { throttle: limit(throttle, 0, 1), steer, brake }, obstacles);
+    state = car.step(dt, controls, obstacles);
     pathLength += Math.hypot(state.x - previous.x, state.z - previous.z);
     peakSpeed = Math.max(peakSpeed, state.speed);
     if (state.speed < 0.25) idle += dt;
@@ -225,14 +252,17 @@ function run(name: string) {
     finishErrorM: round(rangeFrom(state, start)), finishHeadingErrorDeg: round(Math.abs(angle(state.yaw - yaw)) * 180 / Math.PI),
     initial: start.map(round), finish: [state.x, state.z].map(round),
     maximumDeviationM: round(maxDeviation), maxErrorAt: maxErrorAt.map(round), seconds: round(elapsed),
-    peakSpeedMps: round(peakSpeed), stoppedSeconds: round(idle), queuedSeconds: round(queue), staticBlocks,
+    peakSpeedMps: round(peakSpeed), stoppedSeconds: round(idle), queuedSeconds: round(queue), staticBlocks, yieldCount,
     cells, expectedCells: route.cells.length, cellsInMappedOrder: cellOrder,
     missingCells: [...new Set(route.cells)].filter((id) => !cells.includes(id)),
   };
   console.log(JSON.stringify(report));
   if (progress < count - 1 || rangeFrom(state, start) > 0.6 || state.speed > 0.32 ||
       cellOrder !== route.cells.length || finishCell !== cells[0] || maxDeviation > 4.1) {
-    console.error(JSON.stringify({ circuit: name, recent, state }));
+    const observations = traffic.inspect();
+    const nearby = traffic.states().flatMap((pose, index) =>
+      pose.active && Math.hypot(pose.x-state.x, pose.z-state.z) < 35 ? [{ ...pose, ...observations[index] }] : []);
+    console.error(JSON.stringify({ circuit: name, recent, state, nearby }));
     process.exitCode = 1;
   }
 }

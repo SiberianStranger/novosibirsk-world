@@ -12,8 +12,8 @@ module.exports = async function checkSurfaces({probe, begin, holdKey, pause, sav
   const still = async name => {
     const {snapshot:p, canvasImage} = await evaluate(`new Promise(resolve => requestAnimationFrame(() => {
       const canvas = document.querySelector('canvas#world');
-      const {x,z,tick,walkingGround,cameraPosition,cameraYaw,cameraPitch,aircraft,regional,calls,triangles} = window.nskProbe();
-      resolve({snapshot:{x,z,tick,walkingGround,cameraPosition,cameraYaw,cameraPitch,aircraft,regional,calls,triangles},
+      const {x,z,tick,walkingGround,cameraPosition,cameraYaw,cameraPitch,cameraProjection,cameraView,aircraft,regional,calls,triangles} = window.nskProbe();
+      resolve({snapshot:{x,z,tick,walkingGround,cameraPosition,cameraYaw,cameraPitch,cameraProjection,cameraView,aircraft,regional,calls,triangles},
         canvasImage:canvas.toDataURL('image/png')});
     }))`, 60000);
     const bytes=Buffer.from(canvasImage.split(',')[1],'base64');
@@ -25,6 +25,7 @@ module.exports = async function checkSurfaces({probe, begin, holdKey, pause, sav
     }
     report.push({name, tick: p.tick, position: [p.x, p.z], walkingGround: p.walkingGround,
       camera: p.cameraPosition, cameraYaw: p.cameraYaw, cameraPitch: p.cameraPitch,
+      cameraProjection: p.cameraProjection, cameraView: p.cameraView,
       aircraft: p.aircraft, regional: p.regional, calls: p.calls, triangles: p.triangles,
       width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20),
       sha256:require('node:crypto').createHash('sha256').update(bytes).digest('hex')});
