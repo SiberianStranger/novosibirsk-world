@@ -2,12 +2,16 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { DrivingFrame } from '../simulation/driving';
+import { ambientIndex } from '../simulation/car-takeover';
 import { starterCar } from '../simulation/car-physics';
 import { trafficBodyBase, vazModelAt, type TrafficCarFrame } from '../simulation/traffic-car-body';
 import { bakeSteeringPose } from './bus-driver';
 
 const models = ['2101', '2114', '21099'] as const;
-const paint = [0x466576, 0xe1d9c7, 0x8a3435, 0x67746a, 0xc2a05b, 0x616674, 0x94a4b4].map(c => new T.Color(c));
+// Fixed per slot, including after a takeover or portable restore. Alternate cool and warm paints.
+const paint = [0xb77542, 0x4a738a, 0xdacdaf, 0x873e3a, 0x59816d, 0xb0b4b8, 0x394350,
+  0xbba261, 0x7a929c, 0xe3dfd6, 0x944b36, 0x486357, 0x805354].map(c => new T.Color(c));
+export function carPaintIndex(id: number) { return (id * 7 + Math.floor(id / 13) * 3) % paint.length; }
 const unlit = new T.Color(1, 1, 1);
 const braking = new T.Color(2.8, 1.6, 1.3);
 const asset = (model: string) => new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}scenery/cars/vaz-${model}.glb`);
@@ -107,7 +111,41 @@ function numberPlates(root: T.Group, capacity: number) {
 type Pose = Pick<TrafficCarFrame, 'x' | 'z' | 'yaw' | 'physical' | 'steeringSide'> & {
   pitch?: number; roll?: number; speed?: number; signal?: number; groundHeight?: number;
   telemetry?: DrivingFrame['telemetry'];
+  model?: number;
 };
+
+function carModel(pose: Pose, index: number) {
+  const physical = pose.physical as (Pose['physical'] & { model?: number }) | undefined;
+  return pose.model ?? physical?.model ?? vazModelAt(index);
+}
+
+function bodyTransform(frame: T.Object3D, pose: Pose, centre: number) {
+  const { physical, telemetry } = pose;
+  if (physical) {
+    frame.position.copy(physical.position);
+    frame.quaternion.copy(physical.rotation);
+  } else {
+    frame.position.set(pose.x, (telemetry?.groundHeight ?? pose.groundHeight ?? trafficBodyBase) + centre +
+      (telemetry?.bodyHeave ?? 0), pose.z);
+    frame.rotation.set(telemetry?.bodyPitch ?? pose.pitch ?? 0, pose.yaw, telemetry?.bodyRoll ?? pose.roll ?? 0, 'YXZ');
+  }
+  frame.translateY(-centre);
+  frame.updateMatrix();
+}
+
+/** All local targets use the same axle-centred frame as the paint, including body roll and pitch. */
+export function carCockpit(pose: DrivingFrame) {
+  const model = carModel(pose, ambientIndex(pose.vehicleId) ?? -1);
+  const samara = model > 0;
+  const frame = new T.Object3D();
+  bodyTransform(frame, pose, starterCar.centreHeight);
+  const x = (pose.steeringSide === 'right' ? -1 : 1) * (samara ? .327 : .399);
+  const grip = (side: number) => new T.Vector3(x + side * (samara ? .145 : .157),
+    samara ? .912 : .947, samara ? .352 : .447);
+  const pedal = (side: number) => new T.Vector3(x + side * .096, .268, samara ? .607 : .664);
+  return { carrier: frame.matrix, model, hip: new T.Vector3(x, .52, samara ? -.039 : .028),
+    leftHand: grip(1), rightHand: grip(-1), leftFoot: pedal(1), rightFoot: pedal(-1) };
+}
 
 export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.BufferGeometry, capacity: number) {
   const meshes: T.InstancedMesh[] = [];
@@ -148,7 +186,6 @@ export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.B
   const frame = new T.Object3D(), local = new T.Object3D(), matrix = new T.Matrix4();
   const sphere = new T.Sphere(new T.Vector3(), 2.8);
   const roll = new Float64Array(capacity);
-  const point = new T.Vector3();
   function attach(mesh: T.InstancedMesh, x: number, y: number, z: number, scale = 1) {
     local.position.set(x, y, z);
     local.scale.setScalar(scale);
@@ -158,29 +195,21 @@ export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.B
   }
   function place(frustum: T.Frustum, eye: T.Vector3, id: number, pose: Pose, occupied: boolean, blink: boolean, dt: number) {
     const { physical, telemetry } = pose;
-    const model = vazModelAt(id - 1);
+    const model = carModel(pose, id - 1);
     const samara = model > 0;
     const centre = starterCar.centreHeight;
-    if (physical) {
-      frame.position.copy(physical.position);
-      frame.quaternion.copy(physical.rotation);
-    } else {
-      frame.position.set(pose.x, (telemetry?.groundHeight ?? pose.groundHeight ?? trafficBodyBase) + centre +
-        (telemetry?.bodyHeave ?? 0), pose.z);
-      frame.rotation.set(telemetry?.bodyPitch ?? pose.pitch ?? 0, pose.yaw, telemetry?.bodyRoll ?? pose.roll ?? 0, 'YXZ');
-      roll[id] = (roll[id] + (pose.speed ?? 0) * dt / .292) % (2 * Math.PI);
-    }
+    bodyTransform(frame, pose, centre);
+    if (!physical) roll[id] = (roll[id] + (pose.speed ?? 0) * dt / .292) % (2 * Math.PI);
     sphere.center.copy(frame.position);
     if (!frustum.intersectsSphere(sphere)) return;
     const distance = eye.distanceTo(frame.position);
     const lod = distance < 24 ? 0 : distance < 70 ? 1 : 2;
     const { shell, trim, glass, brake, wheels } = groups[model][lod];
-    frame.position.sub(point.set(0, centre, 0).applyQuaternion(frame.quaternion));
-    frame.updateMatrix();
-    shell.setColorAt(shell.count, paint[id % paint.length]);
+    shell.setColorAt(shell.count, paint[carPaintIndex(id)]);
     brake.setColorAt(brake.count, (physical?.brake ?? telemetry?.brake ?? 0) > .05 ? braking : unlit);
     for (const mesh of [shell, trim, glass, brake]) mesh.setMatrixAt(mesh.count++, frame.matrix);
-    if (lod === 0 && occupied) attach(drivers, (pose.steeringSide === 'right' ? -1 : 1) * (samara ? .333 : .403),
+    // Only controlled/claimed frames carry telemetry. Their occupant is the player's own rig.
+    if (lod === 0 && occupied && !telemetry) attach(drivers, (pose.steeringSide === 'right' ? -1 : 1) * (samara ? .333 : .403),
       .131, samara ? .27 : .346, .83);
     if (lod < 2) plates.add(id, model, frame.matrix);
     if (blink && pose.signal) {
@@ -191,7 +220,8 @@ export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.B
       const wheel = physical?.wheels[i];
       const side = i % 2 ? -1 : 1;
       const travel = wheel ? wheel.y + centre - starterCar.wheelRadius : telemetry?.wheelTravel[i] ?? 0;
-      local.position.set(side * starterCar.track / 2, .292 + travel, (i < 2 ? 1 : -1) * (samara ? 1.232 : 1.212));
+      local.position.set(wheel?.x ?? side * starterCar.track / 2, .292 + travel,
+        wheel?.z ?? (i < 2 ? 1 : -1) * (samara ? 1.232 : 1.212));
       local.rotation.set(wheel?.roll ?? roll[id], wheel?.steering ?? (i < 2 ? telemetry?.steeringAngle ?? 0 : 0), 0, 'YXZ');
       if (side < 0) local.rotateY(Math.PI);
       local.scale.setScalar(1);
