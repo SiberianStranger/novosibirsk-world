@@ -1,11 +1,13 @@
 {
   "poses": [
-    {"id":"nsu-rectorate-forecourt","x":11596.1,"z":20416.9,"height":2.1,"heading":296,"pitch":17,"hfov":73,"grounded":true},
+    {"id":"nsu-rectorate-forecourt","x":11616.1,"z":20427.0,"height":2.7,"heading":296,"pitch":16,"hfov":73,"grounded":true},
     {"id":"nsu-rectorate-and-courtyard","x":11621.1,"z":20441.9,"height":106,"heading":294,"pitch":-28,"hfov":92,"grounded":true},
     {"id":"nsu-rectorate-side","x":11583.7,"z":20372.0,"height":4.5,"heading":236,"pitch":17,"hfov":83,"grounded":true},
     {"id":"nsu-old-main-facade","x":11689.3,"z":20395.1,"height":9,"heading":359,"pitch":2,"hfov":73,"grounded":true},
     {"id":"nsu-studgorodok","x":11782.0,"z":20133.0,"height":37,"heading":29,"pitch":-10,"hfov":86,"grounded":true},
-    {"id":"berdsk-staroye-allotments","x":10261.0,"z":9930.0,"height":40,"heading":116,"pitch":-19,"hfov":90,"grounded":true},
+    {"id":"berdsk-staroye-allotments","x":11034.0,"z":10231.0,"height":67,"heading":83,"pitch":-25,"hfov":90,"grounded":true},
+    {"id":"berdsk-seyatel-station","x":10654,"z":17575,"height":8.5,"heading":270,"pitch":1,"hfov":72,"grounded":true},
+    {"id":"berdsk-meshalkin-clinic","x":10435,"z":17743,"height":28,"heading":315,"pitch":-5,"hfov":82,"grounded":true},
     {"id":"tsvetnoy-2022-boarding-lane","x":11309,"z":20764,"height":7.5,"heading":126,"pitch":-10,"hfov":79,"grounded":true}
   ]
 }

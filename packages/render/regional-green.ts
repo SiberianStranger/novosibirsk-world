@@ -37,6 +37,24 @@ export function regionalGreen(tile:RegionalTile,legacy:StreetMap,trunk:T.Materia
       locations.push({x,z,h,pine:s.kind==='wood' && seed%4===0,color:palette[seed%palette.length]});
     }
   }
+  if (tile.id === 'r5_9') {
+    // Tight woodland behind the two campuses and beside the student housing
+    // is visible in the dated aerial survey. Mapped woodland and actual
+    // walkable surfaces still determine where a tree can be placed.
+    const campusPitch = 8.5, extraLimit = locations.length + 245;
+    const wood = patches.filter(({s})=>s.kind==='wood');
+    for (let j = 2304; j < 2412 && locations.length < extraLimit; j++) {
+      for (let i = 1325; i < 1402 && locations.length < extraLimit; i++) {
+        const seed = variation(i + 6700, j + 3900);
+        const x = (i + .18 + .62 * ((seed >>> 8) & 255) / 255) * campusPitch;
+        const z = (j + .18 + .62 * ((seed >>> 16) & 255) / 255) * campusPitch;
+        if (!wood.some(({s})=>insideSurface(x,z,s)) || !tile.open(x,z,2.1) || tile.ground(x,z)!=='grass' ||
+            locations.some(tree=>Math.abs(tree.x-x)<3.5 && Math.abs(tree.z-z)<3.5)) continue;
+        const h = 12.5 + ((seed >>> 24) & 255) * .023;
+        locations.push({x,z,h,pine:seed%5!==0,color:palette[seed%palette.length]});
+      }
+    }
+  }
   if (!locations.length) return group;
   const roots=new T.InstancedMesh(new T.CylinderGeometry(.14,.21,1,5),trunk,locations.length);
   const pines=locations.filter(t=>t.pine).length;
