@@ -53,7 +53,7 @@ function cameraClear(state) {
   }
 }
 
-module.exports=async function checkTram13({ probe, begin, key, holdKey, pause, save, writeSave, importFile, capture, waitFor }) {
+module.exports=async function checkTram13({ probe, begin, key, holdKey, pause, save, writeSave, importFile, capture, waitFor, evaluate }) {
   const typed = name => key(...controls[name]);
   const move = (name, label, condition, timeout = 55000) => holdKey(...controls[name],
     () => waitFor(label, async () => condition(await probe()),timeout));
