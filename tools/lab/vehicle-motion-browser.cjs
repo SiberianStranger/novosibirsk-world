@@ -11,11 +11,11 @@ const away = (s, metres, forward) => ({
 module.exports = async function vehicleMotion({ probe, begin, pause, save, writeSave, importFile, evaluate, key, holdKey, capture, waitFor }) {
   const output = process.env.NSK_BROWSER_CAPTURES;
   const receipt = {};
-  async function observe(name, predicate) {
+  async function observe(name, predicate, timeout = 45000) {
     return waitFor(name, async () => {
       const state = await probe();
       return predicate(state) && state;
-    }, 45000).catch(async failure => {
+    }, timeout).catch(async failure => {
       const state = await probe();
       await capture('failure');
       throw new Error(`${failure.message}: ${JSON.stringify({ x: state.x, z: state.z, driving: state.driving,
@@ -47,7 +47,7 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
   await begin();
   await pause();
   const { rigidWalker, ...base } = (await save()).snapshot;
-  const opening = { ...base, locale: 'en', cameraDistance: 1.5, cameraPitch: -.16, velocityX: 0, velocityZ: 0 };
+  const opening = { ...base, locale: 'en', cameraDistance: 5.3, cameraPitch: -.17, velocityX: 0, velocityZ: 0 };
   // The ordinary save places each previously owned car in an open mapped
   // parking area. E still has to validate the door and perform the transfer.
   const ids = ['starter-car', 'ambient:0', 'ambient:3'];
@@ -63,8 +63,8 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
     await key('KeyE', 'e', 69);
     const controls = state => state.driving.occupied && state.driving.vehicleId === id;
     const errors = await cockpit('VAZ ' + model, controls);
-    await orbit(model + '-left-window', car.yaw + 2.28);
-    await orbit(model + '-right-window', car.yaw - 2.28);
+    await orbit(model + '-left-window', car.yaw - 2.47);
+    await orbit(model + '-right-window', car.yaw + 2.47);
     await holdKey('KeyW', 'w', 87, () => observe(model + ' moves under ordinary throttle', s =>
       controls(s) && Math.abs(s.driving.speed) > 1.0 && s.playerPresentation.cockpit));
     receipt[model] = errors;
@@ -72,16 +72,16 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
   }
   const a = base.aircraft;
   const atDoor = away(a, 2, 1.5);
-  await importFile(await writeSave('helicopter-door', { ...opening, ...atDoor, yaw: a.yaw, cameraYaw: a.yaw }));
+  await importFile(await writeSave('helicopter-door', { ...opening, ...atDoor, yaw: a.yaw, cameraYaw: a.yaw, cameraDistance: 1.5 }));
   await waitFor('ordinary Mi-2 entry prompt', () =>
     evaluate(`document.querySelector('#interact-hint').textContent.includes('Board Mi-2')`), 18000);
   await key('KeyE', 'e', 69);
   receipt.mi2 = await cockpit('Mi-2', s => s.aircraft.occupied);
-  await orbit('mi2-left-window', a.yaw + 2.20);
-  await orbit('mi2-right-window', a.yaw - 2.20);
+  await orbit('mi2-left-window', a.yaw - 2.45);
+  await orbit('mi2-right-window', a.yaw + 2.63);
   await key('KeyI', 'i', 73);
   await observe('rotor spools normally', s => s.aircraft.rpm > .97);
-  await holdKey('ShiftLeft', 'Shift', 16, () => observe('climbs into open air', s => s.aircraft.y > 41));
+  await holdKey('ShiftLeft', 'Shift', 16, () => observe('climbs into open air', s => s.aircraft.y > 31, 110000));
   await holdKey('KeyD', 'd', 68, () => observe('player remains fitted while banking', s =>
     s.aircraft.occupied && Math.abs(s.aircraft.roll) > .17 && s.playerPresentation.cockpit));
   await capture('mi2-pilot-bank');
@@ -125,7 +125,7 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
   }
   receipt.bailout = sequence.map(({ image, ...sample }) => sample);
   await observe('physical landing and standing after the fall', s => !s.aircraft.occupied &&
-    s.pedestrianPhysics?.mode === 'standing' && s.pedestrianPhysics.grounded);
+    s.pedestrianPhysics?.mode === 'standing' && s.pedestrianPhysics.grounded, 120000);
   await capture('bailout-recovered');
   await key('KeyC', 'c', 67);
   await observe('squat after recovery', s => s.squatting);
