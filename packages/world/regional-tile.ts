@@ -100,6 +100,7 @@ export class RegionalTile {
       }
     }
     this.filterBuiltUpGround();
+    if (this.id === 'r5_10') this.gradeTsvetnoyApproach();
     const margin=this.spacing*3+4;
     if(obRoadBridges.some(bridge=>{
       const b=obBridgeBounds(bridge);
@@ -111,6 +112,23 @@ export class RegionalTile {
       }
     this.roadOverpasses=new Set(prepareRegionalRoadOverpasses(data.roads,(x,z)=>this.terrain(x,z),reference));
     this.resolveOverpasses();
+  }
+
+  private gradeTsvetnoyApproach() {
+    const x0=11327,z0=20783;
+    const reference=gridHeight(this.groundGrid,x0,z0);
+    const {minX,minZ}=this.data.bounds;
+    // The coarse terrain has a 17% grade through the historic boarding bay.
+    // Keep the source elevation at the platform and blend a gentle apron into
+    // the original grid. Both the rendered ground and wheel collider read it.
+    for(let iz=1;iz<this.nodes-1;iz++) for(let ix=1;ix<this.nodes-1;ix++){
+      const dx=minX+ix*this.spacing-x0,dz=minZ+iz*this.spacing-z0;
+      const distance=Math.hypot(dx,dz);
+      const weight=clamp((112-distance)/59,0,1);
+      const blend=weight*weight*(3-2*weight),i=iz*this.nodes+ix;
+      const grade=reference+.008*dx+.016*dz;
+      this.heights[i]+=(grade-this.heights[i])*blend;
+    }
   }
 
   private filterBuiltUpGround() {
