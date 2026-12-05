@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "platforms": [
+    {
+      "id": "way/1068704339",
+      "name": "Пригородный простор",
+      "stationId": "node/8907685666",
+      "longitudeLatitude": [
+        [82.7683558, 54.9834625], [82.7683880, 54.9834763], [82.7688520, 54.9831069],
+        [82.7690853, 54.9829407], [82.7694716, 54.9827268], [82.7694537, 54.9827144],
+        [82.7694389, 54.9827042], [82.7690560, 54.9829239], [82.7688178, 54.9830934], [82.7683558, 54.9834625]
+      ],
+      "stationWorld": [-9527.56, 5373.76],
+      "visualStyle": "red-white-fence",
+      "confidence": "Observed temporary platform and railing in July 2021. Exact outline uses first OSM footprint from June 2022 as a geographic estimate. Present coordinates of all nine nodes are unchanged from v1. The July press observed a repurposed drainage tunnel for pedestrian access. Geometry of that passage is unmeasured.",
+      "sources": [
+        "https://api.openstreetmap.org/api/0.6/way/1068704339/1",
+        "https://nsknews.info/news/gorodskaya-elektrichka-kak-vyglyadit-stantsiya-prigorodnyy-prostor",
+        "https://express-prigorod.ru/news/2021-07-09/-%C2%AB-%C2%BB-/"
+      ]
+    }
+  ]
+}

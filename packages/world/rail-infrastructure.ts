@@ -1,8 +1,10 @@
+import { ShapeUtils, Vector2 } from 'three';
+
 export type RailXZ = { x: number; z: number };
 export type RailPoint = RailXZ & { s: number };
 export type RailSample = RailPoint & { y: number; dx: number; dz: number };
 export type RailGround = (x: number, z: number) => number;
-export type RailBridge = (wayId: number, x: number, z: number) => number | undefined;
+export type RailBridge = (wayId: number, x: number, z: number, fittedHead?: number) => number | undefined;
 export type RailWay = {
   id: number;
   nodes: readonly number[];
@@ -25,6 +27,8 @@ export type RailPlatform = {
   berths: readonly RailBerth[];
   height: number;
   heightSource: 'mapped' | 'estimated';
+  geometrySource: 'mapped' | 'period-corroborated';
+  visualStyle?: 'red-white-fence';
   shelter: boolean;
   access: readonly RailXZ[];
   ramp?: RailRamp;
@@ -42,7 +46,7 @@ export type RailNetworkData = {
   epoch: string;
   nodes: Record<string, [number, number]>;
   ways: [number, number, RailWay['electric'], number | null, RailWay['structure'], number, number[]][];
-  platforms: [string, string | null, string | null, string | null, string | null, [number, number][]][];
+  platforms: [string, string | null, string | null, string | null, string | null, [number, number][], string?, RailPlatform['visualStyle']?][];
   stations: [string, string | null, [number, number]][];
   switches: number[];
   crossings: [number, RailCrossing['kind'], string | null][];
@@ -132,15 +136,19 @@ export class RailInfrastructure {
   readonly platforms = new Map<string, RailPlatform>();
   readonly platformTiles = new Map<string, RailPlatform[]>();
   readonly crossings = new Map<number, RailCrossing>();
+  readonly crossingTiles = new Map<string, RailCrossing[]>();
   readonly junctions = new Map<number, readonly number[]>();
+  readonly junctionTiles = new Map<string, number[]>();
   readonly stationAnchors = new Map<string, RailXZ>();
   readonly switchRoutes = new Map<number, number>();
   readonly closedCrossings = new Set<number>();
+  switchRevision = 0;
   private readonly nodeWays = new Map<number, RailWay[]>();
   private readonly nodeRise = new Map<number, number>();
   private readonly berthWays = new Map<number, { platform: RailPlatform; berth: RailBerth }[]>();
+  private readonly platformFaces = new Map<string, number[][]>();
 
-  constructor(readonly data: RailNetworkData, private readonly groundAt: RailGround, readonly bridgeAt?: RailBridge) {
+  constructor(readonly data: RailNetworkData, private readonly groundAt: RailGround, private bridgeAt?: RailBridge) {
     if (data.schemaVersion !== 1) throw new Error('Unsupported railway geometry');
     for (const [id, gauge, electric, voltage, structure, layer, nodes] of data.ways) {
       let s = 0;
@@ -174,9 +182,18 @@ export class RailInfrastructure {
     for (const id of data.switches) {
       const ways = this.nodeWays.get(id)?.map(way => way.id) ?? [];
       this.junctions.set(id, ways);
+      const [x, z] = data.nodes[id], key = railTileKey(x, z);
+      const nodes = this.junctionTiles.get(key) ?? [];
+      nodes.push(id);
+      this.junctionTiles.set(key, nodes);
     }
     for (const [id, kind, barrier] of data.crossings) {
-      this.crossings.set(id, { id, kind, barrier, point: point(data.nodes[id]), ways: this.nodeWays.get(id)?.map(way => way.id) ?? [] });
+      const location = point(data.nodes[id]);
+      const crossing = { id, kind, barrier, point: location, ways: this.nodeWays.get(id)?.map(way => way.id) ?? [] };
+      this.crossings.set(id, crossing);
+      const key = railTileKey(location.x, location.z), listed = this.crossingTiles.get(key) ?? [];
+      listed.push(crossing);
+      this.crossingTiles.set(key, listed);
     }
     for (const [id, , location] of data.stations) this.stationAnchors.set(id, point(location));
     for (const raw of data.platforms) this.addPlatform(raw);
@@ -222,6 +239,14 @@ export class RailInfrastructure {
     if (h0 !== null && h1 !== null && b > a) return lerp(h0, h1, clamp((cm - a) / (b - a), 0, 1)) / 100;
   }
 
+  fittedHeadAt(wayId: number, s: number) {
+    const way = this.ways.get(wayId);
+    const profile = way && this.terrainProfile(way, clamp(s, 0, way.length));
+    return profile === undefined ? undefined : profile + .32;
+  }
+
+  setBridgeProfile(profile: RailBridge) { this.bridgeAt = profile; }
+
   sample(wayId: number, distance: number): RailSample | undefined {
     const way = this.ways.get(wayId);
     if (!way?.length || !Number.isFinite(distance)) return;
@@ -230,17 +255,17 @@ export class RailInfrastructure {
     const length = b.s - a.s, t = (s - a.s) / length;
     const x = lerp(a.x, b.x, t), z = lerp(a.z, b.z, t);
     const dx = (b.x - a.x) / length, dz = (b.z - a.z) / length;
-    const profile = this.bridgeAt?.(wayId, x, z);
+    const fitted = this.fittedHeadAt(wayId, s);
+    const profile = this.bridgeAt?.(wayId, x, z, fitted);
     if (profile !== undefined) return { x, y: profile, z, s, dx, dz };
     const endpoint = t < 1e-8 ? first : t > 1 - 1e-8 ? last : -1;
     if (endpoint !== -1) {
       for (const adjacent of this.nodeWays.get(way.nodes[endpoint]) ?? []) {
-        const y = this.bridgeAt?.(adjacent.id, x, z);
+        const y = this.bridgeAt?.(adjacent.id, x, z, fitted);
         if (y !== undefined) return { x, y, z, s, dx, dz };
       }
     }
-    const fitted = this.terrainProfile(way, s);
-    if (fitted !== undefined) return { x, y: fitted + .32, z, s, dx, dz };
+    if (fitted !== undefined) return { x, y: fitted, z, s, dx, dz };
     const standard = rise(way);
     const approachA = 1 - clamp((s - a.s) / 145, 0, 1);
     const approachB = 1 - clamp((b.s - s) / 145, 0, 1);
@@ -270,7 +295,7 @@ export class RailInfrastructure {
     return nearest;
   }
 
-  private addPlatform([id, name, ref, rawHeight, shelter, coordinates]: RailNetworkData['platforms'][number]) {
+  private addPlatform([id, name, ref, rawHeight, shelter, coordinates, sourceStation, visualStyle]: RailNetworkData['platforms'][number]) {
     const path = coordinates.map(point);
     const center = { x: path.reduce((n, p) => n + p.x, 0) / path.length, z: path.reduce((n, p) => n + p.z, 0) / path.length };
     const extent = Math.max(16, ...path.map(p => distance(p, center)));
@@ -296,8 +321,8 @@ export class RailInfrastructure {
       if (nearest.distance > 4.4 || nearest.distance < .95) continue;
       berths.push({ wayId: way.id, from, to, side: nearest.offset < 0 ? -1 : 1, offset: nearest.distance });
     }
-    let stationId: string | null = null, stationDistance = 450;
-    for (const [key, station] of this.stationAnchors) {
+    let stationId = sourceStation ?? null, stationDistance = 450;
+    if (!sourceStation) for (const [key, station] of this.stationAnchors) {
       const separation = distance(station, center);
       if (separation < stationDistance) { stationId = key; stationDistance = separation; }
     }
@@ -306,8 +331,10 @@ export class RailInfrastructure {
     const ramp = platformRamp(polygon, tangent);
     const access = ramp ? [...ramp.near, ramp.far[1], ramp.far[0]] : [];
     const platform: RailPlatform = { id, stationId, name, ref, polygon, berths, height: mapped ? parsedHeight : .8,
-      heightSource: mapped ? 'mapped' : 'estimated', shelter: shelter === 'yes', access, ramp };
+      heightSource: mapped ? 'mapped' : 'estimated', geometrySource: sourceStation ? 'period-corroborated' : 'mapped',
+      visualStyle, shelter: shelter === 'yes', access, ramp };
     this.platforms.set(id, platform);
+    this.platformFaces.set(id, ShapeUtils.triangulateShape(polygon.map(p => new Vector2(p.x, p.z)), []));
     for (const berth of berths) {
       const entries = this.berthWays.get(berth.wayId) ?? [];
       entries.push({ platform, berth });
@@ -340,20 +367,37 @@ export class RailInfrastructure {
   platformAt(x: number, z: number, feetLimit = Infinity) {
     let best: { platform: RailPlatform; y: number } | undefined;
     for (const platform of this.platformTiles.get(railTileKey(x, z)) ?? []) {
-      let y: number;
-      if (contains(platform.polygon, x, z)) y = this.platformHeight(platform, x, z);
-      else if (platform.ramp && contains(platform.access, x, z)) {
-        const { near, far } = platform.ramp;
-        const vx = far[0].x - near[0].x, vz = far[0].z - near[0].z;
-        const t = clamp(((x - near[0].x) * vx + (z - near[0].z) * vz) / (vx * vx + vz * vz), 0, 1);
-        const nx = x - vx * t, nz = z - vz * t;
-        const deck = this.platformHeight(platform, nx, nz);
-        const ground = this.groundAt(nx + vx, nz + vz);
-        y = lerp(deck, Number.isFinite(ground) ? ground + .015 : deck - platform.height, t);
-      } else continue;
-      if (y <= feetLimit && (!best || y > best.y)) best = { platform, y };
+      if (!contains(platform.polygon, x, z) && !contains(platform.access, x, z)) continue;
+      const y = this.platformSurfaceAt(platform, x, z);
+      if (y !== undefined && y <= feetLimit && (!best || y > best.y)) best = { platform, y };
     }
     return best;
+  }
+
+  platformTriangles(platform: RailPlatform) {
+    const vertices = platform.polygon.flatMap(p => [p.x, this.platformHeight(platform, p.x, p.z), p.z]);
+    const indices = (this.platformFaces.get(platform.id) ?? []).flatMap(([a, b, c]) => [c, b, a]);
+    const ramp = this.rampVertices(platform), start = vertices.length / 3;
+    if (ramp) {
+      const [[a, b], [c, d]] = ramp;
+      vertices.push(...a, ...b, ...c, ...d);
+      const normal = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+      const faces = normal > 0 ? [0, 1, 2, 1, 3, 2] : [2, 1, 0, 2, 3, 1];
+      indices.push(...faces.map(i => i + start));
+    }
+    return { vertices, indices };
+  }
+
+  private platformSurfaceAt(platform: RailPlatform, x: number, z: number) {
+    const { vertices: v, indices } = this.platformTriangles(platform);
+    for (let i = 0; i < indices.length; i += 3) {
+      const [a, b, c] = [indices[i] * 3, indices[i + 1] * 3, indices[i + 2] * 3];
+      const ux = v[b] - v[a], uz = v[b + 2] - v[a + 2], vx = v[c] - v[a], vz = v[c + 2] - v[a + 2];
+      const px = x - v[a], pz = z - v[a + 2], determinant = ux * vz - uz * vx;
+      if (Math.abs(determinant) < 1e-8) continue;
+      const u = (px * vz - pz * vx) / determinant, w = (ux * pz - uz * px) / determinant;
+      if (u >= -1e-6 && w >= -1e-6 && u + w <= 1 + 1e-6) return v[a + 1] * (1 - u - w) + v[b + 1] * u + v[c + 1] * w;
+    }
   }
 
   rampVertices(platform: RailPlatform) {
@@ -376,7 +420,9 @@ export class RailInfrastructure {
       for (let gap = 1.2; gap <= 4.5 && (!best || gap < best.gap); gap += .05) {
         const x = p.x - p.dz * gap * side, z = p.z + p.dx * gap * side;
         if (!contains(platform.polygon, x, z)) continue;
-        best = { platform, berth, x, z, y: this.platformHeight(platform, x, z), gap };
+        const y = this.platformSurfaceAt(platform, x, z);
+        if (y === undefined) continue;
+        best = { platform, berth, x, z, y, gap };
         break;
       }
     }
@@ -385,7 +431,9 @@ export class RailInfrastructure {
 
   setSwitchRoute(nodeId: number, viaWayId: number) {
     if (!this.junctions.get(nodeId)?.includes(viaWayId)) return false;
+    if (this.switchRoutes.get(nodeId) === viaWayId) return true;
     this.switchRoutes.set(nodeId, viaWayId);
+    this.switchRevision++;
     return true;
   }
 

@@ -12,13 +12,32 @@ const infra = new RailInfrastructure(network, () => NaN);
 test('January source ways and platforms survive partitioning', () => {
   assert.equal(network.epoch, '2022-01-31T16:59:59Z');
   assert.equal(infra.ways.size, 3544);
-  assert.equal(infra.platforms.size, 259);
+  assert.equal(infra.platforms.size, 260);
+  assert.equal(infra.crossings.size, 734);
   assert.equal([...infra.ways.values()].filter(way => way.electric === 'contact' && way.voltage === 25000).length, 9);
   const total = new Map<number, number>();
   for (const spans of infra.tiles.values()) for (const span of spans) {
     total.set(span.way.id, (total.get(span.way.id) ?? 0) + span.to - span.from);
   }
   for (const way of infra.ways.values()) assert.ok(Math.abs((total.get(way.id) ?? 0) - way.length) < .00001, String(way.id));
+});
+
+test('the platform edge, walking support and ramp share the collision triangles', () => {
+  const platform = infra.platforms.get('way/1068704339')!;
+  assert.equal(platform.stationId, 'node/8907685666');
+  assert.equal(platform.geometrySource, 'period-corroborated');
+  assert.ok(platform.berths.length > 0);
+  const berth = platform.berths[0];
+  const door = infra.boardingPlatform(berth.wayId, (berth.from + berth.to) / 2, berth.side);
+  assert.equal(door?.platform.id, platform.id);
+  assert.ok(Math.abs(infra.platformAt(door!.x, door!.z)!.y - door!.y) < 1e-6);
+  assert.equal(infra.platformAt(door!.x, door!.z, door!.y - .05), undefined);
+  const { vertices, indices } = infra.platformTriangles(platform);
+  assert.ok(vertices.every(Number.isFinite));
+  const index = indices.length - 6;
+  const rampTriangle = indices.slice(index, index + 3).map(i => vertices.slice(i * 3, i * 3 + 3));
+  const [x, y, z] = [0, 1, 2].map(i => rampTriangle.reduce((sum, point) => sum + point[i] / 3, 0));
+  assert.ok(Math.abs(infra.platformAt(x, z)!.y - y) < 1e-6);
 });
 
 test('streampack-independent DSM profiles agree exactly at shared mapped nodes', () => {

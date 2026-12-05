@@ -138,7 +138,7 @@ def fit_profiles(ways, nodes, sample):
     return profiles, evidence
 
 
-def export(source, raw_directory, world_directory):
+def export(source, raw_directory, world_directory, platform_evidence, crossing_evidence):
     topology = json.loads(source.read_bytes())
     nodes = topology["nodes"]
     features = topology["features"]
@@ -209,7 +209,26 @@ def export(source, raw_directory, world_directory):
         else:
             stations.append([key, tags.get("name"), geometry[0]])
 
+    if platform_evidence:
+        from pyproj import Transformer
+        o = topology["origin"]
+        project = Transformer.from_crs("EPSG:4326", topology["projection"], always_xy=True)
+        evidence = json.loads(platform_evidence.read_bytes())
+        for entry in evidence["platforms"]:
+            if any(platform[0] == entry["id"] for platform in platforms):
+                continue
+            xy = [project.transform(lon, lat) for lon, lat in entry["longitudeLatitude"]]
+            shape = [[round(x - o["easting"], 2), round(o["northing"] - y, 2)] for x, y in xy]
+            platforms.append([entry["id"], entry["name"], None, None, "no", shape,
+                              entry["stationId"], entry["visualStyle"]])
+            stations.append([entry["stationId"], entry["name"], entry["stationWorld"]])
+
     crossings = {}
+    if crossing_evidence:
+        rows = json.loads(crossing_evidence.read_bytes())
+        for node_id, _, timestamp, kind, barrier in rows["crossings"]:
+            if node_id in used_nodes and timestamp <= topology["dataEpoch"]:
+                crossings[node_id] = [node_id, kind, barrier]
     if raw_directory:
         for file in sorted(raw_directory.glob("*.overpass.json")):
             payload = json.loads(file.read_bytes())
@@ -243,8 +262,10 @@ def main():
     parser.add_argument("destination", type=Path)
     parser.add_argument("--raw-directory", type=Path)
     parser.add_argument("--world-directory", type=Path)
+    parser.add_argument("--platform-evidence", type=Path)
+    parser.add_argument("--crossing-evidence", type=Path)
     args = parser.parse_args()
-    data = export(args.topology, args.raw_directory, args.world_directory)
+    data = export(args.topology, args.raw_directory, args.world_directory, args.platform_evidence, args.crossing_evidence)
     args.destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = args.destination.with_suffix(".tmp")
     body = (json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
