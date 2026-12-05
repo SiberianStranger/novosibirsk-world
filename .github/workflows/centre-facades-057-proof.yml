@@ -1,0 +1,50 @@
+name: Opera perimeter and co-operative proof
+on:
+  push:
+    branches: [work/057-facades-proof]
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [baseline, candidate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.revision == 'baseline' && '3a64c80' || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        if: matrix.revision == 'baseline'
+        with:
+          path: proof-tools
+          sparse-checkout: tools/lab
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run build
+      - name: Share identical views and keyboard paths with the baseline
+        if: matrix.revision == 'baseline'
+        run: cp proof-tools/tools/lab/centre-facades-057-{poses,walk}.json proof-tools/tools/lab/facade-walk.cjs tools/lab/
+      - name: Matched pedestrian views and both obliques
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/survey
+        run: node tools/lab/ci-browser.cjs docs/play architecture-survey centre-facades-057-poses.json
+      - name: Normal movement along facade approaches
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/walk
+        run: node tools/lab/ci-browser.cjs docs/play facade-walk centre-facades-057-walk.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: opera-perimeter-${{ matrix.revision }}
+          path: |
+            ${{ runner.temp }}/survey
+            ${{ runner.temp }}/walk
+          if-no-files-found: ignore
+          retention-days: 7
