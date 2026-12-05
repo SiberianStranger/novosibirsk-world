@@ -274,7 +274,7 @@ export class CityPhysicalTerrain {
       footbridgeStructure(way,
         (i,t,x,z)=>Math.max(tile.terrain(x,z),tile.deckAt(way,i,t,x,z))+.035,
         (x,z)=>tile.terrain(x,z),tile.data.roads,
-        (a,b,c,d)=>mesh.quad(mesh.point(...a),mesh.point(...b),mesh.point(...c),mesh.point(...d)));
+        (a,b,c,d)=>mesh.quad(mesh.point(...a),mesh.point(...b),mesh.point(...c),mesh.point(...d)),tile.data.bounds);
     }
     this.install(mesh, result, origin);
     return result;

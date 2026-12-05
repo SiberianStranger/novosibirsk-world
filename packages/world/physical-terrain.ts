@@ -47,12 +47,13 @@ export function bridgeSections(way: BridgeWay, elevation: (segment: number, t: n
 }
 
 type BridgeVertex = [number, number, number];
+type BridgeBounds = {minX:number;maxX:number;minZ:number;maxZ:number};
 type GroundAt = (x:number,z:number)=>number;
 type BridgeDeckAt = (segment:number,t:number,x:number,z:number)=>number;
 type RoadConnection = BridgeWay & {kind?:string;layer?:number;bridge?:boolean;tunnel?:boolean};
 
 /** Tie a road deck's true ground ends into the full cross slope of the terrain. */
-export function roadBridgeSections(way:RoadConnection,bounds:{minX:number;maxX:number;minZ:number;maxZ:number},
+export function roadBridgeSections(way:RoadConnection,bounds:BridgeBounds,
   terrain:GroundAt,deck:BridgeDeckAt,emit:(row:[BridgeVertex,BridgeVertex,BridgeVertex],index:number)=>void,
   roads:readonly RoadConnection[] = []) {
   const points=way.points;
@@ -111,7 +112,7 @@ type Quad = (a:Position3,b:Position3,c:Position3,d:Position3)=>void;
 
 /** Side girders, handrails and land-side piers of a raised pedestrian deck. */
 export function footbridgeStructure(way:BridgeWay, elevation:(i:number,t:number,x:number,z:number)=>number,
-  terrain:(x:number,z:number)=>number, roads:readonly BridgeWay[], face:Quad) {
+  terrain:(x:number,z:number)=>number, roads:readonly BridgeWay[], face:Quad,bounds?:BridgeBounds) {
   const beam=(a:Position3,b:Position3,width:number,height:number)=>{
     const dx=b[0]-a[0],dz=b[2]-a[2],len=Math.hypot(dx,dz);
     if(!len) return;
@@ -144,7 +145,10 @@ export function footbridgeStructure(way:BridgeWay, elevation:(i:number,t:number,
     previous=ends;
   });
   for(const i of [0,way.points.length-1]){
-    const [x,z]=way.points[i],ground=terrain(x,z);
+    const [x,z]=way.points[i];
+    // A clipping edge on a tiled span is not a land-side endpoint.
+    if(bounds && (x===bounds.minX || x===bounds.maxX || z===bounds.minZ || z===bounds.maxZ))continue;
+    const ground=terrain(x,z);
     const height=elevation(i===0?1:i,i===0?0:1,x,z)-ground-.2;
     const onRoad=roads.some(road=>road.points.some((b,i)=>i>0 && segmentDistance(x,z,road.points[i-1],b)<road.width/2+.5));
     if(height>1.2 && !onRoad) beam([x-.27,ground-.1,z],[x+.27,ground-.1,z],.54,height+.1);

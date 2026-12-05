@@ -222,7 +222,7 @@ function structures(tile:RegionalTile,group:T.Group,wall:T.Material,roof:T.Mater
     footbridgeStructure(way,
       (i,t,x,z)=>Math.max(tile.terrain(x,z),tile.deckAt(way,i,t,x,z))+.035,
       (x,z)=>tile.terrain(x,z),tile.data.roads,
-      (a,b,c,d)=>bridges.quad(bridges.vertex(...a,0,0),bridges.vertex(...b,0,0),bridges.vertex(...c,0,0),bridges.vertex(...d,0,0)));
+      (a,b,c,d)=>bridges.quad(bridges.vertex(...a,0,0),bridges.vertex(...b,0,0),bridges.vertex(...c,0,0),bridges.vertex(...d,0,0)),b);
   }
   bridges.add(group,deck);
   buildingMeshes(tile,tile.localBuildings,group,wall,roof);

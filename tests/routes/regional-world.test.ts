@@ -1,7 +1,7 @@
 import Rapier from 'rapier-rigid';
 import { gunzipSync } from 'node:zlib';
 import { regionalGroundWays, roadContext, roadFaces, roadStrips } from '../../packages/world/regional-road';
-import { buildingDatum, foundationEdge, roadBridgeSections, terrainTriangles } from '../../packages/world/physical-terrain';
+import { buildingDatum, footbridgeStructure, foundationEdge, roadBridgeSections, terrainTriangles } from '../../packages/world/physical-terrain';
 import assert from 'node:assert/strict';
 import { open, readFile } from 'node:fs/promises';
 import { OblastStream, type OblastCatalog } from '../../packages/world/oblast-stream';
@@ -779,6 +779,26 @@ test('a connected Berdsk creek deck meets its real ground approach despite a 1.3
     row=>rows.push(row),tile.data.roads);
   for(const [x,y,z] of rows[0])assert.equal(y,tile.terrain(x,z));
   assert.ok(rows[2][1][1]-tile.terrain(rows[2][1][0],rows[2][1][2])>.9);
+});
+
+test('Staroye footbridge does not build a pier on the neighboring carriageway at its tile crop',async()=>{
+  const {region}=create();
+  await region.prepare([{x:10240,z:12505.72}]);
+  const west=region.resident.get('r4_6')!,east=region.resident.get('r5_6')!;
+  const fragment=(tile:RegionalTile)=>tile.data.paths.find(w=>w.id.startsWith('way/231659303@'))!;
+  const a=fragment(west),b=fragment(east);
+  const [x,z]=a.points.at(-1)!;
+  assert.deepEqual([x,z],b.points[0]);
+  const nearGround=(keepBounds:boolean)=>{
+    let pierFaces=0;
+    footbridgeStructure(a,(i,t,x,z)=>Math.max(west.terrain(x,z),west.deckAt(a,i,t,x,z))+.035,
+      (x,z)=>west.terrain(x,z),west.data.roads,(...face)=>{
+        if(face.some(([u,y,v])=>Math.hypot(u-x,v-z)<.6 && y<west.terrain(x,z)+1.2))pierFaces++;
+      },keepBounds?west.data.bounds:undefined);
+    return pierFaces;
+  };
+  assert.ok(nearGround(false)>0,'The baseline crop adds a full-height pier');
+  assert.equal(nearGround(true),0);
 });
 
 test('Inya road overpass preserves both lower carriageways and connects its mapped upper approaches',async t=>{
