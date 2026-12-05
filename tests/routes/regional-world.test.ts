@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { aerialTileBudget, RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
-import { StreetMap, type Point } from '../../packages/world/area';
+import { StreetMap, insideRing, insideSurface, polyBounds, type Point } from '../../packages/world/area';
 import { entranceRuns, streetMetroMouths } from '../../packages/world/metro-entrances';
 import { landmarkLocal, landmarkWorld, operaDoorWallX, operaPlacement } from '../../packages/world/street-levels';
 import { createDriving } from '../../packages/simulation/driving';
@@ -21,6 +21,9 @@ import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import { initRigidPhysics, rigidSedan } from '../../packages/simulation/rigid-world';
 import { segmentDistance } from '../../packages/world/area';
 import { aerialTerrainGeometry } from '../../packages/render/aerial-terrain';
+import { RegionalTile } from '../../packages/world/regional-tile';
+import { avenueInfill, groundRectangle, roadStripRing } from '../../packages/render/surface-partition';
+import { centralAvenuePavement } from '../../packages/render/roadscape';
 
 const base = new URL('https://regression.test/world/');
 const manifest = JSON.parse(readFileSync('apps/web/public/world/region/manifest.json','utf8')) as RegionalManifest;
@@ -520,6 +523,51 @@ test('overview mesh uses the exact detailed edge height including between its co
   assert.ok(residualM<.0001,'the joined meshes agree to float32 precision');
   mesh.dispose();
   t.diagnostic(JSON.stringify({points,residualM}));
+});
+
+test('a partly covered detailed tile replaces only its actual footprint in the overview',()=>{
+  const {region}=create();
+  const bounds={minX:0,minZ:0,maxX:2048,maxZ:2048};
+  const tile=new RegionalTile({id:'r0_0',schemaVersion:1,bounds,coverage:[groundRectangle(0,0,256,512)],
+    buildings:[],surfaces:[],roads:[],paths:[],rail:[],points:[]},
+  new Uint16Array(65*65).fill(Math.round(manifest.referenceHeightM*100)),manifest.referenceHeightM,()=>1);
+  const buffer=new ArrayBuffer(65*65*2+64*64);
+  new Uint8Array(buffer)[65*65*2]=6;
+  const page={x:0,z:0,buffer,silhouettes:0,hydroTiles:0};
+  const geometry=aerialTerrainGeometry(region,page,new Map([[tile.id,tile]]),[]);
+  try {
+    const vertices=geometry.getAttribute('position'),triangles=geometry.getIndex()!.array;
+    let area=0;
+    for(let i=0;i<triangles.length;i+=3) {
+      const [a,b,c]=[triangles[i],triangles[i+1],triangles[i+2]];
+      assert.ok([a,b,c].every(v=>vertices.getX(v)>=256));
+      const [ax,az]=[vertices.getX(a),vertices.getZ(a)];
+      area+=Math.abs((vertices.getX(b)-ax)*(vertices.getZ(c)-az)-(vertices.getZ(b)-az)*(vertices.getX(c)-ax))/2;
+    }
+    assert.equal(area,256*512);
+  } finally {geometry.dispose();}
+});
+
+test('the Lenin Square asphalt infill keeps open asphalt and excludes adjacent carriageways',()=>{
+  const world=old.world;
+  const avenue=centralAvenuePavement(world), bounds=polyBounds(avenue);
+  const patches=avenueInfill(avenue,world.roads);
+  assert.ok(patches.length>1);
+  const roads=world.roads.filter(road=>(road.layer??0)>=0).flatMap(way=>
+    way.points.slice(1).flatMap((b,i)=>{
+      const ring=roadStripRing(way.points[i],b,way.width);
+      if(!ring) return [];
+      const r=polyBounds(ring);
+      return r.maxX<bounds.minX||r.minX>bounds.maxX||r.maxZ<bounds.minZ||r.minZ>bounds.maxZ ? [] : [ring];
+    }));
+  let samples=0;
+  for(let z=bounds.minZ+.25;z<bounds.maxZ;z+=2)for(let x=bounds.minX+.25;x<bounds.maxX;x+=2) {
+    if(!patches.some(rings=>insideSurface(x,z,{id:'test',kind:'asphalt',rings}))) continue;
+    assert.ok(insideRing(x,z,avenue));
+    assert.ok(roads.every(road=>!insideRing(x,z,road)),'infill and the carriageway must not cover the same point');
+    samples++;
+  }
+  assert.ok(samples>600,'the filled part of the intersection remains visible');
 });
 
 test('directed province road traces remain covered, seven settlements load safe walking and vehicle surfaces',async t=>{
