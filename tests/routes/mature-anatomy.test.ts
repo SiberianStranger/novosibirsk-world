@@ -1,16 +1,106 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { AnimationClip, AnimationMixer, Box3, Group, MathUtils, Matrix4, Mesh, Quaternion, Raycaster, SkinnedMesh, Texture, Vector3 } from 'three';
+import { AnimationClip, AnimationMixer, Box3, Euler, Group, MathUtils, Matrix4, Mesh, Quaternion, Raycaster, SkinnedMesh, Texture, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bakeBusDriver, streetBus } from '../../packages/render/passenger-scene';
 import { createMatureLocomotion, decodeMatureLocomotion } from '../../packages/render/mature-locomotion';
 import { fitSolesToTerrain, soleSamples } from '../../packages/render/sole-support';
 import { JUMP_APEX, JUMP_DURATION, RUN_SPEED, SPRINT_SPEED, WALK_SPEED } from '../../packages/simulation/walk';
+import { createMatureVehiclePose } from '../../packages/render/mature-vehicle-pose';
+import { carCockpit } from '../../packages/render/zhiguli';
+import { makeMi2 } from '../../packages/render/mi2';
+import { createDriving } from '../../packages/simulation/driving';
+import { ambientSaveId } from '../../packages/simulation/car-takeover';
+import { bailoutDuration } from '../../packages/simulation/bailout';
+import { bailoutDirections, createHumanRagdoll, ragdollDirections, removeRagdoll } from '../../packages/simulation/human-ragdoll';
+import { initRigidPhysics, RigidWorld } from '../../packages/simulation/rigid-world';
+import { readRigidWalker } from '../../packages/simulation/rigid-checkpoint';
 
 const directory = 'apps/web/public/people/mature';
 const packed = JSON.parse(readFileSync(process.env.NSK_ANATOMY_MOTION ?? `${directory}/locomotion.json`, 'utf8'));
 const capture = decodeMatureLocomotion(packed);
+
+test('the unscaled mature player fits all three VAZ driving positions and the Mi-2 controls', async () => {
+  const loader = new GLTFLoader().register(() => ({ name: 'DriverAtlas', loadTexture: async () => new Texture() }));
+  const cars = new Map<number, ReturnType<typeof carCockpit>>();
+  for (let index = -1; index < 30 && cars.size < 3; index++) {
+    const driving = createDriving({ vehicle: { vehicleId: index < 0 ? 'starter' : ambientSaveId(index),
+      x: 4, z: 3, yaw: .83 }, isBlocked: () => false, isRoad: () => true, elevationAt: () => .17 });
+    const seat = carCockpit(driving.frame());
+    cars.set(seat.model, seat);
+  }
+  assert.equal(cars.size, 3);
+  const aircraft = makeMi2();
+  const seated = capture.bus_seatedIdle!.clip;
+  for (const lod of [0, 1, 2]) {
+    const file = readFileSync(`${directory}/street-lod${lod}.glb`);
+    const { scene } = await loader.parseAsync(Uint8Array.from(file).buffer, '');
+    const root = new Group().add(scene);
+    const pose = createMatureVehiclePose(root, scene);
+    const animator = new AnimationMixer(scene);
+    const action = animator.clipAction(seated).play();
+    action.paused = true;
+    const before = scene.getObjectByName('R_Forearm')!;
+    for (const roll of [-1.05, 0, 1.05]) {
+      const q = new Quaternion().setFromEuler(new Euler(.17, .83, roll, 'YXZ'));
+      for (const [name, anchors] of Object.entries({ ...Object.fromEntries(cars), Mi2: aircraft.pilotSeat })) {
+        const carrier = new Matrix4().compose(new Vector3(4, 35, -12), q, new Vector3(1, 1, 1));
+        action.time = seated.duration * .43;
+        animator.update(0);
+        const original = before.quaternion.clone();
+        const seat = { ...anchors, carrier };
+        pose.apply(seat);
+        const error = pose.measure(seat);
+        assert.ok(error.hip < 1e-6 && error.left.hand < .025 && error.right.hand < .025 &&
+          error.left.foot < .035 && error.right.foot < .035, JSON.stringify({ name, roll, lod, error }));
+        assert.deepEqual(root.scale.toArray(), [1, 1, 1]);
+        assert.ok(before.quaternion.angleTo(original) > .1);
+        pose.reset();
+        assert.ok(before.quaternion.angleTo(original) < .001);
+      }
+    }
+    console.log(`LOD ${lod} places two hands, two soles and the pelvis at all four vehicle seats in roll`);
+  }
+});
+
+test('an aircraft release opens asymmetric limbs and seeds those same directions in Rapier', async () => {
+  const end = { age: bailoutDuration, side: -1 as const };
+  const orientation = new Quaternion().setFromEuler(new Euler(0, 1.1, .15, 'YXZ'));
+  const early = bailoutDirections(orientation, { ...end, age: .07 });
+  const developed = bailoutDirections(orientation, end);
+  const vector = (p: { x: number; y: number; z: number }) => new Vector3(p.x, p.y, p.z);
+  assert.ok(vector(early.armL).angleTo(vector(developed.armL)) > .48);
+  assert.ok(vector(early.armR).angleTo(vector(developed.armR)) > .66);
+  assert.ok(vector(early.shinL).angleTo(vector(developed.shinL)) > .35);
+  const knee = (side: 'L' | 'R') => vector(developed[`shin${side}`]).angleTo(vector(developed[`thigh${side}`]));
+  assert.ok(Math.abs(knee('L') - knee('R')) > .18);
+  await initRigidPhysics();
+  const world = new RigidWorld();
+  try {
+    const pedestrian = world.addPedestrian('seeded', { x: 0, y: 20, z: 0, yaw: 1.1 });
+    pedestrian.body.lockRotations(false, true);
+    pedestrian.body.setRotation(orientation, true);
+    const velocity = { x: 8, y: -5, z: 10 };
+    pedestrian.body.setLinvel(velocity, true);
+    const rig = createHumanRagdoll(world.world, pedestrian.body, end);
+    const actual = ragdollDirections(rig);
+    assert.deepEqual([...rig.bodies.keys()], ['pelvis', 'torso', 'head', 'armL', 'forearmL', 'thighL',
+      'shinL', 'footL', 'armR', 'forearmR', 'thighR', 'shinR', 'footR']);
+    for (const [name, direction] of Object.entries(developed)) {
+      assert.ok(vector(direction).distanceTo(vector(actual[name])) < .000001, name);
+      assert.ok(vector(velocity).distanceTo(vector(rig.bodies.get(name)!.linvel())) < .000001, name);
+    }
+    const checkpoint = { mode: 'standing', age: .3, y: 20, orientation, velocity,
+      angularVelocity: { x: 0, y: 0, z: 0 }, steering: 0, bailout: { ...end, age: .3 } };
+    assert.deepEqual(readRigidWalker(checkpoint)?.bailout, checkpoint.bailout);
+    assert.equal(readRigidWalker({ ...checkpoint, bailout: { ...end, age: 2 } }), undefined);
+    removeRagdoll(world.world, rig);
+  } finally {
+    world.dispose();
+  }
+});
+
 const limits = {
   squat: [147, 26, 34, 31, 67],
   seated: [116, 46, 36, 15, 19],

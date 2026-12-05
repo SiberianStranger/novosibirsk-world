@@ -7,6 +7,8 @@ export interface PedestrianFall {
   speed: number;
   /** The solver supplies the root rotation. Use this pose only for the limbs. */
   bodyDriven?: true;
+  /** Staged release from the cockpit before native ragdoll creation. */
+  airborneBailout?: true;
   recovering?: true;
   recoveryFloor?: number;
   directions?: Record<string,{ x: number; y: number; z: number }>;

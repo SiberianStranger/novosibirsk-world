@@ -1,5 +1,6 @@
 import type { Quaternion, Vector3 } from './rigid-world';
 import type { CityRigidFrame } from './city-rigid-physics';
+import { bailoutDuration, type BailoutPose } from './bailout';
 
 export interface RigidCheckpoint {
   y: number;
@@ -12,6 +13,7 @@ export interface RigidCheckpoint {
 export interface RigidWalkerCheckpoint extends RigidCheckpoint {
   mode: 'standing' | 'falling' | 'rising';
   age: number;
+  bailout?: BailoutPose;
 }
 
 export interface RigidVehicleCheckpoint {
@@ -48,7 +50,14 @@ export function readRigidWalker(value: unknown): RigidWalkerCheckpoint | undefin
   const body = readRigidCheckpoint(value), data = record(value);
   if (!data || !body || (data.mode !== 'standing' && data.mode !== 'falling' && data.mode !== 'rising') ||
       !number(data.age, 120) || data.age < 0) return undefined;
-  return { ...body, mode: data.mode, age: data.age };
+  let bailout: BailoutPose | undefined;
+  if (data.bailout !== undefined) {
+    const departure = record(data.bailout);
+    if (!departure || !number(departure.age, bailoutDuration) || departure.age < 0 ||
+        (departure.side !== -1 && departure.side !== 1)) return undefined;
+    bailout = { age: departure.age, side: departure.side };
+  }
+  return { ...body, mode: data.mode, age: data.age, ...(bailout ? { bailout } : {}) };
 }
 
 export function readRigidVehicle(value: unknown): RigidVehicleCheckpoint | undefined {
