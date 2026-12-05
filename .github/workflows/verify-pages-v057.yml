@@ -1,0 +1,31 @@
+name: Verify every public Siberian Kino 0.5.7 Pages file
+on:
+  push:
+    branches: [qa/verify-public-0.5.7]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  public-pages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      SOURCE_SHA: 34dcb6dd29beb4d468b9e83b605f2d90bbf1d2c4
+      PAGE_SHA: 784257d94a84cf70622786f90cd572922ab7a99c
+      WEB_RUN_ID: 47523393941
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+      - uses: actions/download-artifact@v7
+        with:
+          name: web-${{ env.SOURCE_SHA }}
+          run-id: ${{ env.WEB_RUN_ID }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/tested-source
+      - name: Check the committed payload against the tested artifact
+        run: |
+          test "$(git rev-parse HEAD^)" = "$PAGE_SHA"
+          GITHUB_SHA="$SOURCE_SHA" node tools/lab/ci-web-files.cjs verify docs/play "$RUNNER_TEMP/tested-source/web-manifest.json"
+      - name: Verify anonymous HTTPS bytes against the build manifest
+        run: python3 -B tools/lab/verify-pages-v057.py "$RUNNER_TEMP/tested-source/web-manifest.json"
