@@ -10,6 +10,14 @@ export function ambientIndex(id: string) {
   const match = /^ambient:(0|[1-9][0-9]{0,5})$/.exec(id);
   return match ? Number(match[1]) : undefined;
 }
+export const parkedSaveId = (index: number) => `parked:${index}`;
+export const parkedNativeId = (index: number) => `parked/${index}`;
+export function parkedIndex(id: string) {
+  const match = /^parked:(0|[1-9][0-9]{0,5})$/.exec(id);
+  return match ? Number(match[1]) : undefined;
+}
+export const boardingSpeed = .85;
+
 export function driverSide(side: SteeringSide) { return side === 'left' ? 1 : -1; }
 
 export function driverDoorReach(person: DrivePoint, car: DrivePose, side: SteeringSide,

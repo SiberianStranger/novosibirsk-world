@@ -13,6 +13,7 @@ export interface BusDriveState extends DrivePose {
   occupied: boolean;
   driverExit: DrivePose;
   handover: number;
+  scheduledSlot?: number;
   recoil?: VehicleRecoil;
   rigid?: RigidCheckpoint;
 }
@@ -101,11 +102,14 @@ export function busLanding(pose: DrivePose, side: -1 | 1, forward: number,
 }
 
 function driverWalk(pose: DrivePose, exit: DrivePose) {
+  const local = busLocalPoint(pose, exit);
+  const walkAround = local.x < 0;
+  const end = Math.sign(local.z) * (urbanBus.length / 2 + .85);
   const path = [
     { ...busPoint(pose, 0.58, urbanBus.driverDoor), height: 1.03 },
     { ...busPoint(pose, 1.43, urbanBus.driverDoor), height: 0.45 },
     { ...busPoint(pose, 1.82, urbanBus.driverDoor + 0.24), height: 0.09 },
-    { ...busPoint(pose, 1.82, urbanBus.length / 2 + 0.85), height: 0.09 },
+    ...(walkAround ? [{ ...busPoint(pose, 1.82, end), height: .09 }] : []),
     { ...exit, height: 0.09 },
   ];
   let length = 0;
@@ -128,15 +132,24 @@ function driverWalk(pose: DrivePose, exit: DrivePose) {
 }
 
 export function planDriverEgress(pose: DrivePose, isBlocked: DrivingOptions['isBlocked'],
-  obstacles: readonly DrivingObstacle[], road?: (x: number, z: number) => boolean) {
-  const landing = busLanding(pose, -1, urbanBus.length / 2 + 0.85, isBlocked, obstacles, road);
-  if (!landing) return null;
-  const exit = { ...landing, yaw: pose.yaw };
-  const route = driverWalk(pose, exit);
-  for (let d = 0; d <= route.length; d += 0.24) {
-    if (!busDoorClear({ ...route.at(d), radius: 0.3 }, isBlocked, obstacles)) return null;
+  obstacles: readonly DrivingObstacle[], road?: (x: number, z: number) => boolean, alternate = false) {
+  const end = urbanBus.length / 2 + .85;
+  const positions: [1 | -1, number][] = [[-1, end]];
+  if (alternate) positions.push([-1, -end], [1, urbanBus.driverDoor + .85], [1, .7]);
+  for (const [side, forward] of positions) {
+    const landing = busLanding(pose, side, forward, isBlocked, obstacles, road);
+    if (!landing) continue;
+    const exit = { ...landing, yaw: pose.yaw };
+    const route = driverWalk(pose, exit);
+    let clear = true;
+    for (let distance = 0; distance < route.length; distance += .24) {
+      if (busDoorClear({ ...route.at(distance), radius: .3 }, isBlocked, obstacles)) continue;
+      clear = false;
+      break;
+    }
+    if (clear) return exit;
   }
-  return exit;
+  return null;
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -148,7 +161,7 @@ const between = (value: unknown, min: number, max: number): value is number =>
 export function readBusDriveState(value: unknown): BusDriveState | null {
   const bus = record(value), driverExit = record(bus?.driverExit);
   if (!bus || !driverExit) return null;
-  const { x, z, yaw, speed, steer, remainder, signal, occupied } = bus;
+  const { x, z, yaw, speed, steer, remainder, signal, occupied, scheduledSlot } = bus;
   const handover = bus.handover === undefined ? 1 : bus.handover;
   const recoil = bus.recoil === undefined ? undefined : record(bus.recoil);
   const rigid = bus.rigid === undefined ? undefined : readRigidCheckpoint(bus.rigid);
@@ -159,6 +172,7 @@ export function readBusDriveState(value: unknown): BusDriveState | null {
       !between(remainder, 0, quantum) || remainder >= quantum ||
       !between(handover, 0, 1) || (handover < 1 && (!occupied || speed !== 0 || remainder !== 0)) ||
       (signal !== -1 && signal !== 0 && signal !== 1) || typeof occupied !== 'boolean' ||
+      (scheduledSlot !== undefined && (typeof scheduledSlot !== 'number' || !Number.isSafeInteger(scheduledSlot) || scheduledSlot < 0 || scheduledSlot > 4095)) ||
       (!occupied && (speed !== 0 || signal !== 0 || remainder !== 0)) || (bus.recoil !== undefined && !recoil)) return null;
   let motion: VehicleRecoil | undefined;
   if (recoil) {
@@ -167,6 +181,7 @@ export function readBusDriveState(value: unknown): BusDriveState | null {
     motion = { velocityX, velocityZ, yawRate };
   }
   return { x, z, yaw, speed, steer, remainder, signal, occupied, handover,
+    ...(scheduledSlot === undefined ? {} : { scheduledSlot }),
     ...(motion ? { recoil: motion } : {}),
     ...(rigid ? { rigid } : {}),
     driverExit: { x: driverExit.x, z: driverExit.z, yaw: driverExit.yaw } };
@@ -246,6 +261,7 @@ export function createBusDriving(value: BusDriveState, options: Omit<DrivingOpti
       groundHeight: frame.position.y - 1.34 });
   }
   return {
+    scheduledSlot: state.scheduledSlot,
     step, frame, observe, obstacles: () => physical ? busFootprint(state) : contact.obstacles(), body: contact.body,
     snapshot: (): BusDriveState => {
       const recoil = contact.recoil();

@@ -134,7 +134,7 @@ export function createCityPeople(network: PassengerNetwork, ground: {
   function busDecision(person: Agent, plan: BusPlan, inputs: Inputs, seconds: number) {
     const { buses } = inputs;
     const rank = resources.rank(plan.queue,person.id);
-    const visit = buses.findIndex((bus,slot) => bus.active && bus.open && bus.currentStop !== undefined &&
+    const visit = buses.findIndex((bus,slot) => bus.active && !bus.controlled && bus.open && bus.currentStop !== undefined &&
       !inputs.alighting?.has(slot) && !(plan.blockedVisit?.slot===slot && plan.blockedVisit.visit===bus.visit) &&
       (bus.platformId ? bus.platformId === plan.stop.id :
         gap(bus.platform ?? busPoint(bus.pose,-2.2,busDoorZ),point(plan.stop.benchX,plan.stop.benchZ)) < 15));

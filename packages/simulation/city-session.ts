@@ -3,7 +3,7 @@ import { cityAirspace } from '../world/airspace';
 import { frameProfile } from '../diagnostics/frame-profile';
 import { insideSurface, polyBounds, roadLookup, StreetMap, type Point, type Surface, type Way } from '../world/area';
 import type { DistrictZone, loadStreamedSquare } from '../world/streamed-square';
-import { createDriving, type DriveInput, type DrivingObstacle, type DrivingSnapshot, type DrivingSurface } from './driving';
+import { createDriving, type DriveInput, type DrivingObstacle, type DrivingSnapshot, type DrivingSurface, type ParkedTrafficFrame } from './driving';
 import { createPassenger, metroTrip, type PassengerNetwork, type PassengerPoint,
   type PassengerPresentation, type PassengerSnapshot } from './passenger';
 import { createTrams } from './tram';
@@ -23,8 +23,9 @@ import { createTrafficRiding, walkerMeetsCarBody } from './traffic-riding';
 import { advanceWalker, angle, clearFlight, RUN_SPEED, SPRINT_SPEED, SPRINT_TAPER, step, WALK_SPEED,
   walkerFeetHeight, type Motion, type Walker } from './walk';
 import type { CityRigidPhysics } from './city-rigid-physics';
-import { ambientIndex, ambientNativeId, ambientSaveId, canTakeTrafficCar, driverDoorReach,
-  driverExitDuration, planTrafficDriverExit, presentDriverExit, type DriverExit, type SteeringSide } from './car-takeover';
+import { ambientIndex, ambientNativeId, ambientSaveId, boardingSpeed, canTakeTrafficCar, driverDoorReach,
+  driverExitDuration, parkedIndex, parkedNativeId, parkedSaveId, planTrafficDriverExit, presentDriverExit,
+  type DriverExit, type SteeringSide } from './car-takeover';
 
 type District = Pick<Awaited<ReturnType<typeof loadStreamedSquare>>, 'world' | 'streetMap' | 'update'>;
 type StarterCar = { id: string; position: Point; headingDeg: number };
@@ -38,6 +39,9 @@ type Traffic = {
   trafficCars?(): readonly TrafficCarFrame[];
   claimTraffic?(index: number): boolean;
   restoreTrafficClaims?(indices: readonly number[]): void;
+  parkedTrafficCars?(): readonly ParkedTrafficFrame[];
+  claimParkedTraffic?(index: number): boolean;
+  restoreParkedTrafficClaims?(indices: readonly number[]): void;
   reseatTraffic(obstacles: readonly DrivingObstacle[]): void;
   syncPhysicalTraffic?(): void;
 };
@@ -153,7 +157,8 @@ export function createCitySession(
   const parkedObstacles = () => [...parked.values()].flatMap(car => car.obstacles());
   const nativeId = (id: string) => {
     const index = ambientIndex(id);
-    return index === undefined ? starterId : ambientNativeId(index);
+    const parked = parkedIndex(id);
+    return index !== undefined ? ambientNativeId(index) : parked !== undefined ? parkedNativeId(parked) : starterId;
   };
   const starterVehicle = () => parked.get(starter.id) ?? driving;
   function selectDriving(next: Car) {
@@ -180,6 +185,24 @@ export function createCitySession(
   function accessibleParked(actor: Walker) {
     return cars().find(entry => entry.canEnter(actor));
   }
+  function parkingCandidate(actor: Walker, traffic?: Traffic) {
+    if (!traffic?.claimParkedTraffic || surfaceAt(actor) !== surface) return;
+    for (const [index, frame] of (traffic.parkedTrafficCars?.() ?? []).entries()) {
+      if (!frame.active || Math.hypot(actor.x - frame.x, actor.z - frame.z) > 2.7) continue;
+      const body = frame.physical;
+      if (body && (body.upright < .85 || body.wheels.filter(wheel => wheel.planted).length < 2) ||
+        Math.abs(body?.speed ?? frame.speed) > boardingSpeed) continue;
+      const side: SteeringSide = 'right';
+      if (!driverDoorReach(actor, frame, side, blockAccess) && !driverDoorReach(actor, frame, 'left', blockAccess)) continue;
+      const id = parkedSaveId(index);
+      const model = frame.model ?? 0;
+      const next = newDriving({ ...frame, vehicleId: id, model });
+      const rigid = body && { y: body.position.y, orientation: body.rotation, velocity: body.velocity,
+        angularVelocity: body.spin, steering: body.steering };
+      if (next.restore({ vehicleId: id, x: frame.x, z: frame.z, yaw: frame.yaw, speed: 0,
+        model, occupied: false, ...(rigid ? { rigid } : {}) }) && next.canEnter(actor)) return { next, index };
+    }
+  }
   function takeoverCandidate(actor: Walker, traffic?: Traffic) {
     if (!traffic?.claimTraffic || surfaceAt(actor) !== surface || actor.squatting) return;
     const other = [...ownedObstacles(), ...passenger.busObstacles(), ...scheduledBuses.obstacles(),
@@ -195,7 +218,7 @@ export function createCitySession(
   function carAction(actor: Walker, traffic?: Traffic) {
     if (handover && handover.elapsed < driverExitDuration) return 'handover' as const;
     if (actor.vehicleRide || actor.dropping || actor.jumpElapsed > 0 || pedestrianFall || actor.squatting) return;
-    if (accessibleParked(actor)) return 'enter' as const;
+    if (accessibleParked(actor) || parkingCandidate(actor, traffic)) return 'enter' as const;
     if (takeoverCandidate(actor, traffic)) return 'takeover' as const;
     if (physics?.canRightOverturnedCar(actor)) return 'right' as const;
   }
@@ -220,12 +243,15 @@ export function createCitySession(
   function prepare(save: SaveSnapshot, traffic?: Traffic) {
     if (save.tramRide && !trams) return null;
     const frames = traffic?.trafficCars?.();
+    const parkingFrames = traffic?.parkedTrafficCars?.();
     const restoreCar = (snapshot?: DrivingSnapshot | null) => {
       const id = snapshot?.vehicleId ?? starter.id;
       const index = ambientIndex(id);
       const source = index === undefined ? undefined : frames?.[index];
-      if (id !== starter.id && !source?.steeringSide) return;
-      const model = snapshot?.model ?? (index === undefined ? 0 : legacyVazModelAt(index));
+      const parking = parkedIndex(id);
+      const parkingSource = parking === undefined ? undefined : parkingFrames?.[parking];
+      if (id !== starter.id && !source?.steeringSide && !parkingSource) return;
+      const model = snapshot?.model ?? parkingSource?.model ?? (index === undefined ? 0 : legacyVazModelAt(index));
       const pose = snapshot ? { x: snapshot.x, z: snapshot.z, yaw: snapshot.yaw, vehicleId: id, model } : startPose;
       const side = source && (snapshot?.steeringSide ?? source.steeringSide);
       const car = newDriving(pose, side);
@@ -341,6 +367,10 @@ export function createCitySession(
     handover = undefined;
     traffic.restoreTrafficClaims?.(cars().flatMap(car => {
       const index = ambientIndex(car.snapshot().vehicleId);
+      return index === undefined ? [] : [index];
+    }));
+    traffic.restoreParkedTrafficClaims?.(cars().flatMap(car => {
+      const index = parkedIndex(car.snapshot().vehicleId);
       return index === undefined ? [] : [index];
     }));
     scheduledBuses.reset();
@@ -522,6 +552,12 @@ export function createCitySession(
         seatPlayer(actor, driving.snapshot());
         return 'entered-car';
       }
+      const bay = parkingCandidate(actor, traffic);
+      if (bay?.next.enter(actor) && traffic.claimParkedTraffic?.(bay.index)) {
+        selectDriving(bay.next);
+        seatPlayer(actor, driving.snapshot());
+        return 'entered-car';
+      }
       const candidate = takeoverCandidate(actor, traffic);
       if (candidate) {
         const { index, frame, exit, steeringSide } = candidate;
@@ -670,7 +706,7 @@ export function createCitySession(
       const demand = state.occupied ? input : handover && handover.elapsed < driverExitDuration && entry === driving
         ? { throttle: 0, brake: 1, steer: 0 } : zeroDrive;
       world.drive(id, { ...state, sideways: state.dynamics?.lateralSpeed, yawRate: state.dynamics?.yawRate },
-        demand, 'sedan', entry.driveForce(demand, dt));
+        demand, 'sedan', entry.driveForce(demand, dt), false, !state.occupied && !state.coasting);
     }
     if (bus?.occupied) passenger.driveBus(dt, input, obstacles);
 
@@ -843,7 +879,9 @@ export function createCitySession(
         aircraft: air.state, aircraftLandingBlocked: air.landingBlocked, driving: controlled, car, starterCar: starterVehicle().frame(),
         acquiredCars: cars().flatMap(entry => {
           const frame = entry.frame(), index = ambientIndex(frame.vehicleId);
-          return index === undefined ? [] : [{ index, frame }];
+          if (index !== undefined) return [{ index, frame, parked: false }];
+          const bay = parkedIndex(frame.vehicleId);
+          return bay === undefined ? [] : [{ index: bay, frame, parked: true }];
         }),
         departingDriver: handover ? presentDriverExit(handover) : undefined,
         passenger: present,

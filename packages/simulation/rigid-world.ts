@@ -38,6 +38,12 @@ const forward = { x: 0, y: 0, z: 1 };
 const up = { x: 0, y: 1, z: 0 };
 const down = { x: 0, y: -1, z: 0 };
 const stopped = { x: 0, y: 0, z: 0 };
+function turning(q: Quaternion, axis: Vector3, radians: number): Quaternion {
+  const v = scale(axis, Math.sin(radians / 2)), w = Math.cos(radians / 2);
+  const product = cross(v, q);
+  return { x: w * q.x + q.w * v.x + product.x, y: w * q.y + q.w * v.y + product.y,
+    z: w * q.z + q.w * v.z + product.z, w: w * q.w - dot(v, q) };
+}
 const finite = (value: number | null | undefined, fallback: number) =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 
@@ -80,6 +86,9 @@ export type RigidVehicle = {
   suspensionSolved: boolean; wheelRoll: number[];
   wheelMounts: Vector3[]; impactImpulse: number; contactImpulse: number; propulsion?: number; route?: Route;
   driverLoaded?: boolean;
+  parkingBrake?: boolean;
+  parkingAnchor?: { position: Vector3; heading: Vector3 };
+  parkingSideTraction?: boolean;
 };
 export type RigidPedestrian = {
   id: string; body: RigidBody; mode: 'standing' | 'falling' | 'rising';
@@ -257,12 +266,12 @@ export class RigidWorld {
     return pedestrian;
   }
 
-  clearVehicleExit(car: RigidVehicle, landing: Vector3, door: Vector3) {
+  clearVehicleExit(car: RigidVehicle, landing: Vector3, door: Vector3, airborne = false) {
     const center=car.body.translation();
     const floor=this.floor({...landing,y:center.y+1.15},3.20);
-    if (!floor) return false;
-    const base=center.y+1.15-floor.timeOfImpact;
-    if (Math.abs(base-landing.y)>.40 || Math.abs(center.y-base)>1.85) return false;
+    if (!airborne && !floor) return false;
+    const base = airborne ? landing.y : center.y + 1.15 - floor!.timeOfImpact;
+    if (!airborne && (Math.abs(base-landing.y)>.40 || Math.abs(center.y-base)>1.85)) return false;
     const shape=new Rapier.Capsule(.54,.28);
     const position={...landing,y:base+.85};
     if (this.world.intersectionWithShape(position,identity,shape)) return false;
@@ -284,26 +293,61 @@ export class RigidWorld {
   }
 
   canPushOverturnedCar(car: RigidVehicle, person: Vector3) {
-    return !!this.rightingContact(car, person);
+    const contact = this.rightingContact(car, person);
+    return !!contact && this.rightingClear(car, this.rightingAxis(car, contact));
+  }
+
+  private rightingAxis(car: RigidVehicle, contact: NonNullable<ReturnType<RigidWorld['rightingContact']>>) {
+    const { normal, heading, separation } = contact;
+    let axis=cross(normal,up);
+    if (magnitude(axis)<.15) {
+      const sign=dot(separation,rotate(car.body.rotation(),{x:1,y:0,z:0}))<0 ? -1:1;
+      axis=scale(heading,sign);
+    }
+    return scale(axis,1/magnitude(axis));
+  }
+
+  private rightingClear(car: RigidVehicle, axis: Vector3, duration = .30) {
+    const { body, profile } = car;
+    const center = body.translation(), rotation = body.rotation(), velocity = body.linvel();
+    const inclination = Math.acos(clamp(rotate(rotation, up).y, -1, 1));
+    const sweep = Math.min(inclination, Math.max(1.8, magnitude(body.angvel())) * duration);
+    const shape = new Rapier.Cuboid(profile.width / 2 + .035, (profile.height - .32) / 2 + .035, profile.length / 2 + .035);
+    for (const fraction of [0, .35, .7, 1]) {
+      const pose = turning(rotation, axis, sweep * fraction);
+      const offset = rotate(pose, { x: 0, y: (profile.height + .32) / 2 - profile.centerHeight, z: 0 });
+      const time = duration * fraction;
+      const position = { x: center.x + offset.x + velocity.x * time,
+        y: center.y + offset.y + Math.max(0, velocity.y) * time, z: center.z + offset.z + velocity.z * time };
+      if (this.world.intersectionWithShape(position, pose, shape, Rapier.QueryFilterFlags.EXCLUDE_FIXED,
+        undefined, undefined, body)) return false;
+      // Also catch a closing vehicle before it crosses into the predicted shell.
+      if (time > 0) {
+        for (const other of this.vehicles) {
+          if (other === car || other.body.isSleeping()) continue;
+          const p = other.body.translation(), v = other.body.linvel();
+          if (Math.hypot(p.x - position.x, p.z - position.z) > 11) continue;
+          const relative = { x: position.x - v.x * time, y: position.y - v.y * time, z: position.z - v.z * time };
+          if (this.world.intersectionWithShape(relative, pose, shape, Rapier.QueryFilterFlags.EXCLUDE_FIXED,
+            undefined, undefined, body, collider => collider.parent()?.handle === other.body.handle)) return false;
+        }
+      }
+    }
+    return true;
   }
 
   pushOverturnedCar(car: RigidVehicle, person: Vector3) {
     const contact = this.rightingContact(car, person);
     if (!contact) return false;
-    const { normal, heading, separation } = contact;
-    const { body, profile } = car;
-    let axis=cross(normal,up);
-    if (magnitude(axis)<.15) {
-      const sign=dot(separation,rotate(body.rotation(),{x:1,y:0,z:0}))<0 ? -1:1;
-      axis=scale(heading,sign);
-    }
-    axis=scale(axis,1/magnitude(axis));
+    const {body, profile}=car;
+    const axis = this.rightingAxis(car, contact);
+    if (!this.rightingClear(car, axis)) return false;
     const inv=body.effectiveWorldInvInertia();
     const response=axis.x*(inv.m11*axis.x+inv.m12*axis.y+inv.m13*axis.z)+
       axis.y*(inv.m21*axis.x+inv.m22*axis.y+inv.m23*axis.z)+axis.z*(inv.m31*axis.x+inv.m32*axis.y+inv.m33*axis.z);
     if (response<=0) return false;
     const rollInertia=1/response;
-    const roof = normal.y < -.65;
+    const roof = contact.normal.y < -.65;
     car.righting={axis,remaining:3};
     body.applyImpulse({x:0,y:profile.mass*(roof ? 2.3 : .75),z:0},true);
     body.applyTorqueImpulse(scale(axis,Math.sqrt(2*rollInertia*profile.mass*gravity*profile.width*(roof ? .55 : .19))),true);
@@ -379,7 +423,9 @@ export class RigidWorld {
         const tilt=cross(normal,up);
         const inclination = Math.acos(clamp(normal.y,-1,1));
         const axis=magnitude(tilt)>.035 ? scale(tilt,1/magnitude(tilt)) : push.axis;
-        const speed=dot(angular,axis), demand=inclination < .06 ? 0 : Math.min(3.2,inclination*3.3);
+        const clear = this.rightingClear(car, axis);
+        if (!clear) car.righting = undefined;
+        const speed=dot(angular,axis), demand=!clear || inclination < .06 ? 0 : Math.min(3.2,inclination*3.3);
         const torque=clamp((demand-speed)*profile.mass*2.7,-profile.mass*4.5,profile.mass*9.5);
         body.applyTorqueImpulse(scale(axis,torque*rigidStep),true);
       }
@@ -407,11 +453,18 @@ export class RigidWorld {
     const sign = Math.sign(car.steering);
     const opposing = throttle * speed < -0.15;
     const pedal = Math.max(clamp(brake, 0, 1), opposing ? 0.62 : 0);
-    const limiter = throttle < 0 ? profile.reverseLimit : profile.forwardLimit;
+    const turbo = !!car.input.turbo && !car.autonomous && !car.parkingBrake && profile.kind === 'car' && throttle > 0 && !opposing;
+    const limiter = throttle < 0 ? profile.reverseLimit : turbo ? 200 / 3.6 : profile.forwardLimit;
     const requested = clamp(throttle, -1, 1) * Math.min(profile.driveForce, profile.power / Math.max(2, Math.abs(speed)));
-    const engineForce = !pedal && !yielding ? finite(car.propulsion, requested) *
+    const boost = turbo ? Math.min(profile.mass * 3.2, 145000 / Math.max(2, Math.abs(speed))) * throttle : 0;
+    const engineForce = !pedal && !yielding ? (finite(car.propulsion, requested) + boost) *
       clamp((limiter - Math.abs(speed)) / 1.2, 0, 1) : 0;
     const coasting = model || Math.abs(speed) < 0.2 ? 0 : Math.min(profile.mass * .20, Math.abs(speed) * profile.mass / rigidStep);
+    const parkingSideTraction = !!car.parkingBrake && !car.righting;
+    if (parkingSideTraction !== !!car.parkingSideTraction) {
+      for (let i = 0; i < car.wheelMounts.length; i++) controller.setWheelSideFrictionStiffness(i, parkingSideTraction ? 0 : 1);
+      car.parkingSideTraction = parkingSideTraction;
+    }
     let planted = 0, surfaceResistance = 0;
     for (let index = 0; index < car.wheelMounts.length; index++) {
       const front = index < 2;
@@ -424,7 +477,9 @@ export class RigidWorld {
       }
       const steering = front ? sign * Math.atan2(profile.wheelbase, radius - sign * car.wheelMounts[index].x) : 0;
       controller.setWheelSteering(index, steering);
-      controller.setWheelEngineForce(index, front === profile.driveFront ? engineForce / 2 : 0);
+      const powered = front === profile.driveFront;
+      const gripLimit = turbo ? Math.max(0, finite(controller.wheelSuspensionForce(index), 0)) * grip * (model?.grip ?? 1) : Infinity;
+      controller.setWheelEngineForce(index, powered ? clamp(engineForce / 2, -gripLimit, gripLimit) : 0);
       const brakeShare = model ? (front ? model.frontBrakeShare : 1 - model.frontBrakeShare) / 2 : .25;
       const brakeDemand = coasting / 4 + profile.brakeForce * (pedal * brakeShare + (front ? 0 : handbrake * .4));
       const tyreBrake = model && controller.wheelIsInContact(index)
@@ -463,6 +518,84 @@ export class RigidWorld {
     }
     car.suspensionSolved = true;
     for (let i = 0; i < car.wheelRoll.length; i++) car.wheelRoll[i] = finite(controller.wheelRotation(i), car.wheelRoll[i]);
+  }
+
+  private holdParkingBrake(car: RigidVehicle) {
+    const { body, controller, profile } = car;
+    if (!car.parkingBrake || car.righting || !car.suspensionSolved) {
+      car.parkingAnchor = undefined;
+      return;
+    }
+    if (body.isSleeping()) return;
+    const rotation = body.rotation(), heading = rotate(rotation, forward);
+    const modelGrip = profile.model === undefined ? 1 : vazProfiles[profile.model].grip;
+    // Resolve the locked rear tyres after the contact solver has applied external impulses.
+    // Free front wheels still roll. A tyre that loses support contributes no brake impulse.
+    const patches = Array.from({ length: 2 }, () => ({ point: { x: 0, y: 0, z: 0 }, load: 0, grip: 0, wheels: 0 }));
+    const plane = { x: 0, y: 0, z: 0 };
+    for (let i = 0; i < car.wheelMounts.length; i++) {
+      const point = controller.wheelContactPoint(i), normal = controller.wheelContactNormal(i);
+      if (!controller.wheelIsInContact(i) || !point || !normal || normal.y < .45) continue;
+      const ground = controller.wheelGroundObject(i);
+      const grip = this.wheelGrip?.(point) ?? this.terrainGrip.get(ground?.handle ?? -1) ?? .96;
+      const load = clamp(finite(controller.wheelSuspensionForce(i), 0), 0, profile.mass * gravity * 1.05);
+      if (load <= 0) continue;
+      const patch = patches[i < 2 ? 0 : 1];
+      patch.point.x += point.x * load; patch.point.y += point.y * load; patch.point.z += point.z * load;
+      plane.x += normal.x * load; plane.y += normal.y * load; plane.z += normal.z * load;
+      patch.load += load;
+      patch.grip += load * grip * modelGrip * rigidStep;
+      patch.wheels++;
+    }
+    const [front, rear] = patches;
+    if (!(front.load + rear.load)) {
+      car.parkingAnchor = undefined;
+      return;
+    }
+    const normal = scale(plane, 1 / magnitude(plane));
+    const projected = subtract(heading, scale(normal, dot(heading, normal)));
+    if (magnitude(projected) < 1e-4) return;
+    const tangent = scale(projected, 1 / magnitude(projected)), lateral = cross(normal, tangent);
+    const center = body.worldCom();
+    const anchor = car.parkingAnchor ??= { position: center, heading: tangent };
+    const error = subtract(center, anchor.position), velocity = body.linvel();
+    // Bias small displacement accumulated within the contact step back into adhesion.
+    // Release the patch once a greater force slides it. No pose or body velocity is assigned.
+    const requested = (axis: Vector3) => -profile.mass * (dot(velocity, axis) + clamp(dot(error, axis) * 12, -.6, .6));
+    const longitudinal = requested(tangent), sideways = requested(lateral);
+    const maxBrake = Math.min(rear.grip, rear.wheels * profile.brakeForce * .4 * rigidStep);
+    const appliedBrake = clamp(longitudinal, -maxBrake, maxBrake);
+    const rearLateral = Math.sqrt(Math.max(0, rear.grip ** 2 - appliedBrake ** 2));
+    const maxSide = front.grip + rearLateral;
+    const appliedSide = clamp(sideways, -maxSide, maxSide);
+    const tangentialTravel = Math.hypot(dot(error, tangent), dot(error, lateral));
+    const slipping = Math.hypot(dot(velocity, tangent), dot(velocity, lateral)) > .24;
+    if ((Math.abs(sideways) > maxSide || Math.abs(longitudinal) > maxBrake) &&
+      (slipping && tangentialTravel > .035 || tangentialTravel > .14)) car.parkingAnchor = undefined;
+    const frontPoint = front.load ? scale(front.point, 1 / front.load) : undefined;
+    const rearPoint = rear.load ? scale(rear.point, 1 / rear.load) : undefined;
+    let frontSide = maxSide ? appliedSide * front.grip / maxSide : 0;
+    if (frontPoint && rearPoint) {
+      const frontArm = dot(cross(subtract(frontPoint, center), lateral), normal);
+      const rearArm = dot(cross(subtract(rearPoint, center), lateral), normal);
+      const yawError = Math.atan2(dot(cross(anchor.heading, tangent), normal), dot(anchor.heading, tangent));
+      const yawSpeed = dot(body.angvel(), normal);
+      if (Math.abs(frontArm - rearArm) > .5) {
+        const requiredTorque = -profile.yawInertia * (yawSpeed + clamp(yawError * 12, -.6, .6));
+        const wantedFront = (requiredTorque - rearArm * appliedSide) / (frontArm - rearArm);
+        const min = Math.max(-front.grip, appliedSide - rearLateral);
+        const max = Math.min(front.grip, appliedSide + rearLateral);
+        frontSide = clamp(wantedFront, min, max);
+        if (Math.abs(yawError) > .16 && Math.abs(yawSpeed) > .40 && Math.abs(wantedFront - frontSide) > .01)
+          car.parkingAnchor = undefined;
+      }
+    }
+    if (frontPoint) body.applyImpulseAtPoint(scale(lateral, frontSide), frontPoint, false);
+    if (rearPoint) {
+      const along = scale(tangent, appliedBrake), across = scale(lateral, appliedSide - frontSide);
+      body.applyImpulseAtPoint({ x: along.x + across.x, y: along.y + across.y, z: along.z + across.z },
+        rearPoint, false);
+    }
   }
 
   private floor(position: Vector3, reach = 1.42) {
@@ -640,6 +773,7 @@ export class RigidWorld {
       pedestrian.before = pedestrian.body.linvel();
     }
     this.world.step(this.contacts);
+    for (const vehicle of this.vehicles) this.holdParkingBrake(vehicle);
     this.ticks++;
     this.contacts.drainContactForceEvents(event => {
       const a = this.owners.get(event.collider1()), b = this.owners.get(event.collider2());

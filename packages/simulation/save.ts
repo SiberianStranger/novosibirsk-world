@@ -137,6 +137,8 @@ function drivingSnapshot(value: unknown): DrivingSnapshot | null {
   const speed = inRange(record.speed, dynamics ? -starterCar.maxSpeed : -4.2, dynamics ? starterCar.maxSpeed : 15, "driving.speed");
   if (!record.occupied && (speed !== 0 || (dynamics && (dynamics.lateralSpeed !== 0 || dynamics.yawRate !== 0))))
     throw new SaveError("data", "Invalid parked vehicle motion.");
+  if (record.coasting !== undefined && (record.coasting !== true || record.occupied))
+    throw new SaveError("data", "Invalid unattended vehicle state.");
   return {
     vehicleId: activityId(record.vehicleId, "driving.vehicleId"),
     x: boundedNumber(record.x, WORLD_COORDINATE_LIMIT, "driving.x"),
@@ -144,6 +146,7 @@ function drivingSnapshot(value: unknown): DrivingSnapshot | null {
     yaw: boundedNumber(record.yaw, Math.PI, "driving.yaw"),
     speed,
     occupied: record.occupied,
+    ...(record.coasting ? { coasting: true } : {}),
     ...(model === undefined ? {} : { model }),
     ...(steeringSide ? { steeringSide } : {}),
     ...(dynamics ? { dynamics } : {}),

@@ -5,7 +5,7 @@ import test from 'node:test';
 import { Mesh, Raycaster, Vector3 } from 'three';
 import { streetBus } from '../../packages/render/passenger-scene';
 import { createPassenger, metroPortalStreetGate, stationFloor, type PassengerMotion, type PassengerNetwork } from '../../packages/simulation/passenger.ts';
-import { busDoorThreshold, busFootprint, busLocalPoint, busPoint, urbanBus } from '../../packages/simulation/bus-driving.ts';
+import { busDoorAccess, busDoorThreshold, busFootprint, busLocalPoint, busPoint, planDriverEgress, urbanBus } from '../../packages/simulation/bus-driving.ts';
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import { initRigidPhysics } from '../../packages/simulation/rigid-world';
 import { createCitySession } from '../../packages/simulation/city-session.ts';
@@ -818,6 +818,66 @@ test('a scheduled bus docks at the platform, holds for people, and waits for a d
   for (let i = 0; i < 13 * 60; i++) fleet.step(1 / 60, []);
   assert.ok(fleet.frames()[0].pose.z > 98);
   assert.ok(Math.abs(fleet.frames()[0].pose.x) < .1);
+});
+
+test('the stopped fleet bus gives up its actual native body and retains the slot in a driving save', async () => {
+  await initRigidPhysics();
+  const base = new URL('file:///siberian-kino/world/');
+  const { streetMap, world } = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+    fetch: async input => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
+  });
+  const physics = new CityRigidPhysics(streetMap, (x, z) => streetMap.legacyCovered(x, z), undefined, () => 'asphalt');
+  try {
+    const route = makeScheduledBusRoutes(world.roads, world.playableCells)[0];
+    const focus = route.path.at(route.stations[0]);
+    const ground = { isBlocked: (x: number, z: number, r: number) => !streetMap.open(x, z, r) };
+    const fleet = createScheduledBusTraffic([route], (x, z, r) => !streetMap.ambientDrivingOpen(x, z, r), physics);
+    let passenger = createPassenger(network, ground, physics, fleet);
+    const stop = { throttle: 0, steer: 0, brake: 1 }, go = { ...stop, throttle: 1, brake: 0 };
+    const step = (drive = false) => {
+      const bus = passenger.busFrame();
+      physics.begin(bus ?? focus);
+      fleet.step(1 / 60, passenger.busObstacles(), focus, () => true, passenger.ambientReservation());
+      passenger.step(1 / 60, undefined, fleet.obstacles());
+      if (drive) passenger.driveBus(1 / 60, go, fleet.obstacles());
+      physics.step(1 / 60);
+      fleet.syncPhysical();
+      passenger.syncPhysical();
+    };
+    for (let i = 0; i < 1800 && !fleet.frames()[0].open; i++) step();
+    for (let i = 0; i < 45; i++) step();
+    const original = fleet.frames()[0];
+    assert.ok(original.open && original.physical, JSON.stringify(original));
+    const driverDoor = busPoint(original.pose, 1.95, urbanBus.driverDoor);
+    const body = physics.engine.vehicles.find(car => car.id === 'scheduled/0')!.body;
+    assert.equal(passenger.presentation(driverDoor).action, 'drive-bus',
+      JSON.stringify({ driverDoor, speed: original.speed, body: original.physical?.velocity, opacity: original.opacity }));
+    assert.ok(busDoorAccess(driverDoor, original.pose, 1, ground.isBlocked, fleet.obstacles(0)),
+      JSON.stringify({ driverDoor, pose: original.pose, launch: streetMap.open(driverDoor.x, driverDoor.z, .28) }));
+    assert.ok(planDriverEgress(original.pose, ground.isBlocked, fleet.obstacles(0), undefined, true), JSON.stringify(original.pose));
+    assert.equal(passenger.interact(driverDoor, fleet.obstacles(0)).result, 'drive-bus');
+    assert.equal(passenger.snapshot().bus?.scheduledSlot, 0);
+    for (let i = 0; i < 12 * 60; i++) step(true);
+    assert.equal(passenger.presentation().driverHandover, 1);
+    assert.equal(physics.engine.vehicles.find(car => car.id === 'scheduled/0')?.body, body);
+    assert.ok(passenger.busFrame()!.speed > 3);
+    assert.equal(fleet.frames()[0].controlled, true);
+    assert.equal(fleet.frames()[0].routeNumber, original.routeNumber);
+    assert.equal(fleet.frames()[0].open, false);
+    assert.ok(!fleet.obstacles().some(disc => disc.trafficId === 'scheduled/0'));
+    const current = passenger.busFrame()!;
+    const portable = parseSave(exportSave(createSnapshot({ ...spawnWalker(streetMap), x: current.x, z: current.z,
+      passenger: passenger.snapshot(), worldRelease: 'hijack', locale: 'en' })));
+    fleet.reset();
+    passenger = createPassenger(network, ground, physics, fleet);
+    assert.ok(passenger.restore(portable.passenger!));
+    passenger.resumeAmbient();
+    step(true);
+    assert.equal(fleet.frames()[0].controlled, true);
+    assert.equal(fleet.frames()[0].routeNumber, original.routeNumber);
+    assert.ok(Math.hypot(passenger.busFrame()!.x - current.x, passenger.busFrame()!.z - current.z) < .5);
+    assert.equal(physics.engine.vehicles.filter(car => car.id === 'scheduled/0').length, 1);
+  } finally { physics.engine.dispose(); }
 });
 
 test('a scheduled bus waits outside an occupied junction, then clears it without a circulation reset', () => {

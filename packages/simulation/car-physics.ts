@@ -69,7 +69,7 @@ const savedBounds = {
 } as const;
 export type DrivingDynamics = { -readonly [Key in keyof typeof savedBounds]: number };
 
-type Controls = Required<DriveInput>;
+type Controls = Required<Omit<DriveInput, 'turbo'>>;
 type MovingCar = DrivePose & { speed: number; dynamics: DrivingDynamics; model?: VazModel };
 
 export function clamp(value: number, low: number, high: number) {

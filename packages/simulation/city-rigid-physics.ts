@@ -58,6 +58,13 @@ export class CityRigidPhysics {
       const next = vector(Math.round(x / 32) * 32, Math.round(y / 32) * 32, Math.round(z / 32) * 32);
       // Translate all native frames together. Velocities and local orientations remain invariant.
       const bodies = [...this.engine.vehicles.map(car => car.body), ...this.railBodies.values()];
+      for (const car of this.engine.vehicles) {
+        const anchor = car.parkingAnchor?.position;
+        if (!anchor) continue;
+        anchor.x += this.origin.x - next.x;
+        anchor.y += this.origin.y - next.y;
+        anchor.z += this.origin.z - next.z;
+      }
       for (const person of this.engine.pedestrians) {
         if (person.jumpStart) person.jumpStart.y += this.origin.y-next.y;
         if (person.mantle) for (const pt of [person.mantle.start,person.mantle.edge,person.mantle.landing]) {
@@ -159,11 +166,11 @@ export class CityRigidPhysics {
     return true;
   }
 
-  clearVehicleExit(id: string, landing: {x:number;z:number}, door: {x:number;z:number}) {
+  clearVehicleExit(id: string, landing: {x:number;z:number;feet?:number}, door: {x:number;z:number;feet?:number}) {
     const car=this.vehicles.get(id);
     if (!car) return true;
-    const point=(p:typeof landing)=>this.local(vector(p.x,this.map.elevation(p.x,p.z),p.z));
-    return this.engine.clearVehicleExit(car,point(landing),point(door));
+    const point=(p:typeof landing)=>this.local(vector(p.x,p.feet ?? this.map.supportElevation(p.x,p.z,this.absolute(car.body.translation()).y),p.z));
+    return this.engine.clearVehicleExit(car,point(landing),point(door),landing.feet !== undefined);
   }
 
   private rightingTarget(point: {x:number;z:number}) {
@@ -233,7 +240,8 @@ export class CityRigidPhysics {
     return car;
   }
 
-  drive(id: string, state: Registration, input: DriveInput, kind: 'sedan' | 'bus' = 'sedan', force?: number, autonomous=false) {
+  drive(id: string, state: Registration, input: DriveInput, kind: 'sedan' | 'bus' = 'sedan', force?: number, autonomous=false,
+    parkingBrake = false) {
     this.present.add(id);
     const car = this.ready(id, state, kind);
     if (car) {
@@ -241,6 +249,7 @@ export class CityRigidPhysics {
       car.input = input;
       car.propulsion = force;
       car.autonomous = autonomous;
+      car.parkingBrake = parkingBrake;
     }
     return car;
   }
@@ -248,12 +257,13 @@ export class CityRigidPhysics {
   guide(id: string, state: Registration, goal: TrafficGoal | undefined, kind: 'sedan' | 'bus' = 'sedan') {
     const body = this.vehicles.get(id);
     if (!body && !this.near(state)) return;
-    if (!goal) return this.drive(id, state, zeroDrive, kind,undefined,true);
+    if (!goal) return this.drive(id, state, zeroDrive, kind, undefined, true, id.startsWith('parked/'));
     this.present.add(id);
     const car = this.ready(id, state, kind);
     if (!car) return;
     this.engine.setVehicleDriver(car, state.occupied ?? id.startsWith('ambient/'));
     car.autonomous=true;
+    car.parkingBrake = false;
     car.propulsion = undefined;
     const pose = this.absolute(car.body.translation()), forward = rotate(car.body.rotation(), vector(0, 0, 1));
     const yaw = Math.atan2(forward.x, forward.z), dx = goal.x - pose.x, dz = goal.z - pose.z;
@@ -370,6 +380,22 @@ export class CityRigidPhysics {
   }
 
   hasVehicle(id: string) { return this.vehicles.has(id); }
+  vehicleWheelContacts(id: string) {
+    const car = this.vehicles.get(id);
+    if (!car?.suspensionSolved) return [];
+    const { body, controller } = car, center = body.translation();
+    return car.wheelMounts.map((mount, index) => {
+      const offset = rotate(body.rotation(), mount);
+      const origin = this.absolute(vector(center.x + offset.x, center.y + offset.y, center.z + offset.z));
+      const point = controller.wheelContactPoint(index);
+      const collider = controller.wheelGroundObject(index);
+      return { origin, planted: controller.wheelIsInContact(index), point: point && this.absolute(point),
+        normal: controller.wheelContactNormal(index), collider: collider?.handle,
+        load: controller.wheelSuspensionForce(index), sideImpulse: controller.wheelSideImpulse(index),
+        forwardImpulse: controller.wheelForwardImpulse(index) };
+    });
+  }
+
 
   frame(id: string) {
     const car = this.vehicles.get(id);
@@ -392,7 +418,8 @@ export class CityRigidPhysics {
   report() {
     return { ticks: this.engine.ticks, origin: this.origin, actors: this.vehicles.size,
       terrain: { ...this.terrain.stats }, ...this.stats, vehicles: [...this.vehicles].map(([id, entry]) => ({
-        mass: entry.body.mass(), sleeping: entry.body.isSleeping(), impulse: entry.impactImpulse, ...this.frame(id), id,
+        mass: entry.body.mass(), sleeping: entry.body.isSleeping(), parkingBrake: !!entry.parkingBrake,
+        impulse: entry.impactImpulse, ...this.frame(id), id,
       })) };
   }
 

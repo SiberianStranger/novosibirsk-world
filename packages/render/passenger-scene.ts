@@ -391,13 +391,15 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
       }
       bus.group.updateMatrixWorld(true);
     }
-    placeRoadBus(roadBus, busPose, scene === 'street' || scene === 'bus' || scene === 'tram',
-      presentation.busSpeed, 1, presentation.busPhysical);
-    if (roadBus.driver) roadBus.driver.visible = presentation.driverExit === null;
+    const separateService = presentation.separateServiceBus;
+    placeRoadBus(roadBus, separateService ? separateService.pose : busPose, scene === 'street' || scene === 'bus' || scene === 'tram',
+      separateService?.speed ?? presentation.busSpeed, 1, separateService ? separateService.physical : presentation.busPhysical);
+    if (roadBus.driver) roadBus.driver.visible = !!separateService || presentation.driverExit === null;
     streetStops.visible = scene === 'street'||scene==='bus'||scene==='tram';
-    roadBus.setDoorOpen(presentation.busDoorsOpen);
-    roadBus.driverDoor.rotation.y = presentation.driverHandover < 0.32
+    roadBus.setDoorOpen(!separateService && presentation.busDoorsOpen);
+    const driverDoor = presentation.driverHandover < 0.32
       ? -0.95 * Math.sin(Math.PI * presentation.driverHandover / 0.32) : 0;
+    roadBus.driverDoor.rotation.y = separateService ? 0 : driverDoor;
     const blink = Math.floor(state.clock / 0.42) % 2 === 0;
     for (const [i, material] of roadBus.indicator.entries())
       material.emissiveIntensity = blink && presentation.busSignal === (i === 0 ? -1 : 1) ? 2.1 : 0.11;
@@ -423,13 +425,15 @@ export function createPassengerScene(network: PassengerNetwork, driver?: THREE.O
       const model = extraBuses[index];
       placeRoadBus(model, bus.pose, bus.active && (scene === 'street' || scene === 'bus' || scene === 'tram'),
         bus.speed, index === presentation.ambientBusSlot ? 1 : bus.opacity, bus.physical);
-      if (model.driver) model.driver.visible = index === presentation.ambientBusSlot || bus.opacity > .6;
+      if (model.driver) model.driver.visible = !bus.controlled && (index === presentation.ambientBusSlot || bus.opacity > .6);
+      model.driverDoor.rotation.y = bus.controlled ? driverDoor : 0;
       const signal = 'signal' in bus ? bus.signal : 0;
       for (const [i, material] of model.indicator.entries())
         material.emissiveIntensity = blink && signal === (i === 0 ? 1 : -1) ? 2.1 : 0.11;
       model.setDoorOpen(bus.open);
     }
-    const occupiedModel = presentation.ambientBusSlot === undefined ? roadBus : extraBuses[presentation.ambientBusSlot];
+    const occupiedSlot = presentation.ambientBusSlot ?? presentation.controlledBusSlot;
+    const occupiedModel = occupiedSlot === undefined ? roadBus : extraBuses[occupiedSlot];
     if (scene === 'bus' && occupiedModel) {
       occupiedModel.setDoorOpen(doorsOpen);
       if (!presentation.passengerBusPhysical) occupiedModel.group.position.y = bus.group.position.y - busFloor;
