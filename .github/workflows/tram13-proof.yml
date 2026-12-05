@@ -8,6 +8,10 @@ jobs:
   tram:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [tram-13, tram-13-views]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -19,16 +23,16 @@ jobs:
       - run: npm ci --no-audit
       - run: npx tsc --noEmit
       - run: |
-          npx esbuild tests/routes/tram.test.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/tram.test.mjs"
-          node --test "$RUNNER_TEMP/tram.test.mjs"
+          npx esbuild tests/routes/tram.test.ts tests/routes/tram-seat.test.ts --bundle --platform=node --format=esm --outdir="$RUNNER_TEMP/tram-tests" --out-extension:.js=.mjs
+          node --test "$RUNNER_TEMP/tram-tests/"*.mjs
       - run: npm run build
-      - run: node tools/lab/ci-browser.cjs docs/play tram-13
+      - run: node tools/lab/ci-browser.cjs docs/play "${{ matrix.scenario }}"
         env:
           NSK_BROWSER_CAPTURES: ${{ runner.temp }}/tram13-frames
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: tram13-captures
+          name: tram13-captures-${{ matrix.scenario }}
           path: ${{ runner.temp }}/tram13-frames
           if-no-files-found: warn
           retention-days: 7
