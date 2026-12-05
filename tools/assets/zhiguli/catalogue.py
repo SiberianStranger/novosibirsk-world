@@ -12,7 +12,7 @@ def assemble(source, out):
     data = json.loads(raw[20:20+size])
     binary = raw[28+size:]
     hatch = '2114' in source.name
-    track, axle = (.7, 1.232) if hatch else (.7, 1.212)
+    front, rear, axle = (.7, .685, 1.230) if hatch else (.6745, .6525, 1.212)
     result = []
     for lod in range(3):
         scene = {'nodes': [], 'name': f'LOD{lod}'}
@@ -48,7 +48,7 @@ def assemble(source, out):
             vertices += points['count'] * (4 if wheel else 1)
             triangles += doc['accessors'][indices]['count'] // 3 * (4 if wheel else 1)
             for side, end in ([(1, 1), (-1, 1), (1, -1), (-1, -1)] if wheel else [(0, 0)]):
-                position = [side*track, .292 if wheel else 0, end*axle]
+                position = [side*(front if end > 0 else rear), .292 if wheel else 0, end*axle]
                 scene['nodes'].append(len(doc['nodes']))
                 name = node['name'] if not wheel else ('front' if end > 0 else 'rear') + ('Left' if side > 0 else 'Right')
                 doc['nodes'].append(dict(name=name, mesh=mesh, translation=position,

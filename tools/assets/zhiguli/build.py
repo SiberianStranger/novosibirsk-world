@@ -6,6 +6,7 @@ from scipy.spatial.transform import Rotation
 from fast_simplification import simplify
 from saloon import saloon
 from distant import shell
+from panels import bonnet, split_normals, radiator, door_skin, soft_door_normals, clear_window_apertures, door_handles
 
 SOURCES = {
     '2101': ('vaz-2101_1970-1980.glb', 'ac6cfca940efe68917cae2654869ba8ef1a3ce484c93a60f345f5a2cd8e2d1d8'),
@@ -62,6 +63,8 @@ def classify(model, i, m):
         if i == 64: return 'trim', 'light', .48
         if m in (1, 4, 12): return 'trim', 'steel', .54 if i == 53 else .28
         return 'trim', 'fabric' if m in (2, 6, 8, 10) else 'black', .17
+    if i in (138, 139, 140, 308, 309, 310): return 'trim', 'darksteel', .085
+    if i == 241: return 'paint', 'white', .16
     if m in (56, 58): return 'glass', 'glass', 1
     if i in (60, 63, 84, 220, 223, 226, 230, 243, 245, 251, 257):
         return 'paint', 'white', .051 if i != 257 else .09
@@ -75,7 +78,7 @@ def classify(model, i, m):
         return 'trim', 'black', .026 if i not in (241, 275, 76, 305) else .095
 
 
-def reduce(xyz, faces, ratio):
+def reduce(xyz, faces, ratio, max_cell=1.0):
     # Weld UV seams within a single material only. QEM can then collapse flat panels across UV islands.
     target = max(8, int(len(faces) * ratio))
     source = xyz[faces].reshape(-1, 3)
@@ -91,7 +94,7 @@ def reduce(xyz, faces, ratio):
         key = np.sort(tris, axis=1)
         good = (key[:, 0] != key[:, 1]) & (key[:, 1] != key[:, 2])
         tris = tris[good][np.unique(key[good], axis=0, return_index=True)[1]]
-        if len(tris) <= target * 3 or cell >= extent / 6: break
+        if len(tris) <= target * 3 or cell >= extent / 6 or cell >= max_cell: break
     if target < len(tris):
         points, tris = simplify(points, tris, target_count=target, agg=8)
     return points, tris
@@ -126,7 +129,8 @@ def build(model, parts, lod, sedan=False):
         name, color, ratio = spec
         if lod > 0 and i in ({22, 24, 56, 62, 75, 76, 77, 102, 103} if model == '2101'
                               else {76, 77, 249, 252, 275, 305, 306}): continue
-        if lod == 2 and color == 'fabric': continue
+        if sedan and i in (138,139,140,308,309,310): continue
+        if model == '2114' and i == 251: continue
         if name == 'wheel':
             # Take one outer +X wheel, with cap and stamped rim. Mirror by rotating its axle.
             centre = xyz[faces].mean(1)
@@ -137,20 +141,66 @@ def build(model, parts, lod, sedan=False):
         else:
             xyz = (xyz + [0, 0, .0175]) * [.94, 1.0, .942]
         if name == 'wheel' and lod > 0:
-            result['wheel'] = distant_wheel(14 if lod == 1 else 9)
+            result['wheel'] = distant_wheel(14)
             continue
-        if lod == 0 and name == 'wheel': ratio = {91:.20, 96:.22, 97:1}[i]
-        elif model == '2101' and i in (12, 33, 36): ratio = [1, .82, .48][lod]
-        elif model == '2114' and lod == 0 and name == 'paint': ratio *= 1.75
-        elif name == 'glass': ratio = [1, .65, .34][lod]
-        elif name == 'paint': ratio *= [1, .46, .245][lod]
-        else: ratio *= [1, .33, .14][lod]
-        x, t = reduce(xyz, faces, ratio)
+        # Exterior seams and sheet returns are much thinner than their projected size.
+        # Never cluster them using the screen-space budget intended for concealed trim.
+        cell = 1.0
+        if name == 'wheel': ratio = {91:.2, 96:.22, 97:1}[i]
+        elif model == '2101' and (name in ('paint','glass') or i in (12,13,33,36)):
+            ratio = 1
+        elif model == '2114' and name == 'paint':
+            cell = .002 if not lod else .005
+            ratio = (.095 if not lod else .04) if i != 257 else (.16 if not lod else .075)
+            if i == 241: ratio = .25 if not lod else .135
+        elif name == 'glass': ratio = 1
+        elif model == '2114' and i in (142,143,145,146,115,321):
+            ratio, cell = (.34 if not lod else .17), .002
+        elif model == '2114' and i in (259,264,265,294,271):
+            ratio, cell = (.042 if not lod else .017), (.028 if not lod else .045)
+        else: ratio *= 1 if not lod else .33
+        if model == '2101' and i == 58:
+            ratio, cell = (.50 if not lod else .19), .005
+        if ratio == 1:
+            x, t = xyz, faces.astype(np.int32)
+        else:
+            x, t = reduce(xyz, faces, ratio, cell)
+        if model == '2101' and i in (12, 33, 36, 39):
+            # The source's inner and outer stampings share a lip. Separate the liner
+            # from the visible paint without moving the door or altering its perimeter.
+            x = x.copy()
+            x[:,0] *= .988
+        if model == '2114' and i in (106,312):
+            x = x.copy()
+            x[:,0] *= .98
+            x[:,2] += .019
+        if model == '2114' and i in (115,321):
+            x = x.copy()
+            x[:,0] *= 1.008
+            x[:,2] -= .004
+        if model == '2101' and i in (12,13,58):
+            x = x.copy()
+            x[:,1] = np.minimum(x[:,1], 1.356 - .121*x[:,0]**2)
+        if model == '2114' and i in (60,63,220,223):
+            x,t = door_skin(x,t)
+        if model == '2114' and i in (259,271,294):
+            # Keep the headliner and dash on the cabin side of the glass.
+            x = x.copy()
+            x[:,1] = np.minimum(x[:,1], 1.337 - .116*x[:,0]**2)
+            if i == 294:
+                x[:,1] = np.minimum(x[:,1], .915 - .07*x[:,0]**2)
+        if (model == '2101' and i in (12,13,39,58)) or (model == '2114' and i in
+                (60,61,63,64,90,94,220,221,223,224,230,231,257,258,259,271)):
+            t = clear_window_apertures(x,t,model == '2101')
         if not len(t): continue
         result.setdefault(name, []).append((x, t, color, i) if sedan else (x, t, color))
     if sedan:
         result.pop("wheel", None)
-        return saloon(result)
+        result = saloon(result)
+    if model == '2114':
+        result['paint'].append(bonnet(sedan, lod))
+        result['trim'].extend(door_handles())
+        if not sedan: result['trim'].extend(radiator())
     return result
 
 
@@ -175,9 +225,13 @@ def write_glb(file, credits, levels):
         return len(data['accessors'])-1
     for lod, groups in enumerate(levels):
         for name, parts in groups.items():
-            xyz, rgb, faces, offset = [], [], [], 0
+            xyz, rgb, faces, normals, offset = [], [], [], [], 0
             for x, t, color in parts:
+                x, t, n = split_normals(x, t)
+                if name == 'paint' and lod < 2 and file.stem != 'vaz-2101':
+                    soft_door_normals(x, n)
                 xyz.append(x)
+                normals.append(n)
                 # glTF vertex colours are linear, in contrast to CSS paint values.
                 linear = (np.array(list(bytes.fromhex(COLORS[color]))) / 255) ** 2.2
                 rgb.append(np.tile(np.rint(linear * 255), (len(x), 1)))
@@ -185,6 +239,7 @@ def write_glb(file, credits, levels):
                 offset += len(x)
             assert offset < 65536
             attr = dict(POSITION=add(np.vstack(xyz), '<f4', 5126, 'VEC3'),
+                        NORMAL=add(np.vstack(normals), '<f4', 5126, 'VEC3'),
                         COLOR_0=add(np.column_stack((np.vstack(rgb), np.full(offset, 255))), 'u1', 5121, 'VEC4', True))
             p = dict(attributes=attr, indices=add(np.vstack(faces).ravel(), '<u2', 5123, 'SCALAR'), material=len(data['materials']))
             mat = dict(name=name, doubleSided=True, pbrMetallicRoughness=dict(metallicFactor=.1, roughnessFactor=.56))
@@ -212,7 +267,10 @@ if __name__ == '__main__':
             raise ValueError(f'Unexpected source for {model}')
         credits, parts = read_glb(source)
         credits['sourceSHA256'] = sha
-        credits['modifications'] = 'Part selection, rescaling, QEM simplification, replacement vertex colours, isolated glass and lamps'
+        credits['modifications'] = ('Rescaled and simplified components, reconstructed crease normals, '
+                                    'isolated glass and lamps, vertex colours and hand-profiled far shell')
+        if model == '2114':
+            credits['modifications'] += ', reprofiled bonnet, doors, handles and grille'
         levels = [build(model, parts, lod) for lod in range(3)]
         if model == '2101':
             wheels = [level['wheel'] for level in levels]

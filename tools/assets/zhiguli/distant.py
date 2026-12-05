@@ -111,12 +111,21 @@ def shell(model, wheel):
     if hatch:
         box(0,.944,-1.836,1.39,.044,.157,'white','paint')
     front,rear = belt[-1][0],belt[0][0]
-    box(0,.625,front+.012,1.435,.183,.034,'black')
+    if hatch:
+        # The 2114 has a narrow upper slot and a painted bridge to the bumper.
+        box(0,.561,front+.018,1.429,.105,.07,'white','paint')
+        box(0,.633,front+.025,.594,.037,.043,'black')
+        box(0,.47,front+.109,.73,.05,.018,'black')
+    else:
+        box(0,.625,front+.012,1.435,.183,.034,'black')
     for side_sign in (-1,1):
         if classic:
             for a,b in zip(np.linspace(0,np.pi*2,13)[:-1],np.linspace(0,np.pi*2,13)[1:]):
                 def lamp(t,r):return (side_sign*.564+np.cos(t)*r,.633+np.sin(t)*r,front+.039)
                 quad(lamp(a,.102),lamp(b,.102),lamp(b,.001),lamp(a,.001),'light','trim')
+        elif hatch:
+            def lens(x,y): return (side_sign*x,y,front+.053-.077*(x-.28))
+            quad(lens(.29,.613),lens(.345,.708),lens(.618,.697),lens(.65,.613),'light','trim')
         else:
             box(side_sign*.481,.63,front+.033,.34,.127,.025,'light')
         box(side_sign*.687,.625,front+.035,.077,.118,.016,'amber')
@@ -124,6 +133,6 @@ def shell(model, wheel):
         box(side_sign*.713,.63,rear-.018,.056,.149,.039,'amber')
         for z in (-.97,-.21):
             box(side_sign*(width-.015),.784,z,.034,.024,.126,'steel')
-    for y in (.568,.603,.638,.673):
+    for y in (() if hatch else (.568,.603,.638,.673)):
         box(0,y,front+.034,.91 if classic else .582,.012,.015,'steel' if classic else 'darksteel')
     return out
