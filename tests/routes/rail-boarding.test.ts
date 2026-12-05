@@ -40,6 +40,10 @@ for (const trip of [
     }
   }
   assert.ok(start,'a supported platform door must be reachable');
+  const direction = { x: -start.door.side * Math.cos(start.car.yaw), z: start.door.side * Math.sin(start.car.yaw) };
+  const threshold = railWorld(start.car,start.points[0]);
+  assert.equal(rider.reach(threshold,start.car.yaw,{ x: -direction.x,z: -direction.z }),undefined);
+  assert.equal(rider.reach(threshold,start.car.yaw,direction)?.door.id,start.door.id);
   const approach = railWorld(start.car,{ ...start.points[0], x: start.points[0].x + .92 * start.door.side });
   const doorApproach = { x: approach.x, z: approach.z,
     yaw: Math.atan2(-start.door.side * Math.cos(start.car.yaw),start.door.side * Math.sin(start.car.yaw)) };

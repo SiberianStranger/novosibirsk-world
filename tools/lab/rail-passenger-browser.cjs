@@ -19,8 +19,16 @@ module.exports = async function checkRailPassenger({ begin, pause, save, writeSa
       car.id === route.run + '/3' && Object.values(car.doors).some(open => open > .9)));
   }, direction === 'south' ? 660_000 : 70_000);
   const firstDistance = dwelling.distance;
+  const compact = ({x,z,yaw,cameraYaw,walkingFeet,walkingGround,railBoarding,railTrains,tick}) => ({x,z,yaw,cameraYaw,
+    walkingFeet,walkingGround,tick, cue: railBoarding && { door: railBoarding.door.id, points: railBoarding.points },
+    train: railTrains.find(train => train.id === route.run) });
+  const beforeBoarding = compact(await probe());
   await holdKey(...walk[0], () => waitFor('walking through the open train door', async () =>
-    (await probe()).railRide?.train.id === route.run, 45_000));
+    (await probe()).railRide?.train.id === route.run, 45_000)).catch(async error => {
+    console.error('RAIL_DOOR ' + JSON.stringify({ before: beforeBoarding, after: compact(await probe()) }));
+    await capture(direction + '-door-failed');
+    throw error;
+  });
   const boarded = await waitFor('player and stock loaded in the vestibule', async () => {
     const state = await probe();
     return state.railRide && !state.railRide.rider.transition && state.railCarVisible && state;

@@ -130,7 +130,7 @@ export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastr
     if (train && car && layout) return { train, car, layout };
   }
 
-  function reach(person: RailXYZ, yaw: number, movement?: { x: number; z: number }) {
+  function reach(person: RailXYZ, yaw: number, velocity?: { x: number; z: number }) {
     if (rider) return;
     const support = infra.platformAt(person.x, person.z);
     if (!support || Math.abs(support.y - person.y) > .24) return;
@@ -138,9 +138,12 @@ export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastr
       if (Math.hypot(person.x - car.x, person.z - car.z) > 16) continue;
       const local = railLocal(car, person);
       for (const door of railStock[car.model].interior?.doors ?? []) {
-        if (movement) {
-          const next = railLocal(car, { ...person, ...movement });
-          if ((local.x - next.x) * door.side < .002 || (next.x - door.x) * door.side > .49) continue;
+        if (velocity) {
+          // World input is sampled before the native capsule step. Testing
+          // its endpoint against the post-step actor would see zero intent
+          // on an unobstructed approach, and a hard gate at a wide platform gap.
+          const inward = -(velocity.x * Math.cos(car.yaw) - velocity.z * Math.sin(car.yaw)) * door.side;
+          if (inward < .025) continue;
         }
         const points = atDoor(train, car, door, local.z);
         if (!points || (local.x - door.x) * door.side < .16 || span(local, points[0]) > .40) continue;

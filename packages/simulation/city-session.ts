@@ -451,8 +451,9 @@ export function createCitySession(
     const height = surfaceAt(actor).supportElevation(actor.x,actor.z,actor.rigidFeet??Infinity);
     const aboveStreet = body ? body.foot.y - height : walkerFeetHeight(actor, height) - height;
     if (aboveStreet > 0.24 || body && body.mode !== 'standing') return;
-    const railTurn = rail?.board(rail.reach({ x: actor.x, y: height + aboveStreet, z: actor.z },
-      actor.yaw, attempted ?? { x: actor.x + actor.x - from.x, z: actor.z + actor.z - from.z }));
+    const sin = Math.sin(actor.cameraYaw), cos = Math.cos(actor.cameraYaw);
+    const railTurn = rail?.board(rail.reach({ x: actor.x, y: height + aboveStreet, z: actor.z },actor.yaw,
+      { x: sin * motion.forward - cos * motion.side, z: cos * motion.forward + sin * motion.side }));
     const tramTurn = railTurn ?? trams?.board({ ...from, yaw: actor.yaw }, attempted ?? actor);
     const turn = tramTurn ?? passenger.enterMetroOnFoot(from, actor) ??
       passenger.enterBusOnFoot({ ...from, yaw: actor.yaw }, actor, obstacles, height + aboveStreet, attempted);
