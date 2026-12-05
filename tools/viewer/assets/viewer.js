@@ -169,10 +169,13 @@ export class ModelViewer {
 
   fitCamera() {
     if (!this.controls || !this.display) return;
-    const aspect = Math.max(.2, Math.min(this.camera.aspect, 1));
+    const vertical = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const horizontal = Math.atan(Math.tan(vertical) * this.camera.aspect);
+    const distance = 1.1 * this.displayRadius / Math.sin(Math.min(vertical, horizontal));
+    this.controls.maxDistance = Math.max(35, distance * 2);
     this.controls.target.set(0, this.displayHeight / 2, 0);
     this.camera.position.copy(this.controls.target).add(
-      new THREE.Vector3(1, .58, 1.22).normalize().multiplyScalar(8.1 / aspect),
+      new THREE.Vector3(1, .58, 1.22).normalize().multiplyScalar(distance),
     );
     this.controls.update();
     this.draw();
@@ -308,6 +311,7 @@ export class ModelViewer {
       this.display.scale.setScalar(scale);
       this.display.position.set(-center.x * scale, -bounds.min.y * scale + .003, -center.z * scale);
       this.displayHeight = size.y * scale;
+      this.displayRadius = size.length() * scale / 2;
       this.scene.add(this.display);
       this.root = root;
       this.resources = resources;
