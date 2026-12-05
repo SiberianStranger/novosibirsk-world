@@ -12,6 +12,7 @@ import { metroStreetLevel, mouthRings, streetMetroMouths } from '../world/metro-
 import { makeMetroMouth } from './metro-entrances';
 import { regionalScene } from './regional-scene';
 import { streetGroundColors, withGroundGrain, type StreetGroundTextures } from './street-ground-material';
+import { frontagePaving, wayCover } from './street-cover';
 import type { RegionalWorld } from '../world/regional-world';
 import { loadStreamedSquare, type DistrictZone } from '../world/streamed-square';
 import { curbExtraWidth, memorialPlacement, operaApproach, operaApproachRing, operaPlacement, plazaPavingId, streetLevels } from '../world/street-levels';
@@ -194,17 +195,29 @@ function stripe(batch: Batch, a: Point, b: Point, width: number, y: number) {
     3,
   );
 }
-function drawWay(batch: Batch, way: Way, y: number, extra = 0) {
-  for (let i = 1; i < way.points.length; i++)
-    stripe(batch, way.points[i - 1], way.points[i], way.width + extra, y);
-  // Square joints fill the small wedges between adjoining strips.
+function drawWay(batch: Batch, way: Way, y: number, curb?: Batch) {
+  const half=way.width/2, lip=curbExtraWidth/2;
+  for (let i = 1; i < way.points.length; i++) {
+    const a=way.points[i-1], b=way.points[i];
+    stripe(batch,a,b,way.width,y);
+    if (!curb) continue;
+    const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    if (length < .01) continue;
+    const nx=(a[1]-b[1])/length,nz=(b[0]-a[0])/length;
+    for (const sign of [-1,1]) {
+      const at=([x,z]:Point,d:number):Point=>[x+sign*nx*d,z+sign*nz*d];
+      flat(curb,[[at(a,half),at(b,half),at(b,half+lip),at(a,half+lip)]],streetLevels.curb,3);
+    }
+  }
+  // The asphalt cap and curb ring share an edge at the bends.
   for (const [x, z] of way.points.slice(1, -1)) {
-    const r = (way.width + extra) * 0.5;
-    const joint: Point[] = Array.from({ length: 10 }, (_, i) => [
+    const joint = (r:number):Point[] => Array.from({ length: 10 }, (_, i) => [
       x + r * Math.cos((i * Math.PI) / 5),
       z + r * Math.sin((i * Math.PI) / 5),
     ]);
-    flat(batch, [joint], y, 3);
+    const cap=joint(half);
+    flat(batch, [cap], y, 3);
+    if (curb) flat(curb,[joint(half+lip),cap],streetLevels.curb,3);
   }
 }
 function facade(seed: number, base: string): T.CanvasTexture {
@@ -297,10 +310,13 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   const mat = (color: number, map?: T.Texture) =>
     new T.MeshLambertMaterial({ color, map: map ?? null, side: T.DoubleSide });
   const {grass,asphalt,paving}=textures;
-  const core = new Batch(withGroundGrain(mat(streetGroundColors.base),grass)),
+  const core = new Batch(withGroundGrain(mat(streetGroundColors.soil),asphalt)),
     garden = new Batch(withGroundGrain(mat(streetGroundColors.park),grass)),
-    woodland = new Batch(withGroundGrain(mat(streetGroundColors.wood),grass));
+    woodland = new Batch(withGroundGrain(mat(streetGroundColors.wood),grass)),
+    lawn = new Batch(withGroundGrain(mat(streetGroundColors.grass),grass)),
+    soil = new Batch(withGroundGrain(mat(streetGroundColors.soil),asphalt));
   const yard = new Batch(mat(0xf0ede4, paving)),
+    frontage = new Batch(mat(0xe0dbd0, paving)),
     river = new Batch(mat(0x527a91)),
     parked = new Batch(mat(0xa6a6a1, asphalt)),
     street = new Batch(mat(0xbbbcb9, asphalt)),
@@ -318,7 +334,7 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   const cellGrid = world.playableCells;
   const mouths=streetMetroMouths.filter(site=>{const [x,z]=site.line[0],b=world.bounds;return x>=b.minX&&x<=b.maxX&&z>=b.minZ&&z<=b.maxZ;});
   const cutouts=mouths.flatMap(site=>mouthRings(site).map(ring=>({ring,bounds:polyBounds(ring)})));
-  for(const bucket of [core,garden,woodland,yard,river,parked,street,curb,walk,paint])bucket.cutouts=cutouts;
+  for(const bucket of [core,garden,woodland,lawn,soil,yard,frontage,river,parked,street,curb,walk,paint])bucket.cutouts=cutouts;
   for(const mouth of mouths)group.add(makeMetroMouth(mouth));
   const baseRects = cellGrid ? cellGrid.ids.map(id => {
     const [ix,iz] = id.slice(1).split('_').map(Number), size=cellGrid.size;
@@ -326,11 +342,23 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   }) : [world.bounds];
   // A narrow underlay catches grazing rays at the 5 cm difference between the
   // lowered district base and the regional terrain along the grid line.
-  const overlap=cellGrid ? 2.25 : 0;
-  for (const {minX,minZ,maxX,maxZ} of baseRects) flat(core, [[
-    [minX-overlap,minZ-overlap],[minX-overlap,maxZ+overlap],
-    [maxX+overlap,maxZ+overlap],[maxX+overlap,minZ-overlap],
-  ]], streetLevels.base, 3.1);
+  const cellIds=new Set(cellGrid?.ids);
+  const floorRect=(minX:number,minZ:number,maxX:number,maxZ:number) =>
+    flat(core,[[[minX,minZ],[minX,maxZ],[maxX,maxZ],[maxX,minZ]]],streetLevels.base,3.1);
+  for (const {minX,minZ,maxX,maxZ} of baseRects) {
+    floorRect(minX,minZ,maxX,maxZ);
+    if (!cellGrid) continue;
+    const x=minX/cellGrid.size,z=minZ/cellGrid.size, lip=2.25;
+    if (!cellIds.has(`c${x-1}_${z}`)) floorRect(minX-lip,minZ,minX,maxZ);
+    if (!cellIds.has(`c${x+1}_${z}`)) floorRect(maxX,minZ,maxX+lip,maxZ);
+    if (!cellIds.has(`c${x}_${z-1}`)) floorRect(minX,minZ-lip,maxX,minZ);
+    if (!cellIds.has(`c${x}_${z+1}`)) floorRect(minX,maxZ,maxX,maxZ+lip);
+  }
+  for (const patches of frontagePaving(world)) {
+    const pause = yieldIfBusy();
+    if (pause) await pause;
+    for (const patch of patches) flat(frontage,[patch],streetLevels.base+.014,3.1);
+  }
   const sorted = [...world.surfaces].sort(
     (a, b) =>
       ['water', 'park', 'wood', 'grass', 'parking', 'paving', 'memorial'].indexOf(a.kind) -
@@ -348,7 +376,7 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
       water: [river, -0.043, 3],
       park: [garden, streetLevels.park, 2.2],
       wood: [woodland, streetLevels.wood, 2],
-      grass: [garden, streetLevels.grass, 2.2],
+      grass: [lawn, streetLevels.grass, 2.2],
       parking: [parked, streetLevels.parking, 3],
       paving: [yard, streetLevels.paving, 3.1],
     };
@@ -358,12 +386,12 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   const avenue = centralAvenuePavement(world);
   if (world.buildings.some((building) => building.id === OPERA_ID)) flat(walk, [operaApproachRing], operaApproach.height, 3);
   if (avenue.length > 3) flat(street, [avenue], streetLevels.avenue, 3);
+  const cover={asphalt:street,paving:walk,soil,grass:lawn};
   for (const way of world.roads) {
     const pause = yieldIfBusy();
     if (pause) await pause;
     if ((way.layer ?? 0) < 0) continue;
-    drawWay(curb, way, streetLevels.curb, curbExtraWidth);
-    drawWay(street, way, streetLevels.road);
+    drawWay(cover[wayCover(way,false)], way, streetLevels.road, curb);
     if (!['primary', 'secondary', 'tertiary'].includes(way.kind)) continue;
     for (let i = 1; i < way.points.length; i++) {
       const a = way.points[i - 1],
@@ -388,12 +416,12 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   for (const path of world.paths) {
     const pause = yieldIfBusy();
     if (pause) await pause;
-    if ((path.layer ?? 0) >= 0) drawWay(walk, path, streetLevels.path);
+    if ((path.layer ?? 0) >= 0) drawWay(cover[wayCover(path,true)], path, streetLevels.path);
   }
   const lenina = leninaStreet(world.roads);
   for (const apron of lenina.aprons) flat(street, [apron], streetLevels.road, 3);
   for (const [a,b] of lenina.lines) stripe(paint, a, b, .085, .066);
-  for (const bucket of [core, river, garden, woodland, yard, parked, street, curb, walk, paint])
+  for (const bucket of [core, river, garden, woodland, yard, frontage, parked, street, curb, walk, paint, lawn, soil])
     await bucket.finish(group, 'Ground and roads', yieldIfBusy);
 }
 function shadeTexture() {
@@ -541,7 +569,9 @@ export async function createSquare(
   const world = map.data,
     scene = new T.Scene(),
     camera = new T.PerspectiveCamera(56, 1, 0.15, 1400);
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
+  // The flight range reaches kilometres while street overlays are millimetres apart.
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power',
+    logarithmicDepthBuffer: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;

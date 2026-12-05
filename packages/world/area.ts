@@ -25,6 +25,7 @@ export interface Way {
   kind: string;
   points: Point[];
   width: number;
+  surface?: string;
   layer?: number;
   name?: string;
   footway?: string;

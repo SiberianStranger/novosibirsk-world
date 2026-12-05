@@ -2,10 +2,11 @@ import * as T from 'three';
 import { overviewCells as cells, overviewSize as size, overviewStep as step, type OverviewPage } from '../world/aerial-overview';
 import { TILE_SIZE, type RegionalTile } from '../world/regional-tile';
 import type { RegionalWorld } from '../world/regional-world';
+import { streetGroundColors } from './street-ground-material';
 
 const nodes=cells+1;
 const nodeBytes=nodes*nodes*2;
-const palette=[0xa5ad87,0xa5ad87,0xb3ad82,0x798963,0xb5b1a1,0x959f82,0x7093a4];
+const palette=[streetGroundColors.soil,streetGroundColors.soil,0xb3ad82,streetGroundColors.wood,0xb5b1a1,0x959f82,0x7093a4];
 const tileId=(x:number,z:number)=>'r'+Math.floor(x/TILE_SIZE)+'_'+Math.floor(z/TILE_SIZE);
 
 function material(page:OverviewPage) {

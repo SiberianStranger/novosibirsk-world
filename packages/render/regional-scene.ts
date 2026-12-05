@@ -9,33 +9,49 @@ import { bridgeSections, footbridgeStructure, foundationEdge, buildingDatum, ter
 import { aerialTerrain } from './aerial-terrain';
 import { regionalGreen } from './regional-green';
 import { streetGroundColors, withGroundGrain, withLanePaint, type StreetGroundTextures } from './street-ground-material';
+import { frontagePaving, wayCover } from './street-cover';
+
+const hex=(color:number)=>'#'+color.toString(16).padStart(6,'0');
 
 const terrainColors: Record<string,string> = {
-  water:'#7093a4', wood:'#798963', park:'#94a87a', grass:'#a4b88b', farmland:'#b3ad82',
+  water:'#7093a4', wood:hex(streetGroundColors.wood), park:hex(streetGroundColors.park),
+  grass:hex(streetGroundColors.grass), farmland:'#b3ad82',
   paving:'#bbb7ab', parking:'#999b97', residential:'#b5b1a1', industrial:'#aaa69d', meadow:'#a3ae79',
   commercial:'#b0a997', 'rail-yard':'#9e988a', wetland:'#959f82', scrub:'#929976',
 };
 const groundOrder=['residential','commercial','industrial','rail-yard','farmland','scrub','wetland','meadow',
   'grass','park','wood','parking','paving','water'];
 
-function groundTexture(tile:RegionalTile) {
+const coverColors={asphalt:'#5a5b59',paving:'#9e9789',soil:'#8e7f67',grass:terrainColors.grass};
+
+function groundTexture(tile:RegionalTile, aprons:Point[][], detailedRoads:boolean) {
   const {data}=tile, canvas=document.createElement('canvas');
   const hasRoads=data.roads.length+data.paths.length+data.rail.length>0;
   const size=tile.spacing===32 || hasRoads ? 1024 : 512;
   canvas.width=canvas.height=size;
   const ctx=canvas.getContext('2d')!;
-  ctx.fillStyle='#'+streetGroundColors.base.toString(16); ctx.fillRect(0,0,size,size);
+  ctx.fillStyle=hex(streetGroundColors.soil); ctx.fillRect(0,0,size,size);
   const scale=size/2048;
   ctx.setTransform(scale,0,0,scale,-data.bounds.minX*scale,-data.bounds.minZ*scale);
   function line(points:Point[]) {
     ctx.moveTo(...points[0]);
     for (let i=1;i<points.length;i++) ctx.lineTo(...points[i]);
   }
-  for (const s of [...data.surfaces].sort((a,b)=>groundOrder.indexOf(a.kind)-groundOrder.indexOf(b.kind))) {
-    if (!terrainColors[s.kind]) continue;
-    ctx.fillStyle=terrainColors[s.kind]; ctx.beginPath();
-    for (const ring of s.rings) {line(ring);ctx.closePath();}
+  const ordered=[...data.surfaces].sort((a,b)=>groundOrder.indexOf(a.kind)-groundOrder.indexOf(b.kind));
+  function polygon(rings:Point[][],color:string) {
+    ctx.fillStyle=color;ctx.beginPath();
+    for (const ring of rings) {line(ring);ctx.closePath();}
     ctx.fill('evenodd');
+  }
+  for (const s of ordered) {
+    if (groundOrder.indexOf(s.kind)>=groundOrder.indexOf('grass') || !terrainColors[s.kind]) continue;
+    polygon(s.rings,terrainColors[s.kind]);
+  }
+  for (const apron of aprons) polygon([apron],terrainColors.paving);
+  for (const s of ordered) {
+    if (groundOrder.indexOf(s.kind)<groundOrder.indexOf('grass')) continue;
+    if (!terrainColors[s.kind]) continue;
+    polygon(s.rings,terrainColors[s.kind]);
   }
   ctx.lineJoin=ctx.lineCap='round';
   const stroke=(way:RegionWay,color:string,width:number)=>{
@@ -43,8 +59,10 @@ function groundTexture(tile:RegionalTile) {
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();line(way.points);ctx.stroke();
   };
   for (const way of data.rail) stroke(way,'#776d66',1.65);
-  for (const way of data.paths) stroke(way,'#8f867a',way.width);
-  for (const way of data.roads) stroke(way,way.kind==='track' ? '#8e7f67' : '#5a5b59',way.width);
+  if (!detailedRoads) {
+    for (const way of data.paths) stroke(way,coverColors[wayCover(way,true)],way.width);
+    for (const way of data.roads) stroke(way,coverColors[wayCover(way,false)],way.width);
+  }
   ctx.globalCompositeOperation='destination-in';
   ctx.fillStyle='#fff';ctx.beginPath();
   for (const polygon of data.coverage) for (const ring of polygon) {line(ring);ctx.closePath();}
@@ -54,7 +72,7 @@ function groundTexture(tile:RegionalTile) {
   return texture;
 }
 
-function terrainMesh(tile:RegionalTile,legacy:StreetMap,grass:T.Texture) {
+function terrainMesh(tile:RegionalTile,legacy:StreetMap,grain:T.Texture,map:T.Texture) {
   const {vertices,indices}=terrainTriangles(tile,(x,z)=>legacy.legacyCovered(x,z)||!tile.covers(x,z));
   const uv:number[]=[];
   const {nodes}=tile, cells=nodes-1;
@@ -65,7 +83,7 @@ function terrainMesh(tile:RegionalTile,legacy:StreetMap,grass:T.Texture) {
   geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
   geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   geometry.setIndex(new T.BufferAttribute(indices,1));geometry.computeVertexNormals();
-  const material=withGroundGrain(new T.MeshLambertMaterial({map:groundTexture(tile),alphaTest:.3}),grass);
+  const material=withGroundGrain(new T.MeshLambertMaterial({map,alphaTest:.3}),grain);
   const mesh=new T.Mesh(geometry,material);
   mesh.receiveShadow=true;
   return mesh;
@@ -144,20 +162,24 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
 }
 const facadeTints=[[1.0,1.0,1.0],[.91,.88,.82],[1.06,.96,.89],[.91,.97,1.04],[.84,.91,.88],[1.13,1.07,1.00]];
 
-function streets(tile:RegionalTile,group:T.Group,pavement:T.Material,track:T.Material,path:T.Material,marked:(lanes:number)=>T.Material) {
+function streets(tile:RegionalTile,group:T.Group,cover:Record<keyof typeof coverColors,T.Material>,marked:(lanes:number)=>T.Material) {
   const b=tile.data.bounds, origin:Point=[b.minX,b.minZ];
   const roadGroups=new Map<T.Material,Faces>();
   const paths=new Set(tile.data.paths);
   for (const way of [...tile.data.paths,...tile.data.roads]) {
+    const isPath=paths.has(way), surface=wayCover(way,isPath);
     const lanes=Number(way.lanes);
     const arterial=['motorway','trunk','primary','secondary','tertiary'].includes(way.kind);
-    const material=paths.has(way) ? path : arterial && Number.isInteger(lanes) && lanes>=2 && lanes<=8 ? marked(lanes) :
-      way.kind==='track' ? track : pavement;
+    const lanePaint=!isPath && surface==='asphalt' && arterial && Number.isInteger(lanes) && lanes>=2 && lanes<=8;
+    const material=lanePaint ? marked(lanes) : cover[surface];
     let faces=roadGroups.get(material);
     if(!faces) roadGroups.set(material,faces=new Faces(origin));
     const road=faces;
     roadFaces(tile,way,(polygon,uv)=>{
-      const indices=polygon.map(([x,z])=>road.vertex(x,tile.terrain(x,z),z,...(material===pavement || material===path ? [x/3,z/3] as Point : uv(x,z))));
+      // roadFaces follows the plane of each terrain triangle. Preserve that
+      // profile and separate its render face from the painted terrain below.
+      const lift=isPath ? .009 : lanePaint ? .019 : .015;
+      const indices=polygon.map(([x,z])=>road.vertex(x,tile.terrain(x,z)+lift,z,...(lanePaint ? uv(x,z) : [x/3,z/3] as Point)));
       for(let i=2;i<indices.length;i++) road.triangle(indices[0],indices[i-1],indices[i]);
     });
   }
@@ -185,7 +207,8 @@ function structures(tile:RegionalTile,group:T.Group,wall:T.Material,roof:T.Mater
 }
 
 export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:StreetGroundTextures) {
-  const root=new T.Group(), meshes=new Map<string,{tile:RegionalTile;group:T.Group;near?:T.Group}>();
+  type RegionMesh={group:T.Group; near?:T.Group; terrain:ReturnType<typeof terrainMesh>; aprons:Point[][]};
+  const root=new T.Group(), meshes=new Map<string,RegionMesh>();
   const detailTiles=new Map<string,RegionalTile>();
   const aerial=aerialTerrain(world);
   root.add(aerial.root);
@@ -193,13 +216,15 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
   const distantWall=new T.MeshLambertMaterial({color:0xbdb09c,side:T.DoubleSide,vertexColors:true});
   const roof=new T.MeshLambertMaterial({color:0x97948d,side:T.DoubleSide});
   const deck=new T.MeshLambertMaterial({color:0x848887,side:T.DoubleSide});
-  const surfaceMaterial=(color:number)=>new T.MeshLambertMaterial({color,side:T.DoubleSide,
-    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
-  const pavement=surfaceMaterial(0xbbbcb9),track=surfaceMaterial(0x8e7f67);
-  pavement.map=textures.asphalt;
-  const path=surfaceMaterial(0xf0ede4);path.map=textures.paving;path.polygonOffsetFactor=-.5;path.polygonOffsetUnits=-1;
+  const surfaceMaterial=(color:number,map?:T.Texture)=>new T.MeshLambertMaterial({color,side:T.DoubleSide,map});
+  const cover={
+    asphalt:surfaceMaterial(0xbbbcb9,textures.asphalt),
+    soil:withGroundGrain(surfaceMaterial(0x8e7f67),textures.asphalt),
+    paving:surfaceMaterial(0xf0ede4,textures.paving),
+    grass:withGroundGrain(surfaceMaterial(streetGroundColors.grass),textures.grass),
+  };
   const trunk=new T.MeshLambertMaterial({color:0x665745}),crown=new T.MeshLambertMaterial();
-  const shared=new Set<T.Material>([wall,distantWall,roof,deck,pavement,track,path,trunk,crown]);
+  const shared=new Set<T.Material>([wall,distantWall,roof,deck,...Object.values(cover),trunk,crown]);
   const laneMaterials=new Map<number,T.MeshLambertMaterial>();
   const marked=(lanes:number)=>{
     let material=laneMaterials.get(lanes);
@@ -231,10 +256,10 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
       if (!shared.has(o.material)) {o.material.map?.dispose();o.material.dispose();}
     });
   }
-  function setNear(tile:RegionalTile,item:{group:T.Group;near?:T.Group},close:boolean) {
+  function setNear(tile:RegionalTile,item:RegionMesh,close:boolean) {
     if (close) {
       const near=new T.Group();
-      streets(tile,near,pavement,track,path,marked);
+      streets(tile,near,cover,marked);
       near.add(regionalGreen(tile,world.legacy,trunk,crown));
       item.group.add(near); item.near=near;
     } else if (item.near) {
@@ -261,20 +286,27 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
       if(existing){
         syncBuildings(tile,existing.group,existing.near ? wall : distantWall);
         const close=nearEnough(tile,!!existing.near);
-        if (!assembled && close!==!!existing.near) { setNear(tile,existing,close); assembled=true; }
+        if (!assembled && close!==!!existing.near) {
+          const old=existing.terrain.material.map;
+          existing.terrain.material.map=groundTexture(tile,existing.aprons,close);
+          old?.dispose();
+          setNear(tile,existing,close);
+          assembled=true;
+        }
         continue;
       }
       if (assembled) continue;
       const group=new T.Group();
       group.name=id;
       group.position.set(tile.data.bounds.minX,0,tile.data.bounds.minZ);
-      const terrain=terrainMesh(tile,world.legacy,textures.grass);
+      const close=nearEnough(tile,false);
+      const aprons=[...frontagePaving(tile.data)].flat();
+      const terrain=terrainMesh(tile,world.legacy,textures.asphalt,groundTexture(tile,aprons,close));
       terrain.onAfterRender=()=>{drawn.add(id);};
       group.add(terrain);
-      const close=nearEnough(tile,false);
       structures(tile,group,close ? wall : distantWall,roof,deck);
       syncBuildings(tile,group,close ? wall : distantWall);
-      const item={tile,group};
+      const item={group,terrain,aprons};
       setNear(tile,item,close);
       meshes.set(id,item);detailTiles.set(id,tile);root.add(group);
       assembled=true;
