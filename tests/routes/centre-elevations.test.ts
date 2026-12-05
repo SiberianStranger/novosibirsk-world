@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {readFileSync,existsSync} from 'node:fs';
 import test from 'node:test';
 import * as T from 'three';
-import {makeSquarePerimeter} from '../../packages/render/square-perimeter';
+import {makeSquarePerimeter,perimeterCoverage} from '../../packages/render/square-perimeter';
+import {stationArchitectureIds} from '../../packages/render/station-architecture';
 import {makePodorozhnik} from '../../packages/render/podorozhnik-kiosk';
 import {podorozhnikKiosk,kioskCollisionBoxes,touchesPodorozhnik} from '../../packages/world/centre-kiosk';
 import Rapier from 'rapier-rigid';
@@ -10,6 +11,16 @@ import {StreetMap} from '../../packages/world/area';
 import {CityRigidPhysics} from '../../packages/simulation/city-rigid-physics';
 import {initRigidPhysics} from '../../packages/simulation/rigid-world';
 import {bankConnectorEave} from '../../packages/world/bank-structure';
+
+test('the three Bulgarian House wings have one authored renderer and keep both arcade signs',()=>{
+ const owned=new Set(perimeterCoverage.map(record=>record.id));
+ const ids=['way/164581838','way/164581843','way/164581840'];
+ for(const id of ids){
+   assert.ok(owned.has(id),id);
+   assert.ok(!stationArchitectureIds.has(id),id);
+ }
+ for(const id of stationArchitectureIds)assert.ok(!owned.has(id),`${id} belongs to both architectural registries`);
+});
 
 test('centre elevations occupy the surveyed buildings and eight individual oak leaves occupy the bank entrances',()=>{
  const world=JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8'));

@@ -14,7 +14,6 @@ type Frontage = {
 const frontages: Frontage[] = [
   { ids:['29110534','62190684'],name:'Sovetskaya 20',style:'masonry',wall:0xb7aa90,trim:0xc9c1af,base:0xa4947e,pitch:3.35,road:[-266,-268],
     labels:[['АПТЕКА',0x365b50],['MUNZ',0x473a31]] },
-  { ids:['164581838','164581843','164581840'],name:'Ordzhonikidze 23',style:'masonry',wall:0xb6ab91,trim:0xd1c5b1,base:0xa99a86,pitch:3.55,road:[-145,-186] },
   { ids:['256315024'],name:'BCS · Sovetskaya 37',style:'ribbon',wall:0x909c9e,trim:0xb7c3c4,base:0x6b7476,pitch:1.34,road:[-332,-288],
     labels:[['In love',0xd4d5cd],['КОФЕ БРЮТ',0x142b4b],['КУЛИКОВСКИЙ',0x543044],['KUZINA',0x27352e],['ИКОРНАЯ ЛАВКА',0x203b63],['Monro',0xb44334]] },
   { ids:['53060222'],name:'BCS west retail wing',style:'shop',wall:0x7f8c90,trim:0xb1b9b6,base:0x434e50,pitch:3.3,road:[-362,-297],
@@ -276,13 +275,14 @@ function streetElevations(body: StationMesh, near: StationMesh, distant: Station
   }
 }
 
-export async function makeStationArchitecture(world: Square, map: StreetMap, yieldIfBusy: () => Promise<void> | undefined) {
+export async function makeStationArchitecture(world: Square, map: StreetMap, yieldIfBusy: () => Promise<void> | undefined,
+  authoredBuildings: ReadonlySet<string>) {
   const root = new T.Group(), lettering = new StationLettering(), replacedIds = new Set<string>();
   root.name = 'Railway station corridor buildings';
   const stone=stationGrain('plaster'), brick=stationGrain('brick');
   const detail: { near: T.Mesh; body: T.Mesh; far: T.Mesh; center: T.Vector3; railway: boolean; radius: number }[] = [];
   for (const f of frontages) {
-    const buildings = world.buildings.filter(b=>byId.get(b.id)===f);
+    const buildings = world.buildings.filter(b => !authoredBuildings.has(b.id) && byId.get(b.id) === f);
     if (!buildings.length) continue;
     const pause = yieldIfBusy(); if (pause) await pause;
     buildings.forEach(b=>replacedIds.add(b.id));

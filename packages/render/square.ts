@@ -662,7 +662,7 @@ export async function createSquare(
   await assembledStep('roadscape');
   const detail = makeDistrictDetail(world, loader);
   root.add(detail.root, makePlazaLandscape(world));
-  const station = hasStationCorridor(world) ? await makeStationArchitecture(world,map,yieldIfBusy) : undefined;
+  const station = hasStationCorridor(world) ? await makeStationArchitecture(world, map, yieldIfBusy, detail.replacedIds) : undefined;
   if (station) root.add(station.root,makeStationStreet(world,map,photo(loader,'station-court-stone.webp',true),streetTextures.paving));
   await assembledStep('district-detail');
   const replacedBuildings = new Set([...detail.replacedIds, ...metroRebuiltBuildingIds, ...(station?.replacedIds ?? [])]);
