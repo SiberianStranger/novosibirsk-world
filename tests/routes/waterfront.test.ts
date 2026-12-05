@@ -97,6 +97,11 @@ test('stairs have continuous native treads from a lower terrace to the higher al
     const stairs=profile.stairs.find(s=>s.id==='way/44045268')!;
     assert.ok(stairs&&stairs.count>20);
     const {a,b}=stairs, dx=b[0]-a[0],dz=b[1]-a[1], len=Math.hypot(dx,dz);
+    for(let i=3;i<stairs.count-3;i++){
+      const t=(i+.5)/stairs.count,x=a[0]+dx*t,z=a[1]+dz*t;
+      const tread=stairs.bottom+(stairs.top-stairs.bottom)*(i+1)/stairs.count;
+      assert.ok(profile.groundHeight(x,z)!<tread-.04,JSON.stringify({i,x,z,tread,terrain:profile.groundHeight(x,z)}));
+    }
     const offset=.34;
     const start={x:b[0]+dx/len*offset,z:b[1]+dz/len*offset};
     terrain.sync({...start,y:stairs.top},origin,[]);

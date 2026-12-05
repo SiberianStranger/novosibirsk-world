@@ -5,7 +5,6 @@ import type { WaterfrontProfile } from '../world/waterfront';
 import { withGroundGrain } from './street-ground-material';
 
 const cell = 128;
-const step = 2;
 type Bounds = ReturnType<typeof polyBounds>;
 const wetRings = (world: Square) => world.surfaces.filter(s=>s.kind==='water'&&s.water==='river').map(s=>s.rings);
 const intersects = (a:Bounds,b:Bounds,pad=0) => a.minX<b.maxX+pad && a.maxX>b.minX-pad && a.minZ<b.maxZ+pad && a.maxZ>b.minZ-pad;
@@ -91,9 +90,7 @@ function paintTerrain(world: Square, profile: WaterfrontProfile, x: number, z: n
   return texture;
 }
 
-function terrainChunk(world:Square,profile:WaterfrontProfile,dry:Point[][][],tileX:number,tileZ:number,grain:T.Texture) {
-  const tileRings=polygonClipping.intersection(dry,[rectangle(tileX,tileZ,cell)]);
-  if(!tileRings.length)return;
+function terrainGeometry(profile:WaterfrontProfile,tileRings:Point[][][],tileX:number,tileZ:number,step:number) {
   const positions:number[]=[],uvs:number[]=[];
   const partBounds=tileRings.map(part=>({part,bounds:polyBounds(part[0])}));
   function point([x,z]:Point) {
@@ -129,24 +126,49 @@ function terrainChunk(world:Square,profile:WaterfrontProfile,dry:Point[][][],til
   g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
   g.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));
   g.computeVertexNormals();g.computeBoundingSphere();
-  const material=withGroundGrain(new T.MeshLambertMaterial({map:paintTerrain(world,profile,tileX,tileZ),
-    color:0xf6f3ed,side:T.DoubleSide}),grain);
-  const mesh=new T.Mesh(g,material);
-  mesh.position.set(tileX,0,tileZ);
-  mesh.name='Waterfront profiled paving, asphalt and gardens';
-  mesh.receiveShadow=true;
-  return mesh;
+  return g;
 }
 
-export async function makeWaterfrontTerrain(world:Square,profile:WaterfrontProfile,grain:T.Texture,
+function terrainMaterial(map:T.Texture,grain:T.Texture,paving:T.Texture) {
+  const material=withGroundGrain(new T.MeshLambertMaterial({map,color:0xf6f3ed,side:T.DoubleSide}),grain);
+  const original=material.onBeforeCompile;
+  material.customProgramCacheKey=()=> 'waterfront-grain-and-stone';
+  material.onBeforeCompile=(shader,renderer)=>{
+    original(shader,renderer);
+    shader.uniforms.waterfrontPaving={value:paving};
+    shader.fragmentShader='uniform sampler2D waterfrontPaving;\n'+shader.fragmentShader.replace(
+      'diffuseColor.rgb *= clamp(0.89 + grain*0.90,0.90,1.17);',
+      'diffuseColor.rgb *= clamp(0.89 + grain*0.90,0.90,1.17);\n'+
+      'float pavingGrain=texture2D(waterfrontPaving,vStreetPosition/3.1).r;\n'+
+      'float stoneMask=smoothstep(-0.018,0.028,diffuseColor.r-diffuseColor.g);\n'+
+      'diffuseColor.rgb *= mix(1.0,clamp(0.72+pavingGrain*0.63,0.80,1.15),stoneMask);');
+  };
+  return material;
+}
+
+export async function makeWaterfrontTerrain(world:Square,profile:WaterfrontProfile,grain:T.Texture,paving:T.Texture,
   yieldIfBusy:()=>Promise<void>|undefined) {
   const root=new T.Group();root.name='Mikhailovskaya Embankment terrain';
+  const tiles:{x:number;z:number;near:T.Mesh;far:T.Mesh}[]=[];
   const b=profile.bounds;
   const dry=polygonClipping.difference([profile.ring],...wetRings(world));
   for(let z=Math.floor(b.minZ/cell)*cell;z<b.maxZ;z+=cell)for(let x=Math.floor(b.minX/cell)*cell;x<b.maxX;x+=cell) {
     const pause=yieldIfBusy();if(pause)await pause;
-    const chunk=terrainChunk(world,profile,dry,x,z,grain);
-    if(chunk)root.add(chunk);
+    const polygons=polygonClipping.intersection(dry,[rectangle(x,z,cell)]);
+    if(!polygons.length)continue;
+    const close=terrainGeometry(profile,polygons,x,z,2),coarse=terrainGeometry(profile,polygons,x,z,4);
+    if(!close||!coarse)continue;
+    const material=terrainMaterial(paintTerrain(world,profile,x,z),grain,paving);
+    const near=new T.Mesh(close,material),far=new T.Mesh(coarse,material);
+    near.name='Waterfront surface';far.name='Waterfront surface at distance';
+    for(const mesh of [near,far]){mesh.position.set(x,0,z);mesh.receiveShadow=true;}
+    root.add(near,far);near.visible=false;far.visible=true;
+    tiles.push({x:x+cell/2,z:z+cell/2,near,far});
   }
-  return root;
+  return {root,update(x:number,y:number,z:number){
+    for(const tile of tiles){
+      const detailed=y<(tile.near.visible?143:130)&&Math.hypot(x-tile.x,z-tile.z)<(tile.near.visible?238:220);
+      tile.near.visible=detailed;tile.far.visible=!detailed;
+    }
+  }};
 }

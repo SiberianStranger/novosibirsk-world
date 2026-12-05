@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type { Point, StreetMap } from '../world/area';
-import { parkMonument, preservedSpanEnds, type WaterfrontProfile } from '../world/waterfront';
+import { parkMonument, preservedSpanEnds, waterfrontEventView, type WaterfrontProfile } from '../world/waterfront';
 import { facadeProject, type FaceProject, StationLettering, StationMesh, wallRect } from './station-mesh';
 import { bankTube } from './waterfront-mesh';
 
@@ -18,13 +18,16 @@ function bench(mesh:StationMesh,p:FaceProject,y:number) {
 }
 
 function bankLamp(mesh:StationMesh,p:FaceProject,y:number,parkStyle=false) {
-  const height=parkStyle?4.8:5.4;
+  const height=parkStyle?4.65:5.15;
   mesh.box(p,0,y+.15,0,.22,.30,.24,0x797a70);
-  bankTube(mesh,p(0,y+.3,0),p(0,y+height,0),.062,rail,7);
-  bankTube(mesh,p(0,y+height-.49,0),p(.24,y+height-.06,.04),.043,rail);
-  bankTube(mesh,p(.24,y+height-.06,.04),p(.64,y+height,.065),.042,rail);
-  mesh.box(p,.66,y+height-.045,.066,.48,.143,.33,0x525959);
-  mesh.box(p,.68,y+height-.133,.066,.34,.025,.245,0xd9d8c7);
+  const black=0x393f40;
+  bankTube(mesh,p(0,y+.30,0),p(0,y+height-.36,0),.059,black,7);
+  mesh.box(p,0,y+height-.36,0,.18,.088,.18,black);
+  for(const x of [-1,1])for(const z of [-1,1]){
+    bankTube(mesh,p(x*.076,y+height-.34,z*.074),p(x*.247,y+height+.29,z*.218),.028,black,4);
+  }
+  mesh.box(p,0,y+height+.32,0,.55,.088,.49,black);
+  mesh.box(p,0,y+height+.268,0,.36,.021,.33,0xe1deca);
 }
 
 function bin(mesh:StationMesh,p:FaceProject,y:number) {
@@ -94,17 +97,17 @@ function plants(root:T.Group,bank:WaterfrontProfile,map:StreetMap,start:number,e
   const points: {p:Point;y:number;h:number;k:number}[]=[];
   for(let s=start+19;s<end;s+=10.8) for(const d of [14.6,27.3,43.7]) {
     const p=bank.pointAt(s+(Math.round(s)%5)*.93,d+(Math.round(s/10)%4-2)*1.6);
-    if(!bank.landAt(...p)||!map.open(...p,.83)||map.ground(...p)!=='grass')continue;
+    if(!bank.landAt(...p)||!map.open(...p,.83)||map.ground(...p)!=='grass'||waterfrontEventView(...p))continue;
     const y=bank.groundHeight(...p);
     if(y!==undefined)points.push({p,y,h:5.4+(Math.round(s*d)%13)*.47,k:Math.round(s+d)});
   }
   if(!points.length)return;
-  const trunk=new T.InstancedMesh(new T.CylinderGeometry(.07,.14,1,6),new T.MeshLambertMaterial({color:0x695748}),points.length);
+  const trunk=new T.InstancedMesh(new T.CylinderGeometry(.07,.14,1,6),new T.MeshLambertMaterial(),points.length);
   const foliage=new T.InstancedMesh(new T.IcosahedronGeometry(1,1),new T.MeshLambertMaterial(),points.length*2);
   const t=new T.Object3D(),palette=[0x789768,0x738561,0x627f58,0x82946b,0x798f53];
   points.forEach(({p,y,h,k},i)=>{
     t.position.set(p[0],y+h*.31,p[1]);t.scale.set(1,h*.62,1);t.rotation.set(0,k,0);t.updateMatrix();
-    trunk.setMatrixAt(i,t.matrix);
+    trunk.setMatrixAt(i,t.matrix);trunk.setColorAt(i,new T.Color(k%3===0?0x716151:0xb5aca0));
     for(let j=0;j<2;j++){
       t.position.set(p[0]+j*.61,y+h*(.69+j*.12),p[1]-j*.53);t.scale.set(h*.28,h*.34,h*.29);t.updateMatrix();
       foliage.setMatrixAt(i*2+j,t.matrix);foliage.setColorAt(i*2+j,new T.Color(palette[(k+j)%palette.length]));
@@ -152,9 +155,17 @@ export function makeWaterfrontPark(bank:WaterfrontProfile,map:StreetMap,paving:T
       const length=Math.hypot(b[0]-from[0],b[1]-from[1]),p=facadeProject(from,b);
       bankTube(localArt,p(0,heightA+1.04,0),p(length,heightB+1.04,0),.035,rail,5);
       bankTube(localArt,p(0,heightA+.21,0),p(length,heightB+.21,0),.024,rail,4);
-      for(let i=0;i<19;i++){
-        const t=i/19,y=T.MathUtils.lerp(heightA,heightB,t),x=t*length;
-        bankTube(localArt,p(x,y+.07,0),p(x,y+1.04,0),i===0?.042:.013,rail,4);
+      for(let i=0;i<3;i++){
+        const left=i/3,right=(i+1)/3,y=T.MathUtils.lerp(heightA,heightB,left);
+        const lx=left*length,rx=right*length,ry=T.MathUtils.lerp(heightA,heightB,right);
+        localArt.box(p,lx,y+.491,0,.29,.98,.32,0xb1a79c);
+        localArt.box(p,lx,y+.994,0,.35,.126,.36,0xc0b7ab);
+        bankTube(localArt,p(lx+.2,y+.25,0),p(rx-.2,ry+.84,0),.025,rail,4);
+        bankTube(localArt,p(lx+.2,y+.84,0),p(rx-.2,ry+.25,0),.025,rail,4);
+        for(const t of [.31,.62]){
+          const fy=T.MathUtils.lerp(y,ry,t),fx=T.MathUtils.lerp(lx,rx,t);
+          bankTube(localArt,p(fx,fy+.19,0),p(fx,fy+1.03,0),.014,rail,4);
+        }
       }
       const bottomA=Math.max(.015,heightA-.94),bottomB=Math.max(.015,heightB-.94);
       walls.face([p(0,bottomA,.09),p(length,bottomB,.09),p(length,heightB+.07,.09),p(0,heightA+.07,.09)],
