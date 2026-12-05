@@ -271,6 +271,15 @@ export class WaterfrontProfile {
     return height;
   }
 
+  stairwayAt(x:number,z:number,margin:number) {
+    return this.stairs.some(s=>{
+      if(!within(s.bounds,x,z,margin))return false;
+      const dx=s.b[0]-s.a[0],dz=s.b[1]-s.a[1],length=Math.hypot(dx,dz);
+      const offset=((x-s.a[0])*dx+(z-s.a[1])*dz)/length;
+      return offset>=-margin&&offset<=length+margin&&Math.abs(signedSide([x,z],s.a,s.b))/length<=s.width/2+margin;
+    });
+  }
+
   stairFaces(stair: WaterfrontStair): { top: Quad; riser: Quad }[] {
     const dx = stair.b[0]-stair.a[0], dz = stair.b[1]-stair.a[1], length = Math.hypot(dx,dz);
     const x = dz/length*stair.width/2, z = -dx/length*stair.width/2;
