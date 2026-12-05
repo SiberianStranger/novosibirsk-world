@@ -5,7 +5,7 @@ import type { Point, StreetMap } from '../world/area';
 import type { RegionalTile, RegionWay } from '../world/regional-tile';
 import type { RegionalWorld } from '../world/regional-world';
 import { regionalGroundWays, roadContext, roadFaces, roadStrips } from '../world/regional-road';
-import { bridgeSections, footbridgeStructure, foundationEdge, buildingDatum } from '../world/physical-terrain';
+import { bridgeSections, roadBridgeSections, footbridgeStructure, foundationEdge, buildingDatum } from '../world/physical-terrain';
 import { rebuiltObSpan } from '../world/ob-bridges';
 import { route13OwnsTrack } from '../world/tram-track';
 import { aerialTerrain } from './aerial-terrain';
@@ -201,7 +201,16 @@ function streets(tile:RegionalTile,group:T.Group,ways:GroundWays,
 
 function structures(tile:RegionalTile,group:T.Group,wall:T.Material,roof:T.Material,deck:T.Material) {
   const b=tile.data.bounds,bridges=new Faces([b.minX,b.minZ]);
-  for (const way of [...tile.data.roads,...tile.data.paths]) {
+  for (const way of tile.data.roads) {
+    if(!way.bridge || !way.deckHeightsM || rebuiltObSpan(way.id)) continue;
+    let previous:number[]=[];
+    roadBridgeSections(way,b,(x,z)=>tile.terrain(x,z),(i,t,x,z)=>tile.deckAt(way,i,t,x,z),(row,i)=>{
+      const points=row.map(([x,y,z],j)=>bridges.vertex(x,y,z,j/2,i));
+      if(i)for(let j=1;j<points.length;j++)bridges.quad(previous[j-1],points[j-1],points[j],previous[j]);
+      previous=points;
+    });
+  }
+  for (const way of tile.data.paths) {
     if (!way.bridge || !way.deckHeightsM || rebuiltObSpan(way.id)) continue;
     let prevL=0,prevR=0;
     bridgeSections(way,(i,t,x,z)=>Math.max(tile.terrain(x,z),tile.deckAt(way,i,t,x,z))+.035,
@@ -210,7 +219,7 @@ function structures(tile:RegionalTile,group:T.Group,wall:T.Material,roof:T.Mater
         if(j)bridges.quad(prevL,l,r,prevR);
         prevL=l;prevR=r;
       });
-    if(tile.data.paths.includes(way)) footbridgeStructure(way,
+    footbridgeStructure(way,
       (i,t,x,z)=>Math.max(tile.terrain(x,z),tile.deckAt(way,i,t,x,z))+.035,
       (x,z)=>tile.terrain(x,z),tile.data.roads,
       (a,b,c,d)=>bridges.quad(bridges.vertex(...a,0,0),bridges.vertex(...b,0,0),bridges.vertex(...c,0,0),bridges.vertex(...d,0,0)));

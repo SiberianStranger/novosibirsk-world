@@ -30,7 +30,8 @@ export interface BridgeWay {
 }
 
 export function bridgeSections(way: BridgeWay, elevation: (segment: number, t: number, x: number, z: number) => number,
-  section: (x: number, y: number, z: number, offsetX: number, offsetZ: number, index: number) => void) {
+  section: (x: number, y: number, z: number, offsetX: number, offsetZ: number, index: number, distance: number) => void) {
+  let distance = 0;
   for (let i = 1; i < way.points.length; i++) {
     const [a, b] = [way.points[i - 1], way.points[i]];
     const dx = b[0] - a[0], dz = b[1] - a[1], length = Math.hypot(dx, dz);
@@ -39,9 +40,40 @@ export function bridgeSections(way: BridgeWay, elevation: (segment: number, t: n
     const count = Math.ceil(length / 8);
     for (let index = 0; index <= count; index++) {
       const t = index / count, x = a[0] + dx * t, z = a[1] + dz * t;
-      section(x, elevation(i, t, x, z), z, xOffset, zOffset, index);
+      section(x, elevation(i, t, x, z), z, xOffset, zOffset, index, distance + length * t);
     }
+    distance += length;
   }
+}
+
+type BridgeVertex = [number, number, number];
+type GroundAt = (x:number,z:number)=>number;
+type BridgeDeckAt = (segment:number,t:number,x:number,z:number)=>number;
+
+/** Tie a road deck's true ground ends into the full cross slope of the terrain. */
+export function roadBridgeSections(way:BridgeWay,bounds:{minX:number;maxX:number;minZ:number;maxZ:number},
+  terrain:GroundAt,deck:BridgeDeckAt,emit:(row:[BridgeVertex,BridgeVertex,BridgeVertex],index:number)=>void) {
+  const points=way.points;
+  const last=points.length-1;
+  if(last<1)return;
+  const groundEnd=(i:number)=>{
+    const [x,z]=points[i];
+    // The ends created by a tile crop belong to the same deck as its neighbor.
+    if(x<=bounds.minX || x>=bounds.maxX || z<=bounds.minZ || z>=bounds.maxZ)return false;
+    return Math.abs(deck(i===0?1:i,i===0?0:1,x,z)-terrain(x,z))<.10;
+  };
+  const startAtGrade=groundEnd(0), endAtGrade=groundEnd(last);
+  const length=points.slice(1).reduce((sum,[x,z],i)=>sum+Math.hypot(x-points[i][0],z-points[i][1]),0);
+  bridgeSections(way,(i,t,x,z)=>Math.max(terrain(x,z),deck(i,t,x,z))+.035,(x,y,z,ox,oz,index,distance)=>{
+    const gradeDistance=Math.min(startAtGrade?distance:Infinity,endAtGrade?length-distance:Infinity);
+    const t=Math.max(0,Math.min(1,gradeDistance/8));
+    const amount=t*t*(3-2*t);
+    const vertex=(side:number):BridgeVertex=>{
+      const px=x+side*ox,pz=z+side*oz;
+      return [px,amount===1?y:terrain(px,pz)*(1-amount)+y*amount,pz];
+    };
+    emit([vertex(1),vertex(0),vertex(-1)],index);
+  });
 }
 
 /** Break the wall exactly where the ground plane changes under it. */

@@ -1,7 +1,7 @@
 import Rapier from 'rapier-rigid';
 import { gunzipSync } from 'node:zlib';
 import { regionalGroundWays, roadContext, roadFaces, roadStrips } from '../../packages/world/regional-road';
-import { buildingDatum, foundationEdge, terrainTriangles } from '../../packages/world/physical-terrain';
+import { buildingDatum, foundationEdge, roadBridgeSections, terrainTriangles } from '../../packages/world/physical-terrain';
 import assert from 'node:assert/strict';
 import { open, readFile } from 'node:fs/promises';
 import { OblastStream, type OblastCatalog } from '../../packages/world/oblast-stream';
@@ -742,6 +742,28 @@ test('the P2 road layer restores both source carriageways to the Bolshevistskaya
     assert.deepEqual(i===0?regional.points[0]:regional.points.at(-1),[x,z]);
   }
   t.diagnostic(JSON.stringify({probes}));
+});
+
+test('Bolshevistskaya road bridge ends meet the cross slope without flattening cropped decks',async()=>{
+  const {region}=create();
+  await region.prepare([{x:4045,z:4096}]);
+  const tile=region.tileAt(4045,4103)!;
+  const road=tile.data.roads.find(way=>way.id.startsWith('way/59719883@'))!;
+  const cropped=tile.data.roads.find(way=>way.id.startsWith('way/59719876@'))!;
+  const crossSections=(way:typeof road)=>{
+    const sections:[number,number,number][][]=[];
+    roadBridgeSections(way,tile.data.bounds,(x,z)=>tile.terrain(x,z),(i,t,x,z)=>tile.deckAt(way,i,t,x,z),
+      section=>sections.push(section));
+    return sections;
+  };
+  for(const section of [crossSections(road)[0],crossSections(road).at(-1)!]){
+    assert.ok(Math.abs(section[0][1]-section[2][1])>.04);
+    for(const [x,y,z] of section)assert.equal(y,tile.terrain(x,z));
+  }
+  const boundary=crossSections(cropped).at(-1)!;
+  assert.ok(Math.abs(boundary[0][1]-boundary[2][1])<1e-8);
+  const [x,y,z]=boundary[1];
+  assert.ok(y-tile.terrain(x,z)>.4);
 });
 
 for(const route of berdskCrossings) test('normal sedan passes under Berdsk footbridge '+route.bridge,async t=>{

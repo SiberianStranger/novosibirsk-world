@@ -7,7 +7,7 @@ import { ShapeUtils, Vector2 } from 'three';
 import { insideSurface, OPERA_ID, polyBounds, type Point, type StreetMap, type Surface, type Way } from '../world/area';
 import { metroBuildingOpenings, metroParapets, metroRebuiltBuildingIds, metroStationOpeningEdge,
   metroStreetLevel, metroStreetTreads, mouthRings, streetMetroMouths } from '../world/metro-entrances';
-import { bridgeSections, footbridgeStructure, foundationEdge, buildingDatum, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
+import { bridgeSections, roadBridgeSections, footbridgeStructure, foundationEdge, buildingDatum, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
 import { landmarkLocal, landmarkWorld, memorialApron, memorialApronHeight, memorialSolids, memorialFigureSolids,
   memorialPlacement, operaApproach, operaDoorWallX, operaLampPlinths, operaLanding, operaPierPlinths, operaPlacement, operaTreads,
   type GroundBox } from '../world/street-levels';
@@ -249,7 +249,16 @@ export class CityPhysicalTerrain {
       return x >= minX && x < maxX && z >= minZ && z < maxZ;
     });
     this.walls(mesh, houses, (x, z) => tile.terrain(x, z), tile.spacing);
-    for (const way of [...tile.data.roads, ...tile.data.paths]) {
+    for (const way of tile.data.roads) {
+      if (!way.bridge || !way.deckHeightsM || rebuiltObSpan(way.id) || historicBridgeExcluded(way.id)) continue;
+      let previous:number[]=[];
+      roadBridgeSections(way,tile.data.bounds,(x,z)=>tile.terrain(x,z),(i,t,x,z)=>tile.deckAt(way,i,t,x,z),(row,i)=>{
+        const points=row.map(point=>mesh.point(...point));
+        if(i)for(let j=1;j<points.length;j++)mesh.quad(previous[j-1],points[j-1],points[j],previous[j]);
+        previous=points;
+      });
+    }
+    for (const way of tile.data.paths) {
       if (!way.bridge || !way.deckHeightsM || rebuiltObSpan(way.id) || historicBridgeExcluded(way.id)) continue;
       let left = 0, right = 0;
       bridgeSections(way, (segment, t, x, z) => Math.max(tile.terrain(x, z), tile.deckAt(way, segment, t, x, z)) + 0.035,
@@ -259,7 +268,7 @@ export class CityPhysicalTerrain {
           left = nextL;
           right = nextR;
         });
-      if(tile.data.paths.includes(way)) footbridgeStructure(way,
+      footbridgeStructure(way,
         (i,t,x,z)=>Math.max(tile.terrain(x,z),tile.deckAt(way,i,t,x,z))+.035,
         (x,z)=>tile.terrain(x,z),tile.data.roads,
         (a,b,c,d)=>mesh.quad(mesh.point(...a),mesh.point(...b),mesh.point(...c),mesh.point(...d)));
