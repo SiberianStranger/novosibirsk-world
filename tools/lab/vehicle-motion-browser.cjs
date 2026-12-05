@@ -130,6 +130,18 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
   await key('KeyE', 'e', 69);
   await holdKey('KeyW','w',87, () => observe('body pitch changes while still airborne', s =>
     s.playerPresentation?.fall?.staged && s.pedestrianPhysics?.bailoutSeed?.pitch > .24, 30000));
+  await capture('air-steered');
+  if (output) {
+    const release = await evaluate('window.occupantBailout[0]');
+    if (release?.image) await writeFile(join(output,'seat-release-early.png'),Buffer.from(release.image.split(',')[1],'base64'));
+  }
+  await waitFor('first articulated impact', () =>
+    evaluate(`window.occupantBailout.some(sample=>sample.phase==='native')`), 120000).catch(async failure => {
+    const state = await probe();
+    await capture('missing-articulated-impact');
+    throw new Error(`${failure.message}: ${JSON.stringify({ x:state.x,z:state.z,pedestrian:state.pedestrianPhysics,
+      visible:state.playerPresentation?.visible })}`,{ cause:failure });
+  });
   const sequence = await waitFor('render captured contact, recovery and standing', () =>
     evaluate(`window.occupantBailout.at(-1)?.phase === 'recovered' && window.occupantBailout`), 120000).catch(async failure => {
     const state = await probe();
