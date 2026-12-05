@@ -22,11 +22,11 @@ def read_json(path):
     return json.loads(path.read_bytes())
 
 
-def road_samples(directory):
+def road_samples(directory, select=lambda row: row.get("osmId", row["id"]) in AVENUE):
     rows = {}
     for path in sorted((directory / "cells").glob("*.json")):
         for road in read_json(path)["roads"]:
-            if road.get("osmId", road["id"]) in AVENUE:
+            if select(road):
                 rows[road["id"]] = road
     points = set()
     for road in rows.values():
@@ -67,7 +67,7 @@ def apply_matrix(matrix, vector):
     return [sum(matrix[r + 4*c] * v for c, v in enumerate(vector)) for r in range(4)]
 
 
-def project(x, z, row, width, height):
+def project(x, z, row, width, height, body_width=.16):
     if row.get("cameraView") and row.get("cameraProjection"):
         eye = apply_matrix(row["cameraView"], [x, .052, z, 1])
         cx, cy, _, cw = apply_matrix(row["cameraProjection"], eye)
@@ -83,20 +83,20 @@ def project(x, z, row, width, height):
     # if both builds show the road at that position over several frames.
     if not (30 <= u < width-30 and 100 <= v < height-90):
         return None
-    if abs(u-width/2)<width*.16 and height*.27<v<height*.85:
+    if abs(u-width/2)<width*body_width and height*.27<v<height*.85:
         return None
     return int(u), int(v)
 
 
-def analyze(folder, points, altitude):
+def analyze(folder, points, altitude, prefix="flight", body_width=.16):
     traces = [[] for _ in points]
-    frames = [r for r in read_json(folder/"surface-motion.json") if r["name"].startswith(f"flight-{altitude}-")]
+    frames = [r for r in read_json(folder/"surface-motion.json") if r["name"].startswith(f"{prefix}-{altitude}-")]
     for row in frames:
         with Image.open(folder/(row["name"]+".png")) as image:
             image = image.convert("L")
             width, height = image.size
             for i, (x,z) in enumerate(points):
-                pixel = project(x,z,row,width,height)
+                pixel = project(x,z,row,width,height,body_width)
                 if pixel:
                     traces[i].append(image.getpixel(pixel))
     return frames, traces

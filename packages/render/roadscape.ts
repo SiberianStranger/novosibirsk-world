@@ -3,6 +3,7 @@ import {academyParking,academyIslandWidth,academyIslandTop} from '../world/acade
 import { insideSurface, type Point, type Square, type Way } from '../world/area';
 import { makeCrossingPaint } from '../world/pedestrian-crossings';
 import { DetailBatch } from './district-batch';
+import { withFilteredRoadPaint } from './street-ground-material';
 
 type Axis = 0 | 1;
 type Section = { id: string; axis: Axis; range: [number, number]; lanes: number; twoWay?: boolean };
@@ -72,11 +73,15 @@ export function centralAvenuePavement(world: Pick<Square, 'roads'>): Point[] {
 
 class Paint {
   private vertices: number[] = [];
+  private widths: number[] = [];
   constructor(private readonly color: number, private readonly y: number) {}
 
-  triangle(a: Point, b: Point, c: Point) {
+  triangle(a: Point, b: Point, c: Point, width = .65) {
     const [u, v] = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0 ? [c, b] : [b, c];
-    for (const [x, z] of [a, u, v]) this.vertices.push(x, this.y, z);
+    for (const [x, z] of [a, u, v]) {
+      this.vertices.push(x, this.y, z);
+      this.widths.push(width);
+    }
   }
 
   stripe(a: Point, b: Point, width: number) {
@@ -85,15 +90,16 @@ class Paint {
     const x = dz * width / (2 * length), z = -dx * width / (2 * length);
     const p: Point = [a[0] + x, a[1] + z], q: Point = [b[0] + x, b[1] + z];
     const r: Point = [b[0] - x, b[1] - z], s: Point = [a[0] - x, a[1] - z];
-    this.triangle(p, q, r);
-    this.triangle(p, r, s);
+    this.triangle(p, q, r,width);
+    this.triangle(p, r, s,width);
   }
 
   mesh(name: string) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.vertices, 3));
+    geometry.setAttribute('roadPaintWidth',new THREE.Float32BufferAttribute(this.widths,1));
     geometry.computeVertexNormals();
-    const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ color: this.color }));
+    const mesh = new THREE.Mesh(geometry, withFilteredRoadPaint(new THREE.MeshLambertMaterial({ color: this.color })));
     mesh.name = name;
     mesh.receiveShadow = true;
     return mesh;

@@ -27,6 +27,8 @@ jobs:
       - if: matrix.version == 'candidate'
         run: npm ci
       - if: matrix.version == 'candidate'
+        run: npm test
+      - if: matrix.version == 'candidate'
         run: npm run build
       - name: Replay low-angle streets, river orbits and a regional tile crossing
         env:
