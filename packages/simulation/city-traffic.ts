@@ -365,7 +365,8 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
     for (const { point, phase, offset, junctions, exclusive } of signals) {
       const { station: distance, gap } = stationAlong(path, point);
       if (gap < 13 && distance > offset && distance < path.length - 14)
-        path.crossings.push({ distance, phase, stop: distance - offset, clear: distance + 14, junctions, exclusive });
+        path.crossings.push({ distance, phase, stop: distance - offset, clear: distance + 14, junctions, exclusive,
+          ...(phase === 0 && junctions.length > 1 ? { turnPriorityAfter: 14 } : {}) });
     }
     const first = stationAlong(path, near).station;
     // Keep two initial approaches to the center even when the exterior

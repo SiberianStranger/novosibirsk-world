@@ -1,5 +1,6 @@
 import { berthPose, curbsideDoor, type BusBerth } from './bus-berth';
 import { laneSweep, laneSweepBlocker } from './lane-manoeuvre';
+import { canAdvanceFootprint } from './planar-contact';
 import { busBodyGap, busFootprint, busPoint, busSpaceOpen, createBusContact, nearBusDoor } from './bus-driving';
 import type { ScheduledBusRoute } from './city-traffic';
 import { crossingOccupant, nativeEntryClearance, occupiedTrafficZones, trafficGates, trafficStopLine, type DrivePoint, type DrivePose, type DrivingObstacle, type DrivingOptions, type TrafficCrossing, type TrafficWait } from './driving';
@@ -386,6 +387,7 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       const headway = current ? 1.6 + movement * .4 : 1.3;
       const horizon = headway + 1.5 + movement ** 2 / (2 * deceleration);
       const yawError = Math.atan2(Math.sin(pose.yaw - nominal.yaw), Math.cos(pose.yaw - nominal.yaw));
+      const currentFootprint = busFootprint(pose);
       for (let ahead = .5; obstacles.length && ahead < horizon && agent.distance + ahead < path.length; ahead++) {
         const guide = at(agent, agent.distance + ahead);
         const residual = current ? Math.max(0, 1 - ahead / 7) : 0;
@@ -397,11 +399,14 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
           // The other driver holds until there is clearance ahead.
           return gap < busBodyClearance && (other.gap >= busBodyClearance || gap <= other.gap + .015);
         });
-        if (!peer && busSpaceOpen(predicted, blocked, vicinity)) continue;
+        const predictedFootprint = busFootprint(predicted);
+        const outside = predictedFootprint.some(disc => blocked(disc.x, disc.z, disc.radius));
+        const blocker = vicinity.find(body => overlapping(predictedFootprint, [body]) &&
+          (body.pedestrian || !canAdvanceFootprint(currentFootprint, predictedFootprint, [body])));
+        if (!peer && !outside && !blocker) continue;
         const limit = Math.sqrt(2 * deceleration * Math.max(0, ahead - headway));
         if (limit < target) {
           target = limit;
-          const blocker = overlapping(busFootprint(predicted), vicinity);
           agent.wait = { reason: peer || blocker ? 'following' : 'terrain', blocker: peer?.id ?? blocker?.trafficId };
         }
         break;

@@ -532,6 +532,35 @@ test('city interaction exits the inverted starter and a nearby push settles it o
   } finally { physics.engine.dispose(); }
 });
 
+test('either side of the real starter admits a physical push and suppresses the entry prompt', async t => {
+  const base = new URL('file:///siberian-kino/world/');
+  const district = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+    fetch: async input => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
+  });
+  for (const direction of [-1, 1]) {
+    const { actor, game, physics, tick, traffic } = cityFixture(undefined, district);
+    try {
+      const { x, z, yaw } = game.starterDriving();
+      Object.assign(actor, { x: x + Math.cos(yaw) * 1.85, z: z - Math.sin(yaw) * 1.85 });
+      tick(45);
+      const native = physics.engine.vehicles.find(entry => entry.id === 'owned/starter-car')!;
+      const sin = direction * Math.SQRT1_2, cos = Math.SQRT1_2;
+      native.body.setRotation({ x: Math.sin(yaw / 2) * sin, y: Math.sin(yaw / 2) * cos,
+        z: Math.cos(yaw / 2) * sin, w: Math.cos(yaw / 2) * cos }, true);
+      native.body.setTranslation({ ...native.body.translation(), y: .88 }, true);
+      tick(70);
+      assert.equal(game.carAction(actor, traffic), 'right');
+      assert.ok(game.rightOverturnedCar(actor));
+      tick(290);
+      const frame = physics.frame(native.id)!;
+      t.diagnostic(JSON.stringify({ direction, upright: frame.upright, position: frame.position, planted: frame.wheels.filter(wheel => wheel.planted).length }));
+      assert.ok(frame.upright > .90 && frame.wheels.every(wheel => wheel.planted));
+      assert.equal(game.driving().occupied, false);
+      assert.equal(physics.engine.vehicles.find(entry => entry.id === native.id), native);
+    } finally { physics.engine.dispose(); }
+  }
+});
+
 test('city bus bumpers rebound longitudinally while glancing contacts slide apart',t=>{
   const first=cityFixture();
   const busPose=first.game.activity(first.actor).passenger.busPose!;

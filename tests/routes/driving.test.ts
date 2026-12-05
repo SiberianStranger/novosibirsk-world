@@ -18,6 +18,7 @@ import { sedanShell } from '../../packages/render/sedan-shell.ts';
 import { locateSignalPoles, makeStreetProps } from '../../packages/render/street-props.ts';
 import { centralAvenuePavement } from '../../packages/render/roadscape.ts';
 import { leninaStreet } from '../../packages/render/lenina-street.ts';
+import { vazProfiles, vazModelAt } from '../../packages/simulation/vaz-profiles.ts';
 import { trafficAxles, trafficBodyShell, trafficShellHalfWidth, trafficWheelRadius } from '../../packages/simulation/traffic-car-body.ts';
 import { insideRing, roadLookup, StreetMap, type Square } from '../../packages/world/area.ts';
 import { landmarkLocal, memorialDaisNosing, memorialPlacement, operaPlacement, operaTreads, streetLevels } from '../../packages/world/street-levels.ts';
@@ -698,7 +699,7 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
   const paths = [...new Set(seeds.map(({ path }) => path))];
   assert.equal(paths.length, 6);
   assert.equal(seeds.length, 51);
-  assert.deepEqual([0, 1, 2].map(model => seeds.filter(seed => seed.model === model).length), [21, 15, 15]);
+  assert.deepEqual(vazProfiles.map(profile => seeds.filter(seed => seed.model === profile.model).length), [21, 15, 15]);
   assert.equal(signals.length, 8);
   const gosbankApproaches = paths.flatMap(path => path.crossings.filter(crossing => {
     const { x, z, yaw } = path.at(crossing.distance);
@@ -982,7 +983,7 @@ test('VAZ fleet loads all three shipped meshes, seats the civilian, pairs plates
     assert.equal((root.getObjectByName('Paired traffic plates 54') as Mesh).geometry.drawRange.count, distance < 70 ? 540 : 0);
     const visible = batches.filter(m => m.visible);
     assert.ok(visible.length <= 14);
-    assert.equal(visibleCount('VAZ-21099 paint'), 7);
+    assert.equal(visibleCount('VAZ-21099 paint'), Array.from({ length: 45 }, (_, id) => vazModelAt(id-1)).filter(m => m === 2).length);
     const tris = visible.reduce((a,m) => a + m.geometry.index!.count / 3 * m.count, 0);
     if (distance === 110) assert.ok(tris < 85000);
     t.diagnostic(JSON.stringify({ distance, tris, batches: visible.length }));
