@@ -159,6 +159,7 @@ export class RegionalWorld {
     const values=base ? new Uint16Array(base[1].payload) : extension?.heights;
     if (!data || !values || base && extension?.heights) throw new Error('Missing or duplicated regional terrain '+id);
     data.roads=data.roads.filter(road=>!historicBridgeExcluded(road.id));
+    data.paths=data.paths.filter(route=>!historicBridgeExcluded(route.id));
     const decoded=(base ? base[0].payload.byteLength+base[1].payload.byteLength : 0)+(extension?.decodedBytes ?? 0);
     const fetched=(base ? base[0].bytes+base[1].bytes : 0)+(extension?.fetchedBytes ?? 0);
     const tile=new RegionalTile(data,values,this.manifest.referenceHeightM,this.transitionWeight(data.bounds));

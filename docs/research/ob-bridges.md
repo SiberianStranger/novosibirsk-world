@@ -13,6 +13,8 @@ The mapped source is attributed to OpenStreetMap contributors under ODbL. Plans 
 
 The modern Novo-Nikolayevsky crossing has two excluded river carriageways, `910048955` and `910048956`. Its late approach flyovers are filtered by their source way IDs. The OpenStreetMap histories identify `910048957` and `910048958` as construction in 2021 and show the initial records of `1154117647` and `1421775624` in 2023 and 2025. The western road network retains the earlier at-grade streets. The river crossing stays blocked even at gaps in the older water polygons. [2021 work-in-progress footage](https://www.youtube.com/watch?v=hwvejPQz-oQ) · [Opening notice from the concessionaire](https://t.me/s/vis_group?before=3084) · [Way 910048957 history](https://www.openstreetmap.org/way/910048957/history) · [Way 910048958 history](https://www.openstreetmap.org/way/910048958/history) · [Way 1154117647 history](https://www.openstreetmap.org/way/1154117647/history) · [Way 1421775624 history](https://www.openstreetmap.org/way/1421775624/history)
 
+The same source-way filter excludes the waterfront footbridges `1168584225` and `1169018575`. The first connects the development at Obskaya 46/2. The second matches the city's 55 m bridge announcement at Bolshevistskaya 35 in May 2022. The older mapped path `92905245` stays available. The P2 loader validates the archived pack and its counts before supplying the shared geometry to rendering and physics. [Obskaya opening](https://nsknews.info/news/uchastok-naberezhnoy-s-letyashchim-mostom-otkryli-v-novosibirske) · [Municipal announcement for Bolshevistskaya](https://novo-sibirsk.ru/news/319830/) · [Earlier way history](https://www.openstreetmap.org/way/92905245/history).
+
 ## Verification commands
 
 ```powershell

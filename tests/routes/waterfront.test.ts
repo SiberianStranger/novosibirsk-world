@@ -4,6 +4,7 @@ import test from 'node:test';
 import Rapier from 'rapier-rigid';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import type { Point } from '../../packages/world/area';
+import { historicBridgeExcluded } from '../../packages/world/ob-bridges';
 import { historicBankWalkIds, parkMonument } from '../../packages/world/waterfront';
 import { CityPhysicalTerrain } from '../../packages/simulation/city-physical-terrain';
 import { initRigidPhysics, RigidWorld, rigidVehicleFrame } from '../../packages/simulation/rigid-world';
@@ -19,6 +20,18 @@ const scene=()=>{
   const physics=new RigidWorld(),terrain=new CityPhysicalTerrain(physics,map,(x,z)=>map.legacyCovered(x,z));
   return {physics,terrain,close(){terrain.clear();physics.dispose();}};
 };
+
+test('the waterfront excludes the two later footbridges and retains the 2011 crossing',()=>{
+  for (const id of ['way/1168584225','way/1169018575']) {
+    assert.ok(historicBridgeExcluded(id));
+    assert.ok(historicBridgeExcluded(id+'@r0_1:2'));
+    assert.ok(!district.world.paths.some(way=>way.id===id));
+    assert.ok(!map.data.paths.some(way=>way.id===id));
+  }
+  assert.ok(!historicBridgeExcluded('way/92905245'));
+  assert.ok(district.world.paths.some(way=>way.id==='way/92905245' && way.bridge));
+  assert.ok(map.data.paths.some(way=>way.id==='way/92905245' && way.bridge));
+});
 
 test('the lower and upper promenades keep their agreed bridge clearances and shared ray support',t=>{
   const {physics,terrain,close}=scene();

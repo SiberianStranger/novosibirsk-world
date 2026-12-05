@@ -89,6 +89,8 @@ const lateCrossing = new Set([
   // Main Ob crossing and its exclusively opened left-bank flyovers, 2025.
   'way/910048955','way/910048956','way/910048957','way/910048958','way/910048959','way/910048960',
   'way/1154117647','way/1421775622','way/1421775623','way/1421775624','way/1421775625',
+  // Waterfront footbridges opened after the February 2022 cutoff.
+  'way/1168584225','way/1169018575',
 ]);
 const osmKey = (id:string) => id.split('@',1)[0].split('~',1)[0];
 export const historicBridgeExcluded = (id:string) => lateCrossing.has(osmKey(id));

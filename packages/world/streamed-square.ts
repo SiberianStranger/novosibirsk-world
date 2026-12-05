@@ -1,4 +1,5 @@
 import { segmentDistance, StreetMap, type Point, type Square, type Way } from './area';
+import { historicBridgeExcluded } from './ob-bridges';
 import { stationBuildingEnvelope } from './station-corridor';
 
 const layers = ['buildings', 'surfaces', 'roads', 'paths', 'points'] as const;
@@ -329,6 +330,10 @@ export async function loadStreamedSquare(manifestUrl: URL, options: LoaderOption
     ensure(records.size === manifest.featureCounts[layer], 'wrong merged count for ' + layer);
   }
   world.buildings = world.buildings.map(stationBuildingEnvelope);
+  // Check the archived source counts above, then give the scene and physics the same playable ways.
+  const historicalWay = (way: Way) => !historicBridgeExcluded(way.id);
+  world.roads = world.roads.filter(historicalWay);
+  world.paths = world.paths.filter(historicalWay);
   const owner = (layer: FeatureLayer, id: string, position: Point) => {
     const candidates = memberships.get(layer + ':' + id);
     if (!candidates) return undefined;
