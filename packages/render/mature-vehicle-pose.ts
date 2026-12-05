@@ -12,6 +12,7 @@ export interface VehicleSeatAnchors {
 export interface VehicleSeatPose extends VehicleSeatAnchors {
   carrier: T.Matrix4;
   pilot?: true;
+  model?: number;
 }
 
 export function createMatureVehiclePose(root: T.Object3D, model: T.Object3D) {
@@ -144,7 +145,7 @@ export function createMatureVehiclePose(root: T.Object3D, model: T.Object3D) {
           foot: distance(sole, side === 'L' ? seat.leftFoot : seat.rightFoot),
         };
       });
-      return { hip: distance(position(hips), seat.hip), left, right };
+      return { model: seat.model, hip: distance(position(hips), seat.hip), left, right };
     },
   };
 }
