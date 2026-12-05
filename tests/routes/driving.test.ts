@@ -18,7 +18,7 @@ import { sedanShell } from '../../packages/render/sedan-shell.ts';
 import { locateSignalPoles, makeStreetProps } from '../../packages/render/street-props.ts';
 import { centralAvenuePavement } from '../../packages/render/roadscape.ts';
 import { leninaStreet } from '../../packages/render/lenina-street.ts';
-import { trafficAxles, trafficBodyShell, trafficShellHalfWidth, trafficWheelRadius } from '../../packages/simulation/traffic-car-body.ts';
+import { vazModelAt, trafficAxles, trafficBodyShell, trafficShellHalfWidth, trafficWheelRadius } from '../../packages/simulation/traffic-car-body.ts';
 import { insideRing, roadLookup, StreetMap, type Square } from '../../packages/world/area.ts';
 import { landmarkLocal, memorialDaisNosing, memorialPlacement, operaPlacement, operaTreads, streetLevels } from '../../packages/world/street-levels.ts';
 import { loadStreamedSquare } from '../../packages/world/streamed-square.ts';
@@ -904,7 +904,7 @@ test('published pedestrian links keep stripes on asphalt and hold at their banks
 });
 import { AnimationClip, AnimationMixer, Box3, Frustum, Group, InstancedMesh, Matrix4 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createZhiguliFleet, carDriverGeometry, plateNumber } from '../../packages/render/zhiguli.ts';
+import { createZhiguliFleet, carDriverGeometry, carCockpit, carPaintIndex, plateNumber } from '../../packages/render/zhiguli.ts';
 
 test('VAZ fleet loads all three shipped meshes, seats the civilian, pairs plates and batches 45 cars', async t => {
   const glb = (file: string) => {
@@ -981,7 +981,8 @@ test('VAZ fleet loads all three shipped meshes, seats the civilian, pairs plates
     assert.equal((root.getObjectByName('Paired traffic plates 54') as Mesh).geometry.drawRange.count, distance < 70 ? 540 : 0);
     const visible = batches.filter(m => m.visible);
     assert.ok(visible.length <= 14);
-    assert.equal(visibleCount('VAZ-21099 paint'), 7);
+    assert.equal(visibleCount('VAZ-21099 paint'), Array.from({ length: 45 }, (_, id) => vazModelAt(id-1)).filter(m => m === 2).length);
+    assert.equal(new Set(Array.from({ length: 45 }, (_, id) => carPaintIndex(id))).size, 13);
     const tris = visible.reduce((a,m) => a + m.geometry.index!.count / 3 * m.count, 0);
     if (distance === 110) assert.ok(tris < 85000);
     t.diagnostic(JSON.stringify({ distance, tris, batches: visible.length }));
@@ -994,7 +995,13 @@ test('VAZ fleet loads all three shipped meshes, seats the civilian, pairs plates
   fleet.begin();
   fleet.place(frustum, eye, 0, { ...frame, telemetry: { ...frame.telemetry, steeringAngle: .36 } }, true, false, .01);
   fleet.end();
+  assert.equal(visibleCount('drivers'), 0, 'the player rig replaces the seated civilian');
   const matrix = new Matrix4();
+  const skin = batches.find(mesh => mesh.name === 'VAZ-2101 paint LOD0')!;
+  skin.getMatrixAt(0, matrix);
+  const cockpit = carCockpit(frame);
+  assert.ok(matrix.elements.every((x,i) => Math.abs(x - cockpit.carrier.elements[i]) < 1e-5));
+  assert.ok(cockpit.leftHand.x > cockpit.rightHand.x && cockpit.hip.z < cockpit.leftHand.z);
   front.getMatrixAt(0, matrix);
   assert.ok(Math.abs(matrix.elements[12] - sedan.track / 2) < .001);
   assert.ok(Math.abs(matrix.elements[14] - sedan.wheelbase / 2) < .001);
