@@ -7,7 +7,7 @@ import { ambientNativeId, boardingSpeed, canTakeTrafficCar, driverDoorReach, dri
 import { laneOffsetAt, laneSweep, laneSweepBlocker, shiftedLanePose } from './lane-manoeuvre';
 import { projectingDistance } from './route-projection';
 import type { RigidCheckpoint } from './rigid-checkpoint';
-import { rotate, type Vector3 } from './rigid-world';
+import { rotate, type Vector3 } from './rigid-transform';
 import { sampleCarGround, type CarGroundContact } from './car-ground';
 import { isVazModel, vazProfiles, type VazModel } from './vaz-profiles';
 import { attachContactBody, canAdvanceFootprint, contactImpulse, createVehicleContact, overlapContact,

@@ -10,24 +10,16 @@ import type { DriveInput } from './driving';
 import { starterShell } from './traffic-car-body';
 import { vazProfiles, type VazModel } from './vaz-profiles';
 import { crawlPose, getUpDuration, getUpPose, getUpRoot } from './character-recovery';
+import { rotate, type Quaternion, type Vector3 } from './rigid-transform';
+
+export { rotate, type Quaternion, type Vector3 } from './rigid-transform';
 
 export const rigidStep = 1 / 120;
 const gravity = 9.81;
 const identity = { x: 0, y: 0, z: 0, w: 1 };
-export type Vector3 = { x: number; y: number; z: number };
-export type Quaternion = Vector3 & { w: number };
 type Pose = Vector3 & { yaw: number };
 type GroundBox = { center: Vector3; size: Vector3; rotation?: Quaternion; grip?: number };
 export const zeroDrive: DriveInput = { throttle: 0, steer: 0, brake: 0 };
-
-export function rotate(q: Quaternion, v: Vector3): Vector3 {
-  const tx = 2 * (q.y * v.z - q.z * v.y);
-  const ty = 2 * (q.z * v.x - q.x * v.z);
-  const tz = 2 * (q.x * v.y - q.y * v.x);
-  return { x: v.x + q.w * tx + q.y * tz - q.z * ty,
-    y: v.y + q.w * ty + q.z * tx - q.x * tz,
-    z: v.z + q.w * tz + q.x * ty - q.y * tx };
-}
 
 const course = (yaw: number) => ({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) });
 const magnitude = ({ x, y, z }: Vector3) => Math.hypot(x, y, z);
