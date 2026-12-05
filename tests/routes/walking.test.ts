@@ -940,6 +940,32 @@ test("street label points stay in world space across panning and reversed way ge
   }
 });
 
+test("one label per named street keeps the same anchor while the view pans, zooms and rotates", () => {
+  const main = { id: "road-one", kind: "primary", name: "Бердское шоссе", width: 15,
+    points: [[-240,0],[240,0]] as Point[] };
+  const opposite = { ...main, id: "road-two", name: "шоссе Бердское", points: [[-150,12],[170,12]] as Point[] };
+  const positions: Point[] = [];
+  const context = new Proxy({
+    measureText: () => ({width:92}),
+    translate: (x:number,y:number) => positions.push([x,y]),
+  }, {get:(target,key)=>Reflect.get(target,key)??(()=>{})});
+  const pins = new Map<string,Point>();
+  let anchor: Point | undefined;
+  for (const [dx,dz,scale,angle] of [[0,0,.8,0],[-12,8,1.14,0],[8,3,.83,Math.PI/4]]) {
+    positions.length = 0;
+    const project = ([x,z]:Point):Point => [310+scale*((x-dx)*Math.cos(angle)-(z-dz)*Math.sin(angle)),
+      210+scale*((x-dx)*Math.sin(angle)+(z-dz)*Math.cos(angle))];
+    paintStreetLabels(context as unknown as CanvasRenderingContext2D,[opposite,main],project,[600,410],[],
+      620,420,scale,'ru',pins);
+    assert.equal(positions.length,1);
+    const point = [...pins.values()][0];
+    assert.ok(point);
+    anchor ??= point;
+    assert.deepEqual(point,anchor);
+    assert.deepEqual(positions[0],project(anchor));
+  }
+});
+
 test("a northbound label keeps one world position and angle, or hides as the player crosses it", () => {
   const road = { id: "northbound-avenue", kind: "primary", name: "Красный проспект", width: 15,
     points: [[0, -300], [0, 300]] as Point[] };

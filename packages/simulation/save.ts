@@ -12,6 +12,7 @@ import { readAmbientBus } from "./scheduled-buses";
 import { readRigidCheckpoint, readRigidVehicle, readRigidWalker, type RigidWalkerCheckpoint } from "./rigid-checkpoint";
 import { streetLevels } from "../world/street-levels";
 import type { VehicleDeck } from "./traffic-car-body";
+import type { EnvironmentSettings } from "../render/weather/environment-state";
 
 export const SAVE_FORMAT = "novosibirsk-world.save";
 export const SAVE_SCHEMA_VERSION = 2;
@@ -19,6 +20,7 @@ export const SAVE_RULES_VERSION = 2;
 export const MAX_SAVE_BYTES = 8 * 1024 * 1024;
 
 export type SaveLocale = "ru" | "en";
+type SavedEnvironment = Pick<EnvironmentSettings, "minuteOfDay" | "mode" | "running">;
 
 export interface SaveState {
   worldRelease: string;
@@ -46,6 +48,7 @@ export interface SaveState {
   passenger?: PassengerSnapshot | null;
   tramRide?: TramRideSave;
   rail?: RailPassengerSave;
+  environment?: SavedEnvironment;
 }
 
 export interface SaveSnapshot extends SaveState {
@@ -123,6 +126,18 @@ function activityId(value: unknown, field: string) {
   if (typeof value !== "string" || !ACTIVITY_ID.test(value))
     throw new SaveError("data", `Invalid save field: ${field}`);
   return value;
+}
+
+function environmentSnapshot(value: unknown): SavedEnvironment | undefined {
+  if (value === undefined) return;
+  const record = activityRecord(value);
+  const mode = record?.mode;
+  const minuteOfDay = record?.minuteOfDay;
+  const running = record?.running;
+  if ((mode !== 'clear' && mode !== 'cloudy' && mode !== 'rain' && mode !== 'fog') ||
+      typeof minuteOfDay !== 'number' || !Number.isFinite(minuteOfDay) || minuteOfDay < 0 || minuteOfDay >= 1440 ||
+      typeof running !== 'boolean') throw new SaveError('data', 'Invalid time or weather.');
+  return { minuteOfDay, mode, running };
 }
 
 function drivingSnapshot(value: unknown): DrivingSnapshot | null {
@@ -302,6 +317,7 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
   const tramRide = legacy || record.tramRide === undefined ? undefined : readTramRide(record.tramRide);
   const aircraft = legacy ? undefined : aircraftSnapshot(record.aircraft);
   const rail = legacy || record.rail === undefined ? undefined : readRailPassengerSave(record.rail);
+  const environment = legacy ? undefined : environmentSnapshot(record.environment);
   if ((!legacy && record.rail !== undefined && !rail) || rail?.rider &&
       (tramRide || aircraft?.occupied || driving?.occupied || passenger?.bus?.occupied ||
       passenger && passenger.zone !== 'street' || record.rigidWalker || record.vehicleDeck ||
@@ -362,6 +378,7 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
     passenger,
     ...(tramRide ? { tramRide } : {}),
     ...(rail ? { rail } : {}),
+    ...(environment ? { environment } : {}),
     locale,
   };
 }
@@ -396,6 +413,7 @@ export function createSnapshot(state: SaveState & Pick<Walker, "vehicleRide">): 
     passenger: state.passenger,
     tramRide: state.tramRide,
     rail: state.rail,
+    environment: state.environment,
     tick: state.tick,
     locale: state.locale,
     format: SAVE_FORMAT,

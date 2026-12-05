@@ -7,6 +7,7 @@ const latin = 'a b v g d e yo zh z i y k l m n o p r s t u f kh ts ch sh shch _ 
 const shortRoadTypes: Record<string, string> = {
   'улица': 'ул.', 'проспект': 'пр-т', 'переулок': 'пер.', 'бульвар': 'бул.', 'шоссе': 'ш.',
 };
+const shortTypes = new Set(Object.values(shortRoadTypes));
 function shortName(name: string) {
   return name.split(' ').map((word) => shortRoadTypes[word.toLowerCase()] ?? word).join(' ');
 }
@@ -31,6 +32,7 @@ function overlaps(a: Box, b: Box) {
 }
 
 type StreetAnchor = { point: Point; angle: number };
+export type StreetLabelPins = Map<string, Point>;
 const anchorsByRoad = new WeakMap<Way, StreetAnchor[]>();
 
 export function streetAnchors(road: Way): readonly StreetAnchor[] {
@@ -73,7 +75,7 @@ export function streetAnchors(road: Way): readonly StreetAnchor[] {
 }
 
 export function paintStreetLabels(context: CanvasRenderingContext2D, roads: readonly Way[], project: (point: Point) => Point,
-  player: Point, markers: readonly Point[], width: number, height: number, scale: number, locale: SaveLocale) {
+  player: Point, markers: readonly Point[], width: number, height: number, _scale: number, locale: SaveLocale, pins?: StreetLabelPins) {
   const obstacles: Box[] = [
     { point: player, angle: 0, halfWidth: 9, halfHeight: 10 },
     { point: [width - 18, 14], angle: 0, halfWidth: 15, halfHeight: 9 },
@@ -82,10 +84,15 @@ export function paintStreetLabels(context: CanvasRenderingContext2D, roads: read
   const fontSize = width >= 400 ? 12 : 13;
   context.font = `600 ${fontSize}px sans-serif`;
   const widths = new Map<string, number>();
-  const candidates: (Box & { name: string; road: Way; worldPoint: Point; textWidth: number })[] = [];
+  const candidates: (Box & { key: string; name: string; road: Way; worldPoint: Point; textWidth: number })[] = [];
   for (const road of roads) {
     if (!road.name) continue;
-    const name = localizedStreetName(shortName(road.name), locale);
+    const short = shortName(road.name.trim().replace(/\s+/g, ' '));
+    const words = short.toLowerCase().split(' ');
+    const kind = words.findIndex(word => shortTypes.has(word));
+    if (kind >= 0) words.push(...words.splice(kind, 1));
+    const key = words.join(' ');
+    const name = localizedStreetName(short, locale);
     let textWidth = widths.get(name);
     if (textWidth === undefined) {
       const measured = context.measureText(name)?.width;
@@ -95,8 +102,12 @@ export function paintStreetLabels(context: CanvasRenderingContext2D, roads: read
     }
     for (const anchor of streetAnchors(road)) {
       const point = project(anchor.point);
-      const candidate = { point, angle: anchor.angle, halfWidth: textWidth / 2 + 3,
-        halfHeight: fontSize / 2 + 1, name, road, worldPoint: anchor.point, textWidth };
+      const along = project([anchor.point[0]+Math.cos(anchor.angle),anchor.point[1]+Math.sin(anchor.angle)]);
+      let angle = Math.atan2(along[1]-point[1],along[0]-point[0]);
+      if (angle > Math.PI / 2) angle -= Math.PI;
+      if (angle < -Math.PI / 2) angle += Math.PI;
+      const candidate = { point, angle, halfWidth: textWidth / 2 + 3,
+        halfHeight: fontSize / 2 + 1, key, name, road, worldPoint: anchor.point, textWidth };
       const x = extents(candidate, 0) + 2, y = extents(candidate, Math.PI / 2) + 2;
       if (point[0] >= x && point[0] <= width - x && point[1] >= y && point[1] <= height - y)
         candidates.push(candidate);
@@ -105,13 +116,18 @@ export function paintStreetLabels(context: CanvasRenderingContext2D, roads: read
   // Priority is independent of the camera position, including ties between fragments of a street.
   candidates.sort((a, b) => b.road.width - a.road.width || a.road.id.localeCompare(b.road.id)
     || a.worldPoint[0] - b.worldPoint[0] || a.worldPoint[1] - b.worldPoint[1]);
-  const reserved = new Map<string, Point[]>();
+  const reserved = new Set<string>();
+  for (const [key,pin] of pins ?? []) {
+    const [x,y] = project(pin);
+    if (x < 0 || x > width || y < 0 || y > height) pins?.delete(key);
+  }
   for (const candidate of candidates) {
-    const previous = reserved.get(candidate.name) ?? [];
-    const { point, angle, name } = candidate;
-    if (previous.some(([x, y]) => Math.hypot(x - point[0], y - point[1]) < Math.max(125, scale * 100))) continue;
-    previous.push(point);
-    reserved.set(name, previous);
+    const { point, angle, name, key, worldPoint } = candidate;
+    if (reserved.has(key)) continue;
+    const previous = pins?.get(key);
+    if (previous && Math.hypot(previous[0]-worldPoint[0],previous[1]-worldPoint[1]) > .01) continue;
+    reserved.add(key);
+    pins?.set(key,worldPoint);
     if (obstacles.some((box) => overlaps(candidate, box))) continue;
     context.save();
     context.translate(...point);

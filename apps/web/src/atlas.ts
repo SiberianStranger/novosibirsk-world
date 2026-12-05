@@ -5,10 +5,11 @@ import type { RegionalWorld } from '../../../packages/world/regional-world';
 import { dzerzhinskayaId, metroBerthSide, metroStationKind, transferNodes } from '../../../packages/world/metro-dzerzhinskaya';
 import { metroLayout, metroTrackZ } from '../../../packages/world/metro-layout';
 import type { PublicTransitNetwork } from '../../../packages/simulation/network-bus-routes';
-import { paintStreetLabels } from './map-street-labels';
+import { paintStreetLabels, type StreetLabelPins } from './map-street-labels';
 import { TransitMapLayer } from './transit-map';
 export const places: PlaceId[] = ['monument', 'novat', 'metro'];
 export type MapMarker = { id: string; point: Point; label: string };
+const minimapPins = new WeakMap<HTMLCanvasElement, StreetLabelPins>();
 type MarkerPose = { x: number; z: number; yaw: number };
 export const names = {
   ru: { monument: 'Памятник Ленину', novat: 'Оперный театр', metro: 'Вход № 2 в метро' },
@@ -90,8 +91,11 @@ export function paintMinimap(
   drawBase(context, world, project, scale,
     (points) => inView(points, pose.x, pose.z, centerX / scale + 25, centerY / scale + 25), labelRoads);
   const markerPoints = markers.map(({ point }) => project(point));
-  if (labelRoads.length)
-    paintStreetLabels(context, labelRoads, project, [centerX, centerY], markerPoints, width, height, scale, locale);
+  if (labelRoads.length) {
+    let pins=minimapPins.get(canvas);
+    if (!pins) { pins=new Map(); minimapPins.set(canvas,pins); }
+    paintStreetLabels(context, labelRoads, project, [centerX, centerY], markerPoints, width, height, scale, locale, pins);
+  }
   for (const [index, [x, y]] of markerPoints.entries()) {
     context.fillStyle = markers[index].id === selected ? '#eade8a' : '#cad3bb';
     context.beginPath();
@@ -199,6 +203,7 @@ export class RegionalAtlas {
   private coverage?: Coverage;
   private transit?: TransitMapLayer;
   private showBusRoutes = false;
+  private readonly streetPins: StreetLabelPins = new Map();
   private lastFrame?: { center: Point; zoom: number; x: number; z: number; yaw: number; revision: number;
     locale: SaveLocale; selected: string | null; markers: string; pocket?: Square };
 
@@ -253,7 +258,8 @@ export class RegionalAtlas {
       drawBase(context, world, project, scale, visible, labelRoads, scale >= 0.06);
     }
     const visibleMarkers = markers.map((marker) => project(marker.point));
-    if (labelRoads?.length) paintStreetLabels(context, labelRoads, project, player, visibleMarkers, width, height, scale, locale);
+    if (labelRoads?.length) paintStreetLabels(context, labelRoads, project, player, visibleMarkers, width, height, scale, locale,
+      this.streetPins);
     if (this.showBusRoutes) this.transit?.paint(context, view, [player, ...visibleMarkers]);
     if (scale < 0.06) this.paintPlaces(context, player, locale);
     else for (const [index, point] of visibleMarkers.entries()) {

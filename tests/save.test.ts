@@ -34,6 +34,17 @@ test("reads a portable fixture, accepts a UTF-8 BOM, and exports a stable shape"
   assert.equal(Object.hasOwn(parseSave(fixture.replace('"tick": 125', '"extra": {}, "tick": 125')), "extra"), false);
 });
 
+test("portable weather preserves the clock and conditions without replacing device lighting quality", () => {
+  const base = parseSave(fixture);
+  assert.equal(base.environment, undefined);
+  const environment = { minuteOfDay: 1305.5, mode: 'rain', running: false } as const;
+  const display = { ...environment, quality: 'low' };
+  const saved = createSnapshot({ ...base, environment: display });
+  assert.deepEqual(parseSave(exportSave(saved)).environment, environment);
+  for (const patch of [{ minuteOfDay: 1440 }, { mode: 'snow' }, { running: 'false' }])
+    assert.throws(() => parseSave(JSON.stringify({ ...base, environment: { ...environment, ...patch } })), {code:'data'});
+});
+
 test("portable saves preserve mobility state and reject malformed or conflicting payloads", () => {
   const base = parseSave(fixture);
   const car = { vehicleId: "starter-car", occupied: true, speed: 4, x: -4.125, z: 9, yaw: 0 };

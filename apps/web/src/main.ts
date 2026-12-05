@@ -28,6 +28,7 @@ import {
 import { StreetAudio } from '../../../packages/simulation/street-audio';
 import { tramBoarding, tramRouteForCar } from '../../../packages/simulation/tram';
 import { createSquare } from '../../../packages/render/square';
+import { defaultEnvironment, type EnvironmentQuality, type EnvironmentSettings } from '../../../packages/render/weather/environment-state';
 import type { NorthCorridor } from '../../../packages/render/north-street-furniture';
 import { paintMinimap, paintInteriorMap, RegionalAtlas, easeMinimapScale, places, names, type MapMarker } from './atlas';
 import { localizedStreetName } from './map-street-labels';
@@ -59,6 +60,7 @@ let locale: SaveLocale = 'ru',
   enabled = true,
   soundVolume = 1,
   mapTransparency = 25,
+  lightingQuality: EnvironmentQuality = defaultEnvironment.quality,
   diagnosticsEnabled = false;
 try {
   const savedLanguage = localStorage.getItem('nsk.language');
@@ -72,10 +74,13 @@ try {
   if (Number.isFinite(savedVolume)) soundVolume = Math.max(0, Math.min(1, savedVolume));
   const savedTransparency = Number(localStorage.getItem('nsk.mapTransparency') ?? 25);
   if (Number.isFinite(savedTransparency)) mapTransparency = Math.round(Math.max(0, Math.min(80, savedTransparency)) / 5) * 5;
+  const savedLighting = localStorage.getItem('nsk.lightingQuality');
+  if (savedLighting === 'low' || savedLighting === 'medium' || savedLighting === 'high') lightingQuality = savedLighting;
 } catch {}
 const sessionLog = createBrowserDiagnosticSession(gameVersion, WORLD_RELEASE);
 frameProfile.setSessionSink(diagnosticsEnabled ? sessionLog : undefined);
 let unlimitedSprint = false;
+let turboEnabled = false;
 
 function diagnosticSettings() {
   return { locale, sound: enabled, volume: soundVolume, mapTransparency, debug: diagnosticsEnabled,
@@ -215,6 +220,7 @@ function renderUi() {
   show('atlas', overlay === 'atlas');
   show('credits', overlay === 'credits');
   show('pause', phase === 'walk');
+  if (phase !== 'walk') show('turbo', false);
   show('current-location', phase === 'walk' && !overlay);
   show('brand', phase !== 'pause');
   show('pause-title', phase === 'pause');
@@ -231,6 +237,7 @@ function renderUi() {
   show('guide', !pending && pausePanel === 'main');
   label('lang', locale === 'ru' ? 'English' : 'Русский');
   renderAudioUi();
+  renderEnvironmentUi();
   label('scene-label', l.scene);
   label('pause-title', l.pause);
   label('intro', phase === 'pause' ? l.pausedText : l.intro);
@@ -246,8 +253,8 @@ function renderUi() {
   label('diagnostics-label', locale === 'ru' ? 'Отладочный режим' : 'Debug mode');
   label('save-debug', locale === 'ru' ? 'Сохранить отладочные данные' : 'Save debug data');
   show('debug-controls', diagnosticsEnabled);
-  const sprintHint = locale === 'ru' ? 'R — включить или выключить бесконечный спринт.' : 'R toggles unlimited sprint.';
-  label('debug-controls', sprintHint);
+  label('debug-controls', locale === 'ru' ? 'R — бесконечный спринт. T — турбо за рулём.'
+    : 'R toggles unlimited sprint. T toggles turbo in a car.');
   $<HTMLInputElement>('diagnostics-setting').checked = diagnosticsEnabled;
   show('diagnostics', diagnosticsEnabled && phase === 'walk' && !overlay);
   label('load', l.load);
@@ -387,6 +394,53 @@ function renderAudioUi() {
   soundButton.setAttribute('aria-pressed', String(enabled));
   show('sound-settings', phase !== 'loading' && !pending);
 }
+
+const environmentCopy = {
+  ru: {
+    group: 'Время и погода', time: 'Время суток', weather: 'Погода', quality: 'Качество освещения',
+    running: 'Ход игровых часов', modes: ['Ясно', 'Облачно', 'Дождь', 'Туман'],
+    levels: ['Низкое', 'Среднее', 'Высокое'],
+  },
+  en: {
+    group: 'Time and weather', time: 'Time of day', weather: 'Weather', quality: 'Lighting quality',
+    running: 'Advance game clock', modes: ['Clear', 'Cloudy', 'Rain', 'Fog'],
+    levels: ['Low', 'Medium', 'High'],
+  },
+};
+
+function renderEnvironmentUi() {
+  const settings = view?.environment.get() ?? { ...defaultEnvironment, quality: lightingQuality };
+  const copy = environmentCopy[locale];
+  label('environment-label', copy.group);
+  label('daylight-label', copy.time);
+  label('weather-label', copy.weather);
+  label('weather-quality-label', copy.quality);
+  label('daylight-running-label', copy.running);
+  const minute = Math.floor(settings.minuteOfDay);
+  label('daylight-value', [Math.floor(minute / 60), minute % 60].map(value => String(value).padStart(2,'0')).join(':'));
+  $<HTMLInputElement>('daylight-minute').value = String(minute);
+  $<HTMLInputElement>('daylight-running').checked = settings.running;
+  const modes = $<HTMLSelectElement>('weather-mode');
+  Array.from(modes.options).forEach((option,i) => { option.textContent = copy.modes[i]; });
+  modes.value = settings.mode;
+  const quality = $<HTMLSelectElement>('weather-quality');
+  Array.from(quality.options).forEach((option,i) => { option.textContent = copy.levels[i]; });
+  quality.value = settings.quality;
+}
+
+function setEnvironment(patch: Partial<EnvironmentSettings>) {
+  view?.environment.set(patch, { immediate: true });
+  redraw = true;
+  renderEnvironmentUi();
+  saveLocal();
+}
+
+function toggleTurbo() {
+  if (!diagnosticsEnabled || phase !== 'walk' || overlay || !city.driving().occupied || city.passenger().bus?.occupied) return;
+  turboEnabled = !turboEnabled;
+  sessionLog.event('debug-action', { action: 'turbo', enabled: turboEnabled });
+  refreshMovement();
+}
 function mapMarkers(): MapMarker[] {
   if (!actor || !city || city.passenger().zone !== 'street') return [];
   const l = t(), { network } = city;
@@ -495,6 +549,9 @@ function seatCandidate(activity: CityActivity) {
 function refreshMovement() {
   const l = t(), activity = city.activity(actor);
   const { driving, passenger } = activity;
+  show('turbo',diagnosticsEnabled && !overlay && activity.car.occupied);
+  label('turbo',locale === 'ru' ? 'Турбо T' : 'Turbo T');
+  $('turbo').setAttribute('aria-pressed', String(turboEnabled));
   const active = actor.sprintRemaining > 0;
   const seconds = Math.ceil(active ? actor.sprintRemaining : actor.sprintRecovery);
   show('sprint-status', seconds > 0 && !activity.railRide && !driving.occupied && passenger.scene === 'street');
@@ -674,6 +731,7 @@ function snap() {
     locale, worldRelease: WORLD_RELEASE, ...city.saveCars(), aircraft: city.aircraft(), passenger: city.passenger(),
     tramRide: city.tramSnapshot(),
     rail: city.railSnapshot(),
+    environment: view?.environment.get(),
   });
 }
 function saveLocal() {
@@ -772,6 +830,7 @@ async function prepareSave(s: SaveSnapshot) {
 }
 function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.prepare>>) {
   clearUnlimitedSprint();
+  turboEnabled = false;
   sessionLog.restored();
   sessionLog.event('save', { action: 'restore', tick: s.tick });
   view?.resetPeople();
@@ -795,6 +854,7 @@ function restore(s: SaveSnapshot, prepared: NonNullable<ReturnType<typeof city.p
     tick: s.tick,
   };
   if (view) {
+    view.environment.set({ ...(s.environment ?? defaultEnvironment), quality: lightingQuality }, { immediate: true });
     city.restore(prepared, actor, view);
     view.resetCamera();
     if (labEnabled) {
@@ -879,6 +939,18 @@ $('credits-close').onclick = closeOverlay;
 $('lang').onclick = () => {
   chooseLanguage(locale === 'ru' ? 'en' : 'ru');
   renderUi();
+};
+$('turbo').onclick = toggleTurbo;
+$<HTMLInputElement>('daylight-minute').oninput = (event) =>
+  setEnvironment({minuteOfDay:Number((event.currentTarget as HTMLInputElement).value),running:false});
+$<HTMLInputElement>('daylight-running').onchange = (event) =>
+  setEnvironment({ running:(event.currentTarget as HTMLInputElement).checked });
+$<HTMLSelectElement>('weather-mode').onchange = (event) =>
+  setEnvironment({ mode:(event.currentTarget as HTMLSelectElement).value as EnvironmentSettings['mode'] });
+$<HTMLSelectElement>('weather-quality').onchange = (event) => {
+  lightingQuality = (event.currentTarget as HTMLSelectElement).value as EnvironmentQuality;
+  try { localStorage.setItem('nsk.lightingQuality', lightingQuality); } catch {}
+  setEnvironment({quality:lightingQuality});
 };
 $('sound').onclick = () => {
   enabled = !enabled;
@@ -1058,6 +1130,11 @@ document.addEventListener('keydown', (e) => {
   if (phase === 'walk' && !e.repeat && (e.code === 'KeyZ' || e.code === 'KeyX')) {
     city.setBusSignal(e.code === 'KeyZ' ? -1 : 1);
   }
+  if (phase === 'walk' && !overlay && diagnosticsEnabled && e.code === 'KeyT') {
+    e.preventDefault();
+    if (!e.repeat) toggleTurbo();
+    return;
+  }
   if (phase === 'walk' && !overlay && e.code === 'KeyF') {
     e.preventDefault();
     if (!e.repeat) seatQueued = true;
@@ -1193,7 +1270,10 @@ $('atlas-bus-routes').onclick = () => {
 };
 $<HTMLInputElement>('diagnostics-setting').onchange = (event) => {
   diagnosticsEnabled = (event.currentTarget as HTMLInputElement).checked;
-  if (!diagnosticsEnabled) clearUnlimitedSprint();
+  if (!diagnosticsEnabled) {
+    clearUnlimitedSprint();
+    turboEnabled = false;
+  }
   frameProfile.setSessionSink(diagnosticsEnabled ? sessionLog : undefined);
   sessionLog.event('settings', { action: 'debug', enabled: diagnosticsEnabled });
   try { localStorage.setItem('nsk.diagnostics', diagnosticsEnabled ? 'on' : 'off'); } catch {}
@@ -1402,6 +1482,7 @@ function frame(time: number) {
         steer: Math.max(-1, Math.min(1, input.side)),
         brake: Number(keys.has('Space')),
         handbrake: Number(shiftHeld),
+        turbo: diagnosticsEnabled && turboEnabled,
       }, tickLength, view, pilot);
       vehicleImpact = Math.max(vehicleImpact, city.drivingTelemetry().impact);
       lastSpeed = speed;
@@ -1582,6 +1663,7 @@ async function boot() {
     cached = slot;
     if (slot && !languageChosen) locale = slot.locale;
     view = scene;
+    scene.environment.set({quality:lightingQuality}, {immediate:true});
     monitor.update('firstFrame');
     await allowLoadingPaint();
     monitor.signal.throwIfAborted();
