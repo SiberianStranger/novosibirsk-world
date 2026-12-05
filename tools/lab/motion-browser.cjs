@@ -11,7 +11,8 @@ const cases = [
   { name: 'run-side', keys: [right], bearing: 90, targetSpeed: 4.2, movingSpeed: 3 },
   { name: 'run-oblique', keys: [back, right], bearing: 135, targetSpeed: 4.2, movingSpeed: 3 },
   { name: 'sprint-side', keys: [right], bearing: 90, targetSpeed: 7.4, movingSpeed: 5.3 },
-  { name: 'sprint-oblique', keys: [back, right], bearing: 135, targetSpeed: 7.4, movingSpeed: 5.3 },
+  { name: 'sprint-oblique', keys: [back, right], bearing: 135, targetSpeed: 7.4, movingSpeed: 5.3,
+    start: { x: 72, z: -149.2 } },
 ];
 
 async function checkMotion({ probe, begin, pause, save, writeSave, importFile, key, holdKey, capture, waitFor }) {
@@ -23,7 +24,6 @@ async function checkMotion({ probe, begin, pause, save, writeSave, importFile, k
   // direction. Camera and facing are ordinary save settings.
   const checkpoint = { ...street, x: 63, z: -143.2, cameraDistance: 3.35, cameraPitch: 0.18,
     velocityX: 0, velocityZ: 0, jumpElapsed: 0, sprintRemaining: 0, sprintRecovery: 0 };
-  const filename = await writeSave('motion-square', checkpoint);
   const hold = (keys, action) => keys.length
     ? holdKey(...keys[0], () => hold(keys.slice(1), action))
     : action();
@@ -38,9 +38,11 @@ async function checkMotion({ probe, begin, pause, save, writeSave, importFile, k
   const trace = {};
 
   for (const motion of cases) {
+    const pose = { ...checkpoint, ...motion.start };
+    const filename = await writeSave(motion.name, pose);
     await importFile(filename);
     const start = await probe();
-    assert.ok(traveled(checkpoint, start) < 0.15, 'ordinary save restored the same starting point');
+    assert.ok(traveled(pose, start) < 0.15, 'ordinary save restored the starting point');
     trace[motion.name] = [];
     if (motion.targetSpeed > 5) await key('KeyR', 'r', 82);
     await hold(motion.keys, async () => {
@@ -70,7 +72,7 @@ async function checkMotion({ probe, begin, pause, save, writeSave, importFile, k
     await waitFor('the player brakes back to idle', async () => (await probe()).speed < 0.03);
     await pause();
   }
-  await importFile(filename);
+  await importFile(await writeSave('motion-square', checkpoint));
   await key('KeyC', 'c', 67);
   await waitFor('ordinary C enters squat', async () => (await probe()).squatting);
   await capture('squat');
