@@ -1,5 +1,13 @@
 # Release handoff
 
+## 0.5.8 integration
+
+The game now joins the dated railway layout, original ED4M and EP2K reconstructions, a licensed coach and the passenger controller. A profile replay completed the 14.94 km city ride over the active Ob bridge and the 107.68 km Cherepanovo ride with moving save restoration and platform-side alighting. Chromium verified boarding and seated presentation in the integrated ED4M at Glavny. The full ordinary-client movement and save scenarios remain release gates. [Rail service](../../docs/research/regional-rail-service-058.md) · [Passenger method](../../docs/research/rail-passenger-058.md).
+
+The integrated native railway checks exercised the platform and ramp colliders, the active Ob and Komsomolsky structures and crossing controls. An inspected ordinary Mi-2 view shows both loaded regional banks and continuous water under the Trans-Siberian span. The static inspection camera pins fewer tiles and its locally cropped water view is weaker evidence. The test of settings reopened a midnight rain save, retained local lighting quality and exercised the debug turbo control. [Railway terrain and flight](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47575662870) · [Settings and transit preflight](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47577486835).
+
+The final release candidate must rerun the ordinary journeys, the six Akademgorodok routes, the paired performance profile and the offline Windows file dialog round trip after the remaining geometry and motion changes. Keep the previous release artifacts. [Acceptance checks](../../ROADMAP.md#acceptance-for-058).
+
 ## Published 0.5.7
 
 Source tag `v0.5.7` resolves to `34dcb6dd29beb4d468b9e83b605f2d90bbf1d2c4`. The tagged source passed 280 unit tests, 32 browser scenarios, both full city loops and the Kamen approach. Players can drive the three VAZ models, recover a stopped overturned car with P, ride both directions of historical route 13, walk the lower waterfront and drive the three Ob bridges. The integrated bridge check used the production VAZ-2101 through all six routes and restored saved motion on each deck. The 26-frame aerial comparison found fewer large road luminance changes and more consistently recognizable water samples. Some views submit more geometry. SwiftShader mean CPU cost improved in six sampled scenes while the square and memorial had longer median presentation intervals. [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47523393941) · [Performance comparison](../../docs/research/aerial-surfaces-057.md#integrated-release-comparison) · [Acceptance and limits](../../ROADMAP.md#acceptance-for-057).
