@@ -67,8 +67,8 @@ function groundTexture(tile:RegionalTile, aprons:Point[][], detailedRoads:boolea
   };
   for (const way of data.rail) if (!rebuiltObSpan(way.id) && !route13OwnsTrack(way.id)) stroke(way,'#776d66',1.65);
   if (!detailedRoads) {
-    for (const way of data.paths) stroke(way,coverColors[wayCover(way,true)],way.width);
-    for (const way of data.roads) stroke(way,coverColors[wayCover(way,false)],way.width);
+    for (const way of data.paths) if(!rebuiltObSpan(way.id))stroke(way,coverColors[wayCover(way,true)],way.width);
+    for (const way of data.roads) if(!rebuiltObSpan(way.id))stroke(way,coverColors[wayCover(way,false)],way.width);
   }
   const texture=new T.CanvasTexture(canvas);
   texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;

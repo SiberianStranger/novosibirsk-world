@@ -76,8 +76,12 @@ const definitions: BaseBridge[] = [
 const routeOsmIds: Readonly<Record<string, ObBridgeId>> = {
   'way/23523374':'oktyabrsky','way/245938154':'oktyabrsky',
   'way/23363923':'oktyabrsky','way/245938152':'oktyabrsky',
+  'way/92875816':'oktyabrsky','way/92875856':'oktyabrsky',
   'way/23329634':'dimitrovsky','way/245939299':'dimitrovsky',
+  'way/412895608':'dimitrovsky','way/412895612':'dimitrovsky',
   'way/71504524':'bugrinsky','way/306815411':'bugrinsky',
+  'way/1285409372':'bugrinsky','way/1285409375':'bugrinsky','way/1285409376':'bugrinsky',
+  'way/1285409377':'bugrinsky','way/1285409378':'bugrinsky',
   'way/25673074':'metro','way/807109415':'metro',
 };
 
@@ -119,6 +123,11 @@ function approachProfile(config:BaseBridge) {
     const edge=i===0||i===supports.length-1;
     return [{s:at,width:edge?config.width-1.2:columnWidth,depth:edge?columnDepth*1.25:columnDepth,foot:footing}];
   });
+  if(config.id==='oktyabrsky'||config.id==='metro'){
+    const spacing=config.id==='metro'?33:45;
+    for(let at=east+22;at<Math.min(s.at(-1)!-65,east+235);at+=spacing)
+      piers.push({s:at,width:config.id==='metro'?6.1:9.1,depth:2.58,foot:-.55});
+  }
   return { ...rest,abutments:[west,east] as const,piers,arch:arch&&[west+arch[0],west+arch[1]] as const };
 }
 export const obBridges: readonly BridgeRoad[]=definitions.map(approachProfile);

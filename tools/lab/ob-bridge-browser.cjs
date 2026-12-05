@@ -17,7 +17,8 @@ module.exports=async function checkObBridges({ probe,begin,key,holdKey,pause,sav
   }));
   await holdKey('KeyW','w',87,()=>waitFor('ordinary movement under the Oktayabrsky deck',async()=>{
     const p=await probe();
-    return p.pedestrianPhysics?.grounded&&p.x>977&&p.z>2401&&p.walkingFeet<12;
+    return p.pedestrianPhysics?.grounded&&p.x>977&&p.z>2401&&p.walkingFeet<12&&
+      Math.abs(p.cameraPosition[1]-p.walkingFeet)<6;
   },45000));
   await capture('ob-underbridge-player');
   await pause();
