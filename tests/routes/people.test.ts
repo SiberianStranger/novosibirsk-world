@@ -71,6 +71,31 @@ test('two distinct street travellers wait on the bench, board one bus in order, 
   assert.equal(people.doorOccupancy().size,0);
 });
 
+test('a street traveller resumes the same scheduled trip after physical ownership',()=>{
+  const people=createCityPeople(network,level);
+  const clock={value:0};
+  people.seed([stop],{x:0,z:0},street);
+  const original=people.streetCharacters()[0];
+  assert.ok(original);
+  const pushed={x:original.x+.34,y:0,z:original.z+.38,yaw:original.yaw,rotation:{x:0,y:0,z:0,w:1},
+    fall:{direction:0,age:.25,speed:3,bodyDriven:true as const}};
+  const streetCharacters=new Map([[original.id,pushed]]);
+  for (let i=0;i<60;i++) {
+    clock.value+=1/30;
+    people.step(1/30,{passenger:{...street,state:{...street.state,clock:clock.value}},buses:[],streetCharacters});
+  }
+  const fallen=people.frames().find(person=>person.id===original.id)!;
+  assert.deepEqual([fallen.x,fallen.z,fallen.space],[pushed.x,pushed.z,'street']);
+  advance(clock,8,people,[]);
+  advance(clock,22,people,[at(3.8,true,0,1)]);
+  const seated=people.frames().filter(person=>person.id===original.id);
+  assert.equal(seated.length,1);
+  assert.ok(seated[0].space==='bus/0' && seated[0].seat?.motion==='seatedIdle');
+  advance(clock,30,people,[at(115,true,1,2)]);
+  assert.ok(people.frames().some(person=>person.id===original.id && person.space==='street' && person.x>100));
+  assert.equal(people.stats().leftBus,2);
+});
+
 test('metro trips cross surveyed vestibules and street geometry in both directions',()=>{
   const lenin=new StreetMap(JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8')));
   const krasny=new StreetMap(JSON.parse(readFileSync('apps/web/public/world/p3/metro-krasnyi-6.json','utf8')));
