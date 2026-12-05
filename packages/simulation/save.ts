@@ -4,6 +4,8 @@ import { readDrivingDynamics, starterCar } from "./car-physics";
 import { isVazModel } from "./vaz-profiles";
 import type { DrivingSnapshot } from "./driving";
 import type { PassengerSnapshot } from "./passenger";
+import { readRailPassengerSave } from './rail-passenger-save';
+import type { RailPassengerSave } from './rail-boarding';
 import { readTramRide, type TramRideSave } from "./tram";
 import { readBusDriveState } from "./bus-driving";
 import { readAmbientBus } from "./scheduled-buses";
@@ -43,6 +45,7 @@ export interface SaveState {
   aircraft?: AircraftState;
   passenger?: PassengerSnapshot | null;
   tramRide?: TramRideSave;
+  rail?: RailPassengerSave;
 }
 
 export interface SaveSnapshot extends SaveState {
@@ -298,6 +301,12 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
   const passenger = legacy ? null : passengerSnapshot(record.passenger);
   const tramRide = legacy || record.tramRide === undefined ? undefined : readTramRide(record.tramRide);
   const aircraft = legacy ? undefined : aircraftSnapshot(record.aircraft);
+  const rail = legacy || record.rail === undefined ? undefined : readRailPassengerSave(record.rail);
+  if ((!legacy && record.rail !== undefined && !rail) || rail?.rider &&
+      (tramRide || aircraft?.occupied || driving?.occupied || passenger?.bus?.occupied ||
+      passenger && passenger.zone !== 'street' || record.rigidWalker || record.vehicleDeck ||
+      jumpElapsed || velocityX || velocityZ))
+    throw new SaveError('data', 'Invalid railway passenger state.');
   if ((!legacy && record.tramRide !== undefined && !tramRide) || tramRide &&
       (aircraft?.occupied || driving?.occupied || passenger?.bus?.occupied || passenger && passenger.zone !== 'street' ||
       record.rigidWalker || record.vehicleDeck || jumpElapsed || velocityX || velocityZ))
@@ -352,6 +361,7 @@ function validatedSnapshot(value: unknown, expectedWorldRelease?: string): SaveS
     ...(parkedCars.length ? { parkedCars } : {}),
     passenger,
     ...(tramRide ? { tramRide } : {}),
+    ...(rail ? { rail } : {}),
     locale,
   };
 }
@@ -385,6 +395,7 @@ export function createSnapshot(state: SaveState & Pick<Walker, "vehicleRide">): 
     parkedCars: state.parkedCars,
     passenger: state.passenger,
     tramRide: state.tramRide,
+    rail: state.rail,
     tick: state.tick,
     locale: state.locale,
     format: SAVE_FORMAT,

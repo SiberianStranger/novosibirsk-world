@@ -49,6 +49,10 @@ import { carCockpit, carDriverGeometry, loadZhiguli } from './zhiguli';
 import { bakeBusDriver, busCockpit, createPassengerScene } from './passenger-scene';
 import { createTramScene, tramCameraOpen } from './tram-scene';
 import { loadKtm5 } from './ktm5';
+import { createRailTrainScene, railPassengerView } from './rail-passenger-view';
+import type { RailRideFrame } from '../simulation/rail-boarding';
+import type { RailTrainFrame } from '../simulation/rail-service';
+import { railStock } from '../world/rail-stock';
 import { bakeTramPassenger, createTramSeatFit, measureTramSeat } from './tram-seat';
 import type { TramFrame, TramRideFrame } from '../simulation/tram';
 import { driverDoorReach, planTrafficDriverExit, type presentDriverExit } from '../simulation/car-takeover';
@@ -80,6 +84,8 @@ interface Activity {
   scheduledBuses: readonly ScheduledBusFrame[];
   trams?: readonly TramFrame[];
   tramRide?: TramRideFrame;
+  railRide?: RailRideFrame;
+  railTrains?: readonly RailTrainFrame[];
   starterCar?: DrivingFrame;
   acquiredCars?: readonly { index: number; frame: DrivingFrame; parked?: boolean }[];
   departingDriver?: ReturnType<typeof presentDriverExit>;
@@ -835,6 +841,9 @@ export async function createSquare(
   const transport = createPassengerScene(options.network, busDriver.root,
     (dt, speed) => busDriver.update(dt, speed), seatedDriver);
   const trams = createTramScene(map, seatedDriver, bakeTramPassenger(busDriver.root, drivingPose), ktm);
+  const trainScene = map.railway && createRailTrainScene(relative => import.meta.env.BASE_URL + relative,
+    bakeTramPassenger(busDriver.root, drivingPose, .45));
+  if (trainScene) root.add(trainScene.root);
   const tramSeatFit = createTramSeatFit(actor.root,'mature');
   let tramSeated = false;
   performance.measure('nsk:assembly:passenger-geometry', { start: transitStarted, end: performance.now() });
@@ -1024,7 +1033,8 @@ export async function createSquare(
       camera.updateProjectionMatrix();
     }
     const ride = activity?.passenger;
-    const interior = !!ride && ride.scene !== 'street';
+    const railRide = activity?.railRide;
+    const interior = Boolean(railRide) || !!ride && ride.scene !== 'street';
     const belowStreet=ride?.scene==='station'||ride?.scene==='metro';
     const pocket = !!activity?.pocket;
     const aircraft = activity?.aircraft;
@@ -1045,7 +1055,7 @@ export async function createSquare(
       const syncAt = frameProfile.stamp();
       regional?.sync();
       frameProfile.record('regionRenderSync', syncAt);
-      const shelterFocus = survey ?? (ride?.scene === 'bus' || ride?.scene === 'tram' ? ride.vehiclePose : undefined) ?? p;
+      const shelterFocus = survey ?? railRide?.world ?? (ride?.scene === 'bus' || ride?.scene === 'tram' ? ride.vehiclePose : undefined) ?? p;
       syncShelters(shelterFocus.x, shelterFocus.z);
       const northAt = frameProfile.stamp();
       syncNorthFurniture(shelterFocus.x,shelterFocus.z);
@@ -1053,8 +1063,8 @@ export async function createSquare(
     }
     const residentSimulationAt = frameProfile.stamp();
     if (activity && !survey && !title && !pocket) {
-      const focus = ride?.scene === 'bus' || ride?.scene === 'tram' ? ride.vehiclePose ?? p : p;
-      streetPlayer=ride?.scene==='street'&&!isDriving ? p : undefined;
+      const focus = railRide?.world ?? (ride?.scene === 'bus' || ride?.scene === 'tram' ? ride.vehiclePose ?? p : p);
+      streetPlayer=ride?.scene==='street'&&!railRide&&!isDriving ? p : undefined;
       admitWalkers(streetPlayer);
       physicalPeople = activity.streetCharacters ?? new Map();
       managedPeople.setPlayerSeat(activity.passenger,seatAnchor);
@@ -1085,6 +1095,10 @@ export async function createSquare(
     } else {
       transport.root.visible=false;
       trams.root.visible=false;
+    }
+    if (trainScene) {
+      trainScene.root.visible=!belowStreet&&!pocket;
+      if (trainScene.root.visible) trainScene.update(activity?.railTrains ?? [], railRide?.world ?? survey ?? p,railRide);
     }
     if(ride)transport.root.visible=true;
     scene.background = belowStreet ? underground : sky;
@@ -1118,7 +1132,7 @@ export async function createSquare(
         activeMap.supportElevation(seat.x,seat.z,seat.floor??supportHint)+.01, seat.z);
       actor.root.rotation.set(0, seat.yaw, 0);
     }
-    const tramCab = activity?.tramRide?.cab;
+    const tramCab = railRide?.rider ?? activity?.tramRide?.cab;
     const tramSeat: SeatedPose | undefined = tramCab && tramCab.seat !== undefined
       ? { x: tramCab.x, z: tramCab.z, yaw: tramCab.yaw, kind: 'bus', motion: 'seatedIdle', time: .5, weight: 1, speed: 0 } : undefined;
     if (tramSeated) tramSeatFit.reset();
@@ -1164,7 +1178,7 @@ export async function createSquare(
       npc.actor.update(dt, Math.hypot(vx, vz));
     }
     frameProfile.record('pedestrianPresentation', animationAt);
-    const passengerView = activity?.tramRide ? trams.view(activity.tramRide,p) : interior && ride ? transport.getView(seat ? { ...ride, state: { ...ride.state,
+    const passengerView = railRide ? railPassengerView(railRide,p) : activity?.tramRide ? trams.view(activity.tramRide,p) : interior && ride ? transport.getView(seat ? { ...ride, state: { ...ride.state,
       x: seat.x, z: seat.z, yaw: seat.yaw } } : ride, p, seat) : null;
     if (survey) {
       chase.reset();
@@ -1196,7 +1210,12 @@ export async function createSquare(
       if ('actorRotation' in passengerView && passengerView.actorRotation instanceof T.Quaternion)
         actor.root.quaternion.copy(passengerView.actorRotation);
       else actor.root.rotation.set(0,passengerView.yaw,0);
-      if (tramSeat) { tramSeatFit.apply(); tramSeated = true; }
+      if (tramSeat) {
+        const shell = railRide && railStock[railRide.car.model].interior;
+        const seat = shell?.seats.find(s => s.id === railRide?.rider.seat);
+        tramSeatFit.apply(seat && shell ? seat.y - shell.floorY : undefined);
+        tramSeated = true;
+      }
       actor.root.visible=passengerView.distance>.63;
       camera.position.copy(passengerView.position);camera.lookAt(passengerView.target);
     } else if (title) {

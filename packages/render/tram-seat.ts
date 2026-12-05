@@ -94,7 +94,7 @@ export function createTramSeatFit(root: Object3D, kind: RigKind) {
     });
   }
 
-  function apply() {
+  function apply(seatTop = tramSeatTop) {
     reset();
     root.updateMatrixWorld(true);
     originalPelvis.copy(pelvis.position);
@@ -107,7 +107,7 @@ export function createTramSeatFit(root: Object3D, kind: RigKind) {
     });
     fitted = true;
     const center = local(root,legs[0].upper).add(local(root,legs[1].upper)).multiplyScalar(.5);
-    const shift = new Vector3(0,tramSeatTop+.069,-.073).sub(center);
+    const shift = new Vector3(0,seatTop+.069,-.073).sub(center);
     const pelvisPosition = root.localToWorld(local(root,pelvis).add(shift));
     pelvis.position.copy(pelvis.parent!.worldToLocal(pelvisPosition));
     pelvis.updateWorldMatrix(false,true);
@@ -148,12 +148,12 @@ export function measureTramSeat(root: Object3D, kind: RigKind) {
     }) };
 }
 
-export function bakeTramPassenger(model: Object3D, clip: AnimationClip) {
+export function bakeTramPassenger(model: Object3D, clip: AnimationClip, seatTop = tramSeatTop) {
   const fit = createTramSeatFit(model,'civilian');
   const mixer = new AnimationMixer(model);
   mixer.clipAction(clip).play();
   mixer.setTime(clip.duration*.5);
-  fit.apply();
+  fit.apply(seatTop);
   const seated = bakeStaticRig(model);
   seated.userData.tramSeat = measureTramSeat(model,'civilian');
   fit.reset();

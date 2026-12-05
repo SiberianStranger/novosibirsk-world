@@ -465,7 +465,7 @@ function seatContext({ passenger, pocket }: CityActivity) {
 }
 
 function eligibleForSeat(activity: CityActivity) {
-  return !activity.aircraft.occupied && !activity.driving.occupied && !activity.pocket && !activity.departingDriver &&
+  return !activity.railRide && !activity.aircraft.occupied && !activity.driving.occupied && !activity.pocket && !activity.departingDriver &&
     !activity.pedestrianFall && !actor.squatting &&
     !actor.vehicleRide && !actor.dropping && actor.jumpElapsed === 0 && !activity.pedestrianPhysics?.airborne;
 }
@@ -497,7 +497,7 @@ function refreshMovement() {
   const { driving, passenger } = activity;
   const active = actor.sprintRemaining > 0;
   const seconds = Math.ceil(active ? actor.sprintRemaining : actor.sprintRecovery);
-  show('sprint-status', seconds > 0 && !driving.occupied && passenger.scene === 'street');
+  show('sprint-status', seconds > 0 && !activity.railRide && !driving.occupied && passenger.scene === 'street');
   if (seconds > 0) label('sprint-status', unlimitedSprint
     ? locale === 'ru' ? 'Бесконечный спринт' : 'Unlimited sprint'
     : `${active ? l.sprint : l.recovering} ${seconds} ${l.second}`);
@@ -517,12 +517,14 @@ function refreshMovement() {
     label('air-engine',air.running ? fl.stop : fl.start);
     label('air-up',fl.up); label('air-down',fl.down); label('air-left',fl.left); label('air-right',fl.right);
   }
-  const pose = passenger.scene === 'station' ? city.travelPose(actor) : passenger.vehiclePose ?? actor;
-  const locationKey = passenger.scene === 'street'
+  const rail = activity.railRide, ru = locale === 'ru';
+  const pose = rail?.world ?? (passenger.scene === 'station' ? city.travelPose(actor) : passenger.vehiclePose ?? actor);
+  const locationKey = !rail && passenger.scene === 'street'
     ? streetLabel.update(activity.pocket ? city.pocket.data : region.localMap(pose.x, pose.z), pose.x, pose.z, performance.now()) : '';
-  if (passenger.scene !== 'street') streetLabel.reset();
+  if (rail || passenger.scene !== 'street') streetLabel.reset();
   const districtName = regionalLocation(region.manifest.anchors, [pose.x, pose.z], locale, locationKey);
-  const location = passenger.scene === 'tram' ? `${locale === 'ru' ? 'Трамвай №' : 'Tram'} ${activity.tramRide?.frame.route ?? '13'}`
+  const location = rail ? (rail.car.model === 'tvz-61-4447' ? (ru ? 'Пассажирский вагон' : 'Passenger coach') : (ru ? 'Электричка ЭД4М' : 'ED4M commuter train'))
+    : passenger.scene === 'tram' ? `${locale === 'ru' ? 'Трамвай №' : 'Tram'} ${activity.tramRide?.frame.route ?? '13'}`
     : passenger.scene === 'bus' ? l.busInterior : passenger.scene === 'metro' ? l.metroInterior
     : passenger.scene === 'station' ? transitStopName(passenger.stop,locale)
     : locationKey === leninSquare ? l.location
@@ -541,21 +543,25 @@ function refreshMovement() {
     $('speed-needle').style.transform = 'rotate(' + (-135 + Math.min(kmh, 200) * 1.35) + 'deg)';
   }
   const labels = l.passengerActions;
-  const carAction = passenger.scene === 'street' ? city.carAction(actor, view) : undefined;
+  const carAction = !rail && passenger.scene === 'street' ? city.carAction(actor, view) : undefined;
   const streetBusBoarding = passenger.scene === 'street' && passenger.action === 'board';
   const boardAir = !driving.occupied && passenger.scene === 'street' && city.aircraftNear(actor);
   const rightCar = carAction === 'right' && !air.occupied && !boardAir && !driving.occupied &&
     (passenger.action === 'none' || streetBusBoarding);
-  const action = air.occupied ? (air.grounded ? fl.exit : '') : boardAir ? fl.enter : driving.occupied ? (passenger.action === 'exit-bus' ? labels['exit-bus'] : l.exitCar)
+  const railBoard = !rail && city.railBoardingHint(actor);
+  const action = rail ? rail.canExit && !rail.rider.seat && !rail.rider.transition ? (ru ? 'Выйти на платформу' : 'Step onto platform') : ''
+    : railBoard ? (ru ? 'Войти в вагон' : 'Board train')
+    : air.occupied ? (air.grounded ? fl.exit : '') : boardAir ? fl.enter : driving.occupied ? (passenger.action === 'exit-bus' ? labels['exit-bus'] : l.exitCar)
     : passenger.action !== 'none' && !streetBusBoarding ? labels[passenger.action]
     : carAction === 'handover' ? l.waitCarDriver : carAction === 'takeover' ? l.takeCar
     : carAction === 'enter' ? l.enterCar : rightCar ? (locale === 'ru' ? 'Поставить машину на колёса' : 'Right the car') : '';
   const waiting = passenger.action === 'wait' ? `${action} ${passenger.waitSeconds} ${l.second}` : action;
   const readyToInteract = !!action && passenger.action !== 'wait' && carAction !== 'handover';
-  const seatLabel = activity.tramRide ? activity.tramRide.cab.seat !== undefined
-    ? (locale === 'ru' ? 'Встать' : 'Stand up') : (locale === 'ru' ? 'Сесть у свободного места' : 'Sit by a free seat')
-    : seating.hint ? (locale === 'ru' ? 'Встать' : 'Stand up') :
-    !seating.occupied && seatCandidate(activity) ? (locale === 'ru' ? 'Сесть' : 'Sit') : '';
+  const vehicleSeat = rail?.rider.transition ? undefined : rail?.rider ?? activity.tramRide?.cab;
+  const seatLabel = vehicleSeat ? vehicleSeat.seat !== undefined
+    ? (ru ? 'Встать' : 'Stand up') : (ru ? 'Сесть у свободного места' : 'Sit by a free seat')
+    : seating.hint ? (ru ? 'Встать' : 'Stand up') :
+    !seating.occupied && seatCandidate(activity) ? (ru ? 'Сесть' : 'Sit') : '';
   show('seat-hint', !!seatLabel && !coarse);
   label('seat-hint', seatLabel ? 'F  ' + seatLabel : '');
   show('seat-action', !!seatLabel && coarse);
@@ -567,7 +573,17 @@ function refreshMovement() {
   label('interact', action);
   $('interact').dataset.rightCar = rightCar ? 'true' : '';
   const tram = activity.tramRide;
-  const journey = tram ? {
+  const journey = rail ? {
+    route: location,
+    stops: rail.train.next ? (ru ? 'Следующая остановка  ' : 'Next stop  ') + transitStopName(rail.train.next.name, locale)
+      : rail.train.stop ? transitStopName(rail.train.stop.name,locale) : '',
+    status: rail.train.stop && Object.values(rail.car.doors).some(open => open > .9)
+      ? (ru ? 'Двери открыты' : 'Doors open')
+      : Math.round(rail.train.speed * 3.6) + ' ' + l.kmh,
+    direction: transitStopName(rail.train.destination,locale) + ' · ' +
+      (rail.train.remaining / 1000).toLocaleString(ru ? 'ru-RU' : 'en', { maximumFractionDigits: 1 }) +
+      (ru ? ' км · Игровое расписание' : ' km · Simulated timetable'),
+  } : tram ? {
     route: `${locale === 'ru' ? 'Трамвай' : 'Tram'} ${tram.frame.route} · ${tram.frame.number}`,
     stops: `${locale === 'ru' ? 'Следующая остановка' : 'Next stop'}  ${tram.next.label}`,
     status: tram.canExit ? tram.stop.access === 'historical-stop'
@@ -586,7 +602,7 @@ function refreshMovement() {
   }
   const display = driving.occupied
     ? (coarse ? l.car : l.driveGuide) + (passenger.action === 'exit-bus' ? (locale === 'ru' ? '   Z/X — поворотники' : '   Z/X — indicators') : '')
-    : tram ? (locale === 'ru' ? 'F — сесть или встать. C — присесть. Выход через открытую дверь.'
+    : (tram || rail) ? (locale === 'ru' ? 'F — сесть или встать. C — присесть. Выход через открытую дверь.'
       : 'F — sit or stand. C — crouch. Leave through an open door.') : '';
   show('mobility-status', !!display);
   label('mobility-status', display);
@@ -657,6 +673,7 @@ function snap() {
     ...actor, ...standing, ...(unlimitedSprint ? { sprintRemaining: 0, sprintRecovery: 0 } : {}),
     locale, worldRelease: WORLD_RELEASE, ...city.saveCars(), aircraft: city.aircraft(), passenger: city.passenger(),
     tramRide: city.tramSnapshot(),
+    rail: city.railSnapshot(),
   });
 }
 function saveLocal() {
@@ -1267,9 +1284,9 @@ function captureDiagnosticState(activity: CityActivity) {
   }
   const stream = region.metrics, physics = city.physics;
   return {
-    phase, overlay, mode: aircraft.occupied ? 'pilot' : driving.occupied ? 'driver' : passenger.scene, passengerZone: passenger.state.zone,
-    x: position.x, z: position.z, y: aircraft.occupied ? aircraft.y : pedestrianPhysics?.foot.y ?? driving.physical?.position.y ?? null,
-    speed: driving.occupied ? driving.speed : passenger.scene === 'street' ? lastSpeed :
+    phase, overlay, mode: aircraft.occupied ? 'pilot' : driving.occupied ? 'driver' : activity.railRide ? 'rail' : passenger.scene, passengerZone: activity.railRide ? 'onboard' : passenger.state.zone,
+    x: position.x, z: position.z, y: activity.railRide?.world.y ?? (aircraft.occupied ? aircraft.y : pedestrianPhysics?.foot.y ?? driving.physical?.position.y ?? null),
+    speed: activity.railRide ? activity.railRide.train.speed : driving.occupied ? driving.speed : passenger.scene === 'street' ? lastSpeed :
       passenger.scene === 'bus' ? passenger.passengerBusPhysical?.speed ?? null : null,
     cameraYaw: actor.cameraYaw, cameraPitch: actor.cameraPitch, cameraDistance: actor.cameraDistance,
     squatting: !!actor.squatting, unlimitedSprint, tick: actor.tick, nativeTicks: physics?.engine.ticks ?? 0,
@@ -1334,7 +1351,8 @@ function frame(time: number) {
         seating.step(tickLength, context, !eligibleForSeat(activity), activity.passenger.scene === 'street' ? undefined : position);
         seatedStopRequest = activity.passenger.action === 'request-stop';
         if (seatQueued) {
-          if (activity.tramRide) city.toggleTramSeat();
+          if (activity.railRide) city.toggleRailSeat();
+          else if (activity.tramRide) city.toggleTramSeat();
           else seating.toggle(seatCandidate(activity), position, context);
         }
         seatQueued = false;
@@ -1424,7 +1442,7 @@ function frame(time: number) {
     if (playing) recordGameplayDiagnostics(time, activity, vehicleImpact);
     if (playing) {
       const { passenger, driving } = activity;
-      const inVehicle = activity.aircraft.occupied || driving.occupied || passenger.scene === 'bus' ||
+      const inVehicle = !!activity.railRide || activity.aircraft.occupied || driving.occupied || passenger.scene === 'bus' ||
         passenger.scene === 'metro' || passenger.scene === 'tram';
       const vehicleSound = driving.occupied ? { ...city.drivingTelemetry(), speed: driving.speed } : undefined;
       const closestTram = activity.tramRide ? { frame: activity.tramRide.frame, distance: 0 } :
@@ -1657,6 +1675,10 @@ async function boot() {
             }] : []),
             transitAction: activity.passenger.action,
             tramRide: activity.tramRide,
+            railRide: activity.railRide,
+            railTrains: activity.railTrains,
+            railBoarding: city.railBoardingHint(actor),
+
             trams: activity.trams.map(frame => ({ ...frame, usableDoors: tramBoarding(frame, {
               height: (x,z) => city.surface.elevation(x,z), covered: (x,z) => city.surface.covered(x,z),
               open: (x,z,radius) => city.surface.open(x,z,radius),

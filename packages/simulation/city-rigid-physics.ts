@@ -1,6 +1,8 @@
 import Rapier, { type RigidBody } from 'rapier-rigid';
 import type { StreetMap } from '../world/area';
 import { tramModels, type TramFrame } from './tram';
+import { railStock } from '../world/rail-stock';
+import type { RailCarFrame } from './rail-service';
 import { CityPhysicalTerrain } from './city-physical-terrain';
 import { clamp, type DrivingSurface } from './car-physics';
 import type { DriveInput, DrivePose } from './driving';
@@ -35,6 +37,7 @@ export class CityRigidPhysics {
   private aircraftCollider?: ReturnType<RigidWorld['addGround']>;
   private aircraftPlacement?: {x:number;y:number;z:number;yaw:number};
   private streetFurniture: readonly StreetFurnitureBox[] = [];
+  private railwayGates: readonly StreetFurnitureBox[] = [];
   private readonly furnitureColliders = new Map<StreetFurnitureBox, ReturnType<RigidWorld['addGround']>>();
   private person?: RigidPedestrian;
   private readonly streetCharacters = new Map<string, { actor: RigidPedestrian; held: number }>();
@@ -116,8 +119,15 @@ export class CityRigidPhysics {
     });
   }
 
-  syncTrams(frames: readonly TramFrame[]) {
-    const active = frames.filter(frame => this.near(frame));
+  syncTrams(frames: readonly TramFrame[], railCars: readonly RailCarFrame[] = []) {
+    const active = [
+      ...frames.filter(frame => this.near(frame)).map(frame => ({ ...frame,
+        ...tramModels[frame.model], pitch: 0 })),
+      ...railCars.filter(car => this.near(car)).map(car => ({
+        ...car, width: railStock[car.model].bodyWidthM, length: railStock[car.model].bodyLengthM,
+        roof: railStock[car.model].interior ? railStock[car.model].interior!.ceilingY + .20 : 4.25,
+      })),
+    ];
     const ids = new Set<string>(active.map(frame => frame.id));
     for (const [id, body] of this.railBodies) {
       if (ids.has(id)) continue;
@@ -125,15 +135,16 @@ export class CityRigidPhysics {
       this.railBodies.delete(id);
     }
     for (const frame of active) {
-      const spec = tramModels[frame.model];
       const pose = this.local(vector(frame.x, frame.y, frame.z));
-      const rotation = { x: 0, y: Math.sin(frame.yaw / 2), z: 0, w: Math.cos(frame.yaw / 2) };
+      const sy = Math.sin(frame.yaw / 2), cy = Math.cos(frame.yaw / 2);
+      const sp = Math.sin(-frame.pitch / 2), cp = Math.cos(frame.pitch / 2);
+      const rotation = { x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp };
       let body = this.railBodies.get(frame.id);
       if (!body) {
         body = this.engine.world.createRigidBody(Rapier.RigidBodyDesc.kinematicPositionBased()
           .setTranslation(pose.x,pose.y,pose.z).setRotation(rotation));
-        this.engine.world.createCollider(Rapier.ColliderDesc.cuboid(spec.width / 2 - .035,
-          (spec.roof - .32) / 2, spec.length / 2 - .07).setTranslation(0, (spec.roof + .32) / 2, 0)
+        this.engine.world.createCollider(Rapier.ColliderDesc.cuboid(frame.width / 2 - .035,
+          (frame.roof - .32) / 2, frame.length / 2 - .07).setTranslation(0, (frame.roof + .32) / 2, 0)
           .setFriction(.51).setRestitution(.05),body);
         this.railBodies.set(frame.id,body);
       }
@@ -142,15 +153,20 @@ export class CityRigidPhysics {
     }
   }
 
+  syncRailwayGates(boxes: readonly StreetFurnitureBox[]) {
+    this.railwayGates = boxes;
+    this.syncStreetFurniture(this.streetFurniture);
+  }
+
   syncStreetFurniture(boxes: readonly StreetFurnitureBox[]) {
     this.streetFurniture = boxes;
-    const current = new Set(boxes);
+    const current = new Set([...boxes, ...this.railwayGates]);
     for (const [box, collider] of this.furnitureColliders) {
       if (current.has(box)) continue;
       this.engine.removeTerrain(collider);
       this.furnitureColliders.delete(box);
     }
-    for (const box of boxes) {
+    for (const box of current) {
       if (this.furnitureColliders.has(box)) continue;
       const collider = this.engine.addGround({
         center: this.local(vector(box.x, (box.top + box.bottom) / 2, box.z)),
@@ -502,6 +518,7 @@ export class CityRigidPhysics {
   reset() {
     this.setParkedAircraft(undefined);
     this.syncTrams([]);
+    this.syncRailwayGates([]);
     for (const id of this.vehicles.keys()) this.remove(id);
     this.removePedestrian();
     for (const { actor } of this.streetCharacters.values()) this.engine.remove(actor);
