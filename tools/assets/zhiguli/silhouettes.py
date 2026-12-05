@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from build import classify, read_glb, SOURCES
+from saloon import calibrated, component
 
 
 def mask(parts, yaw, elevation):
@@ -43,17 +44,17 @@ def original(model):
     assert hashlib.sha256(path.read_bytes()).hexdigest() == sha
     _, source = read_glb(path)
     for i,m,x,t in source:
-        spec = classify(model,i,m)
+        spec = component(i,m) if model == '21099' else classify(model,i,m)
         if not spec or spec[0] == 'wheel': continue
         if model == '2101': x = (x+[0,0,.0985])*[.955,1.03,.962]
+        elif model == '21099': x = calibrated(x)
         else: x = (x+[0,0,.0175])*[.94,1,.942]
         yield x,t
 
 
 def compare(model, dest):
     sets = shipped(model)
-    # Only the independently authored saloon has no corresponding CC BY source file.
-    reference = sets[0] if model == '21099' else list(original(model))
+    reference = list(original(model))
     report = []
     views = []
     for yaw, pitch in [(0,4),(40,14),(90,3),(139,12),(180,4)]:

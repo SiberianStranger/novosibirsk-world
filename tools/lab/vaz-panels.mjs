@@ -20,7 +20,7 @@ for (const model of [2101, 2114, 21099]) {
     const glass = scene.getObjectByName('glass' + lod);
     const problems = { missingNormals: 0, invalidNormals: 0, bonnetHoles: 0, bonnetIntrusions: 0,
       steepBonnetFaces: 0, steepBonnetNormals: 0, abruptReflections: 0,
-      openDoors: 0, roofIntrusions: 0, coveredWindscreen: 0, coveredBacklight: 0, unpaintedBridge: 0 };
+      openDoors: 0, missingFuelDoor: 0, roofIntrusions: 0, coveredWindscreen: 0, coveredBacklight: 0, unpaintedBridge: 0 };
     for (const { geometry } of meshes) {
       if (!geometry.attributes.normal) {
         problems.missingNormals++;
@@ -39,6 +39,18 @@ for (const model of [2101, 2114, 21099]) {
         ray.set(new Vector3(i * .034, 2, z), down);
         const hit = ray.intersectObjects(meshes)[0];
         if (!hit || hit.point.y < .6) { problems.bonnetHoles++; continue; }
+        // Source 8ed7c416: the last two rows turn down to the actual headlight
+        // lenses. Compare each sample with node 85 or 149/172 at the same X/Z.
+        if (model === 21099 && j >= 25) {
+          const lens = j === 26 && Math.abs(i) >= 10;
+          const profile = j === 25
+            ? [.7777,.7777,.7777,.7777,.7776,.7775,.7774,.7772,.777,.7765,.7758,.7747,.7723,.7688,.7649,.7603]
+            : [.752,.7518,.7515,.7512,.7506,.7495,.7484,.7472,.7457,.7433,.7338,.7261,.7181,.71,.702,.6943];
+          if (hit.object.name !== (lens ? 'trim' : 'paint') + lod) problems.bonnetIntrusions++;
+          if (Math.abs(hit.point.y - profile[Math.abs(i)]) > (lens ? [.003,.008,.016][lod] : .002))
+            problems.steepBonnetFaces++;
+          continue;
+        }
         if (hit.object !== paint) problems.bonnetIntrusions++;
         // The 87-Motors stamping turns down at both outer ends of the leading fold.
         // At these two samples the unmodified source normal has |Y| = 0.863.
@@ -70,6 +82,12 @@ for (const model of [2101, 2114, 21099]) {
       ray.set(new Vector3(i*.01,.58,3),back);
       const hit = ray.intersectObjects(meshes)[0];
       if (!hit || hit.object !== paint || hit.point.z < 1.90) problems.unpaintedBridge++;
+    }
+    // Node 285 is the separate fuel filler flap on the right rear quarter.
+    if (model === 2114 && lod < 2) for (let i=0; i<11; i++) for (let j=0; j<9; j++) {
+      ray.set(new Vector3(-2, .60+j*.014, -1.78+i*.014), new Vector3(1,0,0));
+      const hit = ray.intersectObject(paint)[0];
+      if (!hit || hit.point.x > -.749) problems.missingFuelDoor++;
     }
     const wheels = scene.getObjectByName('wheel'+lod);
     const triangles = [...meshes, wheels].reduce((n,m) => n + m.geometry.index.count/3 * (m===wheels ? 4 : 1), 0);

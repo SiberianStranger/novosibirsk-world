@@ -11,7 +11,7 @@ def assemble(source, out):
     size = struct.unpack_from('<I', raw, 12)[0]
     data = json.loads(raw[20:20+size])
     binary = raw[28+size:]
-    hatch = '2114' in source.name
+    hatch = source.stem in {'vaz-2114', 'vaz-21099'}
     front, rear, axle = (.7, .685, 1.230) if hatch else (.6745, .6525, 1.212)
     result = []
     for lod in range(3):
@@ -74,5 +74,5 @@ if __name__ == '__main__':
     target = Path(sys.argv[1])
     target.mkdir(parents=True, exist_ok=True)
     library = [assemble(path, target) for path in sorted(Path('apps/web/public/scenery/cars').glob('vaz-*.glb'))
-               if path.stem in {'vaz-2101', 'vaz-2114'}]
+               if path.stem in {'vaz-2101', 'vaz-2114', 'vaz-21099'}]
     (target / 'manifest.json').write_text(json.dumps(library, indent=2), encoding='utf8')

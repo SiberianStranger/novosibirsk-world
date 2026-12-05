@@ -99,10 +99,10 @@ function numberPlates(root: T.Group, capacity: number) {
   return {
     add(id: number, model: number, matrix: T.Matrix4) {
       for (const direction of [1, -1]) {
-        const y = direction > 0 ? [.385, .46, .476][model] : [.61, .67, .633][model];
-        const z = direction > 0 ? [1.784, 2.073, 2.021][model] : [-2.187, -1.914, -2.159][model];
+        const y = direction > 0 ? [.385, .46, .509][model] : [.61, .67, .487][model];
+        const z = direction > 0 ? [1.784, 2.073, 2.021][model] : [-2.187, -1.914, -2.196][model];
         for (const [u, v] of [[0,0],[1,0],[1,1],[0,1]]) {
-          vertex.set(direction * (u - .5) * .52, y + (v - .5) * .112, z).applyMatrix4(matrix);
+          vertex.set(direction * (u - .5) * .52 + (model === 2 && direction < 0 ? -.298 : 0), y + (v - .5) * .112, z).applyMatrix4(matrix);
           position.setXYZ(count, vertex.x, vertex.y, vertex.z);
           uv.setXY(count++, (id % columns + u) / columns, 1 - (Math.floor(id / columns) + 1 - v) / rows);
         }
@@ -147,8 +147,9 @@ export function carCockpit(pose: DrivingFrame) {
   const samara = model > 0;
   const frame = new T.Object3D();
   bodyTransform(frame, pose, vazProfiles[model].centerHeight);
-  const x = (pose.steeringSide === 'right' ? -1 : 1) * (samara ? .327 : .399);
-  const grip = (side: number) => new T.Vector3(x + side * (samara ? .145 : .157),
+  const x = (pose.steeringSide === 'right' ? -1 : 1) * (model === 2 ? .322 : samara ? .327 : .399);
+  const grip = (side: number) => model === 2 ? new T.Vector3(x + side * .156, .890, .475) :
+    new T.Vector3(x + side * (samara ? .145 : .157),
     samara ? .912 : .947, samara ? .352 : .447);
   const pedal = (side: number) => new T.Vector3(x + side * .096, .268, samara ? .607 : .664);
   return { carrier: frame.matrix, model, hip: new T.Vector3(x, .52, samara ? -.039 : .028),
@@ -212,18 +213,19 @@ export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.B
     sphere.center.copy(frame.position);
     if (!frustum.intersectsSphere(sphere)) return;
     const distance = eye.distanceTo(frame.position);
-    const lod = distance < 24 ? 0 : distance < 70 ? 1 : 2;
+    // The two Samaras retain detailed authored door frames and light assemblies.
+    const lod = distance < (samara ? 14 : 24) ? 0 : distance < (samara ? 48 : 70) ? 1 : 2;
     const { shell, trim, glass, brake, wheels } = groups[model][lod];
     shell.setColorAt(shell.count, paint[carPaintIndex(id)]);
     brake.setColorAt(brake.count, (physical?.brake ?? telemetry?.brake ?? 0) > .05 ? braking : unlit);
     for (const mesh of [shell, trim, glass, brake]) mesh.setMatrixAt(mesh.count++, frame.matrix);
     // Only controlled/claimed frames carry telemetry. Their occupant is the player's own rig.
-    if (lod === 0 && occupied && !telemetry) attach(drivers, (pose.steeringSide === 'right' ? -1 : 1) * (samara ? .327 : .399),
+    if (distance < 24 && occupied && !telemetry) attach(drivers, (pose.steeringSide === 'right' ? -1 : 1) * (model === 2 ? .322 : samara ? .327 : .399),
       samara ? .078 : .109, samara ? .287 : .382, .83);
     if (lod < 2) plates.add(id, model, frame.matrix);
     if (blink && pose.signal) {
-      attach(signals, pose.signal * [.563, .657, .716][model], [.53, .625, .64][model], [1.749, 1.919, 1.995][model]);
-      attach(signals, pose.signal * [.574, .675, .73][model], [.611, .62, .636][model], [-2.217, -1.938, -2.167][model]);
+      attach(signals, pose.signal * [.563, .657, .676][model], [.53, .625, .673][model], [1.749, 1.919, 1.886][model]);
+      attach(signals, pose.signal * [.574, .675, .69][model], [.611, .62, .636][model], [-2.217, -1.938, -2.099][model]);
     }
     for (let i = 0; i < 4; i++) {
       const wheel = physical?.wheels[i];

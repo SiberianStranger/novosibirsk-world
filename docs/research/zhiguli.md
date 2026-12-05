@@ -2,22 +2,25 @@
 
 ## Inputs and rights
 
-The game reads three adapted GLBs in the public scenery/cars directory. The source GLBs come from Sketchfab. Their embedded asset.extras records, the author's source card and the download screenshots (79 and 84) identify these works. Both carry [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Attribution travels in the game credits, the adjacent NOTICE.txt, and each derived GLB. Both Samara variants also credit the classic sedan wheel.
+The game reads three adapted GLBs in the public scenery/cars directory. The source GLBs come from Sketchfab. Their embedded asset.extras records, the author's source card and the download screenshots (79 and 84) identify these works. All three carry [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Attribution travels in the game credits, the adjacent NOTICE.txt, and each derived GLB. Both Samara variants also credit the classic sedan wheel.
 
 | Original | Author | Input SHA-256 | Original triangles |
 | --- | --- | --- | ---: |
 | [VAZ-2101 1970-1980](https://sketchfab.com/3d-models/vaz-2101-1970-1980-0118711b3925493a9ed2f07beb79b0f0) | zhe_kan | ac6cfca940efe68917cae2654869ba8ef1a3ce484c93a60f345f5a2cd8e2d1d8 | 62,533 |
 | [VAZ 2114](https://sketchfab.com/3d-models/vaz-2114-0e1a47a4c3504d92b1ffd4691e68d760) | 87-Motors | f064828683d61f8904bd8cf7ef5ea28fdc6e19f226eefbdd015565ff1c21c7a8 | 585,702 |
+| [Vaz-21099](https://sketchfab.com/3d-models/vaz-21099-8ed7c416c704422ea9c1c44d1c8e3479) | 87-Motors | c5f8d6a1b4fd25d6939758ebd7f9e13034ace06bceb2447db833b0bbee5e129b | 389,970 |
 
 Counts include triangle primitives. The 2114 also has line primitives, multiple engine assemblies, duplicate tint layers, alternate brakes, hoods and body kits. Its original lacks road tyres. The game keeps one stock exterior, a dashboard, seats, wheel and steering column, a single layer of windows and separate lamps. The sedan supplies its wheel to both cars. Source number plates and textures are removed. Vertex colours replace the 24 original embedded images of the 2101. The 2114 source has no embedded images.
 
 The [Riva set by rtrule](https://sketchfab.com/3d-models/lada-zhiguli-riva-1058625a0f8940c9871e3f252140422e) is CC BY-NC. It remains a separate library item. The [VAZ 21099 by d4n1laaa](https://www.cgtrader.com/free-3d-models/car/car/vaz-21099) is a local catalogue item. The [CGTrader royalty-free terms](https://help.cgtrader.com/hc/en-us/articles/360015124437-Royalty-Free-License) restrict separately retrievable models. A public, directly downloadable GLB would expose the mesh. No bytes from either item are included in these game resources.
 
-The game VAZ-21099 is a separate reconstruction made from the CC BY 2114 with the wheel from the CC BY 2101. The conversion changes the roof termination and upper quarters, reshapes the bonnet, and builds the sloping backlight, boot, bumpers, grille and rectangular lamp assemblies. The [dimension drawing, figure 1-1](https://expertvaz.ru/wp-content/uploads/lib/VAZ_21099.pdf#page=1) gives a 2.46 m wheelbase and 0.785 m / 0.960 m overhangs. Door trim and dashboard remain approximations shared with the hatchback. The library exporter excludes this reconstruction from the variants of the downloaded 21099.
+The owner supplied the 16,650,372-byte CC BY 4.0 sedan GLB separately from the CGTrader FBX. The embedded metadata identifies 87-Motors and Sketchfab UID 8ed7c416c704422ea9c1c44d1c8e3479. There are 250 nodes and 37 materials, with no embedded images. The complete original bonnet (node 85, 664 triangles) stays at all three distances. The game uses original fenders, doors, boot, roof, glass, bumpers, grille 110, lenses 149/172 and indicators 150/173. Vertex colours tint the original grey lenses. The shared wheel comes from the credited 2101.
+
+The [dimension drawing, figure 1-1](https://expertvaz.ru/wp-content/uploads/lib/VAZ_21099.pdf#page=1) gives a 2.46 m wheelbase and 0.785 m / 0.960 m overhangs. One map on all components sends source stations -2.38323, -1.27083, 1.45164 and 2.33416 to -2.19, -1.23, 1.23 and 2.015 m. The shell measures 1.65 m across the body and 1.40 m high. Steering wheel 28 gives upper-rim grip medians X .478/.166, Y .890, Z .475 m. Plates use the source mounting points, including the offset rear plate.
 
 ## Reproduction
 
-Use Python with NumPy 2.3.3, SciPy 1.16.3 fast-simplification 0.2.0 and meshoptimizer 0.2.30a0. The surface comparison also needs Numba and OpenCV. The two source files must match the hashes in the script. Run from the repository root. Use an empty private directory for the optional catalogue output.
+Use Python with NumPy 2.3.3, SciPy 1.16.3 fast-simplification 0.2.0 and meshoptimizer 0.2.30a0. The surface comparison also needs Numba and OpenCV. The three source files must match the hashes in the script. Run from the repository root. Use an empty private directory for the optional catalogue output.
 
 ~~~powershell
 python tools/assets/zhiguli/build.py "$HOME/Downloads" apps/web/public/scenery/cars
@@ -34,21 +37,32 @@ The starter uses slot 0. Each traffic car keeps slot index + 1, paint and number
 
 The middle level covers 24â€“70 m. The distant shell uses measured cross-sections with common edges for roof, windows and pillars. It omits the interior and mirrors and simplifies the lamps, bumpers and wheel covers. The game saloon retains the dashboard and some fender details of the 2114. The rigid-body diagnostic sandbox still uses a procedural shell.
 
-## Source-based hatchback revision for 0.5.8
+## Source-based Samara revisions for 0.5.8
 
-The owner’s close views 05–07 reopened the defects after the 0.5.7 camera sweep. Matched projections showed broken window seals, missing portions of the door moulding and doubled handles. The old test sampled the bonnet centre and missed the joint with the fender. The saloon silhouette comparison against its own near mesh was only a measure of consistency across detail levels.
+The ownerâ€™s close views 05â€“07 reopened the defects after the 0.5.7 camera sweep. Matched projections showed broken window seals, missing portions of the door moulding and doubled handles. The old test sampled the bonnet centre and missed the joint with the fender. The saloon silhouette comparison against its own near mesh was only a measure of consistency across detail levels.
 
-The hatchback now uses all 4,352 source triangles of bonnet 251 at near and middle distances. It keeps both panels of the pressing, reconstructs crease normals on the original positions, and uses the source normal of the closest-facing corner on welded outer trim. The door frames and handles remain part of the source doors. No post-collapse aperture cutting or duplicate procedural handles are applied to this car. At the two outer front lip probes (X ±0.51 m, Z 1.862 m), the original transformed normals have absolute Y components 0.86323 and 0.86355. The panel test compares this pair with the stamped edge separately from the flat centre.
+The hatchback now uses all 4,352 source triangles of bonnet 251 at near and middle distances. It keeps both panels of the pressing, reconstructs crease normals on the original positions, and uses the source normal of the closest-facing corner on welded outer trim. The door frames and handles remain part of the source doors. No post-collapse aperture cutting or duplicate procedural handles are applied to this car. At the two outer front lip probes (X Â±0.51 m, Z 1.862 m), the original transformed normals have absolute Y components 0.86323 and 0.86355. The panel test compares this pair with the stamped edge separately from the flat centre.
 
-Run `python tools/assets/zhiguli/surfaces.py "$HOME/Downloads" local/depth.json` from the repository root. Sixteen orthographic views at 210 pixels per metre sample the nearest surface including glazing but excluding wheels. The denominator is 2,929,210 source foreground pixels per level. Recession includes missing pixels. Trim selection and the lack of distant mirrors also affect the counts.
+Run `python tools/assets/zhiguli/surfaces.py "$HOME/Downloads" local/depth.json` from the repository root. Sixteen orthographic views at 210 pixels per metre sample the nearest surface including glazing but excluding wheels. Each level covers 2,929,228 source foreground pixels for the hatchback and 2,939,045 for the sedan. The right fuel door (node 285) is included in the hatchback reference and covered by 99 probes on each of the two closer levels. Recession includes missing pixels. Trim selection and the lack of distant mirrors also affect the counts.
 
 | Level | Triangles with wheels | Missing before / after | Recessed over 20 mm before / after | Forward over 20 mm before / after |
 | --- | ---: | ---: | ---: | ---: |
-| Near | 60,028 | 1.687% / 0.499% | 13.611% / 1.606% | 2.826% / 0.910% |
-| Middle | 20,267 | 1.756% / 0.828% | 14.873% / 3.363% | 2.921% / 2.255% |
-| Far | 1,618 | 3.653% / 3.653% | 14.549% / 14.549% | 39.172% / 39.172% |
+| 2114 near | 60,828 | 1.687% / 0.466% | 13.680% / 1.448% | 2.821% / 0.909% |
+| 2114 middle | 21,067 | 1.756% / 0.802% | 14.978% / 3.175% | 2.918% / 2.252% |
+| 2114 far | 1,618 | 3.653% / 3.653% | 14.549% / 14.549% | 39.154% / 39.154% |
+| 21099 near | 60,877 | 2.607% / 0.322% | 27.716% / 0.889% | 30.885% / 0.037% |
+| 21099 middle | 17,215 | 3.166% / 1.172% | 27.440% / 3.530% | 30.583% / 0.149% |
+| 21099 far | 7,160 | 3.782% / 2.044% | 20.393% / 12.846% | 47.925% / 0.866% |
 
-The closed distant envelope remains an approximation. A source reduction to 1,986 triangles tore the glazing and distorted the hood, so it was rejected. The hatchback file is 3,053,468 bytes with SHA-256 `3e2fe21f1a2816ad037068df6bf0f05ffe46193d87efc7b9857d554fa4678276`. These CPU comparisons do not measure runtime performance or certify the saloon.
+The hatchback's closed distant envelope remains an approximation. A source reduction to 1,986 triangles tore the glazing and distorted the hood, so it was rejected. On the sedan, the original front fold turns down over the headlights. The panel test checks heights at all 62 samples on the last two rows and requires 12 hits on the actual lenses. The 30-degree crown limit remains in effect for the other rows.
+
+| Public file | Bytes | SHA-256 |
+| --- | ---: | --- |
+| vaz-2101.glb | 949,644 | cdce68c7b8ad8393c8ad5c141f39b4175430a98f1e45e0c9a8feef0c1f9e13d5 |
+| vaz-21099.glb | 2,341,040 | d24eba639b7f9f01e0348aec72d178ab0d514ea79244e239e9c62016738de283 |
+| vaz-2114.glb | 3,101,288 | c6d8e8e1423558869d776b4fd1c6198e0408af3c3295f2a11df48df47fe2177a |
+
+The 166-frame WebGL sweep includes eight elevated approach views per Samara. It uses production instancing and materials. Both Samaras switch detail at 14 and 48 m, with driver visibility retained to 24 m. At 14-24 m this saves 39,761 triangles per hatchback and 43,662 per sedan compared with holding the new near meshes to the former boundary. At 48-70 m the reductions are 19,449 and 10,055. The 2101 still switches at 24 and 70 m. Counts exclude drivers and registration overlays. They do not measure hardware frame rate.
 
 ## Historical 0.5.7 repair method
 
@@ -58,7 +72,7 @@ Keep the classic outer stampings and windows intact at both closer levels. Limit
 
 Source normals belong to the pre-collapse mesh. The converter builds angle-weighted normals after retopology, splitting creases at a dot product of .66 and fitting the tangent along the stamped door crown. The extra shading corners, explicit normals and preserved panels raised the three-file payload from 1,139,044 to 3,388,672 bytes.
 
-## Asset and frame budgets
+## Historical 0.5.7 asset and frame budgets
 
 The triangle counts include four wheels. Six assembled catalogue previews stay outside the game package.
 
@@ -80,7 +94,7 @@ The fleet regression in [driving.test.ts](../../tests/routes/driving.test.ts) lo
 
 The mixed rosters contain 18/14/13 and 21/15/15 classic, hatch and saloon vehicles. Test distances were 10, 46 and 86 m. These geometry counts exclude occlusion and GPU timing. Plates add one draw and four triangles per car within 70 m. Blinkers and the player rig have separate costs. The old single-distance counts were 905,594 / 215,088 / 74,346. The middle level has the largest proportional cost increase.
 
-## Repeatable acceptance
+## Repeatable checks and historical 0.5.7 results
 
 Run after npm ci. The silhouette comparison uses OpenCV and local originals. For WebGL and the ordinary game use the standard hosted runner or the admitted workstation job. Set CHROME_BIN to the Chrome executable where needed and NSK_BROWSER_CAPTURES to a separate output directory for each run.
 
@@ -95,7 +109,7 @@ node tools/lab/ci-browser.cjs docs/play car-takeover-natural
 
 For comparison place the three public GLBs from 3a64c80 in local/old. Report mode records defects without asserting on them. The panel check casts 2,070 side rays, 837 bonnet rays and 350 roof rays per model and level. It rejects holes, opaque paint inside the glass spans, invalid normals and large normal changes on the bonnet crown. The 30-degree test excludes the deliberate folded lip. The hatchback adds 109 frontal bridge rays at .58 m.
 
-| Defect | Near / mid / far in 0.5.6 | Near / mid / far in this build |
+| Defect | Near / mid / far in 0.5.6 | Near / mid / far in 0.5.7 |
 | --- | --- | --- |
 | 2101 missing outer door | 53 / 172 / 0 | 0 / 0 / 0 |
 | 2101 intruding roof liner | 0 / 26 / 0 | 0 / 0 / 0 |

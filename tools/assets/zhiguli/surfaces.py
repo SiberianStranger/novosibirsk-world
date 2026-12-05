@@ -60,4 +60,4 @@ def compare(model):
 
 
 if __name__ == '__main__':
-    Path(sys.argv[2]).write_text(json.dumps(compare('2114'), indent=2), encoding='utf8')
+    Path(sys.argv[2]).write_text(json.dumps({m: compare(m) for m in ('2114', '21099')}, indent=2), encoding='utf8')
