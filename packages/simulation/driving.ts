@@ -71,6 +71,7 @@ export interface DrivingOptions {
   vehicle: DrivePose & { vehicleId: string; model?: VazModel };
   isBlocked(x: number, z: number, radius: number): boolean;
   exitClear?(vehicleId: string, landing: ExitPoint, door: ExitPoint): boolean;
+  exitVelocity?(vehicleId: string, seat: Vector3): Vector3 | undefined;
   isAccessBlocked?(x: number, z: number, radius: number): boolean;
   isRoad?(x: number, z: number): boolean;
   surfaceAt?(x: number, z: number): DrivingSurface;
@@ -252,19 +253,26 @@ export function createDriving(options: DrivingOptions) {
       const dx=cos*offset.x+sin*offset.z,dz=-sin*offset.x+cos*offset.z;
       const side: -1 | 1 = (offset.x || driver) < 0 ? -1 : 1;
       const floor = ground.elevationAt(x + dx, z + dz);
-      const seat = physical ? rotate(physical.rotation, { x: side * .38, y: .76 - physical.centerHeight, z: .26 })
-        : { x: side * .38 * cos + .26 * sin, y: 0, z: .26 * cos - side * .38 * sin };
-      const feet = bailout ? Math.max(floor + .20, (physical?.position.y ?? floor + .60) + seat.y - .42) : floor;
+      const localSeat = { x: side * .38, y: .76 - (physical?.centerHeight ??
+        (state.model === undefined ? starterCar.centreHeight : vazProfiles[state.model].centerHeight)), z: .26 };
+      const seat = rotate(physical?.rotation ?? state.rigid?.orientation ?? {
+        x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2),
+      }, localSeat);
+      const feet = bailout ? Math.max(floor + .20, (physical?.position.y ?? state.rigid?.y ?? floor + .60) + seat.y - .42) : floor;
       const landing={x:x+dx,z:z+dz,radius:.3,...(bailout ? {feet} : {})};
       const door={x:x+.60*dx,z:z+.60*dz,radius:.26,...(bailout ? {feet} : {})};
       if (!open(door,obstacles,isAccessBlocked) || !open(landing,obstacles,isAccessBlocked) ||
           options.exitClear && !options.exitClear(state.vehicleId,landing,door)) continue;
       state.occupied = false;
       if (bailout) state.coasting = true;
+      const inherited = bailout ? options.exitVelocity?.(state.vehicleId, localSeat) ?? {
+        x: velocity.x + spin.y * seat.z - spin.z * seat.y, y: velocity.y + spin.z * seat.x - spin.x * seat.z,
+        z: velocity.z + spin.x * seat.y - spin.y * seat.x,
+      } : { x: 0, y: 0, z: 0 };
       return { x: landing.x, z: landing.z, yaw: Math.atan2(dx, dz), rigidFeet: feet, side, bailout, angularVelocity: spin,
-        velocityX: bailout ? velocity.x + spin.y * seat.z - spin.z * seat.y + side * cos * 1.25 : 0,
-        velocityY: bailout ? velocity.y + spin.z * seat.x - spin.x * seat.z + .60 : 0,
-        velocityZ: bailout ? velocity.z + spin.x * seat.y - spin.y * seat.x - side * sin * 1.25 : 0 };
+        velocityX: inherited.x + (bailout ? side * cos * 1.25 : 0),
+        velocityY: inherited.y + (bailout ? .60 : 0),
+        velocityZ: inherited.z - (bailout ? side * sin * 1.25 : 0) };
     }
     return null;
   }
