@@ -3,10 +3,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { DrivingFrame } from '../simulation/driving';
 import { starterCar } from '../simulation/car-physics';
-import { trafficBodyBase, type TrafficCarFrame } from '../simulation/traffic-car-body';
+import { trafficBodyBase, vazModelAt, type TrafficCarFrame } from '../simulation/traffic-car-body';
 import { bakeSteeringPose } from './bus-driver';
 
-const models = ['2101', '2114'] as const;
+const models = ['2101', '2114', '21099'] as const;
 const paint = [0x466576, 0xe1d9c7, 0x8a3435, 0x67746a, 0xc2a05b, 0x616674, 0x94a4b4].map(c => new T.Color(c));
 const unlit = new T.Color(1, 1, 1);
 const braking = new T.Color(2.8, 1.6, 1.3);
@@ -85,10 +85,10 @@ function numberPlates(root: T.Group, capacity: number) {
   const vertex = new T.Vector3();
   let count = 0;
   return {
-    add(id: number, hatch: boolean, matrix: T.Matrix4) {
+    add(id: number, model: number, matrix: T.Matrix4) {
       for (const direction of [1, -1]) {
-        const y = direction > 0 ? (hatch ? .46 : .385) : (hatch ? .67 : .61);
-        const z = direction > 0 ? (hatch ? 2.073 : 1.784) : (hatch ? -1.914 : -2.187);
+        const y = direction > 0 ? [.385, .46, .476][model] : [.61, .67, .633][model];
+        const z = direction > 0 ? [1.784, 2.073, 2.021][model] : [-2.187, -1.914, -2.159][model];
         for (const [u, v] of [[0,0],[1,0],[1,1],[0,1]]) {
           vertex.set(direction * (u - .5) * .52, y + (v - .5) * .112, z).applyMatrix4(matrix);
           position.setXYZ(count, vertex.x, vertex.y, vertex.z);
@@ -125,6 +125,7 @@ export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.B
   const plates = numberPlates(root, capacity);
   const signals = batch('Amber turn indicators', new T.BoxGeometry(.10, .065, .035),
     new T.MeshBasicMaterial({ color: 0xffae24 }), capacity * 2);
+  const commonWheels: T.InstancedMesh[] = [];
   const groups = assets.map(({ scene }, index) => [0, 1, 2].map(lod => {
     function part(name: string) {
       const node = scene.getObjectByName(name + lod) as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
@@ -142,7 +143,7 @@ export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.B
       mesh.receiveShadow = lod < 2;
       return mesh;
     }
-    return { shell: part('paint'), trim: part('trim'), glass: part('glass'), brake: part('brake'), wheels: part('wheel') };
+    return { shell: part('paint'), trim: part('trim'), glass: part('glass'), brake: part('brake'), wheels: commonWheels[lod] ??= part('wheel') };
   }));
   const frame = new T.Object3D(), local = new T.Object3D(), matrix = new T.Matrix4();
   const sphere = new T.Sphere(new T.Vector3(), 2.8);
@@ -157,7 +158,8 @@ export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.B
   }
   function place(frustum: T.Frustum, eye: T.Vector3, id: number, pose: Pose, occupied: boolean, blink: boolean, dt: number) {
     const { physical, telemetry } = pose;
-    const hatch = id % 3 === 1;
+    const model = vazModelAt(id - 1);
+    const samara = model > 0;
     const centre = starterCar.centreHeight;
     if (physical) {
       frame.position.copy(physical.position);
@@ -172,24 +174,24 @@ export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.B
     if (!frustum.intersectsSphere(sphere)) return;
     const distance = eye.distanceTo(frame.position);
     const lod = distance < 24 ? 0 : distance < 70 ? 1 : 2;
-    const { shell, trim, glass, brake, wheels } = groups[Number(hatch)][lod];
+    const { shell, trim, glass, brake, wheels } = groups[model][lod];
     frame.position.sub(point.set(0, centre, 0).applyQuaternion(frame.quaternion));
     frame.updateMatrix();
     shell.setColorAt(shell.count, paint[id % paint.length]);
     brake.setColorAt(brake.count, (physical?.brake ?? telemetry?.brake ?? 0) > .05 ? braking : unlit);
     for (const mesh of [shell, trim, glass, brake]) mesh.setMatrixAt(mesh.count++, frame.matrix);
-    if (lod === 0 && occupied) attach(drivers, (pose.steeringSide === 'right' ? -1 : 1) * (hatch ? .333 : .403),
-      .131, hatch ? .27 : .346, .83);
-    if (lod < 2) plates.add(id, hatch, frame.matrix);
+    if (lod === 0 && occupied) attach(drivers, (pose.steeringSide === 'right' ? -1 : 1) * (samara ? .333 : .403),
+      .131, samara ? .27 : .346, .83);
+    if (lod < 2) plates.add(id, model, frame.matrix);
     if (blink && pose.signal) {
-      attach(signals, pose.signal * (hatch ? .657 : .563), hatch ? .625 : .53, hatch ? 1.919 : 1.749);
-      attach(signals, pose.signal * (hatch ? .675 : .574), hatch ? .62 : .611, hatch ? -1.938 : -2.217);
+      attach(signals, pose.signal * [.563, .657, .716][model], [.53, .625, .64][model], [1.749, 1.919, 1.995][model]);
+      attach(signals, pose.signal * [.574, .675, .73][model], [.611, .62, .636][model], [-2.217, -1.938, -2.167][model]);
     }
     for (let i = 0; i < 4; i++) {
       const wheel = physical?.wheels[i];
       const side = i % 2 ? -1 : 1;
       const travel = wheel ? wheel.y + centre - starterCar.wheelRadius : telemetry?.wheelTravel[i] ?? 0;
-      local.position.set(side * starterCar.track / 2, .292 + travel, (i < 2 ? 1 : -1) * (hatch ? 1.232 : 1.212));
+      local.position.set(side * starterCar.track / 2, .292 + travel, (i < 2 ? 1 : -1) * (samara ? 1.232 : 1.212));
       local.rotation.set(wheel?.roll ?? roll[id], wheel?.steering ?? (i < 2 ? telemetry?.steeringAngle ?? 0 : 0), 0, 'YXZ');
       if (side < 0) local.rotateY(Math.PI);
       local.scale.setScalar(1);

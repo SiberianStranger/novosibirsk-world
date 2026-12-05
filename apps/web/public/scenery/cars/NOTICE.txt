@@ -13,4 +13,7 @@ Siberian Kino selected the stock body components, rescaled the meshes around the
 removed duplicate parts and registration plates, simplified each part at three distances,
 replaced source textures with vertex colours and adapted the glazing and lamps.
 The VAZ 2114 uses the wheel from zhe_kan's VAZ-2101. The two distant wheel meshes are new.
+The VAZ-21099 is an original saloon adaptation of the 87-Motors VAZ 2114 using
+the wheel by zhe_kan. Siberian Kino reshaped the roof, quarter panels and bonnet
+and modelled the boot, rear window, lamps, grille and bumpers.
 Fictional registration plates and seated characters are added by the game.

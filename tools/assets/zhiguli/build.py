@@ -4,6 +4,7 @@ import hashlib, json, struct, sys
 import numpy as np
 from scipy.spatial.transform import Rotation
 from fast_simplification import simplify
+from saloon import saloon
 
 SOURCES = {
     '2101': ('vaz-2101_1970-1980.glb', 'ac6cfca940efe68917cae2654869ba8ef1a3ce484c93a60f345f5a2cd8e2d1d8'),
@@ -114,7 +115,7 @@ def distant_wheel(segments):
             disc(hub, 'rim'), disc(inner[::-1], 'rubber')]
 
 
-def build(model, parts, lod):
+def build(model, parts, lod, sedan=False):
     result = {}
     for i, m, xyz, faces in parts:
         spec = classify(model, i, m)
@@ -143,11 +144,14 @@ def build(model, parts, lod):
         else: ratio *= [1, .33, .14][lod]
         x, t = reduce(xyz, faces, ratio)
         if not len(t): continue
-        result.setdefault(name, []).append((x, t, color))
+        result.setdefault(name, []).append((x, t, color, i) if sedan else (x, t, color))
+    if sedan:
+        result.pop("wheel", None)
+        return saloon(result)
     return result
 
 
-COLORS = dict(white='ffffff', glass='7596a4', rubber='222327', steel='b4b9b7', rim='bcb9ae',
+COLORS = dict(darksteel='494d51', white='ffffff', glass='7596a4', rubber='222327', steel='b4b9b7', rim='bcb9ae',
               black='262932', fabric='554e46', amber='f79d35', light='edefdc', red='b72420')
 
 
@@ -198,6 +202,7 @@ def write_glb(file, credits, levels):
 
 
 if __name__ == '__main__':
+    Path(sys.argv[2]).mkdir(parents=True, exist_ok=True)
     for model, (name, sha) in SOURCES.items():
         source = Path(sys.argv[1]) / name
         if hashlib.sha256(source.read_bytes()).hexdigest() != sha:
@@ -213,3 +218,8 @@ if __name__ == '__main__':
             for group, wheel in zip(levels, wheels): group['wheel'] = wheel
             credits['wheels'] = wheel_credit
         write_glb(Path(sys.argv[2]) / f'vaz-{model}.glb', credits, levels)
+        if model == '2114':
+            adjusted = [build(model, parts, lod, sedan=True) for lod in range(3)]
+            for group, wheel in zip(adjusted, wheels): group['wheel'] = wheel
+            credits['modifications'] += ', original saloon conversion inspired by the VAZ-21099, new boot, backlight, lamps and bumpers'
+            write_glb(Path(sys.argv[2]) / 'vaz-21099.glb', credits, adjusted)

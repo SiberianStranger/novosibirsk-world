@@ -2,7 +2,7 @@
 
 ## Inputs and rights
 
-The game reads the two adapted GLBs in the public scenery/cars directory. The source GLBs come from Sketchfab. Their embedded asset.extras records, the author's source card and the download screenshots (79 and 84) identify these works. Both carry [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Attribution travels in the game credits, the adjacent NOTICE.txt, and each derived GLB. The hatchback also credits the sedan wheel.
+The game reads three adapted GLBs in the public scenery/cars directory. The source GLBs come from Sketchfab. Their embedded asset.extras records, the author's source card and the download screenshots (79 and 84) identify these works. Both carry [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Attribution travels in the game credits, the adjacent NOTICE.txt, and each derived GLB. Both Samara variants also credit the classic sedan wheel.
 
 | Original | Author | Input SHA-256 | Original triangles |
 | --- | --- | --- | ---: |
@@ -12,6 +12,8 @@ The game reads the two adapted GLBs in the public scenery/cars directory. The so
 Counts include triangle primitives. The 2114 also has line primitives, multiple engine assemblies, duplicate tint layers, alternate brakes, hoods and body kits. Its original lacks road tyres. The game keeps one stock exterior, a dashboard, seats, wheel and steering column, a single layer of windows and separate lamps. The sedan supplies its wheel to both cars. Source number plates and textures are removed. Vertex colours replace the 24 original embedded images of the 2101. The 2114 source has no embedded images.
 
 The [Riva set by rtrule](https://sketchfab.com/3d-models/lada-zhiguli-riva-1058625a0f8940c9871e3f252140422e) is CC BY-NC. It remains a separate library item. The [VAZ 21099 by d4n1laaa](https://www.cgtrader.com/free-3d-models/car/car/vaz-21099) is a local catalogue item. The [CGTrader royalty-free terms](https://help.cgtrader.com/hc/en-us/articles/360015124437-Royalty-Free-License) restrict separately retrievable models. A public, directly downloadable GLB would expose the mesh. No bytes from either item are included in these game resources.
+
+The game VAZ-21099 is a separate reconstruction made from the CC BY 2114 with the wheel from the CC BY 2101. The conversion changes the roof termination and upper quarters, reshapes the bonnet, and builds the sloping backlight, boot, bumpers, grille and rectangular lamp assemblies. The [dimension drawing, figure 1-1](https://expertvaz.ru/wp-content/uploads/lib/VAZ_21099.pdf#page=1) gives a 2.46 m wheelbase and 0.785 m / 0.960 m overhangs. Door trim and dashboard remain approximations shared with the hatchback. The library exporter excludes this reconstruction from the variants of the downloaded 21099.
 
 ## Reproduction
 
@@ -26,7 +28,7 @@ Each game GLB stores independent paint, trim, glass, brake and wheel meshes at t
 
 ## Runtime
 
-Y is up, +Z points forward and +X is the left seat as viewed from the driver. The car origin is halfway between axles on the road. The 2101 axle centres are at ±1.212 m and the 2114 at ±1.232 m. Both share the city chassis with 2.424 m wheelbase, 1.40 m track, 0.292 m tyre radius and a common collision envelope. The 20 mm longitudinal adjustment on the hatchback matches its wheel arches. Powertrain, weight and handling remain game approximations. The effective final drive and wheel inertia were scaled with the smaller tyre radius. Hood and roof support use separate sampled profiles.
+Y is up, +Z points forward and +X is the left seat as viewed from the driver. The car origin is halfway between axles on the road. The 2101 axle centres are at ±1.212 m and both Samaras at ±1.232 m. All three share the city chassis with 2.424 m wheelbase, 1.40 m track, 0.292 m tyre radius and a common collision envelope. The 20 mm longitudinal adjustment on the Samaras matches its wheel arches. Powertrain, weight and handling remain game approximations. The effective final drive and wheel inertia were scaled with the smaller tyre radius. Hood and roof support use separate sampled profiles.
 
 The ordinary square scene uses a single fleet renderer for the starter, ambient, parked and claimed cars. A stable ID controls paint, model and registration, including while the driver leaves. The car body, glass and wheels use instancing. The stock seated pedestrian is baked once with two hand targets and drawn for occupied cars within 24 m. Middle meshes cover 24–70 m. More distant cars use simplified, darker glazing. Plates share a generated region-54 atlas from both ends. The diagnostic rigid-body sandbox retains its procedural test body.
 
@@ -38,5 +40,6 @@ Counts include four wheels. The near LOD uses the original sidewalls to keep the
 | --- | ---: | ---: | ---: | ---: | --- |
 | VAZ-2101 | 16,739 | 4,846 | 1,552 | 309,572 | cc6dc9a6a2af1572b524d998041dabfc7c1fb77978f7bbb4d6ec3ee018304b93 |
 | VAZ-2114 | 23,048 | 4,888 | 2,392 | 397,996 | d26bd8006e2fe8c369866ae1291edd3979dc4064e12b4d262356db115ef7e03a |
+| VAZ-21099 reconstruction | 19,688 | 4,372 | 2,462 | 385,552 | 94682dc3a1d3fcafc742683e228e3ef80b263d8d4bc621e85651ad635095cb20 |
 
-The driving test loads the shipped meshes and the real civilian rig, sets 45 vehicles at each test distance, and inspects instance transforms and geometry counts. At 110 m the 30 sedans and 15 hatchbacks total 82,440 triangles and 10 nonempty mesh batches. At 35 m they total 218,700 triangles and 10 batches. At 4 m with 44 civilian occupants, the deliberately crowded case totals 929,114 triangles and 11 batches. The plate quads add one draw and four triangles per car within 70 m. These are geometry counters, not a GPU time measurement. Mixed distances may activate all three levels in a single frame. The separate walking checks raycast the VAZ paint geometry after front, side and diagonal jumps. The side approach moved back along the shorter bonnet.
+The driving test loads the shipped meshes and the real civilian rig, sets 45 vehicles at each test distance, and inspects instance transforms and geometry counts. At 110 m the 30 classics, eight hatchbacks and seven reconstructed saloons total 82,930 triangles and 13 nonempty mesh batches. At 35 m they total 215,088 triangles and 13 batches. At 4 m with 44 civilian occupants, the deliberately crowded case totals 905,594 triangles and 14 batches. The plate quads add one draw and four triangles per car within 70 m. These geometry counters exclude GPU timing. Mixed distances may activate all three levels in a single frame. The separate walking checks raycast the VAZ paint geometry after front, side and diagonal jumps. The side approach moved back along the shorter bonnet.

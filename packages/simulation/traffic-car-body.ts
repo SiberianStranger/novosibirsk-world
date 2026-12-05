@@ -43,17 +43,19 @@ export const starterRoof: [number, number][] = [
 ];
 export const starterCabinWidth = 1.36, starterRoofWidth = 1.15, starterUpperBevel = 0.035;
 
-export const hatchbackAt = (trafficIndex: number) => trafficIndex % 3 === 0;
+/** 0 = classic, 1 = Samara hatch, 2 = reconstructed Samara saloon. The starter has index -1. */
+export const vazModelAt = (index: number) => index % 3 !== 0 ? 0 : index % 6 === 0 ? 1 : 2;
 const hatchHood: [number, number][] = [[.91, .943], [1.1, .896], [1.4, .873], [1.5, .85], [1.8, .759], [1.92, .697]];
 const hatchRoof: [number, number][] = [[-.92, 1.388], [-.3, 1.399], [0, 1.394], [.30, 1.37], [.43, 1.30]];
 
-function panelAt(x: number, z: number, hatch: boolean) {
+function panelAt(x: number, z: number, model: number) {
+  const hatch = model !== 0;
   if (Math.abs(x) <= .55 && z >= -.86 && z <= (hatch ? .43 : .37)) {
     const top = topAt(hatch ? hatchRoof : starterRoof, z, z) + (hatch ? 0 : starterUpperBevel);
     return { deck: 'roof' as const, height: top - x * x * (hatch ? .08 : .14) };
   }
   if (Math.abs(x) <= .66 && z >= 1.03 && z <= (hatch ? 1.91 : 1.71)) {
-    const top = topAt(hatch ? hatchHood : starterShell, z, z);
+    const top = model === 2 ? .945 - .178 * (z - .88) : topAt(hatch ? hatchHood : starterShell, z, z);
     return { deck: 'bonnet' as const, height: top - x * x * .036 };
   }
   return null;
@@ -63,7 +65,7 @@ export type RideCarFrame = TrafficCarFrame | (DrivingFrame & { active: boolean }
 export type VehicleDeck = 'bonnet' | 'roof';
 
 export function trafficBodyScale(index: number): [number, number, number] {
-  return hatchbackAt(index) ? [.956, .937, .94] : [.924, .96, .91];
+  return vazModelAt(index) ? [.956, .937, .94] : [.924, .96, .91];
 }
 
 export function toTrafficLocal(pose: DrivePose, x: number, z: number) {
@@ -120,7 +122,7 @@ function starterBodyTop(pose: DrivingFrame, x: number, z: number, radius: number
 export function starterDeck(pose: DrivingFrame, x: number, z: number) {
   const p = toTrafficLocal(pose, x, z);
   const index = /^ambient:(\d+)$/.exec(pose.vehicleId);
-  const panel = panelAt(p.x, p.z, !!index && hatchbackAt(Number(index[1])));
+  const panel = panelAt(p.x, p.z, index ? vazModelAt(Number(index[1])) : 0);
   return panel && { ...panel, height: starterHeight(pose, p.x, panel.height, p.z) };
 }
 
@@ -152,7 +154,7 @@ export function trafficBodyTop(pose: DrivePose & { physical?: CityRigidFrame }, 
 
 export function trafficDeck(pose: DrivePose & { physical?: CityRigidFrame }, index: number, x: number, z: number) {
   const p = toTrafficLocal(pose, x, z);
-  const panel = panelAt(p.x, p.z, hatchbackAt(index));
+  const panel = panelAt(p.x, p.z, vazModelAt(index));
   return panel && { ...panel, height: pose.physical
     ? physicalHeight(pose.physical.position.y, pose.physical.rotation, p.x, panel.height, p.z)
     : trafficBodyBase + panel.height };

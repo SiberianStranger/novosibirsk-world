@@ -73,5 +73,6 @@ def assemble(source, out):
 if __name__ == '__main__':
     target = Path(sys.argv[1])
     target.mkdir(parents=True, exist_ok=True)
-    library = [assemble(path, target) for path in sorted(Path('apps/web/public/scenery/cars').glob('vaz-*.glb'))]
+    library = [assemble(path, target) for path in sorted(Path('apps/web/public/scenery/cars').glob('vaz-*.glb'))
+               if path.stem in {'vaz-2101', 'vaz-2114'}]
     (target / 'manifest.json').write_text(json.dumps(library, indent=2), encoding='utf8')

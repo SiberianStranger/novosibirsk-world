@@ -895,12 +895,17 @@ import { AnimationClip, AnimationMixer, Box3, Frustum, Group, InstancedMesh, Mat
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createZhiguliFleet, carDriverGeometry, plateNumber } from '../../packages/render/zhiguli.ts';
 
-test('VAZ fleet loads both shipped meshes, seats the civilian, pairs plates and batches 45 cars', async t => {
+test('VAZ fleet loads all three shipped meshes, seats the civilian, pairs plates and batches 45 cars', async t => {
   const glb = (file: string) => {
     const bytes = readFileSync('apps/web/public/' + file + '.glb');
     return new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
   };
-  const cars = await Promise.all([glb('scenery/cars/vaz-2101'), glb('scenery/cars/vaz-2114')]);
+  const cars = await Promise.all([glb('scenery/cars/vaz-2101'), glb('scenery/cars/vaz-2114'), glb('scenery/cars/vaz-21099')]);
+  const saloon = cars[2].scene.getObjectByName('paint0')!;
+  for (const z of [1.12, 1.43, 1.75]) {
+    const hit = new Raycaster(new Vector3(0, 2, z), new Vector3(0, -1, 0)).intersectObject(saloon)[0];
+    assert.ok(hit && Math.abs(hit.point.y - (.945 - .178 * (z - .88))) < .025);
+  }
   const { scene, animations } = await glb('people/civilian');
   const body = new Group();
   body.add(scene);
@@ -941,7 +946,8 @@ test('VAZ fleet loads both shipped meshes, seats the civilian, pairs plates and 
     assert.equal(visibleCount('drivers'), distance === 4 ? 44 : 0);
     assert.equal((root.getObjectByName('Paired traffic plates 54') as Mesh).geometry.drawRange.count, distance < 70 ? 540 : 0);
     const visible = batches.filter(m => m.visible);
-    assert.ok(visible.length <= 11);
+    assert.ok(visible.length <= 14);
+    assert.equal(visibleCount('VAZ-21099 paint'), 7);
     const tris = visible.reduce((a,m) => a + m.geometry.index!.count / 3 * m.count, 0);
     if (distance === 110) assert.ok(tris < 85000);
     t.diagnostic(JSON.stringify({ distance, tris, batches: visible.length }));
