@@ -80,7 +80,8 @@ function discAt(pose: DrivePose, offset: number): DrivingObstacle {
 }
 
 export function vehicleFootprint(pose: DrivePose): DrivingObstacle[] {
-  return bodyOffsets.map((offset) => discAt(pose, offset));
+  const sin = Math.sin(pose.yaw), cos = Math.cos(pose.yaw);
+  return bodyOffsets.map(offset => ({ x: pose.x + sin * offset, z: pose.z + cos * offset, radius: carRadius }));
 }
 
 function overlaps(body: DrivingObstacle, obstacle: DrivingObstacle) {
@@ -734,14 +735,24 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         let leader: DrivingObstacle | undefined;
         let gate: TrafficWait | undefined;
         let admit: TrafficCrossing | undefined;
+        // Contact accessors remain live between vehicles. During a single
+        // driver's forecast no controller moves obstacles, so sample once.
+        const projectedObstacles = nearby.map(obstacle => ({ obstacle, x: obstacle.x, z: obstacle.z,
+          limit: (carRadius + obstacle.radius) ** 2 }));
         for (let probe = distance + 0.5; nearby.length && probe <= probeEnd; probe += 0.5) {
           const guide = routePose(car, path.endsAtBoundary ? probe : probe % path.length);
           const residual = Math.max(0, 1 - (probe - distance) / 7);
           const pose = { x: guide.x + car.offsetX * residual, z: guide.z + car.offsetZ * residual,
             yaw: guide.yaw + car.offsetYaw * residual };
-          const footprint = vehicleFootprint(pose);
-          for (const obstacle of nearby) {
-            if (!footprint.some((disc) => overlaps(disc, obstacle))) continue;
+          const sin = Math.sin(pose.yaw), cos = Math.cos(pose.yaw);
+          const frontX = pose.x + sin * bodyOffsets[2], frontZ = pose.z + cos * bodyOffsets[2];
+          const rearX = pose.x + sin * bodyOffsets[0], rearZ = pose.z + cos * bodyOffsets[0];
+          let footprint: DrivingObstacle[] | undefined;
+          for (const { obstacle, x, z, limit } of projectedObstacles) {
+            if (obstacle.pedestrian ? pedestrianGap < Infinity : following < Infinity) continue;
+            if (!((rearX - x) ** 2 + (rearZ - z) ** 2 < limit ||
+                (pose.x - x) ** 2 + (pose.z - z) ** 2 < limit ||
+                (frontX - x) ** 2 + (frontZ - z) ** 2 < limit)) continue;
             if (obstacle.pedestrian) {
               const gap = probe - distance - .5;
               if (gap < pedestrianGap) {
@@ -749,10 +760,11 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
                 pedestrian = obstacle;
               }
             } else if (following === Infinity) {
+              footprint ??= vehicleFootprint(pose);
               if (canAdvanceFootprint(footprints[index], footprint, [obstacle], body)) continue;
               leader = obstacle;
               const leaderBody = obstacle.body;
-              const ahead = leaderBody ? Math.max(0, leaderBody.velocityX * Math.sin(pose.yaw) + leaderBody.velocityZ * Math.cos(pose.yaw)) : 0;
+              const ahead = leaderBody ? Math.max(0, leaderBody.velocityX * sin + leaderBody.velocityZ * cos) : 0;
               const clearance = Math.max(0, probe - distance - 0.5 - headway - (obstacle.yieldMargin ?? 0));
               following = Math.sqrt(ahead ** 2 + 2 * 3.25 * clearance);
             }
