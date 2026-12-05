@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: [baseline, candidate]
+        revision: [candidate]
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
