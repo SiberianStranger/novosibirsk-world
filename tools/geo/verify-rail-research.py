@@ -148,6 +148,38 @@ def verify_service(root):
     }
 
 
+def verify_stock_research(root, historical):
+    stock = read(root,"rolling-stock-families.json")
+    visual = read(root,stock["visualCatalog"])
+    refs = {}
+    for entry in visual["photos"] + visual["modelPreviews"]:
+        assert entry["id"] not in refs and entry["viewed"] and entry["observation"]
+        refs[entry["id"]] = entry
+    assert visual["photosReviewed"] == len(visual["photos"])
+    assert visual["modelPreviewsReviewed"] == len(visual["modelPreviews"])
+    for family in stock["families"]:
+        assert all(ref in refs for ref in family["visualReferences"]), family["id"]
+        assert family["periodEvidence"]
+    for model in visual["modelPreviews"]:
+        assert model["license"].rstrip("/").endswith("/by/4.0"), model["id"]
+    owner, = (model for model in visual["modelPreviews"]
+              if model["acquisition"]["status"] == "owner-file-verified")
+    assert re.fullmatch(r"[0-9a-f]{64}", owner["acquisition"]["sha256"])
+    long_distance = read(root,"long-distance-candidates.json")
+    bridge = long_distance["centralRailBridgeWay"]
+    hub = long_distance["primaryHub"]["osmStationNode"]
+    for service in long_distance["candidates"]:
+        relation = historical["routeRelations"][str(service["osmRelation"])]
+        assert relation["tags"]["ref"] == service["ref"]
+        members = relation["members"]
+        assert service["bridgeMember"] == any(item["type"] == "way" and item["ref"] == bridge for item in members)
+        assert service["hubStopRoleVerified"] == any(item["type"] == "node" and item["ref"] == hub and
+                                                     item["role"] == "stop" for item in members)
+        assert service["calendar"] is None and service["scheduledDepartureLocal"] is None
+    return {"photosReviewed":len(visual["photos"]), "modelPreviewsReviewed":len(visual["modelPreviews"]),
+            "longDistanceRelationCandidates":len(long_distance["candidates"])}
+
+
 def compare_private_db(path, root, coverage):
     comparison = read(root,"comparison-topology.json")
     origin = comparison["origin"]
@@ -200,6 +232,7 @@ def main():
                coverage["comparison"]["corridors"][key]["connectedLargest"]
                for key in ("west","east","south","kuzbass","zherebtsovo-via-inskaya","city-through"))
     report["trainProgramme"] = verify_service(root)
+    report["stockResearch"] = verify_stock_research(root, historic)
     if args.private_2gis:
         report["privateComparatorSummary"] = compare_private_db(args.private_2gis, root, coverage)
     report["files"] = {}

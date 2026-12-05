@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "targetEpoch": "2022-01-31",
+  "gaugeMm": 1520,
+  "visualCatalog": "rolling-stock-visual-references.json",
+  "families": [
+    {
+      "id": "ed4m",
+      "series": "ЭД4М",
+      "operatingRole": "Novosibirsk core suburban EMU",
+      "traction": "3000 V DC",
+      "periodEvidence": [
+        {"type":"direct dated operator photo","url":"https://express-prigorod.ru/upload/files/newspaper/20160203-20160217.pdf#page=2","note":"Local journal photo labels ЭД4М-0277 on the southern corridor."},
+        {"type":"direct field filming","url":"https://www.youtube.com/watch?v=jRS3RqgD_qw","note":"February 24, 2021 trip Novosibirsk-Glavnyy–Seyatel, ED4M; set number unestablished."},
+        {"type":"manufacturer certification","url":"https://www.kolomnadiesel.com/media/news/dmz-poluchil-trekhletniy-sertifikat-sootvetstviya-na-elektropoezda-postoyannogo-toka-ed4m/","note":"DMZ 62-301 certification distinguishes this DC stock from ED9 AC."}
+      ],
+      "geometryBasis":{"source":"https://djvu.online/file/WjrldFWG53yE2","page":"11–12","headBodyLengthM":21.55,"intermediateBodyLengthM":21.5,"bodyWidthM":3.522,"bogiePivotSpacingM":15,"motorBogieWheelbaseM":2.6,"otherBogieWheelbaseM":2.4,"motorWheelDiameterM":1.05,"otherWheelDiameterM":0.957,"floorAboveRailM":1.398,"headFrontCouplerAboveRailM":1.06,"otherCouplerAboveRailM":1.132,"bodyLengthDefinition":"Sidewall length without couplers","factoryTenCarCouplerLengthM":220.67},
+      "factoryDynamics":{"designSpeedKph":130,"maxOperationalSpeedKph":120,"minAccelerationTo60Mps2":0.62,"electricalDecelerationAt80Mps2":0.65,"source":"https://djvu.online/file/WjrldFWG53yE2"},
+      "visualReferences":["C01","C02","C03","C04","C05","M1","M2","B01","B33"],
+      "interpretation":"Fit the local early twin-window front to C01–C03 and C05. M1 has later nose geometry. B33 is an ED9E salon described by the photographer as similar to ED4M-0417. The fleet roster records 0417's 2020 transfer away from Novosibirsk.",
+      "rosterSource":"https://railgallery.ru/railcar/56715/"
+    },
+    {
+      "id": "ep2d",
+      "series":"ЭП2Д",
+      "operatingRole":"Later local suburban EMU already present in 2019–21",
+      "traction":"3000 V DC",
+      "periodEvidence":[
+        {"type":"manufacturer supply","url":"https://tmholding.ru/media/events/5481.html","date":"2019-11-18","note":"Two eight-car sets ordered for Express-Prigorod in Novosibirsk, with low-platform access lifts and 2/6-seat benches."},
+        {"type":"local opening","url":"https://www.metronews.ru/goroda-metro/novosibirsk/reviews/novosibirskiy-ekspress-prigorod-poluchil-dva-novyh-elektropoezda-1624207/","date":"2019-12-20","note":"Government photo shows launch at Novosibirsk-Glavnyy."},
+        {"type":"operator presentation","url":"https://stf-nso.ru/upload/iblock/3d1/oz4ybrh8jj0xv1y2972c1l6i2cqqqkd4/4.-Nevezhin.pdf#page=7","note":"Three Express-Prigorod sets acquired in 2019–21."},
+        {"type":"vehicle roster","url":"https://railgallery.ru/railcar/148396/?lang=en","note":"Local 0088 in eight-car configuration, built October 2019."}
+      ],
+      "geometryBasis":{"source":"https://s15991.vh.co.ru/products/elektropoezd-postoyannogo-toka-ep2d/","headCouplerLengthM":22.8,"intermediateCouplerLengthM":22.056,"bodyWidthM":3.48},
+      "factoryDynamics":{"source":"https://tmholding.ru/products/elektropoezda/ep2d-ep3d/","designSpeedKph":120,"meanAccelerationTo60Mps2":0.7},
+      "visualReferences":["F04","F08","F09","F10","F11","F16","F19","F25","F59"],
+      "interpretation":"Use the mask, lower twin lamp pods, under-nose coupler pocket, plug doors and side route displays from the family evidence. Distinguish express seat layouts and EP3D gallery images from the original local fleet. EP2DM is a later product."
+    },
+    {
+      "id":"ep2k-tvz",
+      "series":"ЭП2К + ТВЗ 61-4440 / 61-4447",
+      "operatingRole":"Long-distance DC passenger locomotive with one-deck compartment or open sleeping coaches",
+      "traction":"3000 V DC locomotive",
+      "periodEvidence":[
+        {"type":"manufacturer placement","url":"https://tmholding.ru/media/events/4744.html","date":"2008-05-19","note":"EP2K initial deployment in Barabinsk on the West Siberian Railway; manufacturer reports prior service between Barabinsk, Omsk and Novosibirsk."},
+        {"type":"manufacturer delivery","url":"https://tmholding.ru/media/events/4771.html","note":"TVZ 61-4440 compartment coaches allocated to the Moscow–Vladivostok Rossiya train."},
+        {"type":"operator specification","url":"https://ar2020.fpc.ru/pdf/ar/en/results_rolling-stock_modern.pdf#page=6","note":"Federal Passenger Company distinguishes the TVZ 61-4447 open sleeper, which has 54 places."}
+      ],
+      "geometryBasis":{"locomotiveSource":"https://tmholding.ru/upload/pdf-products/%D0%AD%D0%BB%D0%B5%D0%BA%D1%82%D1%80%D0%BE%D0%B2%D0%BE%D0%B7%20%D0%AD%D0%9F2%D0%9A.pdf#page=2","locomotiveCouplerLengthM":22,"locomotiveWheelDiameterM":1.25,"locomotiveAxles":[3,3],"locomotiveMassT":135,"locomotiveDesignSpeedKph":160,"coachSource":"https://tmholding.ru/media/events/4700.html","coachCouplerLengthM":25.5,"coachBodyWidthM":3.104},
+      "visualReferences":["F31","F33","F34","F37","F46","F48","F50","F52","B18","B19","B20","B21","B28","M6"],
+      "interpretation":"Separate locomotive and trailer bodies. The EP2K has two three-axle bogies. The 61-4440 compartment coach has four-berth rooms and a side aisle. The acquired Nikcore model depicts the structurally distinct 61-4447 open sleeper. Current gallery USB, surveillance cameras and switch fittings are comparison, with 2022 fitout unverified."
+    },
+    {
+      "id":"altai-ac",
+      "series":"ЭД9М / ЭД9Э and ЭП1",
+      "operatingRole":"AC trains on the Altai side of Cherepanovo",
+      "traction":"25000 V AC 50 Hz",
+      "periodEvidence":[
+        {"type":"local photo report","url":"https://krechet1.blogspot.com/2015/06/blog-post_10.html","date":"2015-06-10","note":"ED9E-0036 arriving from Barnaul; EP2K to EP1 exchange for the long-distance train."},
+        {"type":"technical field study","url":"https://www.omgups.ru/science/conf/2020/docs/sb_innov_v_obr_2020_01.pdf#page=113","note":"The study specifies changing the locomotive between EP2K and EP1 at Cherepanovo."},
+        {"type":"later opening","url":"https://t.me/s/mintrans22?after=326","note":"Altai transport ministry identifies a later six-car EP3D launch. Do not use that announcement for Jan 2022."}
+      ],
+      "visualReferences":["B14","B16","B17","B27","B30","B32","B33","B34","B35","B36","B37","B38","B39","B40","B41","M5"]
+    }
+  ],
+  "platformInterface":{"standard":"GOST 9238-2013","source":"https://meganorm.ru/mega_doc/norm/gost_gosudarstvennyy_standart/10/gost_9238-2013_mezhgosudarstvennyy_standart_gabarity.html","lowHeightAboveRailM":0.2,"lowEdgeFromTrackAxisM":1.745,"highHeightAboveRailM":1.1,"highEdgeFromTrackAxisM":1.92,"limits":"Nominal design benchmark. Heights and offsets at individual stations depend on source and curvature."}
+}

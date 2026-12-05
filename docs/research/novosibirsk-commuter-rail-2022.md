@@ -2,6 +2,8 @@
 
 The [dataset index](../../data/research/rail-058/index.json), [coverage](../../data/research/rail-058/geometry-coverage.json) and [verification](../../data/research/rail-058/verification.json) lead to the physical railway, stop catalog and available January 2022 timetable evidence for future implementation.
 
+The [rolling stock reference](novosibirsk-rolling-stock-058.md) covers the local EMUs, long-distance consists, traction boundaries, engineering dimensions and reviewed photo catalog.
+
 ## Geographic scope
 
 | Corridor | Principal control stations from the city outward |

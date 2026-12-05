@@ -22,6 +22,9 @@
     "historicServiceFacts": "service-evidence.json",
     "datedStopTimeObservations": "dated-observations.json",
     "archivedOperatorSourceCatalog": "operator-sources.json",
+    "rollingStockFamilies": "rolling-stock-families.json",
+    "rollingStockVisualReferences": "rolling-stock-visual-references.json",
+    "longDistanceCandidates": "long-distance-candidates.json",
     "verification": "verification.json"
   },
   "documentation": "../../../docs/research/novosibirsk-commuter-rail-2022.md",

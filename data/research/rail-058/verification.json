@@ -207,6 +207,11 @@
       }
     }
   },
+  "stockResearch": {
+    "photosReviewed": 105,
+    "modelPreviewsReviewed": 6,
+    "longDistanceRelationCandidates": 6
+  },
   "privateComparatorSummary": {
     "2026-01": {
       "sourceCaptionAnchors": 151,
@@ -232,7 +237,10 @@
     "historical-corridor-alignments.json": "d0e516383709758d903689310b2470e14042b3b3e963a4801a96f54e86f86800",
     "historical-terminal-connections.json": "c2b81a4947500ab253a5cd3eb1ef8c93e117b0b9275bad3b1ac0ef0ab63ffeb3",
     "historical-topology.json": "1400e5168d10b428523a12aefbc156e8bb2c1c240333a6a55187b34611dc7ca9",
+    "long-distance-candidates.json": "5a7e288f8983b37b1d8b4751e62fca2a214b5b04b1def67298a152bd0545b5f7",
     "operator-sources.json": "b22a0a5444315b7bc31f5bb7a4a443dcf573b523369f42e6884d34aca063db1f",
+    "rolling-stock-families.json": "c25300f2e51288e2794151c1952443bf6fbb334d27b554d6690d0f9189fdd4e1",
+    "rolling-stock-visual-references.json": "05cafdd502ce435f64e2450b612d76c2fd7f50557602e4c0432e35e701d2acfc",
     "service-evidence.json": "1cee4d11fc6b53b6d310b6da45912fa4b651f809aff26eb159bb58bb848ec7d7",
     "topology.schema.json": "b10f777119b775c38e348ff1c15d07af20875c2df53020b17333a071c02eee93"
   }

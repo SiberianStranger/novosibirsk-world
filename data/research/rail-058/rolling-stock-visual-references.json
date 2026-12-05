@@ -1,0 +1,2043 @@
+{
+  "schemaVersion": 1,
+  "photosReviewed": 105,
+  "modelPreviewsReviewed": 6,
+  "coverageNote": "Reference frames viewed from source contact sheets. Some show variants, several are scene-scale or infrastructure frames, and F36 reproduces the F26 scene with a different crop. Dates apply only where captured or documented.",
+  "photos": [
+    {
+      "id": "F01",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/201/qycqzw3f9q690i7zamwhtmwygyd72oou.jpg",
+      "size": [
+        2560,
+        745
+      ],
+      "originalSha256": "2077f89560396582cd222b3a6a83a4fe54e00749175bbf8e49c99f3f0aa674f4",
+      "previewFile": "F01.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "high-oblique",
+      "observation": "Rural overhead catenary and car rhythm from above; cab and roof proportions only.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F02",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/a74/it0n4kzqmz7kg7yvxpvyr83x1wfbpfqx.jpg",
+      "size": [
+        1100,
+        733
+      ],
+      "originalSha256": "5a847de75ed7a03203fbe7c84fcd12e85f39b2c044844bbe75f4a763908ba29b",
+      "previewFile": "F02.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "front-three-quarter",
+      "observation": "Swooped dark windshield mask, separate lower lamps and open coupler pocket; variant and orange fleet livery are comparison.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F03",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/e27/e274f5c7e0262074871b741e75f16d78.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "242b4ee61c2e5a3285eae114607f654961a2b4bec923656eb0a7b54996e2ecf9",
+      "previewFile": "F03.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "front",
+      "observation": "Roof brow headlight, single panoramic windshield mask and red snowplough; shows relation to low platform edge.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F04",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/a73/eagl3v92rjromqk72qmthi578ow0f5gg.jpg",
+      "size": [
+        1100,
+        733
+      ],
+      "originalSha256": "cf9d9920304b86176c1abb6212937c13fa43c9f86ab357aa3d64c125511d6bab",
+      "previewFile": "F04.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "inter-car-side",
+      "observation": "Two open doorways nearest the gangway, visible step wells, yellow thresholds, roof cooling boxes and diamond collector base.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F05",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/46d/8fbeh6ozlgfdp2ch11a30r10b4omy0yl.jpg",
+      "size": [
+        1100,
+        733
+      ],
+      "originalSha256": "79986e4527a5e2d0f6698463df6f9fde5f7a1fc09e32a2853427de10ef2e7854",
+      "previewFile": "F05.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "front-three-quarter",
+      "observation": "Long platform view isolates low cab prow and passenger window band from the wide vestibule strips.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F06",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/caf/caf1eaf0cadbdd0be816b2f95c89ada8.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "16c1b262106a2f483c3a225e108bb0b11f51b550aacee49a3d3f81c675c70ea9",
+      "previewFile": "F06.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "salon",
+      "observation": "Face-to-face blue padded seats and tables, visible aisle and full-length overhead luggage rails; express arrangement only.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F07",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/c2b/c2b1c57fe7eeee5412bb1f4244453d39.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "b5149f16029b2115984ade9b6a0888164609eee70b117e78aab110c2ae387b98",
+      "previewFile": "F07.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "salon-detail",
+      "observation": "Large table, headrests, under-table frame and window proportions; express interior option.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F08",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/2fc/2fc6f3491c9530372f3ac08f45b1a05f.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "fd82a5f0a8309e20fba7fdb2e54a21fb063f5d574fffe52797ac87aedcdfd65b",
+      "previewFile": "F08.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "salon",
+      "observation": "Compact dark-blue seat backs with yellow grab loops, end divider and information sign.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F09",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/332/332be605aaed0bebb404ed090b4a5307.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "2e31a63f5e1690721f54f6531779bf65f8c2a00ca65c63c9a35b2f3667679456",
+      "previewFile": "F09.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "accessible-toilet",
+      "observation": "Bright vertical rails, floor-to-window proportions and fold-down fittings; head-car accessibility detail.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F10",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/4ed/4ede3f5d9831ee7237b4aa5d0f4e31da.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "50172da58ef7fd0c621273c02f136888cf241f88640c8ee908d62bdd27aa82b0",
+      "previewFile": "F10.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "cab",
+      "observation": "Broad light control desk slopes to windshield with instruments around the central driver's seat.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F11",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/84a/84a8dcf384790759e57776b03213ab70.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "20ecbff56ef2306400dd77edeba6ad3b2d4d8278b887e00a5bfbda1ac45bb773",
+      "previewFile": "F11.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "cab-reverse",
+      "observation": "Secondary desk, cab side glazing and windshield slope; small-detail technical reference.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F12",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/15f/15fe2c84060efd8370678ff3a48b78cb.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "b324f16d06dbce03ac62200ecd07777ad9a354d5f56f3d3fe8f05a439cebf23e",
+      "previewFile": "F12.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "front-detail",
+      "observation": "Clearly marked EP3D-0024. Two round lamps on each side, black open coupler well and red skirt. Shared-platform comparative geometry.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F13",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/6b4/6b4dfce7ec4ee8716f450fc0eaf53e21.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "ed9114e795250cfd6ecd57ebddc6a96878cfed3a09ada4a8acaf4bef582c1396",
+      "previewFile": "F13.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "front-comparison",
+      "observation": "Two EP3D units show spacing between the dark mask, louver banks and central low coupler.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F14",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/66c/66c7f9e86d5f50fc3896c9bdafd86dca.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "d4ca52fe6fc5c261881411a13eec61a71e312be607afa794c9f830003ce0ffec",
+      "previewFile": "F14.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "front-three-quarter",
+      "observation": "EP3D-0005 has angular skirt, exposed coupler and forward side windows; AC alternative only.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F15",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/6e2/6e2e6e09a589b8e53f7805eaee69a73d.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "bb0a48824072df9c92aef1cdc578d8a1e9ee34a37b7a82a52032d94c5f66ec4c",
+      "previewFile": "F15.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "front-three-quarter",
+      "observation": "EP3D crossing track switches gives underframe clearance and side door placement evidence.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F16",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/bc1/bc1c711ef094950382724386f92fc5ab.jpg",
+      "size": [
+        8256,
+        5504
+      ],
+      "originalSha256": "55a20019210abf3942e9e8cc9d30784ed39c86884786fc72cc522c79aa2ce8a9",
+      "previewFile": "F16.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "front-detail",
+      "observation": "EP2D lettering and distinct double lamp insert above dark louver; white stripe is operator-specific.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F17",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/000/000a3f18eb3da9cb4cf61ce56a538d29.jpg",
+      "size": [
+        2464,
+        1632
+      ],
+      "originalSha256": "0c3274051fd81fa78f826b9d8958ebcdc4bb7d2aa2f889c3dc09289d74a1bd6a",
+      "previewFile": "F17.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "salon",
+      "observation": "Alternate multicolour seat finish and yellow integral grab handles; not evidence of Novosibirsk trim.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F18",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/f73/f73841dfb5d0d03944c681d0d5f9ad7a.jpg",
+      "size": [
+        1200,
+        800
+      ],
+      "originalSha256": "f5a7043098ebcfd2af5d9dc37535c97930a007d9900cae313bc45cb380c07cb0",
+      "previewFile": "F18.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "salon",
+      "observation": "High-back express seating, bright straight aisle lighting and gangway screen.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F19",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/1e0/kk938cbjwzqy9zqdvvk8c152tk8hb8yt.jpg",
+      "size": [
+        1100,
+        733
+      ],
+      "originalSha256": "09c47e81fae198032de4358097dd0248c81e8851e73a79415942c4a213f6d416",
+      "previewFile": "F19.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "salon-vestibule",
+      "observation": "Blue seating, yellow grab bars and glass vestibule divider; glass partition positions are visible.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F20",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/cbe/cbe0cc38de847118128bf1da028ed684.jpg",
+      "size": [
+        1200,
+        800
+      ],
+      "originalSha256": "0ffdcd3fc3f4219e3d6c60ba8ec4d0e9c7b83ebc2909fe10dd1f80b753ec3e88",
+      "previewFile": "F20.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "front-three-quarter",
+      "observation": "Red-gray launch-style nose beside a low winter platform; visible centre coupler and roof transition.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F21",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/3b3/3b30d04c537e6ded3584f2d3b1227128.jpg",
+      "size": [
+        1266,
+        844
+      ],
+      "originalSha256": "53ebbc8ffe2b1e0121a4f0cf6635efe7d5b063b98e5084a654a3852baae81f66",
+      "previewFile": "F21.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "high-side",
+      "observation": "Pale commuter set nearest camera and another train on adjacent track; body height above bogies and screen-scale separation.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F22",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/a98/a98771b1e722a88e39b6436f830bfeeb.jpg",
+      "size": [
+        1134,
+        755
+      ],
+      "originalSha256": "843c9e7bc979797772e00179a425d593fcd35fc106e0e5b7450d4c7fcb5f252c",
+      "previewFile": "F22.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "landscape-high",
+      "observation": "Distant train with alternating roof equipment; landscape viewing distance only.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F23",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/ea8/ea829527d619a98f2a209a91226c502b.jpg",
+      "size": [
+        1134,
+        754
+      ],
+      "originalSha256": "f1149acf91f70eef3e00670343087435da9df72f32da9319bac93441763c05f3",
+      "previewFile": "F23.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "bridge-high",
+      "observation": "Long red-gray train on a bridge approach in a family gallery; location unconfirmed.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F24",
+      "sourceFamily": "EP2D",
+      "label": "",
+      "page": "https://tmholding.ru/products/elektropoezda/ep2d-ep3d/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/0fc/0fccb167a125a85615582f68ea17d963.jpg",
+      "size": [
+        1134,
+        756
+      ],
+      "originalSha256": "3badb361ffaaa1b1957dea6b490afe86558a6826293c8362bf5c76be16acedef",
+      "previewFile": "F24.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "roof-high",
+      "observation": "Roof equipment repeats by car type on a curve; no cab measurement from this angle.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F25",
+      "sourceFamily": "EP2D-NSK",
+      "label": "",
+      "page": "https://tmholding.ru/media/events/5481.html",
+      "imageUrl": "https://tmholding.ru/upload/iblock/8c3/8c3a75bf76f9d25a43c437d1c985692a.jpg",
+      "size": [
+        699,
+        500
+      ],
+      "originalSha256": "9c2ff6f0c6078ece6a625dbc512ad25317f61a7d4a6892c7b89133217d9e5cfa",
+      "previewFile": "F25.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "front-three-quarter",
+      "observation": "TMH delivery article image reads EP2D-0093; broad windscreen, ridged lamp surrounds and plough. Illustrative unit, assignment requires other evidence.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F26",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/a4e/a4ef32012581f5b3b4ef88df432c884b.jpg",
+      "size": [
+        2560,
+        745
+      ],
+      "originalSha256": "c04db1377540f4c6a96b25df56c26cc59d5ad4f01cb744cda30faed4753b6c42",
+      "previewFile": "F26.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "consist-side",
+      "observation": "Red-grey single locomotive and matching coach ensemble; apparent body length contrast.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F27",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/c94/xqlslwmn33xrprmvhnr3hssj71jf9bxp.jpg",
+      "size": [
+        1100,
+        732
+      ],
+      "originalSha256": "28e1caa38d59ac424978c2e90e441346fc506fdfafbb5bb6b651ddfa189368c5",
+      "previewFile": "F27.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "consist-high",
+      "observation": "Car spacing and coupled composition along embankment; roof equipment placement visible on leading locomotive.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F28",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/a24/a24b5017115c5fadec1c14b1cda01c1c.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "b117fb7610ef0468aa694a3bc9f59a2a2996387ac036e93c9d6b0de42fcac44e",
+      "previewFile": "F28.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "side-distant",
+      "observation": "Single leading EP2K reported by product gallery; continuity of silver carriage windows.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F29",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/b12/b12ac9b595fed1c1e3f0afe87d280c4c.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "3a7f4412f549e1900f2c9dff76b2e8a94f8ea205b9e2d968a069da5d1fd9198b",
+      "previewFile": "F29.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "front-three-quarter",
+      "observation": "Squared front face and long consist on a curve; headlights and front skirting distinct.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F30",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/4f5/4f599ce052aad3090a87a0148d01b3c6.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "0a5928e55edf41b0a06fd42e9b0234b86da7917bf3e2bd3624ef1a8efefee85d",
+      "previewFile": "F30.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "consist-high",
+      "observation": "Traction and train articulation through a curved alignment near rocks; broad proportions.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F31",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/10b/10b9ff510cf55e6db589324b1d0e9b09.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "2a13241cae2f8b08a0b025258e0f428111a5fa7ce13b7cdce09ed43b23e4b9f0",
+      "previewFile": "F31.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "front-low",
+      "observation": "Rectangular windscreen, upper central headlight, paired low lamps and exposed centre gear.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F32",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/db2/db2c35e0de311475ae344b00d421f393.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "3d6d549f8cfa9d33205429759c6acf6702c58815e41040f3c5480e98c507081c",
+      "previewFile": "F32.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "roof-high",
+      "observation": "Long consist roofs through forest, compact darker locomotive roof areas.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F33",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/e5c/e5c7fa7404cf0bb93712c4155ff63db3.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "8f593b8c3e3b979a557ad8e08ad78388a4b3ba42f644add08ffda1448f523701",
+      "previewFile": "F33.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "roof-three-quarter",
+      "observation": "Leading locomotive roof with two collectors and intervening ventilators; grey body band.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F34",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/086/086a019031c0d566b1b836cc932e1975.jpg",
+      "size": [
+        1365,
+        740
+      ],
+      "originalSha256": "7fcfc1aa4396e1c74d2fd34c51c1d68a2a7024f6fc50cdf51e60b6a398d418b9",
+      "previewFile": "F34.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "cab",
+      "observation": "Blue moulded control desk with central main screen, analog gauge cluster and hand controllers.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F35",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/50a/50aeb04ca6df258a65f99a4d62d1a3a7.jpg",
+      "size": [
+        1280,
+        855
+      ],
+      "originalSha256": "97babe143302c5b5605243d6ac8df9f530b86b8a29d0aa72710b7671897f9b72",
+      "previewFile": "F35.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "consist-side",
+      "observation": "Red-grey locomotive transitions to lighter first coach; side diagonal paint layout.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F36",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/b42/b4249092e0150a01c580322a57f4cdf2.jpg",
+      "size": [
+        1134,
+        739
+      ],
+      "originalSha256": "057cb83bb6f88066277705f6eda34f436a57148804819bc9e523d544c21452f4",
+      "previewFile": "F36.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "consist-side",
+      "observation": "Wider crop of F26 scene; same locomotive and coastal alignment.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F37",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/1ac/1ac05d1787ed3ea217010f700968dba0.jpg",
+      "size": [
+        1134,
+        756
+      ],
+      "originalSha256": "d8b572167c86b1afb6a63961892ba019923087d9bc04c4583e4b4d659f8ab6e8",
+      "previewFile": "F37.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "front-near",
+      "observation": "Central upper round lamp, wide rectangular two-pane windscreen, lower lamp pods and plough.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F38",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/65f/65f1dd03e8c7b6f8ebbe861bfa647910.jpg",
+      "size": [
+        1134,
+        680
+      ],
+      "originalSha256": "01f1d9649120d84184c31b3407d08b96135de75cc7ab3ec232fb86f1aa07c20a",
+      "previewFile": "F38.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "consist-high",
+      "observation": "Locomotive and coaches on different portions of a curve; demonstrates lateral offset from chord.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F39",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/2d8/2d84cf0b9783c744cffcb0f25f23cc01.jpg",
+      "size": [
+        1134,
+        755
+      ],
+      "originalSha256": "3625704a38663c0813f84f1936acf7d781681b5392329c4271fb7ade9c6d4a41",
+      "previewFile": "F39.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "roof-high",
+      "observation": "Winter high-angle view; roof bands, narrow inter-car gaps and mixed coach body heights.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F40",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/1d9/1d9dc7f65fabed192a3c2c73491c673c.jpg",
+      "size": [
+        1134,
+        756
+      ],
+      "originalSha256": "824d7e3825d186521d4dee3af28343b38cb3efeae3b250f104622cdf3b2668c5",
+      "previewFile": "F40.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "side-distant",
+      "observation": "Side of full winter train with red-gray locomotive and luminous rectangular coach windows.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F41",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/5b3/5b3a83031c3338215895862f2b6a328f.jpg",
+      "size": [
+        1134,
+        756
+      ],
+      "originalSha256": "d3a0f93a2c8e7c1ae1e5999a7936b5728fc0e1d9ade40f956722c4c2b3db1447",
+      "previewFile": "F41.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "front-three-quarter",
+      "observation": "View of square face and powered bogie separation below single carbody; RZD coach sequence.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F42",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/b25/b254a0d4cee91d8d790435d95c07e6d7.jpg",
+      "size": [
+        1134,
+        756
+      ],
+      "originalSha256": "df97553db7832fb2901e23b32c5ff44c737458d17cc71179cf9127e10c59f03f",
+      "previewFile": "F42.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "consist-high",
+      "observation": "Long train curves between parallel lines, roof equipment and locomotive-to-coach pivot spacing visible.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F43",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/227/227d3cf1263364171b7a66d8ef632b9c.jpg",
+      "size": [
+        1134,
+        755
+      ],
+      "originalSha256": "b186ff2fbe7c03abd1dc1a23cccc5b48d389654a8a17221ff1600b2f933d9bd4",
+      "previewFile": "F43.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "side-distant",
+      "observation": "Side silhouette between river and trees, single locomotive hauling silver coaches.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F44",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/0ac/0ac42c8accfd84ed12bbcb177d22ab92.jpg",
+      "size": [
+        1134,
+        637
+      ],
+      "originalSha256": "c2a953fe331f078934aa245b33b09216cf032bf3524d4ebdb24896295fdbde3b",
+      "previewFile": "F44.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "consist-distant",
+      "observation": "Approach to station at dusk; red cab patch and light coaches separate at distance.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F45",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/28e/h5rzn3zti3ezhps74watqp5f9e81d8hz.jpg",
+      "size": [
+        1100,
+        823
+      ],
+      "originalSha256": "69a214ea2ffe127c6deef473c9e5be214ae2c709ecfb4143c6f596b9f9fcac77",
+      "previewFile": "F45.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "consist-high",
+      "observation": "Long articulated set and front locomotive proportions at high viewpoint.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F46",
+      "sourceFamily": "EP2K",
+      "label": "",
+      "page": "https://tmholding.ru/products/passazhirskie/elektrovozy-postoyannogo-toka-ep2k/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/b89/b8978656d021e9b64ed9dc4dbf55bd8c.jpg",
+      "size": [
+        2560,
+        745
+      ],
+      "originalSha256": "bbea0fa0fbe706455789e2ed7b4e0673829d128e31aef053da4f826b5d5c24b4",
+      "previewFile": "F46.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "side-low",
+      "observation": "Locomotive body vents, diagonal livery, side glazing, bogie silhouettes, first coach coupling.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F47",
+      "sourceFamily": "TVZ",
+      "label": "",
+      "page": "https://tmholding.ru/products/odnoetazhnye/kupeynyy-vagon-61-4440/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/4d4/jde06ep1mnfjfjdx7l982m5wrantgz1j.jpg",
+      "size": [
+        2560,
+        745
+      ],
+      "originalSha256": "57b7a9910e704715929ab02ad1198deee5f6d01b7777737f222722cef05d4475",
+      "previewFile": "F47.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "consist-high",
+      "observation": "Long-distance stock in sunset scene; overall silhouette only.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F48",
+      "sourceFamily": "TVZ",
+      "label": "",
+      "page": "https://tmholding.ru/products/odnoetazhnye/kupeynyy-vagon-61-4440/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/b17/b1772745045ffa4c003452eae4b9c9f8.jpg",
+      "size": [
+        1701,
+        1134
+      ],
+      "originalSha256": "e19f3ee4343f434d4383349ef9ab9282fb35779dfab64aab6a137b5248a0f7b3",
+      "previewFile": "F48.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "coach-side",
+      "observation": "Square-round passenger window module, silver side skin and sweeping red graphics.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F49",
+      "sourceFamily": "TVZ",
+      "label": "",
+      "page": "https://tmholding.ru/products/odnoetazhnye/kupeynyy-vagon-61-4440/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/2aa/2aa0b944c2d492b0d4455a76dbcd555d.jpg",
+      "size": [
+        1701,
+        1134
+      ],
+      "originalSha256": "a2d0bd4bd2cbadb426a09d7690274027bb36574fe79b8708d0d104dcfb792dd5",
+      "previewFile": "F49.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "compartment",
+      "observation": "Sleeper partition, blue upholstery, folding ladder and window line; current factory option.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F50",
+      "sourceFamily": "TVZ",
+      "label": "",
+      "page": "https://tmholding.ru/products/odnoetazhnye/kupeynyy-vagon-61-4440/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/bc0/bc0e5071b6688b71dfedc693a03b1c19.jpg",
+      "size": [
+        1701,
+        1134
+      ],
+      "originalSha256": "b0110ed537e2f7bcb11e5de20fe28aa5260d09fd5e2b07566f1f5ef0c4dc9339",
+      "previewFile": "F50.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "corridor",
+      "observation": "Side aisle with exterior windows and continuous handrail; compartment entrances opposite.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F51",
+      "sourceFamily": "TVZ",
+      "label": "",
+      "page": "https://tmholding.ru/products/odnoetazhnye/kupeynyy-vagon-61-4440/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/854/854f2c4b8152965a865c98ce955c31c9.jpg",
+      "size": [
+        1701,
+        1134
+      ],
+      "originalSha256": "e9457e76bf5ee2b7758769299b08161bc94d8d183f6e14272a4fc3991aabadb6",
+      "previewFile": "F51.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "compartment-detail",
+      "observation": "Seat back contains a reading lamp and a socket module; detailed modern fitting.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F52",
+      "sourceFamily": "TVZ",
+      "label": "",
+      "page": "https://tmholding.ru/products/odnoetazhnye/kupeynyy-vagon-61-4440/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/b84/0pq8pat017z6zqmh3olv832i8uihdnqe.jpg",
+      "size": [
+        1100,
+        733
+      ],
+      "originalSha256": "0c44bfb3fb078764d5ca07ddde35b5242475f77c266e3f4c8acab03aa94cfdc1",
+      "previewFile": "F52.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "compartment",
+      "observation": "Two lower and two upper berths opposite each other, centred table and window.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F53",
+      "sourceFamily": "TVZ",
+      "label": "",
+      "page": "https://tmholding.ru/products/odnoetazhnye/kupeynyy-vagon-61-4440/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/6aa/sknteg6wayp70euu44kujwg6uogfsiwo.jpg",
+      "size": [
+        1100,
+        733
+      ],
+      "originalSha256": "a79cabf64618429a8aaaad28fbd5c0a512c3e315442593b3f8ed1f2eb0d1999a",
+      "previewFile": "F53.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "compartment-detail",
+      "observation": "Luggage net and paired surface sockets beside the window; present-day trim comparator.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F54",
+      "sourceFamily": "TVZ",
+      "label": "",
+      "page": "https://tmholding.ru/products/odnoetazhnye/kupeynyy-vagon-61-4440/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/d3f/kc0wyhrq2l5nc7pozib05ho5gi9l5mgt.jpg",
+      "size": [
+        1100,
+        733
+      ],
+      "originalSha256": "fc372059b0c49a2b839c64e2a7a9c60b1ece2741a8ade7bc46e823406a2abba9",
+      "previewFile": "F54.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "vestibule-control",
+      "observation": "Recessed emergency button and illuminated strip next to a glass aperture.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F55",
+      "sourceFamily": "TVZ",
+      "label": "",
+      "page": "https://tmholding.ru/products/odnoetazhnye/kupeynyy-vagon-61-4440/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/829/2gnspmwd2esp9fh8b2xlov4zky1g2ffl.jpg",
+      "size": [
+        1100,
+        733
+      ],
+      "originalSha256": "8c9612ae0c9434a8fa0c9b3bf7b10bc542974bd8a9078833fb0922b861df2e4a",
+      "previewFile": "F55.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "corridor-detail",
+      "observation": "Dome cameras above doors in newer product fitout.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F56",
+      "sourceFamily": "TVZ",
+      "label": "",
+      "page": "https://tmholding.ru/products/odnoetazhnye/kupeynyy-vagon-61-4440/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/9f3/7am36mw6lfx33cxks3dbgeemuukpln84.jpg",
+      "size": [
+        1100,
+        733
+      ],
+      "originalSha256": "47fe194ac4226e910fb4eb1933fd711d7908ed4522e9a5a101d0415a35812e54",
+      "previewFile": "F56.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "compartment-detail",
+      "observation": "Flush USB panel with electrical icon; equipment date in a 2022 consist unverified.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F57",
+      "sourceFamily": "TVZ",
+      "label": "",
+      "page": "https://tmholding.ru/products/odnoetazhnye/kupeynyy-vagon-61-4440/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/b13/umlpdtwoo65t7hafmo61dowphu16h3ks.jpg",
+      "size": [
+        1100,
+        733
+      ],
+      "originalSha256": "0c1f9885e8af97adc50e71a045d730ef45f5558aaf560259595e68cb48b37cc1",
+      "previewFile": "F57.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "compartment-detail",
+      "observation": "Blue headrest shelf and reading lamp geometry beside a bed.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F58",
+      "sourceFamily": "TVZ",
+      "label": "",
+      "page": "https://tmholding.ru/products/odnoetazhnye/kupeynyy-vagon-61-4440/",
+      "imageUrl": "https://tmholding.ru/upload/iblock/5ec/5ec9f715c0b7dcf0d254eeee91e426a8.jpg",
+      "size": [
+        2560,
+        745
+      ],
+      "originalSha256": "98266beb69d0c282cdeb5c8fdd9aa4db01c0e963617675cc044437f77b160539",
+      "previewFile": "F58.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "bridge-high",
+      "observation": "Full train on an arched viaduct, useful consist rhythm away from station.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "F59",
+      "sourceFamily": "Metro-NSK-2019",
+      "label": "",
+      "page": "https://www.metronews.ru/goroda-metro/novosibirsk/reviews/novosibirskiy-ekspress-prigorod-poluchil-dva-novyh-elektropoezda-1624207/",
+      "imageUrl": "https://ss.metronews.ru/userfiles/materials/151/1513513/858x429.jpg",
+      "size": [
+        858,
+        429
+      ],
+      "originalSha256": "1c13b4ff009e051a0a514dbab064acc65e06dbc6cdcddf1f026c192fc5bcd172",
+      "previewFile": "F59.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "local-2019-front",
+      "observation": "Government-supplied launch photograph at Novosibirsk-Glavnyy, front mask, open coupler and train beside low platform.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "C01",
+      "familyEvidence": "local",
+      "title": "File:ЭД4М-0058, Россия, Новосибирская область, перегон Новосибирск-Южный - Иня-Южная (Trainpix 199829).jpg",
+      "page": "https://commons.wikimedia.org/wiki/File:%D0%AD%D0%944%D0%9C-0058,_%D0%A0%D0%BE%D1%81%D1%81%D0%B8%D1%8F,_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA%D0%B0%D1%8F_%D0%BE%D0%B1%D0%BB%D0%B0%D1%81%D1%82%D1%8C,_%D0%BF%D0%B5%D1%80%D0%B5%D0%B3%D0%BE%D0%BD_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA-%D0%AE%D0%B6%D0%BD%D1%8B%D0%B9_-_%D0%98%D0%BD%D1%8F-%D0%AE%D0%B6%D0%BD%D0%B0%D1%8F_(Trainpix_199829).jpg",
+      "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/f/f0/%D0%AD%D0%944%D0%9C-0058%2C_%D0%A0%D0%BE%D1%81%D1%81%D0%B8%D1%8F%2C_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA%D0%B0%D1%8F_%D0%BE%D0%B1%D0%BB%D0%B0%D1%81%D1%82%D1%8C%2C_%D0%BF%D0%B5%D1%80%D0%B5%D0%B3%D0%BE%D0%BD_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA-%D0%AE%D0%B6%D0%BD%D1%8B%D0%B9_-_%D0%98%D0%BD%D1%8F-%D0%AE%D0%B6%D0%BD%D0%B0%D1%8F_%28Trainpix_199829%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "captureDate": "4 July 2017, 17:41 CET",
+      "author": "Maxim Dmitriev",
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+      "originalDimensions": [
+        null,
+        null
+      ],
+      "cropFile": "photos/C01.jpg",
+      "thumbnailSha256": "d2e16270dd84fa2bf92c28f4cbe25b2bcdf2536e3ba49a96a0a0ab035848c411",
+      "viewed": true,
+      "aspect": "local-front",
+      "observation": "ED4M-0058 green front with yellow striping, separated windshield pair, central headlight and raised pantograph visible.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "C02",
+      "familyEvidence": "local",
+      "title": "File:ЭД4М-0305, Россия, Новосибирская область, перегон Новосибирск-Главный - Новосибирск-Южный (Trainpix 68513).jpg",
+      "page": "https://commons.wikimedia.org/wiki/File:%D0%AD%D0%944%D0%9C-0305,_%D0%A0%D0%BE%D1%81%D1%81%D0%B8%D1%8F,_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA%D0%B0%D1%8F_%D0%BE%D0%B1%D0%BB%D0%B0%D1%81%D1%82%D1%8C,_%D0%BF%D0%B5%D1%80%D0%B5%D0%B3%D0%BE%D0%BD_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA-%D0%93%D0%BB%D0%B0%D0%B2%D0%BD%D1%8B%D0%B9_-_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA-%D0%AE%D0%B6%D0%BD%D1%8B%D0%B9_(Trainpix_68513).jpg",
+      "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/6/65/%D0%AD%D0%944%D0%9C-0305%2C_%D0%A0%D0%BE%D1%81%D1%81%D0%B8%D1%8F%2C_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA%D0%B0%D1%8F_%D0%BE%D0%B1%D0%BB%D0%B0%D1%81%D1%82%D1%8C%2C_%D0%BF%D0%B5%D1%80%D0%B5%D0%B3%D0%BE%D0%BD_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA-%D0%93%D0%BB%D0%B0%D0%B2%D0%BD%D1%8B%D0%B9_-_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA-%D0%AE%D0%B6%D0%BD%D1%8B%D0%B9_%28Trainpix_68513%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "captureDate": "29 July 2013, 21:00 CET",
+      "author": "Maxim Dmitriev",
+      "license": "CC BY-SA 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+      "originalDimensions": [
+        null,
+        null
+      ],
+      "cropFile": "photos/C02.jpg",
+      "thumbnailSha256": "77c02daab593bd8cd68a54a1008fc63b7679f2ba10b3d735ad99ffb7c09e88e9",
+      "viewed": true,
+      "aspect": "local-front",
+      "observation": "ED4M-0305 shows RZD red front, separate inverse-corner windows, narrow gray crown and bright low plough.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "C03",
+      "familyEvidence": "local",
+      "title": "File:ЭД4М-0319, Россия, Новосибирская область, станция Новосибирск-Западный (Trainpix 56147).jpg",
+      "page": "https://commons.wikimedia.org/wiki/File:%D0%AD%D0%944%D0%9C-0319,_%D0%A0%D0%BE%D1%81%D1%81%D0%B8%D1%8F,_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA%D0%B0%D1%8F_%D0%BE%D0%B1%D0%BB%D0%B0%D1%81%D1%82%D1%8C,_%D1%81%D1%82%D0%B0%D0%BD%D1%86%D0%B8%D1%8F_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA-%D0%97%D0%B0%D0%BF%D0%B0%D0%B4%D0%BD%D1%8B%D0%B9_(Trainpix_56147).jpg",
+      "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/1/1b/%D0%AD%D0%944%D0%9C-0319%2C_%D0%A0%D0%BE%D1%81%D1%81%D0%B8%D1%8F%2C_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA%D0%B0%D1%8F_%D0%BE%D0%B1%D0%BB%D0%B0%D1%81%D1%82%D1%8C%2C_%D1%81%D1%82%D0%B0%D0%BD%D1%86%D0%B8%D1%8F_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA-%D0%97%D0%B0%D0%BF%D0%B0%D0%B4%D0%BD%D1%8B%D0%B9_%28Trainpix_56147%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "captureDate": "1 April 2013, 16:29 CET",
+      "author": "Maxim Dmitriev",
+      "license": "CC BY-SA 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+      "originalDimensions": [
+        null,
+        null
+      ],
+      "cropFile": "photos/C03.jpg",
+      "thumbnailSha256": "7d3e9925bf01497eb1e0ef0030dd5f1f844d99afea534743a632ce6ab93cdce4",
+      "viewed": true,
+      "aspect": "local-front-three-quarter",
+      "observation": "ED4M-0319 at Novosibirsk-Zapadnyy shows twin window apertures and high central headlamp in winter daylight.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "C04",
+      "familyEvidence": "localemu",
+      "title": "File:ЭР2К-958, ЭР2-1052, ЭР2-1229 и ЭД4М-0058, Россия, Новосибирская область, депо Новосибирск (Trainpix 24118).jpg",
+      "page": "https://commons.wikimedia.org/wiki/File:%D0%AD%D0%A02%D0%9A-958,_%D0%AD%D0%A02-1052,_%D0%AD%D0%A02-1229_%D0%B8_%D0%AD%D0%944%D0%9C-0058,_%D0%A0%D0%BE%D1%81%D1%81%D0%B8%D1%8F,_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA%D0%B0%D1%8F_%D0%BE%D0%B1%D0%BB%D0%B0%D1%81%D1%82%D1%8C,_%D0%B4%D0%B5%D0%BF%D0%BE_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA_(Trainpix_24118).jpg",
+      "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/b/b8/%D0%AD%D0%A02%D0%9A-958%2C_%D0%AD%D0%A02-1052%2C_%D0%AD%D0%A02-1229_%D0%B8_%D0%AD%D0%944%D0%9C-0058%2C_%D0%A0%D0%BE%D1%81%D1%81%D0%B8%D1%8F%2C_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA%D0%B0%D1%8F_%D0%BE%D0%B1%D0%BB%D0%B0%D1%81%D1%82%D1%8C%2C_%D0%B4%D0%B5%D0%BF%D0%BE_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA_%28Trainpix_24118%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "captureDate": "2 January 2012, 09:45 CET",
+      "author": "Maxim Dmitriev",
+      "license": "CC BY-SA 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+      "originalDimensions": [
+        null,
+        null
+      ],
+      "cropFile": "photos/C04.jpg",
+      "thumbnailSha256": "f8a9fe3773b6012d185ea8f0f211718a273d505deddf26ea075f12cb9a3d4d93",
+      "viewed": true,
+      "aspect": "local-depot",
+      "observation": "ER2K, ER2 and ED4M examples line up at depot; front contours differ and the 2012 lineup is historical comparison.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "C05",
+      "familyEvidence": "localglav",
+      "title": "File:ЭД4М-0120, Россия, Новосибирская область, станция Новосибирск-Главный (Trainpix 186557).jpg",
+      "page": "https://commons.wikimedia.org/wiki/File:%D0%AD%D0%944%D0%9C-0120,_%D0%A0%D0%BE%D1%81%D1%81%D0%B8%D1%8F,_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA%D0%B0%D1%8F_%D0%BE%D0%B1%D0%BB%D0%B0%D1%81%D1%82%D1%8C,_%D1%81%D1%82%D0%B0%D0%BD%D1%86%D0%B8%D1%8F_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA-%D0%93%D0%BB%D0%B0%D0%B2%D0%BD%D1%8B%D0%B9_(Trainpix_186557).jpg",
+      "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/1/14/%D0%AD%D0%944%D0%9C-0120%2C_%D0%A0%D0%BE%D1%81%D1%81%D0%B8%D1%8F%2C_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA%D0%B0%D1%8F_%D0%BE%D0%B1%D0%BB%D0%B0%D1%81%D1%82%D1%8C%2C_%D1%81%D1%82%D0%B0%D0%BD%D1%86%D0%B8%D1%8F_%D0%9D%D0%BE%D0%B2%D0%BE%D1%81%D0%B8%D0%B1%D0%B8%D1%80%D1%81%D0%BA-%D0%93%D0%BB%D0%B0%D0%B2%D0%BD%D1%8B%D0%B9_%28Trainpix_186557%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "captureDate": "6 February 2017, 13:20 CET",
+      "author": "Maxim Dmitriev",
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+      "originalDimensions": [
+        null,
+        null
+      ],
+      "cropFile": "photos/C05.jpg",
+      "thumbnailSha256": "e0b78e224bf20b330aca4273bd3c86d052f31453523ee118eb89e33b080cec41",
+      "viewed": true,
+      "aspect": "local-night-front",
+      "observation": "ED4M-0120 red markers at night, two independent rectangular windows and deep orange plough.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B01",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEjvX4dJ63KlLb5QadK-IZzy2LZZ5ypOh51oZUv3vMEYT88-CANzge1LAs4nVNywNIxyMo1xuyQ3aHjCki_Xtpd5ZuYEN7N1_9v4Yv4pY2oTk6yr6HDABRTRzpPV8wf_Ns9B_k9xA_eFBaYl/s1600/IMG_4066.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "5805c0fe52ab932d1f9d49aa56f1c4d16321711a70630b0d65fd8b994a412b07",
+      "previewFile": "B01.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "open-door-side",
+      "observation": "Red-gray EMU vestibule opening beside the low platform; internal steps below the aisle floor.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B02",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEjjtJpe7_9eJ4887T1F201j0YRrgCKydlNMw3XKpSGKTsMAJZFJCqC0kX6ugTIbw5yXHHgbH50pAIbPamJfkyaaqxgXHYo912RnfLGCt77GPUIc9enYroFrUO7xK_68Z1xH-4kraz4qT0F0/s1600/IMG_4065.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "af471963d3b6a1ac95cfc7f1a459a1f87f6b10a30b05664724eceb6e1698d1ba",
+      "previewFile": "B02.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "station-exterior",
+      "observation": "Posevnaya period siding station, modest pitched brown roofs and central projection.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B03",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://lh3.googleusercontent.com/blogger_img_proxy/AEn0k_uQ2ivw_qmGUKfEiqCBvmpG46Wa9jXsmEU0TYIMw0CYc7oZN9KIkQaOZNxe1oIiuDuglOovb86svpgvSf7KRcl-CdRJMLm_Ye_3mssO9n4x3wCmi37w0yxo=s0-d",
+      "publicationDate": "2015-06-10",
+      "size": [
+        800,
+        600
+      ],
+      "originalSha256": "d02957eda428531b23f460650ed6a7a38e6c1b1fea8fc38f52f01ddebec475f3",
+      "previewFile": "B03.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "station-archive",
+      "observation": "Earlier pink Posevnaya station photo credited separately to A. Poznyakov in the article.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B04",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgCym4gxguv31FmQCq9oqY1aAp-uJPiTm0DP0rs5-RlBFYprg4wS9Nfkgtp0h54O_fMmXO1OhyphenhyphenrgwZTeRu5ny3GdubyIjNJ0nDNcRi7JjmJo5weoC8Zh48WrUNa_zVwF8XWDRsLPDb-85Qy/s1600/IMG_4148.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "22079181117142562dc33fb62ea9820c30b1b5305fed1703fbd02518c49e48d6",
+      "previewFile": "B04.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "AC-freight-side",
+      "observation": "Red-gray articulated VL80S comparison in Cherepanovo sidings, roofgear and large side air chambers.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B05",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgCuYM9zLStkuo8ljL3V5bu05_uHCAEU5Im3P-NSjd3FdGO9pkWpxlusKsUhCx76wYw5md5ZhwjNQWLL00GZgICUGS4Rarhh-3KA93okg-HVea-OBSacYJ2rdRVRlecwwbwSj0nDEAcMy1h/s1600/IMG_4068.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "2e82f21bf8c7956b9237816e6d3e7532200ff8e8205d4ea13d36c94f6cdc52af",
+      "previewFile": "B05.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "station-three-quarter",
+      "observation": "Historic Cherepanovo facade behind conifers, repeated white surrounds and paired gables.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B06",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgAGTGJlRKXfKi4suQudPGmNxF6XHfLvLmH8GhibNwiisdo5arQ1uplcrLy6HQkw_vrpY7Y3g81wUl8J174KuXQfLgPxTV0cke7ynNWAWbdb4AYXyfqD73TF-7QhajbP0pW462shdrh0XaG/s1600/IMG_4072.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "187e5b00475daba99618d2a2badf8978ffee18dccda374de9d464080d8ca0650",
+      "previewFile": "B06.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "station-landscape",
+      "observation": "Sculpture and rough rock fountain on station forecourt, with rail vehicles beyond greenery.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B07",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgcAakRl7p-wcRQdZF9NHceY3bHu01JSsj5NAzV00ymT8k5ntnRry43zemXnqUFS2NZZan02zITxTHKZ3kvP3SKpBz-O2XDF6bhinFcLPw7wrJRcR4AdfeYktH00QCVSodoayO9-HNxiFNI/s1600/IMG_4074.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "1e598931b7692cbb18c58aed0ff41ab3d642f845f978bc28e54ee1cd3bb6dbc3",
+      "previewFile": "B07.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "station-detail",
+      "observation": "Stone cascade basin and conifers at the station public approach.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B08",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhrzBhGBYjPLnZGUNr6i9A7r3dF46a5qdB4oT2e2cZkQD-bqBMWJc0EkcXBXgd608Nue9UV85rMNsWJjscxKsvJhi2f-eAuTyYPxDDDEcMwcAJ6LXtR2eNgI5TtR4ZThFxz8JldJbhSa02y/s1600/IMG_4069.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "f70edee570ae97d0dcbaf81da122a75247b4c7b59913cc36b3c3e62999448e40",
+      "previewFile": "B08.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "station-front",
+      "observation": "Frontal Cherepanovo station; two feature gables, repeated window rhythm and broad main approach.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B09",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEiLUyDdaGjI2_TmJO2CKlBi_9UMx1TVCbtWO3eFRsuuDgInKXR1aX2LEFUvgp387k1sc4DXckYkCAta3wbIwy_Ltni1VdBn8c8JIS1e5Q4C_NQnUyyTMA6RFsBOZfoE3WyKpLOL1cPt7m0v/s1600/IMG_4088.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        683,
+        1024
+      ],
+      "originalSha256": "97abc10ff1929004d61d50b68f4cd18ca0d9c7c76551f016d25e6a6034aa9feb",
+      "previewFile": "B09.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "station-detail",
+      "observation": "Pale carved forecourt sculpture on a rectangular masonry plinth.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B10",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhtosNCT4i4qfY_LWKXDddpWjoJcepvR6F4RdHJF86tMgYc2UpvWs247hQspMAvNBCHDf4_YZj-TwHPHYVKl5lfyy_wiwdHLBOETpHgp3IdzbK7e6bJ8sNyAaTAdDO9TYZq8xq_a4KWLMfT/s1600/IMG_4080.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "fd43ccf7cdabf49f73441b9beaf698457dcf0dd5f5aaaea130f78db087af1fc8",
+      "previewFile": "B10.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "station-outbuilding",
+      "observation": "Small red facility with horizontal white bands and cyan hip roof.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B11",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEg9LzYXliw-RPCCYnH6MxXRH0KBUo2Cxh_IvYFny_NMP7tVeMXNeLw9HvMNcm4c_XDxw2k58tUdflLsgy-MJ8iJpHLwOqkiG2yFpLzW2ngRbGJGsEY9LHSCeHre8qNtvLXK_A4g7eRaN5Tf/s1600/IMG_4078.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "27a0c92ad405fae4a10147836ce59440961538d71a86234f1ac449953760d24e",
+      "previewFile": "B11.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "station-depot",
+      "observation": "Two historic brick water towers, larger circular tower has row of upper vents.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B12",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEi2yFackRYxi3oCUnUGDHNB4pJO2zJvTFy3Et08lv1FyHrZWd_vctnV9RgOXouZSiW3ZFIHPbRNg7hUXGnEZ2Y2yKBdlaeGDLXtCyFkV-J0GGuCDpHjjt_8dTKOzJ3kbeSqORIGJdaI2lEv/s1600/IMG_4146.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "8af42dfead3786375cb4cb9d20fc5d46d4ab0a2199cf35148c8f818543c9fdcc",
+      "previewFile": "B12.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "station-depot",
+      "observation": "Side wall of remaining depot structure with repeated narrow openings.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B13",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEiwREg6PHdZ1MOBuirHrPw0sT-lRB8pyc5ljNstH9IY0SkVnQqBQQBAGIqFQPjiQfNdk_V2jlTBtOME_z4it-a3DM6P0Nxp0PNMPb-_jsWysGF2BZBa1se-sueuFp48Pa1RrRDaYDVDH0nA/s1600/IMG_4079.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "ee828df579c8fc166b94fa47f1817c7468a943d06607715e292f926d1ce2ba05",
+      "previewFile": "B13.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "junction-infrastructure",
+      "observation": "Trackside low dwarf hardware, overhead gantry and multiple round-aspect signals.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B14",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEg921m9GQ4V0rnTB3a9oNUJbaygPcxaGvFE6oZUKvLuLfPgmbj5Vt1Zy33AWV9KnKxc4u06tdLkTO-PMVKBMk6mLrX3M0JyANdtFc8SDxQEeoOoXmyHG_KK5BuuSWp5QygxTvtzyRrsW4ob/s1600/IMG_4081.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "7faebcd553e8ef23a1f648d53a6ab3c7077990f165af497128798f224463666a",
+      "previewFile": "B14.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "AC-freight-front",
+      "observation": "Green VL80S passes low platform with raised collector and high-mounted lamp pair.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B15",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEjTZV59jv9JOsSmuLLLk5ue7PULB8o7530jdNNInV-hcz6m9LpQZtQ1HMwqUzCJhh02TZ5Z_VnQE0PhsAsUgQfWNyTRFEvwhQoBOFb-fU_zxuOhOLvaWUpoi_mSOc1rZ8C7Cz6QD8q40xEq/s1600/IMG_8972.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "d0f56863381576a7ecfeaeae3b512bca2cb9cb4e0f7a6ae7418e4ca61f20da2d",
+      "previewFile": "B15.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "DC-freight-comparison",
+      "observation": "Green VL10 archive photograph illustrates visual differences in collectors and lower buffer lights.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B16",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEjM-I6CEzdH000k0_Ohcc31Z6PJSEy-pwGp1nsIuHqCV4VC6mroLCA_ldnISFt5f4rhNNaWxvyZuVdq8yJLoS9V5nt8Wd4p8M080PPPCinvYrnO1CpTADA3qPPB7_SALiARMp-LrQBYX41n/s1600/IMG_4084.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "118ad973eac5bd7a67db6d78747676f9bbb1053408c0efcfc180fd20090ce2c5",
+      "previewFile": "B16.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "AC-passenger-front",
+      "observation": "EP1 red square front, tall windows, high single headlight and raised collector.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B17",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEj-Y1S_XMWUjc5hOjfgwNvrjwlPOMy5uJtlXT1wGCXYzETKCXjHQzA4_5CCMSOYSReFd0GTOhzrG5eYXvnbPlT0iSe9kR_fAkoLqDDeUzWPT_YNon-kDOJs0nXsoZDGytmDB0WKNrBrAvJ0/s1600/IMG_4087.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "c926d6348f21020020e1af855ae5452c8aaefb5b714a31445fbb3592e83b41fc",
+      "previewFile": "B17.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "AC-passenger-side",
+      "observation": "EP1 side with red band, paired body grilles and locomotive roof equipment.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B18",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEisoHcmej_AGxSi2Ixe1BNKHA37v7prGD3DVun7dQCcxvA4CZfP5P4dmXI-CYHcx_T9IEYtJUSGv8W034QMC5GlnnBaZiEdSWCu9NMYC2G5TONMPwvoHaD496o4-KWUdBj-5n9xU5JIZkst/s1600/IMG_4090.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "a4ab6165afc67b896b7cec0dbac117b26fbe19e7d6c1eb4ac1947384ca4c573a",
+      "previewFile": "B18.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "DC-passenger-front",
+      "observation": "EP2K approaches low platform with passenger stock, large high lamp and broad two-pane windshield.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B19",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgBAjgxyZj_ncn5X47RXHgol1PIOM9E8vyookhCdGVF_x0nOPuoautLRbQWMJGO3R7lDJMZ47UeafRehIlxU6mTjry_rPrHeBxiKTeNVKkrpOAPI_pDCJxLVl_ktNQhMUhGxQVleJb2-23i/s1600/IMG_4093.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "fe447b2f91a0d501be3a77787a999b7ad7c20982cc645a11e6f444cac98937dd",
+      "previewFile": "B19.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "coach-low-side",
+      "observation": "Silver coach with red graphic, window band, single vestibule door and dark bogie visible below.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B20",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEjYFr1rIxwO_g1cUfOzocM9BN75_72Qzbzfm5WgBqZMwr_hyMGsTwInmrFtVsi9PjYcQmUCZsLBCTYr4YI1wY7SvSr42LSgfiUddYEoMd8GrakVxQ5WXbnW6RZpL5kZYW-uUe_CsmS1_0aG/s1600/IMG_4094.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "204ce828071e9c771dae9b622dcfa768c67fc35cbb4ea7a89a7e3ff06cc28dd0",
+      "previewFile": "B20.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "coach-door-detail",
+      "observation": "Worn painted door panel, small manual lock and pull set; retrofit detail from one carriage.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B21",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhTOHP3A0eLFttpUpGkUuE3ZBGJ52zzn5PcymKbkZoexVGxn8n0QmZnrLxAj3oZ-ahX6AOv5v5EFGgzIS07BX8LAOE_HEjW5Yu3qiOay5oj41VMyxNspwKLVAVadxp7F8BDt0SdCsXwucHS/s1600/IMG_4096.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "59fcdf9c447e6b6baf78a7cfebaa8cc3fc07daac307c991eb954f84f263d92e1",
+      "previewFile": "B21.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "coach-boarding",
+      "observation": "Open coach doorway with stairs, low platform edge and locomotive underbody visible close.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B22",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhMXSxdBe4mUo5wxwcl_6GdwhvXYQz5TEzUU3djsq2-SuI0qXnHeglXLuqlXRtJBkzLiIh2qGmh8KJfFG5gREnlnDciZqMV1eUnIvqiM5FMQUtQdpZJ1TI2S43ZRo8leh3CWHIUmdkEcztU/s1600/IMG_4095.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        683,
+        1024
+      ],
+      "originalSha256": "8cd1081f3fff156e59bc50d86c62eed929329bba1d36c8553bf371095a1925e4",
+      "previewFile": "B22.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "switch-field",
+      "observation": "Station throat with separate switch routes, close signal and two moving stock positions beyond.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B23",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEiRFzE0shXt1Zkd_ykol6Tuq8y63iwnzSvw7GH7hVHgjpAZ0nSXLWa6N8aTztc1SkFLMg7LxZix6B14Stcmjc3UZfodN88362HEqJqgKAp569Zgxxek0YrwfqRlEfOi7Xyf4rhV1SXSfeez/s1600/IMG_4099.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "097a99cd7121890302bd313dbe3be6f08ec47c7c35fac13f8c98e73a11fdf203",
+      "previewFile": "B23.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "coupling-detail",
+      "observation": "Coupler, brake hoses and underframe interconnection seen during locomotive swap.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B24",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgYdPD_T37KibG_i3-D4q0BTxQPCSCUoV4ciDYAiJD4tIDQ6Nu1oqDrRPpQy0h1qnVKaoQzqpDrR5r4yiz-6ZUViOiQiLWqZKTivg652Z8qzdwAdYv1OMtkwLIeO6uTo4LfcxdFFmtHdIAI/s1600/IMG_4100.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        683,
+        1024
+      ],
+      "originalSha256": "966affd6510ac0168252e7ca9115f8e3bb5628291d77777289c7a90328a63617",
+      "previewFile": "B24.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "coupling-detail",
+      "observation": "Close side view of the mechanical coupler and adjacent manual work.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B25",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhBAUQask0gyg2IoYpZGjIDHduqQ_gyne5FtSUxS_UIMMrEjRHB7UGRqtiipVZ6NmOoT6DNj5H9GPlsKqTnW53PCVgxEWbZEpbekxtK5aybbkgMVvFGlwIN78F8QwJDpAXRnpuy8L-BeNrW/s1600/IMG_4101.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "666e67fe3dd43ef653ec2e2f9e94ccadc609e22d6f168e3dc0ebf473fecd284e",
+      "previewFile": "B25.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "coupler-spacing",
+      "observation": "Gap after locomotive detaches, coach gangway edge exposed, elevated pedestrian overpass beyond.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B26",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgl5oRt2Z9ZLuugaYGng_WOMrzCo192BCNOzRVlzEUVb69GlmXgtxjXlJgpzM5P2um1weC_6wQZuUy9TSNg6szwtTxtt2-BMBsV5lbs4YOx_Ly-hb4wIBAFnu0-LmBRglUzL7SPSfvkCN0-/s1600/IMG_4103.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        683,
+        1024
+      ],
+      "originalSha256": "e979b8d25764dadc3eb011e115f4b8baed8da2cbff90df141c9f05760abccbd5",
+      "previewFile": "B26.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "coupling-detail",
+      "observation": "Manual coupler linkage at rail level and rigid car-end equipment.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B27",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEio7Ps_FezW_64eaWNBfZ4x7CCUHPDJKw1BvnB7koeYxN9T5Dd1oiZRJK3mZ3zGskRvfIaKXN3fO6ExYk8nEx1y4_jaHymlEkSL72GLNGBIlS_qjS9H9Pija5ZuFb5CL4ICSAQy8gmpql3m/s1600/IMG_4110.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "3207f6282cae6e973ec9ccd49e94567ebe06fabcd006053dbe66749a340b04e9",
+      "previewFile": "B27.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "AC-passenger-front",
+      "observation": "EP1 approaching coach set with high lamp, two face windows and raised contact collector.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B28",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgLJ9JccBloMOz2itTMwT-0GlJCi0H6UQyVBthKif8ayJndPdt73xxoS-dE1bkiBI-wzXhRBDWFFFSwHXl5ORW6nloBhUe0J-J4sVbvwPzg0s-Gkp9qF4L6iCgjLvJ5C7OR_e2IClmSdskg/s1600/IMG_4113.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        683,
+        1024
+      ],
+      "originalSha256": "6d6072a2531914ef673d315af647f7f809c87302798f31b71eab2ad68a1413f0",
+      "previewFile": "B28.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "coach-end",
+      "observation": "Passenger gangway bellows, pressure plate, lateral buffers and lower coupler uncovered.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B29",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgKfgWcGbuySm7bPKFaOcdoSAISasQn7JUavxEcusAj38X2O-S96Il3J23vpOYAOHsNDs5RYfBuBg07y6o848mWAjXQCzGcK4MMJ55QrHDYsf3b_cTKOivRfzR19oC530iO3To-gum1ymnb/s1600/IMG_4115.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "26462cb9828f2770fa9d758d0a011d3ab06042fc2109b70f65cc16b4da4dbb27",
+      "previewFile": "B29.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "coupling-detail",
+      "observation": "Close brake hose hangers and multiple underframe connections in the coupled gap.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B30",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEh3v3zL8t8tEOsHO6-07lhzijAxli8L-7X-VOhXqtpjSwrR5swadUobnARSvJ0jxBvX70e5E10gxOWk47I-yOj3dCyVhmOu3UEldZ-o7S4VQ_1NHibNuo5s-5pV_jnevaNT0T7X1T6kiI2n/s1600/IMG_4121.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "a2ed8beeaba7e451374b1c3b3b804a57671a33dfb56092175f739d94c1ca28b8",
+      "previewFile": "B30.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "AC-EMU-approach",
+      "observation": "ED9E-0036 enters from Barnaul, red-grey nose, long regular intermediate windows.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B31",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgyl4fwIJ11dZmRax264rVlyCyv2q-P2ke3L15E_e8riHfOJIavtzsS2PvTIS-oHJ4j0PGNRIiLbe1ExLJxuHQT5ZOrmDURC6jeCoDdr6ymxPbPPWK1bbLde-zUyuR7CRLGylyMNMs1tyyI/s1600/IMG_4124.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "23a4dbfb1304674cfb2a3cb01d4eb0cc81c33a5676c9b6aba1c518cf300750d7",
+      "previewFile": "B31.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "coach-rear",
+      "observation": "Tail of departing coaches, curved roof, dark gangway bellows and enclosed long side.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B32",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEj7LLUpCTuDqmzW3yUKwFoBmt5i2ZrQZmiJ4q_9pE5gOiTfbawiHdlxjfn36nH40n_VxGYx570OKiZT1OHTBNnt-VGKGjiL0iWhEmhLR25cnaP-DeEuuzY2TIaoRPXIQCDrzPvJ0VXBmwta/s1600/IMG_4127.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "cc93553cc94a022392123eec29e81f128850468cf60731697cb4723d96394920",
+      "previewFile": "B32.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "AC-EMU-front",
+      "observation": "ED9E-0036 head-on on low platform, gray crown, rectangular divided glazing and red plough.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B33",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhE6Vf7xZn20waeaoxXGf-NZw71bpmYNyhq3nofEQWzIyZODMzJIlqmYHo6bBWaMrdz05amBO4dS92Pkxqplyf45y3347sCiihx-LkbFN8nrx0cxW4gkS14pltqwzaSw89QqcSZlrGVZ9Va/s1600/IMG_4131.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "9c0048d7a0206ba8f84a53979c89cc78bbe8fda9af9d5f6dd061310dd09e16f7",
+      "previewFile": "B33.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "AC-EMU-salon",
+      "observation": "Blue individual seats with white frames, wide central aisle, overhead racks and daylight reveals window spacing. Author compares with ED4M-0417 salon.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B34",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEjv4H0r73teGS4TthnPS-H7FPYS6w7-P9pqqi-NWL9hbGojpHQVZYRveSlxCE041VIk9XorRV1-FFX_DTFHtUs9G62SGLBwYq4VZE_dJWtFvxU7oGZgGubgk1KCjg_UYWVgLjai0YYWUvm3/s1600/IMG_4132.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        683,
+        1024
+      ],
+      "originalSha256": "764d9f9790a352bea224278cb23faaa6a2707edb264dfeb45ec513ff9b450e55",
+      "previewFile": "B34.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "AC-EMU-interior-gangway",
+      "observation": "Visible short steps and dark flexible edges in the transition viewed from the salon.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B35",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhUwm8-HeECJeCRExXoX4Q6-ox29_NNzI0Qaxi8ZaByhHUyB8tSwWhzHdtzFpJXmMQbHH4Mw5S0-X7H96dV7B402aUie3U7qIZMwyyHWueNSwiPnE_D1HJjLVaE0anDHyg9o8f0jxgI5rVB/s1600/IMG_4134.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        683,
+        1024
+      ],
+      "originalSha256": "6866a3aec0783ffa4ea008e886e06bd5875bfb5797a79a195113e20a1700001d",
+      "previewFile": "B35.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "AC-EMU-accessible-vestibule",
+      "observation": "Twin glazed leaves above the recessed lift deck, flush blue surround and grab rails.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B36",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEjMdIqepMh99nnVzydV56zFoFq5Koew8dzXsM2MQGrAAPM_4Q-ZdSjNj2SWzIlvJoNaA-lpdcRygtmDw3P2FY_y7v24y5FtOfi5W3nMTHdjuOsL2eftkVxepa3De51LLplD9mlS7ZTR1UXP/s1600/IMG_4135.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        683,
+        1024
+      ],
+      "originalSha256": "2696d895b1e491a7a7eb5166cde3c07c566c42438b483eec4508ae64aa6775a2",
+      "previewFile": "B36.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "AC-EMU-accessibility",
+      "observation": "Two dark fold-up seats on pale wall beside window, sizeable clear floor and upper rack.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B37",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEiHJJdUE1PwMYMO_2QLloMrm0-NIUsk1S4nuNDAeQvzcFX-s7PGgbhBROkgr0V1JTOaPwV0APfMaDfBeGQGxtoT530bbiXMy4PVrPYaSuBqrwzFubR2xLeFzPMMbIZ6PzTygQsdZaALSr-O/s1600/IMG_4136.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "19b77e815c64d90daa1416ff6d280d17fe4688e6f10fb367efd22e09bc767b6f",
+      "previewFile": "B37.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "AC-EMU-front-three-quarter",
+      "observation": "Red-grey ED9E side strip and long regular window cadence, view along adjacent tracks.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B38",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEi3jpLKOxa1MpNwXQdfI_4c6oGrklVcUsS8rWHGsEqyltSDa79iGjTT6M1UjsR9s7h5-7_buHiyJVooGuHt0xpLc1TD6iJnncwtzCMpSYEWEsqFlV_mMrho5oHO0QJGQExF4D_prEdvdkYG/s1600/IMG_4137.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        768,
+        1024
+      ],
+      "originalSha256": "2ba5e6e71c51e799207b0b9689b0b8b42c77256e98a8acd258357eae84ed4be9",
+      "previewFile": "B38.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "AC-EMU-door-side",
+      "observation": "Two red sliding leaves with tall narrow glass; roof HVAC and underframe tank repeat above/below.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B39",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEjE7clzZ-Da1bbeT6H9v0f_iyBwMSjhknn5mByvmXfMaezYxBxbQ6wc1M6LeGVvc5ua5YDlD4Ixm0xsnrE0l5pHlbveOeNYb78IgY0Pmhi7zOL5KD_XaQxJHBf_ZOrC8pnlyQygjt9AisyX/s1600/IMG_4140.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "cd5751146d546158c7df766a9bc0e4651aa5fab626420df4fa3a374e3a147c22",
+      "previewFile": "B39.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "AC-EMU-underframe",
+      "observation": "Motor car radiator cage and piping below central body on AC equipment.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B40",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://img-fotki.yandex.ru/get/6618/11316231.10/0_d1a3f_fc5819c0_XXL.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "ddfc50668d12f80cb563b2ae82da1cedb3d871c06c0c529bb292db5674ad0286",
+      "previewFile": "B40.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "AC-EMU-roof-detail",
+      "observation": "Repeated roof reactor units and metal cable runs; inset photo credited to Igor Lomakin.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    },
+    {
+      "id": "B41",
+      "sourceFamily": "Cherepanovo 2015",
+      "page": "https://krechet1.blogspot.com/2015/06/blog-post_10.html",
+      "imageUrl": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgw9ZjPugZEtaHWGTt_gjNWZZL2cBaeNOL8U4svapKzE_kKVMEdtVxOGWJVfLkrNZ4xAeoUWtOkHrHY9834kd5vZvspzu9JiE1WSc8ABDzu1esQVd1vOdlEddznfFstgpYgkmJMglQS56K8/s1600/IMG_4141.jpg",
+      "publicationDate": "2015-06-10",
+      "size": [
+        1024,
+        683
+      ],
+      "originalSha256": "606ef5db9301ec8eb1d5c47a55926a86fff337f824d5233405220208a8f40837",
+      "previewFile": "B41.jpg",
+      "rights": "reference only; redistribution status not established",
+      "viewed": true,
+      "aspect": "AC-EMU-underframe",
+      "observation": "Piggyback motor/compressor and equipment box below trailer sill.",
+      "localArchive": "NovosibirskWorld/local/research/rail-058/stock"
+    }
+  ],
+  "modelPreviews": [
+    {
+      "id": "M1",
+      "name": "поезд РЖД ЭД4М-0431",
+      "uid": "43c433d5c9df4b6fb6432ded7e4792a2",
+      "url": "https://sketchfab.com/3d-models/4-0431-43c433d5c9df4b6fb6432ded7e4792a2",
+      "author": "Ford mondeo",
+      "license": "http://creativecommons.org/licenses/by/4.0/",
+      "downloadable": true,
+      "faceCount": 93244,
+      "primaryApi": "https://api.sketchfab.com/v3/models/43c433d5c9df4b6fb6432ded7e4792a2",
+      "previewSha256": "c0c7b4c283a7bbce714f2d68a8b82ac148fe5f2dc7e8f61e6f22f299b3b33b9c",
+      "viewed": true,
+      "aspect": "candidate-preview",
+      "observation": "ED4M-0431 late nose with sloped large window sections, details and bogies; head car visual candidate.",
+      "acquisition": {
+        "status": "download-listed-access-unverified",
+        "anonymousDownloadStatus": 401,
+        "previewDownloaded": true,
+        "modelBytesAvailable": false
+      }
+    },
+    {
+      "id": "M2",
+      "name": "РЖД пассажирский вагон",
+      "uid": "527c6d20f06443b2ad6d8f88bfe28e04",
+      "url": "https://sketchfab.com/3d-models/527c6d20f06443b2ad6d8f88bfe28e04",
+      "author": "Ford mondeo",
+      "license": "http://creativecommons.org/licenses/by/4.0/",
+      "downloadable": true,
+      "faceCount": 125781,
+      "primaryApi": "https://api.sketchfab.com/v3/models/527c6d20f06443b2ad6d8f88bfe28e04",
+      "previewSha256": "f2a55213443602da360da751a815fb3e1f5a1bd751a6dacc79fd6930f3b8f1d2",
+      "viewed": true,
+      "aspect": "candidate-preview",
+      "observation": "Advertised as passenger wagon but image shows EMU middle powered coach with wide doors, roof pantograph and two bogies.",
+      "acquisition": {
+        "status": "download-listed-access-unverified",
+        "anonymousDownloadStatus": 401,
+        "previewDownloaded": true,
+        "modelBytesAvailable": false
+      }
+    },
+    {
+      "id": "M3",
+      "name": "Russian Railways passenger train",
+      "uid": "08e3ddfc2cbe430499c6333b3dae0ce0",
+      "url": "https://sketchfab.com/3d-models/russian-railways-passenger-train-08e3ddfc2cbe430499c6333b3dae0ce0",
+      "author": "ZapupaNekra",
+      "license": "http://creativecommons.org/licenses/by/4.0/",
+      "downloadable": true,
+      "faceCount": 77176,
+      "primaryApi": "https://api.sketchfab.com/v3/models/08e3ddfc2cbe430499c6333b3dae0ce0",
+      "previewSha256": "0375c4b5305184f9e17e0b21c363bfd03661d43c7b2cc7fc7bf49f827148ec28",
+      "viewed": true,
+      "aspect": "candidate-preview",
+      "observation": "Top view shows complete red-gray consist but is too foreshortened to confirm locomotive or coach type.",
+      "acquisition": {
+        "status": "download-listed-access-unverified",
+        "anonymousDownloadStatus": 401,
+        "previewDownloaded": true,
+        "modelBytesAvailable": false
+      }
+    },
+    {
+      "id": "M4",
+      "name": "Passenger Car(Rail)",
+      "uid": "1ec9ef29c1604487a2f498df7e744c88",
+      "url": "https://sketchfab.com/3d-models/passenger-carrail-1ec9ef29c1604487a2f498df7e744c88",
+      "author": "Lyskilde",
+      "license": "http://creativecommons.org/licenses/by/4.0/",
+      "downloadable": true,
+      "faceCount": 16033,
+      "primaryApi": "https://api.sketchfab.com/v3/models/1ec9ef29c1604487a2f498df7e744c88",
+      "previewSha256": "094d5b6508236c67db9c199640d473cdc21e66ed778cb1dd8a204a9c9634e643",
+      "viewed": true,
+      "aspect": "owned-preview",
+      "observation": "Stationary olive coach exhibit: wide plinth/skirting and external staircase. No exposed running gear in preview and no wheel or bogie mesh nodes in supplied GLB.",
+      "acquisition": {
+        "status": "owner-file-verified",
+        "bytes": 15873756,
+        "sha256": "417edc77dd7a64dcb85d6bbe76666b761b933ce24b1b25c82676a920701bd03a",
+        "catalogId": "passenger-carrail",
+        "suitability": "stationary coach shell comparison"
+      }
+    },
+    {
+      "id": "M5",
+      "name": "Electric Freight Locomotive",
+      "uid": "c6defdc4fa134923aab8591a42bb918a",
+      "url": "https://sketchfab.com/3d-models/electric-freight-locomotive-c6defdc4fa134923aab8591a42bb918a",
+      "author": "fabirbige",
+      "license": "http://creativecommons.org/licenses/by/4.0/",
+      "downloadable": true,
+      "faceCount": 208188,
+      "primaryApi": "https://api.sketchfab.com/v3/models/c6defdc4fa134923aab8591a42bb918a",
+      "previewSha256": "f7989df39334a3712d8262431b20a3740f68117590da60a8e1d6268ee96c292b",
+      "viewed": true,
+      "aspect": "candidate-preview",
+      "observation": "Two detailed blue-grey VL80TK sections in high view, extensive roof equipment and separate wheels; AC freight comparison.",
+      "acquisition": {
+        "status": "download-listed-access-unverified",
+        "anonymousDownloadStatus": 401,
+        "previewDownloaded": true,
+        "modelBytesAvailable": false
+      }
+    },
+    {
+      "id": "M6",
+      "name": "Passenger wagon | low-poly model",
+      "uid": "31c0e3e63ae84771869c8ac7d89c9018",
+      "url": "https://sketchfab.com/3d-models/passenger-wagon-low-poly-model-31c0e3e63ae84771869c8ac7d89c9018",
+      "author": "Nikcore",
+      "license": "http://creativecommons.org/licenses/by/4.0/",
+      "downloadable": true,
+      "faceCount": 15830,
+      "primaryApi": "https://api.sketchfab.com/v3/models/31c0e3e63ae84771869c8ac7d89c9018",
+      "previewSha256": "62596fe4bb6195ba7bc11625f9d43c7633c836d20882f5a6773d6bbcd7587eed",
+      "viewed": true,
+      "aspect": "acquired-preview",
+      "observation": "Nikcore authored 61-4447 kit in blue, with two bogies, side vestibule doors and roof-end fittings. Source units and proportions require explicit metric adaptation, and livery is illustrative.",
+      "acquisition": {
+        "status": "public-mirror-file-verified",
+        "source": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-008/31c0e3e63ae84771869c8ac7d89c9018.glb",
+        "bytes": 906064,
+        "sha256": "3990874fc57136611b64faa1d1f71189325023c3dd5d1d01af4b8e7245fd3303",
+        "suitability": "61-4447 family exterior source; original design approximation, adjusted derivative uses open 54-berth interior"
+      }
+    }
+  ]
+}

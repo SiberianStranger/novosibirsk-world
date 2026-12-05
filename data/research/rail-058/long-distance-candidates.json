@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "status": "route evidence for simulation",
+  "historicalEpoch": "2022-01-31",
+  "primaryHub": {"name":"Новосибирск-Главный","osmStationNode":4008724786},
+  "centralRailBridgeWay": 25770565,
+  "mainCorridorTraction": {
+    "status":"3 kV DC family based on mapped main corridors and engineering evidence",
+    "sourceTopology":"historical-topology.json",
+    "conflictingTagWayIds":[183560081,191895981],
+    "tagIssue":"These Bolotnaya ways combine voltage=3000 with frequency=50. The source tags remain intact for further verification.",
+    "tractionBoundary": {"station":"Черепаново","south":"25000 V AC 50 Hz towards Barnaul","north":"3000 V DC towards Novosibirsk","source":"https://www.omgups.ru/science/conf/2020/docs/sb_innov_v_obr_2020_01.pdf#page=113"}
+  },
+  "candidates":[
+    {"id":"rossiya-001m","ref":"001М","osmRelation":8382151,"serviceLabel":"Россия / Владивосток → Москва","localCorridor":"east–Novosibirsk-Glavnyy–west","bridgeMember":true,"hubStopRoleVerified":true,"scheduledDepartureLocal":null,"scheduledArrivalLocal":null,"calendar":null,"stockFamily":"ep2k-tvz"},
+    {"id":"rossiya-002sh","ref":"002Щ","osmRelation":8382148,"serviceLabel":"Россия / Москва → Владивосток","localCorridor":"west–Novosibirsk-Glavnyy–east","bridgeMember":true,"hubStopRoleVerified":false,"scheduledDepartureLocal":null,"scheduledArrivalLocal":null,"calendar":null,"stockFamily":"ep2k-tvz"},
+    {"id":"tomsk-moscow-037","ref":"37","osmRelation":252453,"serviceLabel":"Томск → Москва","localCorridor":"east–Novosibirsk-Glavnyy–west","bridgeMember":true,"hubStopRoleVerified":false,"scheduledDepartureLocal":null,"scheduledArrivalLocal":null,"calendar":null,"stockFamily":null},
+    {"id":"moscow-krasnoyarsk-055-056","ref":"055/056 Москва — Красноярск","osmRelation":1758656,"serviceLabel":"Москва ↔ Красноярск","localCorridor":"west–Novosibirsk-Glavnyy–east","bridgeMember":true,"hubStopRoleVerified":false,"scheduledDepartureLocal":null,"scheduledArrivalLocal":null,"calendar":null,"stockFamily":null},
+    {"id":"novosibirsk-biysk-601","ref":"601","osmRelation":2342142,"serviceLabel":"Новосибирск → Барнаул → Бийск","localCorridor":"Novosibirsk-Glavnyy–Cherepanovo; onward AC section and traction change","bridgeMember":false,"hubStopRoleVerified":false,"scheduledDepartureLocal":null,"scheduledArrivalLocal":null,"calendar":null,"stockFamily":null},
+    {"id":"biysk-novosibirsk-602","ref":"602","osmRelation":7698832,"serviceLabel":"Бийск → Барнаул → Новосибирск","localCorridor":"Cherepanovo–Novosibirsk-Glavnyy; preceding AC section and traction change","bridgeMember":false,"hubStopRoleVerified":false,"scheduledDepartureLocal":null,"scheduledArrivalLocal":null,"calendar":null,"stockFamily":null}
+  ],
+  "interpretation":"Historical OSM relations establish mapped corridors for research. Exact 2022 running dates, intermediate calls, assigned locomotive and coach mix are unverified. The families indicate defensible period game candidates. Game headways and dwell times should be labeled modeled."
+}
