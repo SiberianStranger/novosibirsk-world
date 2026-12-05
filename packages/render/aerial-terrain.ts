@@ -6,13 +6,13 @@ import type { Point } from '../world/area';
 import { foundationEdge } from '../world/physical-terrain';
 import { TILE_SIZE, type RegionalTile } from '../world/regional-tile';
 import type { RegionalWorld } from '../world/regional-world';
-import { streetGroundColors } from './street-ground-material';
+import { streetGroundColors, streetWaterColor, withWaterShading } from './street-ground-material';
 import { groundRectangle, intersects } from './surface-partition';
 import { groundFaces, legacyGroundCover, regionalGroundCover, type GroundCover } from './terrain-coverage';
 
 const nodes=cells+1;
 const nodeBytes=nodes*nodes*2;
-const palette=[streetGroundColors.soil,streetGroundColors.soil,0xb3ad82,streetGroundColors.wood,0xb5b1a1,0x959f82,0x7093a4];
+const palette=[streetGroundColors.soil,streetGroundColors.soil,0xb3ad82,streetGroundColors.wood,0xb5b1a1,0x959f82,streetWaterColor];
 const tileId=(x:number,z:number)=>'r'+Math.floor(x/TILE_SIZE)+'_'+Math.floor(z/TILE_SIZE);
 
 function hydroTexture(page:OverviewPage) {
@@ -43,7 +43,7 @@ function material(page:OverviewPage) {
   const rgb=new Uint8Array(cells*cells*4);
   for (let i=0;i<ground.length;i++) {
     const color=palette[ground[i]] ?? palette[0];
-    rgb.set([color>>16 & 255,color>>8 & 255,color & 255,hydro && ground[i]===6 ? 0 : 255],i*4);
+    rgb.set([color>>16 & 255,color>>8 & 255,color & 255,ground[i]===6 ? 64 : 255],i*4);
   }
   const tex=new T.DataTexture(rgb,cells,cells);
   tex.colorSpace=T.SRGBColorSpace; tex.magFilter=T.LinearFilter; tex.minFilter=T.LinearFilter; tex.needsUpdate=true;
@@ -66,14 +66,14 @@ function material(page:OverviewPage) {
         vec2 wetUv=(vMapUv-hydroOffset)*hydroScale;
         if(all(greaterThanEqual(wetUv,vec2(0.0))) && all(lessThan(wetUv,vec2(1.0)))){
           float hydroKind=texture2D(hydro,wetUv).r*255.0;
-          if(hydroKind>1.5) land.rgb=hydroWater;
-          else if(hydroKind>.5 && land.a<.995) land.rgb=hydroSoil;
+          if(hydroKind>1.5) land=vec4(hydroWater,.25);
+          else if(hydroKind>.5 && land.a<.995) land=vec4(hydroSoil,1.0);
         }
-        diffuseColor.rgb*=land.rgb;
+        diffuseColor*=land;
       `);
     };
   }
-  return result;
+  return withWaterShading(result);
 }
 
 export function aerialTerrainGeometry(world:RegionalWorld,page:OverviewPage,detail:ReadonlyMap<string,RegionalTile>,

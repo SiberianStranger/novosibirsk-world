@@ -9,13 +9,14 @@ import { bridgeSections, footbridgeStructure, foundationEdge, buildingDatum } fr
 import { aerialTerrain } from './aerial-terrain';
 import { clipRegionalTerrain, legacyGroundCover, regionalGroundCover, type GroundCover } from './terrain-coverage';
 import { regionalGreen } from './regional-green';
-import { streetGroundColors, withGroundGrain, withLanePaint, type StreetGroundTextures } from './street-ground-material';
+import { streetGroundColors, streetWaterColor, withGroundGrain, withLanePaint, withWaterShading,
+  type StreetGroundTextures } from './street-ground-material';
 import { frontagePaving, wayCover } from './street-cover';
 
 const hex=(color:number)=>'#'+color.toString(16).padStart(6,'0');
 
 const terrainColors: Record<string,string> = {
-  water:'#7093a4', wood:hex(streetGroundColors.wood), park:hex(streetGroundColors.park),
+  water:hex(streetWaterColor), wood:hex(streetGroundColors.wood), park:hex(streetGroundColors.park),
   grass:hex(streetGroundColors.grass), farmland:'#b3ad82',
   paving:'#bbb7ab', parking:'#999b97', residential:'#b5b1a1', industrial:'#aaa69d', meadow:'#a3ae79',
   commercial:'#b0a997', 'rail-yard':'#9e988a', wetland:'#959f82', scrub:'#929976',
@@ -54,6 +55,9 @@ function groundTexture(tile:RegionalTile, aprons:Point[][], detailedRoads:boolea
     if (!terrainColors[s.kind]) continue;
     polygon(s.rings,terrainColors[s.kind]);
   }
+  ctx.globalCompositeOperation='destination-out';
+  for (const s of ordered) if(s.kind==='water') polygon(s.rings,'rgba(0,0,0,.75)');
+  ctx.globalCompositeOperation='source-over';
   ctx.lineJoin=ctx.lineCap='round';
   const stroke=(way:RegionWay,color:string,width:number)=>{
     if (way.tunnel || (way.layer ?? 0)<0 || (way.bridge && way.deckHeightsM)) return;
@@ -80,7 +84,7 @@ function terrainMesh(tile:RegionalTile,legacy:StreetMap,cover:readonly GroundCov
   geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
   geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   geometry.setIndex(new T.BufferAttribute(indices,1));geometry.computeVertexNormals();
-  const material=withGroundGrain(new T.MeshLambertMaterial({map}),grain);
+  const material=withWaterShading(withGroundGrain(new T.MeshLambertMaterial({map}),grain));
   const mesh=new T.Mesh(geometry,material);
   mesh.receiveShadow=true;
   return mesh;
