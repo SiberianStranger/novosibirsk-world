@@ -1,0 +1,58 @@
+name: Offline Windows 0.5.8 preflight
+on:
+  push:
+    branches: [qa/058-windows]
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run build
+      - run: |
+          mkdir "$RUNNER_TEMP/checked-web"
+          mv docs/play "$RUNNER_TEMP/checked-web/play"
+          node tools/lab/ci-web-files.cjs capture "$RUNNER_TEMP/checked-web/play" "$RUNNER_TEMP/checked-web/web-manifest.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: checked-web
+          path: ${{ runner.temp }}/checked-web
+          retention-days: 2
+  desktop:
+    needs: web
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v7
+        with:
+          name: checked-web
+          path: ${{ runner.temp }}/checked-web
+      - run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $files = Join-Path $env:RUNNER_TEMP 'checked-web'
+          $web = Join-Path $files 'play'
+          $manifest = Join-Path $files 'web-manifest.json'
+          node tools/lab/ci-web-files.cjs verify $web $manifest
+          ./apps/desktop/Build-Portable.ps1 -WebDist $web -Version 'v0.5.8'
+          $archive = 'local/desktop/Siberian-Kino-v0.5.8-windows-x64.zip'
+          $out = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'portable-payload')
+          tar.exe -xf $archive -C $out.FullName 'Siberian Kino/content'
+          node tools/lab/ci-web-files.cjs verify (Join-Path $out.FullName 'Siberian Kino/content') $manifest
+          ./tools/lab/ci-desktop.ps1 -Archive $archive
