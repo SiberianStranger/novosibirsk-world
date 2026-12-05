@@ -1,6 +1,6 @@
 import * as T from 'three';
 
-export const streetGroundColors={ base:0xa5ad87, park:0x94a87a, wood:0x798963, grass:0xa4b88b };
+export const streetGroundColors={ soil:0xaea695, park:0x8e9e71, wood:0x798963, grass:0x99a978 };
 export type StreetGroundTextures = { grass:T.Texture; asphalt:T.Texture; paving:T.Texture };
 
 function streetSampling(material:T.MeshLambertMaterial,texture:T.Texture,key:string,operation:string) {
@@ -15,10 +15,10 @@ function streetSampling(material:T.MeshLambertMaterial,texture:T.Texture,key:str
   return material;
 }
 
-export function withGroundGrain(material:T.MeshLambertMaterial,grass:T.Texture) {
-  return streetSampling(material,grass,'street-ground-grain',`
+export function withGroundGrain(material:T.MeshLambertMaterial,texture:T.Texture) {
+  return streetSampling(material,texture,'street-ground-grain',`
     #include <map_fragment>
-    vec3 grain=texture2D(streetDetail,vStreetPosition/3.0).rgb;
+    float grain=dot(texture2D(streetDetail,vStreetPosition/3.0).rgb,vec3(0.2126,0.7152,0.0722));
     diffuseColor.rgb *= clamp(0.89 + grain*0.90,0.90,1.17);
   `);
 }

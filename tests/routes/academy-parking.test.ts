@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as T from 'three';
 import {academyParking,academyParkingId,academyIslandTop} from '../../packages/world/academy-parking';
-import {StreetMap,insideSurface,segmentDistance,type Square} from '../../packages/world/area';
+import {StreetMap,insideRing,insideSurface,segmentDistance,type Square} from '../../packages/world/area';
+import {frontagePaving,wayCover} from '../../packages/render/street-cover';
 import {CityRigidPhysics} from '../../packages/simulation/city-rigid-physics';
 import {initRigidPhysics} from '../../packages/simulation/rigid-world';
 import {sedan} from '../../packages/simulation/car-ground';
@@ -19,6 +20,21 @@ function district(){
   }
   return square;
 }
+
+test('the mapped walk, building and curb bound paving at the architecture university',()=>{
+  const square=district(), building=square.buildings.find(b=>b.id==='way/29110443');
+  assert.ok(building);
+  const apron=[...frontagePaving({...square,buildings:[building]})].flat();
+  assert.ok(apron.some(p=>insideRing(25,-267,p)), 'paving should reach between the original walk and the facade');
+  assert.ok(apron.some(p=>insideRing(20.4,-267,p)), 'paving should extend to the street side of the walk');
+  assert.ok(!apron.some(p=>insideRing(17,-267,p)), 'the road retains its own material');
+  assert.ok(!apron.some(p=>insideRing(55,-200,p)), 'the Opera grounds must not be filled by this frontage');
+  const crossing=square.paths.find(p=>p.id.startsWith('way/448509197'));
+  assert.ok(crossing);
+  assert.equal(wayCover(crossing,true),'asphalt');
+  assert.equal(wayCover({...crossing,surface:'fine_gravel'},true),'soil');
+  assert.equal(wayCover({...crossing,surface:'grass'},true),'grass');
+});
 
 test('the academy median holds two diagonal rows and leaves the adjacent avenue lanes open',()=>{
   const square=district();
