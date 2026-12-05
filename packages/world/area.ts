@@ -3,6 +3,7 @@ import {touchesPodorozhnik} from './centre-kiosk';
 import { metroBuildingOpenings, metroRebuiltBuildingIds, metroStationOpening,
   metroStreetLevel, touchesMetroParapet } from './metro-entrances';
 import { theatreGardenPaths } from './theatre-paths';
+import { waterfrontProfile, winterWaterfrontBuildingIds, type WaterfrontProfile } from './waterfront';
 import { hasStationCorridor, stationCourtHeight } from './station-corridor';
 import { containsGroundBox, curbExtraWidth, landmarkLocal, memorialApron, memorialApronHeight, memorialDais,
   memorialSurfaces, memorialRaisedSolids, memorialFigureSolids, memorialPlacement, operaDoorWallX, operaLampPlinths, operaLanding,
@@ -173,6 +174,7 @@ export interface RegionalSurface {
 }
 
 export class StreetMap {
+  readonly waterfront: WaterfrontProfile | undefined;
   regional?: RegionalSurface;
   private solids = new Map<string, Solid[]>();
   private groundRoad: ReturnType<typeof roadLookup>;
@@ -187,11 +189,13 @@ export class StreetMap {
   private readonly hasRailwayCourt: boolean;
   private levelAt?: ReturnType<typeof streetElevation>;
   constructor(public data: Square) {
+    this.waterfront=waterfrontProfile(data);
     this.hasRailwayCourt=hasStationCorridor(data);
     const alleys=theatreGardenPaths(data);
     if(alleys.length)this.data={...data,paths:[...data.paths,...alleys]};
     if (data.playableCells) this.coverage = { size: data.playableCells.size, ids: new Set(data.playableCells.ids) };
     for (const surface of data.buildings) {
+      if(this.waterfront&&winterWaterfrontBuildingIds.has(surface.id))continue;
       if (!(surface.baseHeight < 1.7)) continue;
       const box = polyBounds(surface.rings[0]), solid = { surface, box };
       for (let ix = Math.floor(box.minX / collisionBin); ix <= Math.floor(box.maxX / collisionBin); ix++) {
@@ -264,6 +268,7 @@ export class StreetMap {
     if(mode==='car' && metroStreetLevel(x,z)!==undefined)return false;
     if(mode==='car' && this.hasRailwayCourt && stationCourtHeight(x,z)!==undefined)return false;
     if (!Number.isFinite(x) || !Number.isFinite(z) || (requireCoverage && !this.covered(x, z, r))) return false;
+    if(this.waterfront?.obstacleAt(x,z,r,mode==='walker'&&Number.isFinite(feetLimit)?feetLimit:0))return false;
     if (requireCoverage && this.regional && !this.legacyCovered(x, z, r)) {
       if (!this.regional.open(x, z, r)) return false;
     }
@@ -322,6 +327,8 @@ export class StreetMap {
     if(entrance!==undefined)return entrance;
     const court=this.hasRailwayCourt ? stationCourtHeight(x,z) : undefined;
     if(court!==undefined)return court;
+    const promenade=this.waterfront?.elevation(x,z);
+    if(promenade!==undefined)return promenade;
     if (this.regional && !this.legacyCovered(x, z)) return this.regional.elevation(x, z);
     this.levelAt ??= streetElevation(this.data);
     let height = this.levelAt(x, z);
@@ -335,7 +342,8 @@ export class StreetMap {
     return height;
   }
   nearSteps(x: number, z: number) {
-    return this.hasRailwayCourt && stationCourtHeight(x,z)!==undefined ||
+    return Boolean(this.waterfront?.stairs.some(s=>x>=s.bounds.minX&&x<=s.bounds.maxX&&z>=s.bounds.minZ&&z<=s.bounds.maxZ)) ||
+      this.hasRailwayCourt && stationCourtHeight(x,z)!==undefined ||
       this.hasOpera && x > 190 && x < 225 && z > -192 && z < -94 || Boolean(this.memorial) &&
       Math.abs(x - memorialPlacement.x) < 17 && Math.abs(z - memorialPlacement.z) < 24;
   }
