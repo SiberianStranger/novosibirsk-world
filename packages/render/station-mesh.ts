@@ -48,6 +48,26 @@ export class StationMesh {
 
 export type FaceProject = (u: number, y: number, v: number) => StationVector;
 
+export function stationGrain(kind: 'plaster' | 'brick' | 'plaza') {
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=128;
+  const ctx=canvas.getContext('2d')!, data=ctx.createImageData(128,128);
+  let entropy=88627;
+  for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+    entropy=(Math.imul(entropy,1664525)+1013904223)>>>0;
+    const mortar=kind==='brick' && (y%4===0 || ((x+((y>>2)%2)*7)%14===0));
+    const base=kind==='plaza' ? 221 : mortar ? 191 : 239;
+    const shade=base+Math.round((entropy/0xffffffff-.5)*(kind==='plaza'?22:10));
+    const i=(y*128+x)*4;
+    data.data[i]=data.data[i+1]=data.data[i+2]=shade;
+    data.data[i+3]=255;
+  }
+  ctx.putImageData(data,0,0);
+  const map=new T.CanvasTexture(canvas);
+  map.colorSpace=T.SRGBColorSpace;map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=4;
+  return map;
+}
+
 export function facadeProject(a: Point, b: Point, outward = 1): FaceProject {
   const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const dx = (b[0] - a[0]) / length, dz = (b[1] - a[1]) / length;
@@ -98,9 +118,12 @@ export class StationLettering {
       const mid = (index%columns+.5)/columns, half = widths[index]/canvas.width/2;
       const left = mid-half, right = mid+half;
       const top = 1-Math.floor(index/columns)*rowHeight/canvas.height, bottom = top-rowHeight/canvas.height;
+      const origin=project(x,y,depth), along=project(x+1,y,depth), out=project(x,y,depth+1);
+      const inverted=(along[0]-origin[0])*(out[2]-origin[2])<(along[2]-origin[2])*(out[0]-origin[0]);
+      const [u0,u1]=inverted?[right,left]:[left,right];
       mesh.face([project(x-width/2,y-height/2,depth),project(x+width/2,y-height/2,depth),
         project(x+width/2,y+height/2,depth),project(x-width/2,y+height/2,depth)],0xffffff,
-        [[left,bottom],[right,bottom],[right,top],[left,top]]);
+        [[u0,bottom],[u1,bottom],[u1,top],[u0,top]]);
     }
     const result = mesh.finish(name,map);
     result.material.alphaTest = .32;

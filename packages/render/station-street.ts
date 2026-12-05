@@ -233,7 +233,7 @@ function corridorPavement(world: Square,map: StreetMap,paving: T.Texture) {
         const key=Math.round(cx*3)+'/'+Math.round(cz*3);
         if(seen.has(key))continue;
         seen.add(key);
-        const half=Math.min(2.2,way.width*.47),y=streetLevels.path+.003;
+        const half=Math.min(2.2,way.width*.47),y=streetLevels.path+.006;
         const color=x>-399 && z<.347*x-171?0xba9480:x<-625?0xaaa8a1:0xcac6bc;
         stone.face([p(l,y,-half),p(r,y,-half),p(r,y,half),p(l,y,half)],color,
           [[l*scale,0],[r*scale,0],[r*scale,half*2*scale],[l*scale,half*2*scale]]);
