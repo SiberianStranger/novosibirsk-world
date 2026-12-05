@@ -1,0 +1,389 @@
+import * as T from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { passengerCamera, type PassengerOrbit } from './passenger-camera';
+import { tramBoarding, tramModels, tramOccupiedSeats, tramSeats,
+  type TramFrame, type TramModel, type TramRideFrame } from '../simulation/tram';
+import { tramGauge, tramPoint, tramRailRise, tramRouteYaw, tramSample,
+  tramLocal, tramStops, tramTrackPoints, tramWireHeight } from '../world/tram-track';
+import type { StreetMap } from '../world/area';
+
+const matte = (color: number) => new T.MeshStandardMaterial({ color, roughness: .85 });
+const rail = new T.MeshStandardMaterial({ color: 0x73716d, roughness: .53, metalness: .45 });
+const wire = new T.MeshBasicMaterial({ color: 0x383a33 });
+const sleeper = matte(0x554d43);
+const support = matte(0x79766d);
+const board = matte(0x19434b);
+const grey = matte(0x3b3836), tire = matte(0x241f1c), undercarriage = matte(0x34333a);
+const rubber = matte(0x182329), cream = matte(0xd9d0aa), red = matte(0xb82b2d);
+const blue = matte(0x315a9a), pale = matte(0xe4e5e6);
+const floor = matte(0x595853), wall = matte(0xb9b8a7), seat = matte(0x704443), handrail = matte(0xdbb754);
+const glass = new T.MeshStandardMaterial({ color: 0xb7d2db, side: T.DoubleSide, transparent: true,
+  opacity: .19, depthWrite: false, roughness: .24 });
+const lamp = new T.MeshStandardMaterial({ color: 0xffedbb, emissive: 0xf4cf87, emissiveIntensity: .42 });
+const tail = new T.MeshStandardMaterial({ color: 0xb33c2b, emissive: 0x9f241d, emissiveIntensity: .28 });
+
+class Parts {
+  readonly entries = new Map<T.Material, T.BufferGeometry[]>();
+  add(material: T.Material, geometry: T.BufferGeometry) {
+    const list = this.entries.get(material) ?? [];
+    if (!list.length) this.entries.set(material, list);
+    list.push(geometry);
+  }
+  box(mat: T.Material, x: number, y: number, z: number, w: number, h: number, l: number) {
+    if (w <= 0 || h <= 0 || l <= 0) return;
+    this.add(mat, new T.BoxGeometry(w, h, l).translate(x, y, z));
+  }
+  pane(x: number, y: number, z: number, width: number, height: number, side = false) {
+    const geometry = new T.PlaneGeometry(width, height);
+    if (side) geometry.rotateY(Math.PI / 2);
+    this.add(glass, geometry.translate(x, y, z));
+  }
+  rod(mat: T.Material, a: number[], b: number[], radius: number, segments = 5) {
+    const start = new T.Vector3(...a), end = new T.Vector3(...b), delta = end.clone().sub(start), length = delta.length();
+    if (length < .01) return;
+    const rotation = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), delta.normalize());
+    const matrix = new T.Matrix4().compose(start.lerp(end, .5), rotation, new T.Vector3(1, 1, 1));
+    this.add(mat, new T.CylinderGeometry(radius, radius, length, segments).applyMatrix4(matrix));
+  }
+  finish(parent: T.Group) {
+    for (const [material, parts] of this.entries) {
+      const geometry = mergeGeometries(parts);
+      for (const part of parts) part.dispose();
+      if (!geometry) continue;
+      const mesh = new T.Mesh(geometry, material);
+      mesh.receiveShadow = material !== wire && material !== glass;
+      parent.add(mesh);
+    }
+  }
+}
+
+function plate(text: string, color: string, width: number, height: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 384;
+  canvas.height = 64;
+  const context = canvas.getContext('2d')!;
+  context.fillStyle = color;
+  context.fillRect(0, 0, 384, 64);
+  context.fillStyle = '#fff0bd';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.font = 'bold 39px sans-serif';
+  context.fillText(text, 192, 34, 367);
+  const texture = new T.CanvasTexture(canvas);
+  texture.colorSpace = T.SRGBColorSpace;
+  const material = new T.MeshBasicMaterial({ map: texture });
+  const mesh = new T.Mesh(new T.PlaneGeometry(width, height), material);
+  return { mesh, set(label: string) {
+    if (label === text) return;
+    text = label;
+    context.fillStyle = color; context.fillRect(0, 0, 384, 64);
+    context.fillStyle = '#fff0bd'; context.fillText(text, 192, 34, 367);
+    texture.needsUpdate = true;
+  } };
+}
+
+function modelOf(entry: TramFrame, seated: T.Group) {
+  const spec = tramModels[entry.model], early = entry.model === '71-605';
+  const shell = new T.Group(), carrier = new T.Group(), inside = new T.Group();
+  const outer = early ? red : blue, upper = early ? cream : pale;
+  const hw = spec.width / 2, hl = spec.length / 2;
+  const parts = new Parts(), cabin = new Parts();
+  const trucks = [new T.Group(), new T.Group()];
+  const wheelLayers: T.Group[][] = [];
+  carrier.add(shell, ...trucks);
+  shell.add(inside);
+  parts.box(grey, 0, .54, 0, spec.width - .18, .18, spec.length - .28);
+  parts.box(floor, 0, spec.floor - .06, 0, spec.width - .1, .12, spec.length - .16);
+  parts.box(upper, 0, spec.roof - .12, 0, spec.width, .21, spec.length - .045);
+  parts.box(upper, 0, spec.roof - .04, 0, spec.width - .39, .08, spec.length - .12);
+  parts.box(undercarriage, 0, spec.roof + .05, -1.8, 1.34, .13, 2.18);
+  parts.box(early ? cream : blue, 0, .60, 0, spec.width - .29, .31, 4.3);
+  const headY = early ? 2.84 : 2.85;
+  for (const end of [-1, 1]) {
+    const z = hl * end;
+    parts.box(outer, 0, 1.05, z, spec.width, 1.17, .13);
+    parts.box(upper, 0, headY, z, spec.width, .28, .13);
+    parts.box(rubber, 0, 2.12, z, .074, 1.20, .12);
+    for (const x of [-hw + .07, hw - .07]) parts.box(upper, x, 2.10, z, .14, 1.25, .15);
+    for (const x of [-hw / 2, hw / 2]) parts.pane(x * .94, 2.11, z + end * .043, hw - .19, 1.10);
+    parts.box(tire, 0, .55, z + end * .085, spec.width - .09, .16, .25);
+    for (const x of [-.88, .88]) {
+      if (early) parts.rod(end > 0 ? lamp : tail, [x, .93, z], [x, .93, z + end * .093], .12, 12);
+      else parts.box(end > 0 ? lamp : tail, x, .99, z + end * .083, .36, .17, .045);
+      parts.box(tail, x, 1.26, z + end * .08, .14, .07, .05);
+    }
+  }
+  const sign = plate('13', '#1d2c30', early ? 1.36 : 1.69, .245);
+  sign.mesh.position.set(0, headY, hl + .073);
+  shell.add(sign.mesh);
+  const number = plate(entry.number, early ? '#b82b2d' : '#315a9a', .53, .16);
+  number.mesh.position.set(-hw - .014, 1.29, 4.8);
+  number.mesh.rotation.y = -Math.PI / 2;
+  shell.add(number.mesh);
+  const rearSign = plate('13', '#1d2c30', .45, .22);
+  rearSign.mesh.position.set(0, headY, -hl - .073);
+  rearSign.mesh.rotation.y = Math.PI;
+  shell.add(rearSign.mesh);
+
+  const doors: { group: T.Group; center: number; half: number; sign: number; pivot: number }[] = [];
+  for (const side of [-1, 1]) {
+    const x = hw * side;
+    const bounds = side < 0 ? [-hl, ...spec.doors.flatMap(d => [d - spec.doorWidth / 2, d + spec.doorWidth / 2]), hl]
+      : [-hl, hl];
+    for (let i = 1; i < bounds.length; i += 2) {
+      const a = bounds[i-1], b = bounds[i], span = b - a, center = (a+b)/2;
+      parts.box(outer, x, 1.13, center, .105, 1.04, span);
+      parts.box(upper, x, 2.84, center, .11, .27, span);
+      parts.box(upper, x, .63, center, .14, .25, span);
+      if (early) for (let y = .87; y < 1.58; y += .107)
+        parts.box(outer, x + side * .064, y, center, .026, .023, Math.max(0, span - .07));
+      const count = Math.max(1, Math.round(span / 1.27));
+      for (let j = 0; j <= count; ++j) {
+        const z = a + j * span / count;
+        parts.box(upper, x, 2.16, z, .115, 1.24, .078);
+        if (j === count) continue;
+        const next = a + (j+.5) * span / count, width = span / count - .088;
+        if (width > .06) {
+          parts.pane(x, 2.17, next, width, 1.12, true);
+          parts.box(rubber, x + side * .012, 2.54, next, .043, .038, width);
+        }
+      }
+    }
+  }
+  for (const center of spec.doors) {
+    const half = spec.doorWidth / 2, width = half - .022;
+    parts.box(upper, -hw, 2.8, center, .15, .18, spec.doorWidth);
+    for (const factor of [-1, 1]) {
+      const group = new T.Group(), panel = new Parts();
+      const pivot = center + factor * half;
+      group.position.set(-hw - .043, 0, pivot);
+      const z = -factor * width / 2;
+      panel.box(outer, 0, 1.24, z, .091, .76, width);
+      panel.box(upper, 0, 2.62, z, .091, .10, width);
+      panel.box(rubber, 0, 2.14, z - width * .46, .09, .89, .038);
+      panel.box(rubber, 0, 2.14, z + width * .46, .09, .89, .038);
+      panel.pane(0, 2.14, z, width - .067, .88, true);
+      panel.finish(group);
+      doors.push({ group, center, half, sign: factor, pivot });
+      shell.add(group);
+    }
+    for (const [x, y] of [[-hw+.062, spec.firstStep], [-hw+.30, .49], [-hw+.55, .69]]) {
+      parts.box(grey, x, y-.036, center, .25, .072, spec.doorWidth);
+    }
+  }
+  parts.finish(shell);
+  cabin.box(wall, 0, spec.floor+.07, hl-1.1, spec.width-.17, .15, .24);
+  cabin.box(grey, 0, spec.floor + .53, hl-.62, spec.width - .18, .17, .62);
+  cabin.box(wall, 0, spec.roof-.31, 0, spec.width-.23, .08, spec.length-.26);
+  for (const row of tramSeats(entry.model)) {
+    cabin.box(seat, row.x, spec.floor+.43, row.z, .46, .096, .43);
+    cabin.box(seat, row.x, spec.floor+.72, row.z-.21, .46, .56, .087);
+    cabin.box(grey, row.x, spec.floor+.22, row.z, .09, .40, .093);
+  }
+  for (const x of [-.48, .48]) {
+    cabin.rod(handrail, [x, 2.52, -hl+.55], [x, 2.52, hl-1.55], .024);
+    for (let z = -5.6; z < 6; z += 2.05) cabin.rod(handrail, [x, spec.floor+.07, z], [x, 2.56, z], .023);
+  }
+  cabin.finish(inside);
+  for (const rider of [...tramOccupiedSeats(entry.model), { x: .41, z: hl - 1.4 }]) {
+    const npc = seated.clone(true);
+    npc.position.set(rider.x, spec.floor, rider.z);
+    inside.add(npc);
+  }
+  for (const truck of trucks) {
+    const machinery = new Parts();
+    machinery.box(undercarriage, 0, .36, 0, spec.width - .17, .31, spec.truckBase+1.02);
+    machinery.box(grey, 0, .49, 0, 1.27, .27, .82);
+    const wheels: T.Group[] = [];
+    for (const z of [-spec.truckBase/2,spec.truckBase/2]) {
+      const group = new T.Group(), wheelsParts = new Parts();
+      for (const x of [-tramGauge/2, tramGauge/2]) {
+        wheelsParts.rod(tire, [x-.10,0,0], [x+.10,0,0], spec.wheelRadius, 14);
+        wheelsParts.rod(rail, [x-.11,0,0], [x+.11,0,0], .245, 14);
+        wheelsParts.rod(grey, [x-.13,0,0], [x+.13,0,0], .088, 10);
+        wheelsParts.box(rail, x, .14, .14, .13, .031, .036);
+      }
+      wheelsParts.finish(group);
+      group.position.set(0,spec.wheelRadius,z);
+      truck.add(group);
+      wheels.push(group);
+    }
+    machinery.finish(truck);
+    wheelLayers.push(wheels);
+  }
+  const panto = new T.Group();
+  const carbon = new T.Mesh(new T.BoxGeometry(1.45,.045,.09), rubber);
+  const linkGeometry = new T.CylinderGeometry(.044,.044,1,6);
+  const arms = Array.from({length: 8}, () => new T.Mesh(linkGeometry, grey));
+  panto.add(...arms, carbon);
+  carrier.add(panto);
+  const link = (mesh: T.Mesh, a: T.Vector3, b: T.Vector3) => {
+    const vec = b.clone().sub(a);
+    mesh.position.copy(a).lerp(b,.5);
+    mesh.scale.y=vec.length();
+    mesh.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),vec.normalize());
+  };
+  let angle = 0, opened = 0;
+  return { carrier, shell, update(frame: TramFrame, dt: number, close: boolean, usable: readonly number[],
+                                  height: (x: number,z: number) => number) {
+    shell.position.set(frame.x, frame.y + frame.heave, frame.z);
+    shell.rotation.set(-frame.grade + frame.pitch, frame.yaw, frame.roll, 'YXZ');
+    inside.visible = close;
+    sign.set(`13   ${frame.destination}`);
+    angle += frame.speed * dt / spec.wheelRadius;
+    [frame.front,frame.rear].forEach((bogie,i) => {
+      trucks[i].position.set(bogie.x,bogie.y,bogie.z);
+      trucks[i].rotation.y=bogie.yaw;
+      for (const group of wheelLayers[i]) group.rotation.x=-angle;
+    });
+    opened += Math.sign(Number(usable.length>0)-opened) * Math.min(Math.abs(Number(usable.length>0)-opened),dt*2.4);
+    for (const item of doors) {
+      const progress=usable.includes(item.center)||!frame.doors ? opened : 0;
+      item.group.position.z=item.pivot+(early ? item.sign*item.half*progress : 0);
+      item.group.rotation.y=early ? 0 : item.sign*progress*1.42;
+    }
+    const contact=tramSample(frame.s-1.8);
+    shell.updateMatrixWorld(true);
+    panto.position.copy(shell.localToWorld(new T.Vector3(0,0,-1.8)));
+    panto.rotation.y=frame.yaw;
+    const [cx,cz]=tramLocal({x:panto.position.x,z:panto.position.z,yaw:frame.yaw},contact.x,contact.z);
+    const top=height(contact.x,contact.z)+tramRailRise+tramWireHeight-panto.position.y;
+    const middle=(spec.roof+top)/2;
+    for (const [i,side] of [-1,1].entries()) {
+      const x=side*.53;
+      link(arms[i*4],new T.Vector3(x,spec.roof+.06,-.65),new T.Vector3(x+cx/2,middle,.84+cz/2));
+      link(arms[i*4+1],new T.Vector3(x,spec.roof+.06,.65),new T.Vector3(x+cx/2,middle,-.84+cz/2));
+      link(arms[i*4+2],new T.Vector3(x+cx/2,middle,.84+cz/2),new T.Vector3(x+cx,top,cz));
+      link(arms[i*4+3],new T.Vector3(x+cx/2,middle,-.84+cz/2),new T.Vector3(x+cx,top,cz));
+    }
+    carbon.position.set(cx,top,cz);
+  } };
+}
+
+type Segment = { a: number; b: number; key: string };
+type Chunk = { x: number; z: number; segments: Segment[]; signs: number[]; group?: T.Group; ready?: number };
+const chunkSize = 192;
+const keyOf = (x: number, z: number) => `${Math.floor(x/chunkSize)}/${Math.floor(z/chunkSize)}`;
+
+export function createTramScene(map: StreetMap, seated: T.Group) {
+  const root = new T.Group();
+  root.name = 'January 2022 tram tracks and cars';
+  const chunks = new Map<string, Chunk>(), models = new Map<string, ReturnType<typeof modelOf>>();
+  const ground = { height: (x: number,z: number) => map.elevation(x,z),
+    covered: (x:number,z:number) => map.covered(x,z), open: (x:number,z:number,radius:number) => map.open(x,z,radius) };
+  const chunkAt = (x: number,z: number) => {
+    const key = keyOf(x,z);
+    let chunk=chunks.get(key);
+    if (!chunk) {
+      chunk = { x: (Math.floor(x/chunkSize)+.5)*chunkSize, z: (Math.floor(z/chunkSize)+.5)*chunkSize,
+        segments:[],signs:[] };
+      chunks.set(key,chunk);
+    }
+    return chunk;
+  };
+  let s = 0;
+  const segments = new Set<string>();
+  for (let i=1; i<tramTrackPoints.length; ++i) {
+    const a=tramTrackPoints[i-1],b=tramTrackPoints[i];
+    const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    const whole=[a.join(','),b.join(',')].sort().join('/');
+    if (!segments.has(whole) && length>.02) {
+      segments.add(whole);
+      const count=Math.ceil(length/7);
+      for (let j=0;j<count;++j) {
+        const start=s+j*length/count, end=s+(j+1)*length/count;
+        const mid=tramSample((start+end)/2);
+        chunkAt(mid.x,mid.z).segments.push({a:start,b:end,key:whole});
+      }
+    }
+    s+=length;
+  }
+  tramStops.forEach((stop, index) => {
+    const point=tramSample(stop.distance);
+    chunkAt(point.x,point.z).signs.push(index);
+  });
+  function prepare(chunk: Chunk) {
+    const active=chunk.segments.filter(item => {
+      const a=tramSample(item.a),b=tramSample(item.b);
+      return map.covered(a.x,a.z)&&map.covered(b.x,b.z);
+    });
+    if (!active.length || chunk.ready===active.length) return;
+    if (chunk.group) {
+      root.remove(chunk.group);
+      chunk.group.traverse(item => { if (item instanceof T.Mesh) item.geometry.dispose(); });
+    }
+    const parts = new Parts();
+    const height = (x:number,z:number) => map.elevation(x,z)+tramRailRise;
+    for (const item of active) {
+      const a=tramSample(item.a),b=tramSample(item.b);
+      const ay=height(a.x,a.z),by=height(b.x,b.z);
+      for (const side of [-1,1]) {
+        const [x1,z1]=tramPoint({...a,yaw:tramRouteYaw(item.a)},side*tramGauge/2,0);
+        const [x2,z2]=tramPoint({...b,yaw:tramRouteYaw(item.b)},side*tramGauge/2,0);
+        parts.rod(rail,[x1,ay,z1],[x2,by,z2],.041,4);
+      }
+      parts.rod(wire,[a.x,ay+tramWireHeight,a.z],[b.x,by+tramWireHeight,b.z],.017,4);
+      for (let d=Math.ceil(item.a/2.4)*2.4;d<item.b;d+=2.4) {
+        const p=tramSample(d);
+        if (map.ground(p.x,p.z) === 'asphalt') continue;
+        const [x1,z1]=tramPoint(p,-1.14,0),[x2,z2]=tramPoint(p,1.14,0), y=height(p.x,p.z);
+        parts.rod(sleeper,[x1,y-.03,z1],[x2,y-.03,z2],.085,4);
+      }
+      for(let d=Math.ceil(item.a/42)*42;d<item.b;d+=42){
+        const p=tramSample(d),[x,z]=tramPoint(p,2.45,0);
+        if(!map.open(x,z,.21)) continue;
+        const y=height(x,z),head=height(p.x,p.z)+tramWireHeight;
+        parts.rod(support,[x,y,z],[x,head+.55,z],.099,7);
+        parts.rod(support,[x,head+.4,z],[p.x,head+.13,p.z],.037);
+        parts.rod(wire,[p.x,head+.13,p.z],[p.x,head,p.z],.018);
+      }
+    }
+    for (const index of chunk.signs) {
+      const p=tramSample(tramStops[index].distance), [x,z]=tramPoint(p,-2.66,2);
+      if (!map.open(x,z,.21)) continue;
+      const y=height(x,z);
+      parts.rod(support,[x,y,z],[x,y+2.55,z],.052,7);
+      parts.box(board,x,y+2.42,z,.36,.32,.06);
+    }
+    chunk.group=new T.Group();
+    parts.finish(chunk.group);
+    chunk.ready=active.length;
+    root.add(chunk.group);
+  }
+  function update(focus: {x:number;z:number}, frames: readonly TramFrame[], dt: number) {
+    const visible = new Set<string>(frames.map(frame => frame.id));
+    for (const [id, model] of models) model.carrier.visible=visible.has(id);
+    for (const frame of frames) {
+      let model=models.get(frame.id);
+      if (!model){model=modelOf(frame,seated);models.set(frame.id,model);root.add(model.carrier);}
+      model.carrier.visible=true;
+      const distance=Math.hypot(frame.x-focus.x,frame.z-focus.z);
+      model.update(frame,dt,distance<110,tramBoarding(frame,ground).map(place=>place.door),ground.height);
+    }
+    for (const chunk of chunks.values()) {
+      const distance=Math.hypot(chunk.x-focus.x,chunk.z-focus.z);
+      if (distance<545) prepare(chunk);
+      if (chunk.group) chunk.group.visible=distance<545;
+      if (chunk.group && distance>740) {
+        root.remove(chunk.group);
+        chunk.group.traverse(item => {if (item instanceof T.Mesh)item.geometry.dispose();});
+        chunk.group=undefined;
+        chunk.ready=undefined;
+      }
+    }
+  }
+  function view(ride: TramRideFrame, orbit: PassengerOrbit) {
+    const {frame,cab}=ride;
+    const spec=tramModels[frame.model];
+    const group=models.get(frame.id)?.shell;
+    if (!group) return null;
+    group.updateMatrixWorld(true);
+    const foot=spec.floor + (cab.seat===undefined ? 0 : .41);
+    const eye=cab.seat===undefined ? cab.squatting ? .95 : 1.54 : .92;
+    const view=passengerCamera(cab.x,foot,cab.z,cab.yaw,orbit,0,
+      (x,y,z)=>Math.abs(x)<spec.width/2-.075 && y>spec.floor && y<spec.roof-.25 && Math.abs(z)<spec.length/2-.24,eye);
+    return {...view, position:group.localToWorld(view.position), target:group.localToWorld(view.target),
+      actor:group.localToWorld(view.actor),yaw:frame.yaw+cab.yaw};
+  }
+  return {root,update,view};
+}
