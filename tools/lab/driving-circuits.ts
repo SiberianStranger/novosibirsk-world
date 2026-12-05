@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createStreetTraffic } from '../../packages/render/street-props';
 import { createDrivingGround } from '../../packages/simulation/city-session';
-import { createDriving, starterCar, steeringLock, vehicleFootprint, type DrivePoint, type DrivingObstacle } from '../../packages/simulation/driving';
+import { createDriving, steeringLock, vehicleFootprint, type DrivePoint, type DrivingObstacle } from '../../packages/simulation/driving';
+import { vazProfiles } from '../../packages/simulation/vaz-profiles';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import type { Point } from '../../packages/world/area';
 
@@ -11,6 +12,7 @@ interface Lane { id: string; from: string; to: string; points: Point[]; rightLan
 interface Circuit { orderedEdgeIds: string[]; cells: string[]; distanceM: number }
 interface DrivingGraph { edges: Lane[]; routes: Record<string, Circuit> }
 const dt = 1 / 30;
+const profile = vazProfiles[0];
 const spacing = 0.4;
 const limit = (x: number, min: number, max: number) => Math.min(max, Math.max(min, x));
 const angle = (x: number) => Math.atan2(Math.sin(x), Math.cos(x));
@@ -127,15 +129,15 @@ function run(name: string) {
   let staticBlocks = 0;
   let recordBlocks = false;
   const car = createDriving({
-    vehicle: { vehicleId: 'circuit-' + name, x: start[0], z: start[1], yaw },
+    vehicle: { vehicleId: 'circuit-' + name, x: start[0], z: start[1], yaw, model: profile.model },
     isBlocked: (x, z, radius) => {
-      const blocked = !map.open(x, z, radius);
+      const blocked = !map.drivingOpen(x, z, radius);
       if (blocked && recordBlocks) staticBlocks++;
       return blocked;
     },
     ...ground,
   });
-  assert.ok(car.obstacles().every((p) => map.open(p.x, p.z, p.radius)), 'starting footprint is blocked');
+  assert.ok(car.obstacles().every((p) => map.drivingOpen(p.x, p.z, p.radius)), 'starting footprint is blocked');
   assert.ok(car.obstacles().every((p) => traffic.obstacles().every((other) => !flatOverlap(p, other))),
     'ambient traffic already occupies the starting footprint');
   assert.ok(car.enter({ x: start[0] + Math.cos(yaw) * 1.58, z: start[1] - Math.sin(yaw) * 1.58 }), 'driver cannot reach simulated seat');
@@ -172,7 +174,8 @@ function run(name: string) {
     const travelAngle = Math.atan2(state.dynamics.lateralSpeed, Math.max(2, state.speed));
     const relative = angle(Math.atan2(target[0] - state.x, target[1] - state.z) - state.yaw - travelAngle);
     const curvature = 2 * Math.sin(relative) / Math.max(1.1, rangeFrom(state, target));
-    const steer = limit(-Math.atan(starterCar.wheelbase * curvature) / steeringLock(state.speed), -1, 1);
+    const lock = steeringLock(state.speed, profile.lateralDemand, profile);
+    const steer = limit(-Math.atan(profile.wheelbase * curvature) / lock, -1, 1);
     let speed = Math.min(9.25, Math.sqrt(4.0 * Math.max(0, remaining - 0.08)));
     const horizon = Math.min(25, 5 + Math.ceil(state.speed ** 2 / 3 / step));
     for (let lead = 0; lead < horizon; lead += 2) {
@@ -248,7 +251,7 @@ function run(name: string) {
   let cellOrder = 0;
   for (const cell of cells) if (cell === route.cells[cellOrder]) cellOrder++;
   const report = {
-    circuit: name, graphSha256, sourceEpoch: streamed.metrics.epoch, orderedEdges: lanePath.length, mappedMetres: route.distanceM,
+    circuit: name, model: 'VAZ-2101', graphSha256, sourceEpoch: streamed.metrics.epoch, orderedEdges: lanePath.length, mappedMetres: route.distanceM,
     targetMetres: round(preferred.length), drivenMetres: round(pathLength), progressMetres: round(progress * step),
     finishErrorM: round(rangeFrom(state, start)), finishSpeedMps: state.speed,
     finishHeadingErrorDeg: round(Math.abs(angle(state.yaw - yaw)) * 180 / Math.PI),

@@ -124,13 +124,22 @@ const regionalHashes = new Map();
 const aerialIndex = 'world/aerial/index.json';
 publicFiles.push(aerialIndex);
 const aerial = readJson(aerialIndex);
-assert.equal(aerial.schemaVersion, 1);
+assert.equal(aerial.schemaVersion, 3);
 assert.equal(aerial.step, 512);
 assert.equal(aerial.cells, 64);
-assert.ok(Array.isArray(aerial.pages) && aerial.pages.length > 0);
+assert.ok(Array.isArray(aerial.pages) && aerial.pages.length > 0 && aerial.pages.length <= 350);
+for (const [name, file] of [['region', 'world/region/manifest.json'], ['p2', 'world/p2/manifest.json'],
+  ['oblast', 'world/oblast/catalog.json']]) {
+  const hash = createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex');
+  assert.equal(aerial.sourceSHA256?.[name], hash, 'Aerial overview source ' + name);
+}
+const overviewAddresses = new Set();
 for (const [x, z, hash] of aerial.pages) {
   assert.ok(Number.isSafeInteger(x) && Number.isSafeInteger(z));
   assert.match(hash, /^[a-f0-9]{64}$/);
+  const address = `${x}/${z}`;
+  assert.ok(!overviewAddresses.has(address), 'Duplicate aerial overview address ' + address);
+  overviewAddresses.add(address);
   const file = 'world/aerial/q' + x + '_' + z + '.' + hash.slice(0, 16) + '.bin';
   assert.ok(!regionalHashes.has(file));
   regionalHashes.set(file, hash);

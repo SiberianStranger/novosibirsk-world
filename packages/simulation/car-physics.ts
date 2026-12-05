@@ -106,7 +106,9 @@ export function initialDynamics(speed = 0, model?: VazModel): DrivingDynamics {
   };
 }
 
-export function steeringLock(speed: number, targetLateralAcceleration = 6.8) {
+export function steeringLock(speed: number, targetLateralAcceleration = 6.8, profile?: VazProfile) {
+  if (profile) return Math.min(profile.maxSteer,
+    Math.atan2(profile.wheelbase * targetLateralAcceleration, Math.max(1, speed ** 2)));
   const parkingLock = starterCar.maxSteer / (1 + Math.abs(speed) * starterCar.steeringFalloff);
   return Math.min(parkingLock, Math.atan(starterCar.wheelbase * targetLateralAcceleration / Math.max(1, speed ** 2)));
 }
@@ -222,8 +224,7 @@ export function tireForces(state: MovingCar, controls: Controls, ground: Ground,
   const roadGrip = tireSurface[surface].grip;
   const steeringDemand = ((profile?.lateralDemand ?? 6.8) + 3.2 * controls.handbrake) * Math.min(1, roadGrip / tireSurface.asphalt.grip);
   const speed = Math.hypot(state.speed, dyn.lateralSpeed);
-  const steerTarget = -controls.steer * (profile ? Math.min(profile.maxSteer,
-    Math.atan2(profile.wheelbase * steeringDemand, Math.max(1, speed ** 2))) : steeringLock(speed, steeringDemand));
+  const steerTarget = -controls.steer * steeringLock(speed, steeringDemand, profile);
   const steeringResponse = controls.steer === 0 ? 12 : 7.2;
   dyn.steeringAngle += (steerTarget - dyn.steeringAngle) * (1 - Math.exp(-steeringResponse * carStep));
   const turnCos = Math.cos(dyn.steeringAngle), turnSin = Math.sin(dyn.steeringAngle);

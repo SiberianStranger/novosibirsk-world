@@ -6,7 +6,8 @@ import { clamp, type DrivingSurface } from './car-physics';
 import type { DriveInput, DrivePose } from './driving';
 import type { RigidCheckpoint } from './rigid-checkpoint';
 import { JUMP_APEX, walkerFeetHeight, walkerVerticalSpeed, type Walker } from './walk';
-import { ragdollDirections } from './human-ragdoll';
+import { bailoutDirections, ragdollDirections } from './human-ragdoll';
+import type { BailoutPose } from './bailout';
 import { RigidWorld, rigidBus, rigidSedan, rigidVazProfiles, pedestrianHalfHeight, rigidVehicleFrame, rotate, zeroDrive,
   type RigidPedestrian, type RigidVehicle, type Vector3 } from './rigid-world';
 import type { VazModel } from './vaz-profiles';
@@ -322,7 +323,7 @@ export class CityRigidPhysics {
     this.person = undefined;
   }
 
-  pedestrianFrame() {
+  pedestrianFrame(bailout?: BailoutPose) {
     if (!this.person) return;
     const { body, mode, age, contactImpulse, grounded, airborne } = this.person;
     const position = this.absolute(body.translation()), rotation = body.rotation();
@@ -331,7 +332,8 @@ export class CityRigidPhysics {
     const mantle = climb && { ...climb, start:this.absolute(climb.start),edge:this.absolute(climb.edge),landing:this.absolute(climb.landing) };
     return { position, rotation, mantle, foot: vector(position.x + foot.x, position.y + foot.y, position.z + foot.z),
       recoveryFloor: this.person.recoveryFloor === undefined ? undefined : this.origin.y + this.person.recoveryFloor,
-      directions: this.person.ragdoll ? ragdollDirections(this.person.ragdoll) : this.person.lastDirections,
+      directions: this.person.ragdoll ? ragdollDirections(this.person.ragdoll) :
+        bailout ? bailoutDirections(rotation, bailout) : this.person.lastDirections,
       velocity: body.linvel(), angularVelocity: body.angvel(), mode, age, contactImpulse, grounded, airborne,
       bailoutSeed: this.person.bailoutSeed };
   }

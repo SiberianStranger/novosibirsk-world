@@ -3,7 +3,8 @@ import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
 import {createDrivingGround} from '../../packages/simulation/city-session';
-import {createDriving,starterCar,steeringLock} from '../../packages/simulation/driving';
+import {createDriving,steeringLock} from '../../packages/simulation/driving';
+import {vazProfiles} from '../../packages/simulation/vaz-profiles';
 import {OblastStream} from '../../packages/world/oblast-stream';
 import {RegionalWorld} from '../../packages/world/regional-world';
 import {loadStreamedSquare} from '../../packages/world/streamed-square';
@@ -31,7 +32,8 @@ trail.push(route.at(-1)!);
 const [x,z]=trail[0];
 region.update(x,z);await region.settled();
 const yaw=Math.atan2(trail[1][0]-x,trail[1][1]-z);
-const car=createDriving({vehicle:{x,z,yaw,vehicleId:'kamen-01k-02'},isBlocked:(a,b,r)=>!map.drivingOpen(a,b,r),
+const profile=vazProfiles[0];
+const car=createDriving({vehicle:{x,z,yaw,vehicleId:'kamen-01k-02',model:profile.model},isBlocked:(a,b,r)=>!map.drivingOpen(a,b,r),
   ...createDrivingGround(map,[])});
 assert.ok(car.enter({x:x+1.55*Math.cos(yaw),z:z-1.55*Math.sin(yaw)}));
 const clamp=(n:number,a:number,b:number)=>Math.max(a,Math.min(b,n));
@@ -55,7 +57,7 @@ while(i<trail.length-2 && elapsed<5400) {
   const dx=target[0]-pose.x,dz=target[1]-pose.z;
   const lateral=dx*Math.cos(pose.yaw)-dz*Math.sin(pose.yaw);
   const curvature=2*lateral/Math.max(1,dx*dx+dz*dz);
-  const steer=clamp(-Math.atan(starterCar.wheelbase*curvature)/steeringLock(pose.speed),-1,1);
+  const steer=clamp(-Math.atan(profile.wheelbase*curvature)/steeringLock(pose.speed,profile.lateralDemand,profile),-1,1);
   const speed=clamp(Math.sqrt(2.2/Math.max(.006,Math.abs(curvature))),4,15);
   const previous=pose;
   pose=car.step(1/30,{steer, throttle:clamp((speed-pose.speed)*.48+.055,0,1),brake:clamp((pose.speed-speed)*.3,0,1)});
@@ -66,5 +68,5 @@ while(i<trail.length-2 && elapsed<5400) {
 assert.ok(i>=trail.length-2 && distance(trail.at(-1)!)<6,'did not finish actual Kamen road');
 assert.ok(peakDeviation<7,'excessive centerline deviation '+peakDeviation);
 assert.ok(region.metrics.peakResident<=4 && region.metrics.failures===0);
-console.log(JSON.stringify({road:'01K-02',mappedMetres:length,drivenMetres:traveled,seconds:elapsed,peakSpeedMps:peakSpeed,
+console.log(JSON.stringify({road:'01K-02',model:'VAZ-2101',mappedMetres:length,drivenMetres:traveled,seconds:elapsed,peakSpeedMps:peakSpeed,
   maximumDeviationM:peakDeviation,indexes:stream.metrics.indexesFetched,tiles:region.metrics}));

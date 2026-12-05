@@ -17,7 +17,6 @@ import { createScheduledBusTraffic } from './scheduled-buses';
 import { legacyVazModelAt, vazModelAt, type VazModel } from './vaz-profiles';
 import { fallTiming, pedestrianMass, type PedestrianFall } from './pedestrian-contact';
 import { bailoutDuration, type BailoutPose } from './bailout';
-import { bailoutDirections } from './human-ragdoll';
 import type { SaveSnapshot } from './save';
 import { starterDeck, type TrafficCarFrame } from './traffic-car-body';
 import { createTrafficRiding, walkerMeetsCarBody } from './traffic-riding';
@@ -748,7 +747,7 @@ export function createCitySession(
       if (entry === driving) driven = body;
     }
     if (nativePerson) {
-      const p = world.pedestrianFrame();
+      const p = world.pedestrianFrame(airborneBailout);
       if (p) {
         const factor = Math.min(1, SPRINT_SPEED / Math.max(0.001, Math.hypot(p.velocity.x, p.velocity.z)));
         const departing = airborneBailout ?? p.bailoutSeed;
@@ -776,7 +775,7 @@ export function createCitySession(
         if (p.mode !== 'standing') actor.squatting = false;
         pedestrianFall = airborneBailout ? { direction: actor.yaw, age: airborneBailout.age,
           speed: Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z), bodyDriven: true, airborneBailout: true,
-          directions: bailoutDirections(p.rotation, airborneBailout) } :
+          directions: p.directions } :
           p.mode === 'standing' ? undefined : { direction: Math.atan2(p.velocity.x, p.velocity.z),
           age: p.age, speed: Math.min(18, Math.hypot(p.velocity.x, p.velocity.z) + 3), bodyDriven: true, directions: p.directions, recoveryFloor: p.recoveryFloor,
           ...(p.mode === 'rising' ? { recovering: true as const } : {}) };
