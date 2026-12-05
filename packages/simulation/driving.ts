@@ -751,8 +751,8 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
             } else if (following === Infinity) {
               if (canAdvanceFootprint(footprints[index], footprint, [obstacle], body)) continue;
               leader = obstacle;
-              const body = obstacle.body;
-              const ahead = body ? Math.max(0, body.velocityX * Math.sin(pose.yaw) + body.velocityZ * Math.cos(pose.yaw)) : 0;
+              const leaderBody = obstacle.body;
+              const ahead = leaderBody ? Math.max(0, leaderBody.velocityX * Math.sin(pose.yaw) + leaderBody.velocityZ * Math.cos(pose.yaw)) : 0;
               const clearance = Math.max(0, probe - distance - 0.5 - headway - (obstacle.yieldMargin ?? 0));
               following = Math.sqrt(ahead ** 2 + 2 * 3.25 * clearance);
             }
