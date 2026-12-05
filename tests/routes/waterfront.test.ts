@@ -24,15 +24,15 @@ test('the lower and upper promenades keep their agreed bridge clearances and sha
   const {physics,terrain,close}=scene();
   try {
     for(const point of [[977.07,2403.28],[978.44,2401.58]] as Point[]) {
-      assert.ok(Math.abs(map.elevation(...point)-4)<.035);
-      assert.ok(map.walkingOpen(...point,Infinity,.2));
+      assert.ok(Math.abs(map.supportElevation(...point,4.24)-4)<.035);
+      assert.ok(map.walkingOpen(...point,4.24,.2));
     }
-    assert.ok(Math.abs(map.elevation(1008.43,2364.37)-12.8)<.12);
+    assert.ok(Math.abs(map.supportElevation(1008.43,2364.37,13.04)-12.8)<.12);
     let maxError=0,samples=0;
     for(let d=67;d<profile.length-52;d+=13.9){
       const [x,z]=profile.pointAt(d,0);
       const support=profile.elevation(x,z);
-      if (support===undefined||!profile.landAt(x,z)||!map.walkingOpen(x,z,Infinity,.15))continue;
+      if (support===undefined||!profile.landAt(x,z)||!map.walkingOpen(x,z,support+.045,.15))continue;
       terrain.sync({x,y:support,z},origin,[]);
       physics.step();
       const hit=physics.world.castRay(new Rapier.Ray({x,y:support+2.6,z},{x:0,y:-1,z:0}),6,true);
@@ -42,7 +42,7 @@ test('the lower and upper promenades keep their agreed bridge clearances and sha
     }
     for(const [x,z] of [[220,1995],[815,2340],[1350,3010]] as Point[]){
       assert.ok(!profile.landAt(x,z));
-      assert.ok(!map.walkingOpen(x,z,Infinity,.15));
+      assert.ok(!map.walkingOpen(x,z,.15,.15));
     }
     assert.ok(samples>=90 && maxError<.055,JSON.stringify({samples,maxError}));
     t.diagnostic(JSON.stringify({samples,maxError,stairs:profile.stairs.length,shoreRailSegments:profile.rails.length}));
