@@ -15,6 +15,10 @@ import { regionalScene } from './regional-scene';
 import { makeStationArchitecture } from './station-architecture';
 import { makeOperaStreetDetails } from './opera-street-details';
 import { makeStationStreet } from './station-street';
+import { makeWaterfrontTerrain } from './waterfront-terrain';
+import { makeWaterfrontBuildings } from './waterfront-buildings';
+import { makeWaterfrontPark } from './waterfront-park';
+import { waterfrontBuildingIds, waterfrontProfile, winterWaterfrontBuildingIds } from '../world/waterfront';
 import { stationGrain } from './station-mesh';
 import { hasStationCorridor, stationCourtCut, vokzalRoadLanes } from '../world/station-corridor';
 import { streetGroundColors, streetWaterColor, withFilteredRoadPaint, withGroundGrain,
@@ -331,10 +335,13 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   const railway=hasStationCorridor(world);
   const railwayPaving=railway ? new Batch(mat(0xabaaa3,stationGrain('plaza'))) : undefined;
   if(railway)cutouts.push({ring:stationCourtCut,bounds:polyBounds(stationCourtCut)});
-  for(const bucket of [core,garden,woodland,lawn,soil,yard,frontage,river,parked,street,curb,walk,paint])bucket.cutouts=cutouts;
+  const bank=waterfrontProfile(world);
+  const landCuts=bank ? [...cutouts,{ring:bank.ring,bounds:bank.bounds}] : cutouts;
+  for(const bucket of [core,garden,woodland,lawn,soil,yard,frontage,parked,street,curb,walk,paint])bucket.cutouts=landCuts;
+  river.cutouts=cutouts;
   if(railwayPaving)railwayPaving.cutouts=cutouts;
   const avenue=centralAvenuePavement(world);
-  const underAvenue=avenue.length>3 ? [...cutouts,{ring:avenue,bounds:polyBounds(avenue)}] : cutouts;
+  const underAvenue=avenue.length>3 ? [...landCuts,{ring:avenue,bounds:polyBounds(avenue)}] : landCuts;
   // The road ribbons and the partitioned infill own this whole outline.
   // An underlying coloured sheet can win a shallow depth comparison.
   for(const bucket of [core,garden,woodland,lawn,soil,yard,frontage,parked,curb])bucket.cutouts=underAvenue;
@@ -499,6 +506,7 @@ async function trees(group: T.Group, world: Square, map: StreetMap, loader: T.Te
   }));
   const noTrees = (x: number, z: number) =>
     Math.hypot(x-kalininaIsland.x,z-kalininaIsland.z)<53 ||
+    (map.waterfront?.groundHeight(x,z)!==undefined && map.waterfront.coordinate(x,z).side<12) ||
     hardscape(x, z).some(s => insideSurface(x, z, s)) ||
     nearbyWays(x, z).some(({ a, b, gap }) => distanceTo(x, z, a, b) < gap);
   for (const s of wood) {
@@ -658,6 +666,7 @@ export async function createSquare(
   root.add(obBridges.root);
   await assembledStep('renderer');
   const curbRims=await addGround(root, world, loader, yieldIfBusy,streetTextures);
+  if(map.waterfront)root.add(await makeWaterfrontTerrain(world,map.waterfront,streetTextures.grass,yieldIfBusy));
   await assembledStep('district-ground');
   root.add(makeRoadscape(world));
   await assembledStep('roadscape');
@@ -665,8 +674,10 @@ export async function createSquare(
   root.add(detail.root, makePlazaLandscape(world), makeOperaStreetDetails(world, map));
   const station = hasStationCorridor(world) ? await makeStationArchitecture(world, map, yieldIfBusy, detail.replacedIds) : undefined;
   if (station) root.add(station.root,makeStationStreet(world,map,photo(loader,'station-court-stone.webp',true),streetTextures.paving));
+  if (map.waterfront) root.add(makeWaterfrontBuildings(world,map),makeWaterfrontPark(map.waterfront,map,streetTextures.paving));
   await assembledStep('district-detail');
   const replacedBuildings = new Set([...detail.replacedIds, ...metroRebuiltBuildingIds, ...(station?.replacedIds ?? [])]);
+  if(map.waterfront)for(const id of [...waterfrontBuildingIds,...winterWaterfrontBuildingIds])replacedBuildings.add(id);
   await addBuildings(root, world, loader, yieldIfBusy, replacedBuildings);
   await assembledStep('district-buildings');
   const pocketRoot = new T.Group();

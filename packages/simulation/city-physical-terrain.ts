@@ -12,6 +12,7 @@ import { landmarkLocal, landmarkWorld, memorialApron, memorialApronHeight, memor
   memorialPlacement, operaApproach, operaDoorWallX, operaLampPlinths, operaLanding, operaPierPlinths, operaPlacement, operaTreads,
   type GroundBox } from '../world/street-levels';
 import type { RigidWorld, Vector3 } from './rigid-world';
+import { parkMonument, winterWaterfrontBuildingIds } from '../world/waterfront';
 import { hasStationCorridor, stationCourtCut, stationCourtDimensions, stationCourtHeight,
   stationCourtQuads, stationCourtRailQuads } from '../world/station-corridor';
 import { closedObCrossingWater, historicBridgeExcluded, obBridgeChunks, obBridgeSection, obBridgeUnderside, obDeckAt, rebuiltObSpan,
@@ -161,6 +162,8 @@ export class CityPhysicalTerrain {
       const px = bx + (i % nodes) * spacing, pz = bz + Math.floor(i / nodes) * spacing;
       if(this.academy?.onIsland(px,pz))return .029;
       if(this.hasRailwayCourt && stationCourtHeight(px,pz)!==undefined)return stationCourtDimensions.top;
+      const promenade=this.map.waterfront?.groundHeight(px,pz);
+      if(promenade!==undefined)return promenade;
       return metroStreetLevel(px, pz) === undefined ? Math.min(0.155, this.map.terrainElevation(px, pz)) : 0;
     });
     const grid = terrainTriangles({ nodes, spacing, heights, data: { bounds: { minX: bx, minZ: bz } } },
@@ -175,9 +178,29 @@ export class CityPhysicalTerrain {
     // A footprint can touch several cells. Install it where its first vertex belongs.
     const houses = (this.buildings.get(`${x}/${z}`) ?? []).filter(house => {
       const [u, v] = house.rings[0][0];
-      return !metroRebuiltBuildingIds.has(house.id)&&Math.floor(u / cellSize) === x && Math.floor(v / cellSize) === z;
+      return !metroRebuiltBuildingIds.has(house.id) && !(this.map.waterfront&&winterWaterfrontBuildingIds.has(house.id)) &&
+        Math.floor(u / cellSize) === x && Math.floor(v / cellSize) === z;
     });
     this.walls(mesh, houses, (u, v) => this.map.terrainElevation(u, v));
+    if (this.map.waterfront&&intersects(this.map.waterfront.bounds,bounds)) {
+      const bank=this.map.waterfront;
+      const belongs=(a:number,b:number) => a>=bx&&a<bx+cellSize&&b>=bz&&b<bz+cellSize;
+      if(belongs(...parkMonument)){
+        const [x,z]=parkMonument, y=bank.groundHeight(x,z)??.035;
+        result.colliders.push(this.physics.addGround({center:{x:x-origin.x,y:y+4-origin.y,z:z-origin.z},
+          size:{x:3.32,y:8,z:3.09},rotation:{x:0,y:Math.sin(-.41),z:0,w:Math.cos(-.41)}}));
+      }
+      for(const stair of bank.stairs) {
+        if(!belongs((stair.a[0]+stair.b[0])/2,(stair.a[1]+stair.b[1])/2))continue;
+        for(const {top,riser} of bank.stairFaces(stair)) for (const [a,b,c,d] of [top,riser])
+          mesh.quad(mesh.point(...a),mesh.point(...b),mesh.point(...c),mesh.point(...d));
+      }
+      for(const {a,b,heightA,heightB} of bank.rails) {
+        if(!belongs((a[0]+b[0])/2,(a[1]+b[1])/2))continue;
+        mesh.quad(mesh.point(a[0],heightA,a[1]),mesh.point(b[0],heightB,b[1]),
+          mesh.point(b[0],heightB+1.08,b[1]),mesh.point(a[0],heightA+1.08,a[1]));
+      }
+    }
     this.install(mesh, result, origin);
     return result;
   }
