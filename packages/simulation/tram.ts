@@ -190,15 +190,22 @@ export function readTramRide(value: unknown): TramRideSave | undefined {
   const entry = value as Partial<TramRideSave>;
   const car = tramConsist.find(item => item.id === entry.car);
   if (!car || typeof entry.squatting !== 'boolean' || !entry.motion || typeof entry.motion !== 'object') return undefined;
+  const spec = tramModels[car.model];
   const m = entry.motion;
   const bounded = (n: unknown, min: number, max: number) => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max;
-  if (!bounded(entry.x, -1.3, 1.3) || !bounded(entry.z, -8, 8) || !bounded(entry.yaw, -Math.PI, Math.PI) ||
+  if (!bounded(entry.x, -spec.width / 2 - .35, spec.width / 2 - .1) ||
+      !bounded(entry.z, -spec.length / 2 + .51, spec.length / 2 - 1.24) || !bounded(entry.yaw, -Math.PI, Math.PI) ||
       !bounded(m.s, 0, tramLength) || !bounded(m.speed, 0, runSpeed) || !bounded(m.acceleration, -1.6, 1.6) ||
       !bounded(m.dwell, 0, terminalDwell) || !Number.isInteger(m.next) || !bounded(m.next, 0, tramStops.length - 1) ||
       !Number.isSafeInteger(m.joint) || m.joint < 0 ||
       ![m.roll, m.rollRate, m.pitch, m.pitchRate, m.heave, m.heaveRate].every(n => bounded(n, -1, 1)) ||
       (entry.seat !== undefined && (!Number.isInteger(entry.seat) ||
         !bounded(entry.seat, 0, seatsByModel[car.model].length - 1) || occupiedSeats[car.model].some(seat => seat.id === entry.seat))))
+    return undefined;
+  // An autosave can land between entering a door recess and stepping down.
+  // Restore that pose only at a stopped car with a door at the saved position.
+  if (entry.x! < -spec.width / 2 + .02 &&
+      (m.dwell <= 0 || m.speed > .05 || !spec.doors.some(door => Math.abs(door - entry.z!) < spec.doorWidth / 2)))
     return undefined;
   const remain = tramDistanceAhead(m.s, tramStops[m.next].distance);
   const previous = tramStops[(m.next + tramStops.length - 1) % tramStops.length];

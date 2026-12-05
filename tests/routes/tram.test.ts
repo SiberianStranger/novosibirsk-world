@@ -92,7 +92,16 @@ test('standing passengers leave through an accessible door at a stop', () => {
   const door=tramBoarding(frame,level)[1];
   const [x,z]=tramPoint(frame,-width/2-.5,door.door),[ax,az]=tramPoint(frame,-width/2-.22,door.door);
   assert.notEqual(fleet.board({x,z,yaw:frame.yaw}, {x:ax,z:az}),undefined);
-  const exit=fleet.walk(.4,{side:1,forward:0});
+  assert.equal(fleet.walk(.275,{side:1,forward:0}),undefined);
+  const sill = fleet.snapshot();
+  assert.ok(sill && sill.x < -1.3);
+  const state = createSnapshot({
+    worldRelease:'lenin-square-p1.1',x,z,yaw:0,cameraYaw:0,cameraPitch:0,cameraDistance:3.8,
+    jumpElapsed:0,sprintRemaining:0,sprintRecovery:0,tick:8,locale:'ru',tramRide:sill,
+  });
+  assert.deepEqual(parseSave(exportSave(state)).tramRide,sill);
+  assert.equal(readTramRide({ ...sill, z: 0 }),undefined);
+  const exit=fleet.walk(.16,{side:1,forward:0});
   assert.equal(exit?.x,door.x);
   assert.equal(exit?.z,door.z);
   assert.equal(fleet.riding(),undefined);
