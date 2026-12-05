@@ -3,6 +3,7 @@ import {touchesPodorozhnik} from './centre-kiosk';
 import { metroRebuiltBuildingIds, metroStationOpening, metroStationOpeningBuilding, metroStationOpeningTop,
   metroStreetLevel, touchesMetroParapet } from './metro-entrances';
 import { theatreGardenPaths } from './theatre-paths';
+import { hasStationCorridor, stationCourtHeight } from './station-corridor';
 import { containsGroundBox, curbExtraWidth, landmarkLocal, memorialApron, memorialApronHeight, memorialDais,
   memorialSurfaces, memorialRaisedSolids, memorialFigureSolids, memorialPlacement, operaDoorWallX, operaLampPlinths, operaLanding,
   operaPavement, operaPierPlinths, operaPlacement, plazaPavingId, streetLevels } from './street-levels';
@@ -183,8 +184,10 @@ export class StreetMap {
   private bridges: Way[];
   private memorial?: Surface;
   private hasOpera: boolean;
+  private readonly hasRailwayCourt: boolean;
   private levelAt?: ReturnType<typeof streetElevation>;
   constructor(public data: Square) {
+    this.hasRailwayCourt=hasStationCorridor(data);
     const alleys=theatreGardenPaths(data);
     if(alleys.length)this.data={...data,paths:[...data.paths,...alleys]};
     if (data.playableCells) this.coverage = { size: data.playableCells.size, ids: new Set(data.playableCells.ids) };
@@ -259,6 +262,7 @@ export class StreetMap {
     if(touchesMetroParapet(x,z,r))return false;
     if (this.hasOpera && touchesPodorozhnik(x,z,r)) return false;
     if(mode==='car' && metroStreetLevel(x,z)!==undefined)return false;
+    if(mode==='car' && this.hasRailwayCourt && stationCourtHeight(x,z)!==undefined)return false;
     if (!Number.isFinite(x) || !Number.isFinite(z) || (requireCoverage && !this.covered(x, z, r))) return false;
     if (requireCoverage && this.regional && !this.legacyCovered(x, z, r)) {
       if (!this.regional.open(x, z, r)) return false;
@@ -315,6 +319,8 @@ export class StreetMap {
   elevation(x: number, z: number) {
     const entrance=metroStreetLevel(x,z);
     if(entrance!==undefined)return entrance;
+    const court=this.hasRailwayCourt ? stationCourtHeight(x,z) : undefined;
+    if(court!==undefined)return court;
     if (this.regional && !this.legacyCovered(x, z)) return this.regional.elevation(x, z);
     this.levelAt ??= streetElevation(this.data);
     let height = this.levelAt(x, z);
@@ -328,10 +334,12 @@ export class StreetMap {
     return height;
   }
   nearSteps(x: number, z: number) {
-    return this.hasOpera && x > 190 && x < 225 && z > -192 && z < -94 || Boolean(this.memorial) &&
+    return this.hasRailwayCourt && stationCourtHeight(x,z)!==undefined ||
+      this.hasOpera && x > 190 && x < 225 && z > -192 && z < -94 || Boolean(this.memorial) &&
       Math.abs(x - memorialPlacement.x) < 17 && Math.abs(z - memorialPlacement.z) < 24;
   }
   ground(x: number, z: number): 'grass' | 'paving' | 'asphalt' {
+    if (this.hasRailwayCourt && stationCourtHeight(x,z)!==undefined) return 'paving';
     if (this.regional && !this.legacyCovered(x, z)) return this.regional.ground(x, z);
     if (this.groundRoad(x, z)) return 'asphalt';
     const covers = ({ surface, box }: Solid) =>

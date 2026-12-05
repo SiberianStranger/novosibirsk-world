@@ -12,6 +12,9 @@ import polygonClipping from 'polygon-clipping';
 import { metroRebuiltBuildingIds, metroStreetLevel, mouthRings, streetMetroMouths } from '../world/metro-entrances';
 import { makeMetroMouth } from './metro-entrances';
 import { regionalScene } from './regional-scene';
+import { makeStationArchitecture } from './station-architecture';
+import { makeStationStreet } from './station-street';
+import { hasStationCorridor, stationCourtCut, vokzalRoadLanes } from '../world/station-corridor';
 import { streetGroundColors, withGroundGrain, type StreetGroundTextures } from './street-ground-material';
 import { frontagePaving, wayCover } from './street-cover';
 import type { RegionalWorld } from '../world/regional-world';
@@ -335,6 +338,8 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   const cellGrid = world.playableCells;
   const mouths=streetMetroMouths.filter(site=>{const [x,z]=site.line[0],b=world.bounds;return x>=b.minX&&x<=b.maxX&&z>=b.minZ&&z<=b.maxZ;});
   const cutouts=mouths.flatMap(site=>mouthRings(site).map(ring=>({ring,bounds:polyBounds(ring)})));
+  const railway=hasStationCorridor(world);
+  if(railway)cutouts.push({ring:stationCourtCut,bounds:polyBounds(stationCourtCut)});
   for(const bucket of [core,garden,woodland,lawn,soil,yard,frontage,river,parked,street,curb,walk,paint])bucket.cutouts=cutouts;
   for(const mouth of mouths)group.add(makeMetroMouth(mouth));
   const baseRects = cellGrid ? cellGrid.ids.map(id => {
@@ -398,6 +403,7 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
     if (pause) await pause;
     if ((way.layer ?? 0) < 0) continue;
     drawWay(cover[wayCover(way,false)], way, streetLevels.road, curb);
+    if (railway && vokzalRoadLanes.has(way.id)) continue;
     if (!['primary', 'secondary', 'tertiary'].includes(way.kind)) continue;
     for (let i = 1; i < way.points.length; i++) {
       const a = way.points[i - 1],
@@ -640,8 +646,11 @@ export async function createSquare(
   await assembledStep('roadscape');
   const detail = makeDistrictDetail(world, loader);
   root.add(detail.root, makePlazaLandscape(world));
+  const station = hasStationCorridor(world) ? await makeStationArchitecture(world,map,loader,yieldIfBusy) : undefined;
+  if (station) root.add(station.root,makeStationStreet(world,map,photo(loader,'station-court-stone.webp',true),streetTextures.paving));
   await assembledStep('district-detail');
-  await addBuildings(root, world, loader, yieldIfBusy, new Set([...detail.replacedIds,...metroRebuiltBuildingIds]));
+  const replacedBuildings = new Set([...detail.replacedIds, ...metroRebuiltBuildingIds, ...(station?.replacedIds ?? [])]);
+  await addBuildings(root, world, loader, yieldIfBusy, replacedBuildings);
   await assembledStep('district-buildings');
   const pocketRoot = new T.Group();
   await addGround(pocketRoot, options.pocket.data, loader, yieldIfBusy,streetTextures);
@@ -1140,6 +1149,7 @@ export async function createSquare(
         activity?.starterCar ?? activity?.car ?? starterParking);
     }
     regional?.drawn.clear();
+    station?.update(activeCamera.position.x,activeCamera.position.z);
     const profile = frameProfile.current();
     if (profile) {
       if (gpuTimer === undefined) gpuTimer = createGpuTimer(renderer.getContext()) ?? null;

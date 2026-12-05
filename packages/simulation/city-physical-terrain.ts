@@ -12,6 +12,8 @@ import { landmarkLocal, landmarkWorld, memorialApron, memorialApronHeight, memor
   memorialPlacement, operaApproach, operaDoorWallX, operaLampPlinths, operaLanding, operaPierPlinths, operaPlacement, operaTreads,
   type GroundBox } from '../world/street-levels';
 import type { RigidWorld, Vector3 } from './rigid-world';
+import { hasStationCorridor, stationCourtCut, stationCourtDimensions, stationCourtHeight,
+  stationCourtQuads, stationCourtRailQuads } from '../world/station-corridor';
 
 type RegionBridge = BridgeWay & Way & { deckHeightsM?: number[] };
 type PhysicalBuilding = StreetMap['data']['buildings'][number];
@@ -33,6 +35,7 @@ const cellSize = 32;
 const activeDistance = 112;
 const continuationDistance = 64;
 const metroCutouts = streetMetroMouths.flatMap(site => mouthRings(site).map(ring => ({ ring, bounds: polyBounds(ring) })));
+const stationCutout = { ring: stationCourtCut, bounds: polyBounds(stationCourtCut) };
 
 const intersects = (a: ReturnType<typeof polyBounds>, b: ReturnType<typeof polyBounds>) =>
   a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ;
@@ -57,10 +60,12 @@ export class CityPhysicalTerrain {
   private buildings = new Map<string, PhysicalBuilding[]>();
   private readonly water: Surface[];
   private readonly academy: ReturnType<typeof academyParking>;
+  private readonly hasRailwayCourt: boolean;
 
   constructor(private physics: RigidWorld, private map: StreetMap,
     private legacy: (x: number, z: number) => boolean, private region?: RegionalSource) {
     this.academy=academyParking(map.data.surfaces);
+    this.hasRailwayCourt=hasStationCorridor(map.data);
     this.water = map.data.surfaces.filter(surface => surface.kind === 'water');
     for (const house of map.data.buildings) {
       const bounds = polyBounds(house.rings[0]);
@@ -145,12 +150,14 @@ export class CityPhysicalTerrain {
       // Raised centre landmarks have their own exact stepped solids.
       const px = bx + (i % nodes) * spacing, pz = bz + Math.floor(i / nodes) * spacing;
       if(this.academy?.onIsland(px,pz))return .029;
+      if(this.hasRailwayCourt && stationCourtHeight(px,pz)!==undefined)return stationCourtDimensions.top;
       return metroStreetLevel(px, pz) === undefined ? Math.min(0.155, this.map.elevation(px, pz)) : 0;
     });
     const grid = terrainTriangles({ nodes, spacing, heights, data: { bounds: { minX: bx, minZ: bz } } },
       (u, v) => !this.legacy(u, v) || this.water.some(water => insideSurface(u, v, water)) && !this.map.drivingOpen(u, v, 0));
     const bounds = { minX: bx, minZ: bz, maxX: bx + cellSize, maxZ: bz + cellSize };
     const cuts = metroCutouts.filter(cut => intersects(cut.bounds, bounds));
+    if (this.hasRailwayCourt && intersects(stationCutout.bounds,bounds)) cuts.push(stationCutout);
     if (cuts.length) this.cutMetroOpenings(grid, cuts, result, bx, bz, origin);
     else this.installArrays(grid.vertices, grid.indices, bx, bz, result, origin);
     const mesh = new Mesh(bx, bz);
@@ -287,6 +294,16 @@ export class CityPhysicalTerrain {
     return result;
   }
 
+  private railwayCourt(origin: Vector3) {
+    const result: BodyRegion = { colliders: [], triangles: 0 }, mesh = new Mesh(-1500,-700);
+    for (const points of [...stationCourtQuads().map(face=>face.points),...stationCourtRailQuads()]) {
+      const [a,b,c,d]=points.map(p=>mesh.point(...p));
+      mesh.quad(a,b,c,d);
+    }
+    this.install(mesh,result,origin);
+    return result;
+  }
+
   sync(focus: Vector3, origin: Vector3, vehicles: readonly Vector3[]) {
     const minX = Math.floor((focus.x - activeDistance) / cellSize), maxX = Math.floor((focus.x + activeDistance) / cellSize);
     const minZ = Math.floor((focus.z - activeDistance) / cellSize), maxZ = Math.floor((focus.z + activeDistance) / cellSize);
@@ -312,7 +329,9 @@ export class CityPhysicalTerrain {
     const atMetro = ({ x, z }: Vector3) => streetMetroMouths.some(({line:[[mx,mz]]})=>
       Math.abs(x-mx)<105&&Math.abs(z-mz)<105);
     const metro = atMetro(focus) || vehicles.some(atMetro);
-    const signature = `${minX},${maxX},${minZ},${maxZ},${landmarks},${metro},${this.region?.revision ?? 0},${[...this.tiles.keys()].sort()},${[...extra.keys()].sort()}`;
+    const atCourt = ({x,z}: Vector3) => Math.hypot(x+1493,z+703)<163;
+    const court = this.hasRailwayCourt && (atCourt(focus) || vehicles.some(atCourt));
+    const signature = `${minX},${maxX},${minZ},${maxZ},${landmarks},${metro},${court},${this.region?.revision ?? 0},${[...this.tiles.keys()].sort()},${[...extra.keys()].sort()}`;
     if (signature === this.last) return;
     this.last = signature;
     this.stats.rebuilds++;
@@ -330,6 +349,7 @@ export class CityPhysicalTerrain {
     }
     if (landmarks) retain('landmarks', () => this.landmarks(origin));
     if (metro) retain('metro', () => this.metro(origin));
+    if (court) retain('railway-court', () => this.railwayCourt(origin));
     for (const tile of this.tiles.values()) {
       retain(tile.id,()=>this.tileSurface(tile,origin));
       if(tile.seamBuildings?.length)retain(tile.id+'/walls/'+tile.footprintSignature,()=>this.seamWalls(tile,origin));
