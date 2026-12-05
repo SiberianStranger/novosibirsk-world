@@ -1,8 +1,9 @@
 import * as T from 'three';
 import polygonClipping from 'polygon-clipping';
 import {bankRoofFrame} from '../world/bank-structure';
-import {gosbankElevation, cooperativeElevation, telecomElevation, towerPilasters, towerBalcony, towerCrown} from './centre-elevations';
+import {gosbankElevation, telecomElevation, towerPilasters, towerBalcony, towerCrown} from './centre-elevations';
 import {hallElevation, universityElevation} from './centre-stone-facades';
+import {cooperativeElevation} from './centre-cooperative';
 import { centerFrontages, type CenterFrontage } from '../world/center-frontages';
 import type { Building, Point, Square } from '../world/area';
 import { DetailBatch } from './district-batch';
