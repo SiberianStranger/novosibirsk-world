@@ -1,0 +1,76 @@
+name: Integrated 0.5.8 preflight
+on:
+  push:
+    branches: [qa/058-integration-preflight]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm test
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run build
+      - run: |
+          mkdir "$RUNNER_TEMP/checked-web"
+          mv docs/play "$RUNNER_TEMP/checked-web/play"
+          node tools/lab/ci-web-files.cjs capture "$RUNNER_TEMP/checked-web/play" "$RUNNER_TEMP/checked-web/web-manifest.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: checked-web
+          path: ${{ runner.temp }}/checked-web
+          retention-days: 3
+  browser:
+    needs: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: character, run: 'NSK_CHARACTER_ONLY=1 node tools/lab/ci-browser.cjs "$WEB" vehicle-motion' }
+          - { name: vehicle-motion, run: 'node tools/lab/ci-browser.cjs "$WEB" vehicle-motion' }
+          - { name: north, run: 'node tools/lab/ci-browser.cjs "$WEB" north-corridor' }
+          - { name: facades, run: 'node tools/lab/ci-browser.cjs "$WEB" architecture-survey facades-058-poses.json' }
+          - { name: south, run: 'node tools/lab/ci-browser.cjs "$WEB" architecture-survey south-corridor-poses.json' }
+          - { name: ob-approaches, run: 'NSK_OB_058_AERIAL=approaches node tools/lab/ci-browser.cjs "$WEB" ob-bridges' }
+          - { name: ob-railway, run: 'NSK_OB_058_AERIAL=railway node tools/lab/ci-browser.cjs "$WEB" ob-bridges' }
+          - { name: ob-metrostreet, run: 'node tools/lab/ci-browser.cjs "$WEB" architecture-survey rechnoi-058-poses.json' }
+          - { name: trams, run: 'node tools/lab/ci-browser.cjs "$WEB" tram-network' }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v7
+        with:
+          name: checked-web
+          path: downloaded
+      - name: Locate and verify checked web files
+        run: |
+          node tools/lab/ci-web-files.cjs verify downloaded/play downloaded/web-manifest.json
+          echo "WEB=downloaded/play" >> "$GITHUB_ENV"
+      - run: ${{ matrix.run }}
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/proof
+          NSK_TITLE_TIMEOUT_MS: 150000
+      - uses: actions/upload-artifact@v6
+        if: "!cancelled()"
+        with:
+          name: ${{ matrix.name }}-proof
+          path: ${{ runner.temp }}/proof
+          retention-days: 3
