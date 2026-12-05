@@ -5,8 +5,12 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
-const [library, output] = process.argv.slice(2);
-if (!library || !output) throw new Error('Usage: node test_browser.cjs LIBRARY OUTPUT_DIRECTORY');
+const [library, output, profile] = process.argv.slice(2);
+if (!library || !output || (profile && profile !== 'public-fixture')) {
+  throw new Error('Usage: node test_browser.cjs LIBRARY OUTPUT_DIRECTORY [public-fixture]');
+}
+const fixture = profile === 'public-fixture';
+const texturedAsset = fixture ? 'browser-textured-cube' : 'old-soviet-chair';
 const python = process.env.ASSET_VIEWER_PYTHON || 'python';
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -49,8 +53,17 @@ async function ready(page) {
 function glbTriangles(bytes) {
   assert.equal(bytes.toString('ascii', 0, 4), 'glTF');
   const gltf = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
-  return gltf.meshes.flatMap(mesh => mesh.primitives)
-    .reduce((sum, primitive) => sum + gltf.accessors[primitive.indices ?? primitive.attributes.POSITION].count / 3, 0);
+  const countNode = index => {
+    const node = gltf.nodes[index];
+    const primitives = gltf.meshes[node.mesh]?.primitives ?? [];
+    const local = primitives.reduce((sum, primitive) => {
+      const count = gltf.accessors[primitive.indices ?? primitive.attributes.POSITION].count;
+      const mode = primitive.mode ?? 4;
+      return sum + (mode === 4 ? count / 3 : ([5, 6].includes(mode) ? count - 2 : 0));
+    }, 0);
+    return local + (node.children ?? []).reduce((sum, child) => sum + countNode(child), 0);
+  };
+  return gltf.scenes[gltf.scene ?? 0].nodes.reduce((sum, index) => sum + countNode(index), 0);
 }
 
 async function checkMetrics(page, assetId) {
@@ -90,10 +103,10 @@ async function main() {
       }
       return route.continue();
     });
-    await page.goto(`${server.url}#old-soviet-chair`);
+    await page.goto(`${server.url}#${texturedAsset}`);
     const canvas = await ready(page);
-    assert.equal(await page.locator('#asset-id').textContent(), 'old-soviet-chair');
-    assert.match(await page.locator('#stats').textContent(), /1\s?128/);
+    assert.equal(await page.locator('#asset-id').textContent(), texturedAsset);
+    await checkMetrics(page, texturedAsset);
     const before = digest(await canvas.screenshot());
     const box = await canvas.boundingBox();
     await page.mouse.move(box.x + box.width * .55, box.y + box.height * .43);
@@ -110,7 +123,7 @@ async function main() {
     await page.locator('#variant').selectOption({ label: 'Исходник, GLB' });
     await ready(page);
 
-    const comment = 'Проверка каталога: советский стул, исходник и GLB.';
+    const comment = 'Проверка каталога: исходник, обработанный GLB и текстура.';
     await page.locator('#comment-body').fill(comment);
     await page.locator('#comment-form button').click();
     await page.locator('#comment-list').getByText(comment).waitFor();
@@ -128,12 +141,14 @@ async function main() {
     await page.goto('about:blank');
     await server.stop();
     server = await start(state);
-    await page.goto(`${server.url}#old-soviet-chair`);
+    await page.goto(`${server.url}#${texturedAsset}`);
     await page.locator('#comment-list').getByText(comment).waitFor();
     await page.goto('about:blank');
     await server.stop();
     server = await start(restoreState);
-    await page.goto(`${server.url}#old-soviet-chair`);
+    await page.goto(`${server.url}#${texturedAsset}`);
+    await page.locator('#asset-id').waitFor();
+    assert.equal(await page.locator('#asset-id').textContent(), texturedAsset);
     await page.locator('#import').setInputFiles(backup);
     await page.locator('#comment-list').getByText(comment).waitFor();
     assert.match(await page.locator('#notice').textContent(), /Добавлено комментариев: 1/);
@@ -157,24 +172,32 @@ async function main() {
     await ready(page);
     await checkMetrics(page, 'vaz-2114');
     await page.screenshot({ path: path.join(output, 'vaz-2114-lod0.png') });
-    await page.locator('#search').fill('soviet bench 2');
-    await page.locator('.result[data-id="soviet-bench-2"]').click();
-    await ready(page);
-    const benchOptimized = await checkMetrics(page, 'soviet-bench-2');
-    await page.screenshot({ path: path.join(output, 'bench-optimized.png') });
-    await page.locator('#variant').selectOption({ label: 'Нормализована, GLB' });
-    await ready(page);
-    const benchNormalized = await checkMetrics(page, 'soviet-bench-2');
-    assert.ok(benchNormalized > benchOptimized, 'Optimized bench has fewer triangles');
-    await page.screenshot({ path: path.join(output, 'bench-normalized.png') });
-    await page.locator('#search').fill('brick');
-    await page.locator('.result[data-id="brick"]').click();
-    await page.locator('#variant').selectOption('material-brick');
+    const visited = [texturedAsset, 'vaz-2101', 'vaz-2114'];
+    if (!fixture) {
+      await page.locator('#search').fill('soviet bench 2');
+      await page.locator('.result[data-id="soviet-bench-2"]').click();
+      await ready(page);
+      const benchOptimized = await checkMetrics(page, 'soviet-bench-2');
+      await page.screenshot({ path: path.join(output, 'bench-optimized.png') });
+      await page.locator('#variant').selectOption({ label: 'Нормализована, GLB' });
+      await ready(page);
+      const benchNormalized = await checkMetrics(page, 'soviet-bench-2');
+      assert.ok(benchNormalized > benchOptimized, 'Optimized bench has fewer triangles');
+      await page.screenshot({ path: path.join(output, 'bench-normalized.png') });
+      visited.push('soviet-bench-2');
+      await page.locator('#search').fill('brick');
+      await page.locator('.result[data-id="brick"]').click();
+      visited.push('brick');
+    } else {
+      await page.locator('#search').fill('fixture');
+      await page.locator(`.result[data-id="${texturedAsset}"]`).click();
+    }
+    await page.locator('#variant').selectOption(fixture ? 'material-fixture' : 'material-brick');
     await page.locator('#texture-canvas').waitFor();
     assert.match(await page.locator('#texture-info').textContent(), /\d+ × \d+ px/);
     await page.screenshot({ path: path.join(output, 'prepared-material.png') });
     assert.deepEqual(failures.filter(message => !message.includes('favicon.ico')), []);
-    const result = { serverPid: server.pid, assets: ['old-soviet-chair', 'vaz-2101', 'vaz-2114', 'soviet-bench-2', 'brick'],
+    const result = { serverPid: server.pid, assets: visited, profile: fixture ? 'public-fixture' : 'local-library',
       orbitChangedPixels: true, embeddedTexture: true, original: true, lod: true,
       commentRefresh: true, commentRestart: true, commentImport: true, importIdempotent: true };
     await fs.writeFile(path.join(output, 'browser-check.json'), JSON.stringify(result, null, 2));
