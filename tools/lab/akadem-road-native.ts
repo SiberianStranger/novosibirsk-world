@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { insideRing, StreetMap, type Point } from '../../packages/world/area';
+import { rebuiltObSpan } from '../../packages/world/ob-bridges';
 import { regionalGroundWays, roadContext, roadFaces } from '../../packages/world/regional-road';
 import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
 import { roadBridgeSections } from '../../packages/world/physical-terrain';
@@ -76,16 +77,19 @@ function covered(x:number,z:number) {
   if(!tile)return false;
   if(!probeFaces.has(tile.id)){
     const faces:Point[][] = [];
-    const ways = regionalGroundWays(tile,roadContext(tile,region.resident));
+    const neighbors=roadContext(tile,region.resident);
+    const ways = regionalGroundWays(tile,neighbors);
     for(const way of ways.roads)roadFaces(tile,way,polygon=>faces.push(polygon));
-    for(const way of tile.data.roads)if(way.bridge && way.deckHeightsM){
-      let previous:Point[]=[];
-      roadBridgeSections(way,tile.data.bounds,(x,z)=>tile.terrain(x,z),(i,t,x,z)=>tile.deckAt(way,i,t,x,z),(row,i)=>{
-        const points=row.map(([x,,z]):Point=>[x,z]);
-        if(i)for(let j=1;j<points.length;j++)faces.push([previous[j-1],points[j-1],points[j],previous[j]]);
-        previous=points;
-      },tile.data.roads);
-    }
+    // Bridge meshes extend across tile edges by their real half-width.
+    for(const owner of [tile,...neighbors])for(const way of owner.data.roads)
+      if(way.bridge && way.deckHeightsM && !rebuiltObSpan(way.id)){
+        let previous:Point[]=[];
+        roadBridgeSections(way,owner.data.bounds,(x,z)=>owner.terrain(x,z),(i,t,x,z)=>owner.deckAt(way,i,t,x,z),(row,i)=>{
+          const points=row.map(([x,,z]):Point=>[x,z]);
+          if(i)for(let j=1;j<points.length;j++)faces.push([previous[j-1],points[j-1],points[j],previous[j]]);
+          previous=points;
+        },owner.data.roads);
+      }
     probeFaces.set(tile.id,faces);
   }
   return probeFaces.get(tile.id)!.some(ring=>insideRing(x,z,ring));
