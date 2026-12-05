@@ -566,6 +566,7 @@ function refreshMovement() {
   label('interact-hint', readyToInteract && !coarse ? (rightCar ? 'P  ' : 'E  ') + action : waiting);
   show('interact', readyToInteract && regularActionAvailable);
   label('interact', action);
+  $('interact').dataset.rightCar = rightCar ? 'true' : '';
   const tram = activity.tramRide;
   const journey = tram ? {
     route: `${locale === 'ru' ? 'Трамвай' : 'Tram'} 13 · ${tram.frame.number}`,
@@ -1017,11 +1018,7 @@ document.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) return;
   if (phase === 'walk' && !overlay && e.code === 'KeyP' && !e.altKey && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
-    if (!e.repeat) {
-      const accepted = !seating.occupied && city.rightOverturnedCar(actor);
-      if (diagnosticsEnabled) sessionLog.event('debug-action', { action: 'right-car', accepted });
-      if (accepted) feedback(locale === 'ru' ? 'Машина подтолкнута.' : 'Car pushed.');
-    }
+    if (!e.repeat) rightNearbyCar();
     return;
   }
   if (phase === 'walk' && !e.repeat && audio.status === 'waiting') audio.activate();
@@ -1232,7 +1229,16 @@ $('walk-slow').onpointerdown = (e) => {
   $('walk-slow').setPointerCapture(e.pointerId);
 };
 $('walk-slow').onlostpointercapture = () => (walkHeld = false);
-$('interact').onclick = () => (interactQueued = true);
+function rightNearbyCar() {
+  if (phase !== 'walk' || overlay) return;
+  const accepted = !seating.occupied && city.rightOverturnedCar(actor);
+  if (diagnosticsEnabled) sessionLog.event('debug-action', { action: 'right-car', accepted });
+  if (accepted) feedback(locale === 'ru' ? 'Машина подтолкнута.' : 'Car pushed.');
+}
+$('interact').onclick = () => {
+  if ($('interact').dataset.rightCar === 'true') rightNearbyCar();
+  else interactQueued = true;
+};
 $('seat-action').onclick = () => (seatQueued = true);
 $('air-engine').onclick = () => city.aircraftEngine();
 for (const [id, key] of [['air-up','ShiftLeft'],['air-down','ControlLeft'],['air-left','KeyZ'],['air-right','KeyX'],['accelerate', 'KeyW'], ['reverse', 'KeyS'], ['brake', 'Space']] as const) {

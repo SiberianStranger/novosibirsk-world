@@ -100,32 +100,38 @@ function halt(model: VazModel, speed: number, grip = .96) {
   }
 }
 
-function steeringSample(model: VazModel, speed: number, steer: number, grip = .96, handbrake = 0) {
+function steeringSample(model: VazModel, speed: number, steer: number, grip = .96, handbrake = 0, pulseSeconds = 1.6) {
   const course = yard(model, 0, grip);
   try {
     const before = course.atSpeed(speed);
     let peakSideways = 0, peakRoll = 0, frame = before;
-    for (let i = 0; i < 1.6 / rigidStep; i++) {
+    for (let i = 0; i < pulseSeconds / rigidStep; i++) {
       frame = course.tick({ ...zeroDrive, steer, handbrake });
       peakSideways = Math.max(peakSideways, Math.abs(frame.physical!.lateralSpeed));
       peakRoll = Math.max(peakRoll, Math.abs(frame.telemetry.bodyRoll));
     }
-    return { speed, yaw: frame.yaw, x: frame.x - before.x, z: frame.z - before.z,
+    const sample = { speed, yaw: frame.yaw, x: frame.x - before.x, z: frame.z - before.z,
       left: frame.physical!.wheels[0].steering, right: frame.physical!.wheels[1].steering,
-      peakSideways, peakRoll, sideways: frame.physical!.lateralSpeed };
+      peakSideways, peakRoll, sideways: frame.physical!.lateralSpeed, rearSlip: frame.telemetry.rearSlip };
+    if (handbrake === 0) return sample;
+    for (let i = 0; i < 6 / rigidStep; i++) frame = course.tick({ ...zeroDrive, throttle: .24 });
+    const recovery = { speed: frame.speed, sideways: frame.physical!.lateralSpeed,
+      rearSlip: frame.telemetry.rearSlip, yawRate: frame.physical!.spin.y, planted: frame.physical!.wheels.filter(wheel => wheel.planted).length };
+    for (let i = 0; i < 2 / rigidStep; i++) frame = course.tick(full);
+    return { ...sample, recovery: { ...recovery, speedAfterAcceleration: frame.speed } };
   } finally {
     course.world.dispose();
   }
 }
 
-function turn(model: VazModel) {
+function turn(model: VazModel, steer: -1 | 1) {
   const course = yard(model);
   try {
     let frame = course.atSpeed(8);
     let accumulated = 0, previous = frame.yaw;
     const points: { x: number; z: number }[] = [];
     for (let i = 0; i < 28 / rigidStep && points.length < 3; i++) {
-      frame = course.tick({ ...zeroDrive, steer: -1, throttle: Math.max(0, Math.min(.34, (2.23 - frame.speed) * .56)) });
+      frame = course.tick({ ...zeroDrive, steer, throttle: Math.max(0, Math.min(.34, (2.23 - frame.speed) * .56)) });
       accumulated += Math.abs(Math.atan2(Math.sin(frame.yaw - previous), Math.cos(frame.yaw - previous)));
       previous = frame.yaw;
       if (accumulated < 1.6 + points.length * 1.25) continue;
@@ -148,8 +154,9 @@ for (const p of vazProfiles) {
   test(`${models[p.model]} measures native acceleration, steering, braking, grip and suspension`, async t => {
     await initRigidPhysics();
     const run = poweredRun(p.model);
-    const radius = turn(p.model);
+    const radii = [turn(p.model, -1), turn(p.model, 1)];
     const slip = steeringSample(p.model, 50, 1, .53, 1);
+    const rollingRecovery = steeringSample(p.model, 50, 1, .53, 1, .85);
     const angles = [10, 30, 50, 80, 100, 120].map(speed => steeringSample(p.model, speed, 1));
     const mirror = steeringSample(p.model, 50, -1);
     const stopping = [halt(p.model, 80), halt(p.model, 100), halt(p.model, 80, .53)];
@@ -163,7 +170,7 @@ for (const p of vazProfiles) {
         settle = frame.physical;
       }
     } finally { ramp.world.dispose(); }
-    t.diagnostic(JSON.stringify({ run, radius, angles, mirror, stopping, slip, maximumRoll,
+    t.diagnostic(JSON.stringify({ run, radii, angles, mirror, stopping, slip, rollingRecovery, maximumRoll,
       settledRoll: settle?.rotation.z, settledWheels: settle?.wheels.filter(wheel => wheel.planted).length }));
     assert.equal(run.mass, p.mass + 150);
     assert.ok(Math.abs(run.frontWeight - p.frontWeight) < .045);
@@ -171,12 +178,19 @@ for (const p of vazProfiles) {
     assert.ok(Math.abs(run.times[100] / [20, 13.2, 13.5][p.model] - 1) < .12);
     assert.ok(Math.abs(run.peak / (p.maxSpeed * 3.6) - 1) < .065);
     assert.ok(run.ratios.includes(p.ratios.length - 1));
-    assert.ok(Math.abs(radius - p.turnRadius) < .65);
+    assert.ok(radii.every(radius => Math.abs(radius - p.turnRadius) < .65));
+    assert.ok(Math.abs(radii[0] - radii[1]) < .10);
     assert.ok(angles.every(sample => Math.abs(sample.yaw) > .035));
     assert.ok(Math.sign(angles[2].yaw) === -Math.sign(mirror.yaw));
     assert.ok(Math.abs(angles[5].left) < Math.abs(angles[0].left));
     assert.ok(stopping[0].distance < stopping[1].distance && stopping[0].distance < stopping[2].distance);
-    assert.ok(stopping[0].distance >= 32 && stopping[0].distance <= 40);
+    assert.ok(stopping[0].distance >= 32 && stopping[0].distance <= (p.model === 1 ? 40 : 38));
+    assert.ok(slip.peakSideways > 3 && slip.recovery && slip.recovery.planted === 4);
+    assert.ok(Math.abs(slip.recovery.sideways) < Math.abs(slip.sideways) * .25 && slip.recovery.rearSlip < slip.rearSlip * .25);
+    assert.ok(rollingRecovery.peakSideways > 3 && rollingRecovery.recovery && rollingRecovery.recovery.speed > .25);
+    assert.ok(Math.abs(rollingRecovery.recovery.sideways) < Math.abs(rollingRecovery.sideways) * .25 &&
+      rollingRecovery.recovery.rearSlip < rollingRecovery.rearSlip * .25 && rollingRecovery.recovery.planted === 4);
+    assert.ok(rollingRecovery.recovery.speedAfterAcceleration > rollingRecovery.recovery.speed + 1);
     assert.ok(maximumRoll > .025 && Math.abs(settle!.rotation.z) < .025 && settle!.wheels.every(wheel => wheel.planted));
   });
 
