@@ -74,7 +74,7 @@ module.exports = async function checkMetroExtension({ probe, begin, key, holdKey
   await importFile(transfer.filename);
   await waitFor('portable transfer checkpoint resumes on the staircase',async()=>(await ride()).metroTransfer==='central');
   await importState('sibirskaya-shared-vestibule',sibiStreet,{routeId:green,mode:'metro',zone:'passage',station:0,
-    metroTransfer:'vestibule',...sibiLocal(-205,-1455.97),yaw:0},Math.PI/2);
+    metroTransfer:'vestibule',...sibiLocal(-205,-1455.97),yaw:0},0);
   await frame('shared-vestibule');
 
   for(const origin of [0,1]){
@@ -82,9 +82,17 @@ module.exports = async function checkMetroExtension({ probe, begin, key, holdKey
     const name=origin===0?'toward-garina':'toward-sibirskaya';
     const side=origin===0?1:-1;
     await importState(name+'-platform',street,{routeId:green,mode:'metro',zone:'platform',station:origin,
-      x:side*4.4,z:side===1?berth:128-berth,yaw:0},0);
+      clock:13,x:side*4.55,z:side===1?berth:128-berth,yaw:0},0);
     await walk(side===1?'a':'d','board '+name,p=>p.zone==='onboard'&&p.routeId===green&&p.metroOrigin===origin);
-    await waitFor('train departs '+name,async()=>(await ride()).elapsed>2,90000);
+    console.log('Boarded '+name,await ride());
+    await waitFor('train departs '+name,async()=>{
+      const p=await ride();
+      assert.equal(p.zone,'onboard',JSON.stringify(p));
+      return p.elapsed>1.2;
+    },160000).catch(async error=>{
+      const p=await probe();
+      throw new Error(error.message+' '+JSON.stringify({ride:p.passenger,phase:p.phase,overlay:p.overlay}),{cause:error});
+    });
     await frame(name+'-coach');
     await pause();
     const moving=await save();

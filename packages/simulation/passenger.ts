@@ -8,7 +8,7 @@ import { metroBenchPositions, metroCabinCoordinate, metroCabinPoint, metroCabinR
   type MetroTrackSide } from '../world/metro-layout';
 import { metroStreetStair, streetMetroGate } from '../world/metro-entrances';
 import { dzerzhinskayaId, dzerzhinskyBenchZ, dzerzhinskyColumnX, dzerzhinskyColumnZ, metroBerthSide, metroFrames, metroPassageLevel,
-  metroStationKind, metroStationY, metroTransfers, transferNodes, type MetroStationKind,
+  metroStationKind, metroStationY, metroTransferOpen, metroTransfers, transferNodes, type MetroStationKind,
   type MetroTransferId } from '../world/metro-dzerzhinskaya';
 import { RUN_SPEED } from './walk';
 import { readAmbientBus, type AmbientBusCheckpoint, type AmbientBusSeat, type ScheduledBusTraffic } from './scheduled-buses';
@@ -218,7 +218,7 @@ export function stationFloor(z: number, x = 0, portals: readonly MetroPortal[] =
 export function stationOpen(x: number, z: number, portals: readonly MetroPortal[] = [], station?: 0 | 1,
   kind?: MetroStationKind, transfer?: MetroTransferId) {
   if (transfer && (kind === 'krasny' || kind === 'sibirskaya'))
-    return metroPassageLevel(x,z,transferNodes(transfer,kind),metroTransfers[transfer].widths) !== undefined;
+    return metroTransferOpen(transfer,kind,x,z);
   if (kind === 'garina' || kind === 'sibirskaya') {
     if (isPlatform(z) && Math.abs(x)<=metro.platformWalkHalfWidth) {
       if (Math.abs(x)<1.09 && dzerzhinskyBenchZ[kind].some(center=>Math.abs(center-z)<.61)) return false;

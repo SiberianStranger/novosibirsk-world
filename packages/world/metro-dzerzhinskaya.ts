@@ -144,6 +144,7 @@ export const metroTransfers: Record<MetroTransferId, Transfer> = {
     widths: [2.2,2.2,3.4,4.2,4.2,3.6,3.2,2.2,2.2],
   },
 };
+export const metroTransferDividerSegments=[4,5,6] as const;
 
 const localTransferNodes=new Map<string,MetroNode[]>();
 export function transferNodes(id: MetroTransferId, kind: 'krasny' | 'sibirskaya'): MetroNode[] {
@@ -176,6 +177,18 @@ export function metroPassageLevel(x: number, z: number, nodes: readonly MetroNod
     }
   }
   return floor;
+}
+
+export function metroTransferOpen(id:MetroTransferId,kind:'krasny'|'sibirskaya',x:number,z:number) {
+  const nodes=transferNodes(id,kind);
+  if(metroPassageLevel(x,z,nodes,metroTransfers[id].widths)===undefined)return false;
+  if(id==='vestibule')return true;
+  return !metroTransferDividerSegments.some(i=>{
+    const [ax,az]=nodes[i],[bx,bz]=nodes[i+1];
+    const dx=bx-ax,dz=bz-az;
+    const t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz)));
+    return Math.hypot(x-ax-t*dx,z-az-t*dz)<.26;
+  });
 }
 
 export const dzerzhinskyBenchZ = { sibirskaya: [32,91], garina: [43,70,94] };

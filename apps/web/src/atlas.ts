@@ -1,7 +1,9 @@
 import { goal, polyBounds, type PlaceId, type Square, type Point, type Way } from '../../../packages/world/area';
 import type { SaveLocale } from '../../../packages/simulation/save';
-import type { PassengerPresentation } from '../../../packages/simulation/passenger';
+import { metroTrip, type PassengerNetwork, type PassengerPresentation } from '../../../packages/simulation/passenger';
 import type { RegionalWorld } from '../../../packages/world/regional-world';
+import { dzerzhinskayaId, metroBerthSide, metroStationKind, transferNodes } from '../../../packages/world/metro-dzerzhinskaya';
+import { metroLayout, metroTrackZ } from '../../../packages/world/metro-layout';
 import type { PublicTransitNetwork } from '../../../packages/simulation/network-bus-routes';
 import { paintStreetLabels } from './map-street-labels';
 import { TransitMapLayer } from './transit-map';
@@ -302,11 +304,45 @@ export class RegionalAtlas {
   }
 }
 
-export function paintInteriorMap(canvas: HTMLCanvasElement, passenger: PassengerPresentation, zoom: number) {
+export function paintInteriorMap(canvas: HTMLCanvasElement, passenger: PassengerPresentation, zoom: number, network?:PassengerNetwork) {
   const c = canvas.getContext('2d');
   if (!c) return;
   const { width, height } = canvas;
   const p = passenger.state, station = passenger.scene === 'station', bus = passenger.scene === 'bus';
+  if(station&&network&&(p.routeId===dzerzhinskayaId||p.metroTransfer)) {
+    const scale=Math.min(width/43,height/54)*zoom;
+    const x=(value:number)=>width/2-(value-p.x)*scale,y=(value:number)=>height/2-(value-p.z)*scale;
+    const kind=metroStationKind(p.routeId,p.station);
+    c.fillStyle='#29332e';
+    c.fillRect(0,0,width,height);
+    c.fillStyle='#667260';
+    c.fillRect(x(5),y(metroLayout.hallEnd),10*scale,100*scale);
+    const stop=metroTrip(network,p.routeId).stops[p.station];
+    const paths=stop.portals?.map(portal=>portal.corridor)??[];
+    if(kind==='krasny'||kind==='sibirskaya') {
+      paths.push(transferNodes('central',kind),transferNodes('vestibule',kind));
+    }
+    c.strokeStyle='#667260';
+    c.lineWidth=Math.max(2,4.4*scale);
+    c.lineJoin='round';c.lineCap='round';
+    for(const path of paths) {
+      c.beginPath();
+      const [[a,b],...nodes]=path;
+      c.moveTo(x(a),y(b));
+      for(const [a,b] of nodes)c.lineTo(x(a),y(b));
+      c.stroke();
+    }
+    if(!p.metroTransfer){
+      const side=metroBerthSide(p.routeId,p.station,p.station);
+      c.fillStyle=passenger.doorsOpen?'#eade8a':'#969b6a';
+      for(let i=0;i<metroLayout.carCount;i++)for(const door of metroLayout.doorOffsets){
+        const z=metroTrackZ(metroLayout.firstCarZ+i*metroLayout.carPitch+door,side);
+        c.fillRect(x(side*4.42)-1,y(z)-1,2,2);
+      }
+    }
+    paintPlayer(c,width/2,height/2,Math.PI+p.yaw);
+    return;
+  }
   const scale = Math.min(width / (station ? 12 : 5), height / (station ? 38 : bus ? 9 : 16));
   const centerZ = station ? 17.5 : 0;
   const x = (value: number) => width / 2 - (p.x + (value - p.x) * zoom) * scale;

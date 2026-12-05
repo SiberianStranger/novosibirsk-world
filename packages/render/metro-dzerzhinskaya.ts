@@ -22,7 +22,7 @@ function coloredStone(name:string,rgb:[number,number,number],size:number,shine=.
 }
 
 function lightWell(m:MetroMesh,x:number,z:number,y:number,r:number,halfDepth:number) {
-  const count=28,size=r+.15;
+  const count=32,size=r+.15;
   for(let j=0;j<count;j++){
     const p=j*Math.PI*2/count,q=(j+1)*Math.PI*2/count;
     const near=(a:number)=>[x+r*Math.cos(a),y,z+r*Math.sin(a)] as [number,number,number];
@@ -66,11 +66,13 @@ function ceilingGarina(m:MetroMesh,y:number) {
 
 function ceilingSibirskaya(m:MetroMesh){
   const from=-2.72,to=2.72,N=18;
+  const plaster=[0xcac3b1,0xdbd3c0,0xe1dacf,0xdad3c4,0xcdc6b7].map(color=>finish(color,.36));
   for(let i=0;i<N;i++){
     const a=i/N*Math.PI,b=(i+1)/N*Math.PI;
     const point=(v:number,z:number):[number,number,number] => [(from-to)/2*Math.cos(v),3.86+Math.sin(v)*1.58,z];
     // Leave an opening above the riser and over-track bridge.
-    for(const [lo,hi] of [[start,71.7],[76.35,end]])m.quad(white,point(a,lo),point(b,lo),point(b,hi),point(a,hi));
+    const finish=plaster[Math.min(plaster.length-1,Math.floor(i/N*plaster.length))];
+    for(const [lo,hi] of [[start,71.7],[76.35,end]])m.quad(finish,point(a,lo),point(b,lo),point(b,hi),point(a,hi));
   }
   for(const side of [-1,1]){
     const intervals=side<0?[[start,71.7],[76.35,end]]:[[start,end]];
@@ -179,8 +181,10 @@ export function createDzerzhinskyStation(kind:'sibirskaya'|'garina',label:string
   m.box(floor,0,-.106,center,10,.21,100);
   for(const x of [-3.43,-1.57,1.57,3.43]){
     m.box(carpet,x,.002,center,.88,.005,100);
-    m.box(lower,x-.47,.005,center,.052,.005,100);
-    m.box(lower,x+.47,.005,center,.052,.005,100);
+    if(!garina){
+      m.box(lower,x-.47,.005,center,.052,.005,100);
+      m.box(lower,x+.47,.005,center,.052,.005,100);
+    }
   }
   for(const side of [-1,1]){
     const x=side*dzerzhinskyColumnX;
@@ -197,6 +201,10 @@ export function createDzerzhinskyStation(kind:'sibirskaya'|'garina',label:string
     for(const [lo,hi] of intervals){
       m.box(lower,side*8.44,.02,(lo+hi)/2,.275,2.16,hi-lo);
       m.box(upper,side*8.44,2.72,(lo+hi)/2,.272,3.24,hi-lo);
+    }
+    if(!garina&&side<0){
+      m.box(lower,side*8.44,.02,74.025,.275,2.16,4.65);
+      m.box(upper,side*8.44,2.52,74.025,.272,2.85,4.65);
     }
     for(const z of (garina?[30,66,98]:[38,61,88])) {
       raisedStationName(m,label,side,z,1.94,finish(garina?0x363335:0x473a33,.32,.35,.46),8.27,garina?.037:.046);

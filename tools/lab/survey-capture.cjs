@@ -30,7 +30,7 @@ const views=plan.poses.flatMap((p,i)=>{
   const step=Number(p.sweep || 360);
   if(!(step>=10&&step<=360&&360%step===0))throw Error('Sweep must divide 360 degrees and be at least 10 degrees');
   return Array.from({length:360/step},(_,n)=>{
-    if(p.metro!==undefined&&!['lenin','krasny'].includes(p.metro))throw Error('Unknown metro station');
+    if(p.metro!==undefined&&!['lenin','krasny','sibirskaya','garina'].includes(p.metro))throw Error('Unknown metro station');
     if(p.metroDoors!==undefined&&(!p.metro||!['open','closed'].includes(p.metroDoors)))throw Error('Invalid survey doors');
     const heading=((pose.heading+n*step)%360+360)%360,view={...pose,heading,...(p.grounded?{grounded:1}:{}),...(p.metro?{metro:p.metro}:{}),...(p.metroDoors?{metroDoors:p.metroDoors}:{})};
     const url=new URL(base);for(const [k,v] of Object.entries({survey:1,...view}))url.searchParams.set(k,String(v));

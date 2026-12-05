@@ -11,7 +11,8 @@ import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import { initRigidPhysics } from '../../packages/simulation/rigid-world';
 import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save';
 import { spawnWalker } from '../../packages/simulation/walk';
-import { dzerzhinskaya, metroFrames, metroStationY, metroTransfers, transferNodes } from '../../packages/world/metro-dzerzhinskaya';
+import { dzerzhinskaya, metroFrames, metroStationY, metroTransferOpen, metroTransfers, transferNodes,
+  type MetroNode } from '../../packages/world/metro-dzerzhinskaya';
 import { streetMetroMouths } from '../../packages/world/metro-entrances';
 import { metroLayout, metroTrackZ } from '../../packages/world/metro-layout';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
@@ -113,6 +114,16 @@ test('each transfer is continuous in both directions and a save in its middle re
     const p=createPassenger(network);
     const start=from==='krasny';
     const nodes=[...transferNodes(id,from)];
+    if(id==='central'){
+      const [a,b]=nodes.slice(5,7);
+      assert.equal(metroTransferOpen(id,from,(a[0]+b[0])/2,(a[1]+b[1])/2),false);
+      for(let i=4;i<=7;i++){
+        const [a,b]=[transferNodes(id,from)[i-1],transferNodes(id,from)[i+1]];
+        const dx=b[0]-a[0],dz=b[1]-a[1], length=Math.hypot(dx,dz);
+        const [x,z,y]=nodes[i];
+        nodes[i]=[x+dz/length*.72,z-dx/length*.72,y] as MetroNode;
+      }
+    }
     if(!start)nodes.reverse();
     const [beg,next]=nodes, end=nodes.at(-1)!, near=nodes.at(-2)!;
     const towardX=next[0]-beg[0],towardZ=next[1]-beg[1],startLength=Math.hypot(towardX,towardZ);
@@ -193,5 +204,12 @@ test('all six street mouths admit the native walking capsule on the assembled st
     assert.equal(city.passenger().zone,'passage',JSON.stringify({portal:portal.id,actor,gate}));
     const file=createSnapshot({...actor,worldRelease:'metro-test',locale:'ru',passenger:city.passenger(),driving:city.starterDriving()});
     assert.ok(city.prepare(parseSave(exportSave(file))),portal.id+' portable save');
+    // Back through the same gate, using the same production walker and
+    // checking that the physical capsule can walk up its street-side treads.
+    for(let i=0;i<90&&city.passenger().zone!=='street';i++)
+      city.tick(actor,{...walk,forward:-1},controls,1/60,traffic);
+    assert.equal(city.passenger().zone,'street',portal.id+' ordinary native exit');
+    for(let i=0;i<34;i++)city.tick(actor,{...walk,forward:-1},controls,1/60,traffic);
+    assert.ok(Math.hypot(actor.x-gate.x,actor.z-gate.z)>.45,portal.id+' walks away from the station');
   }
 });

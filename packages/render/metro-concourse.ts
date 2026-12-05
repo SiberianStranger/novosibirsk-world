@@ -1,5 +1,6 @@
 import * as T from 'three';
-import { metroPassageLevel, metroTransfers, transferNodes, type MetroNode, type MetroTransferId } from '../world/metro-dzerzhinskaya';
+import { metroPassageLevel, metroTransferDividerSegments, metroTransfers, transferNodes,
+  type MetroNode, type MetroTransferId } from '../world/metro-dzerzhinskaya';
 import { metroLayout } from '../world/metro-layout';
 import { finish, lettering, MetroMesh, stone, type V3 } from './metro-mesh';
 
@@ -75,7 +76,7 @@ export function addConcourse(m:MetroMesh, paths:readonly Path[], style:Concourse
             Math.abs((metroPassageLevel(aMid[0],aMid[2],other.nodes,other.widths,.06)??Infinity)-aMid[1])<.36);
           if(adjoining)continue;
           const open=topOpen||(k+.5)*len/pieces<bottomOpen;
-          const top=open?1.03:height;
+          const top=topOpen?.19:open?1.03:height;
           poly(m,wall,left,right,lift(right,top),lift(left,top),true);
           poly(m,skirting,lift(left,.015),lift(right,.015),lift(right,.20),lift(left,.20),true);
         }
@@ -92,7 +93,15 @@ export function addConcourse(m:MetroMesh, paths:readonly Path[], style:Concourse
       if(steps){
         for(const [left,right] of [[a,c],[b,d]]){
           m.strip(trim,lift(mix(left,[x,y,z],.065),.96),lift(mix(right,[xx,yy,zz],.065),.96),.059,.059);
-          if(topOpen){for(let j=0;j<=pieces;j+=3){const p=mix(left,right,j/pieces);m.strip(trim,p,lift(p,1.04),.047,.047);}}
+          if(topOpen)for(let j=0;j<=pieces;j+=3){
+            const p=mix(left,right,j/pieces);
+            m.strip(trim,p,lift(p,1.04),.047,.047);
+            if(j+3<=pieces){
+              const q=mix(left,right,(j+3)/pieces),mid=lift(mix(p,q,.5),.86);
+              const a=lift(mix(p,q,.2),.53),b=lift(mix(p,q,.5),.29),c=lift(mix(p,q,.8),.53);
+              for(const [a1,b1] of [[mid,a],[a,b],[b,c],[c,mid]])m.strip(trim,a1,b1,.035,.029);
+            }
+          }
         }
       }
     }
@@ -126,7 +135,7 @@ export function createInterchange(id:MetroTransferId) {
   if(id==='central') {
     // Mid-run divider occupies the approach corridor only. Two clear paths
     // remain from the wider landing to each mouth of the tunnel.
-    for(const i of [4,5,6]){
+    for(const i of metroTransferDividerSegments){
       const [a,b,ya]=nodes[i], [c,d,yb]=nodes[i+1];
       const n=Math.ceil(Math.hypot(c-a,d-b)/1.18);
       m.strip(metal,[a,ya+.89,b],[c,yb+.89,d],.047,.047);

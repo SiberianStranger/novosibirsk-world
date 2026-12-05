@@ -32,7 +32,7 @@ import { localizedStreetName } from './map-street-labels';
 import { version as gameVersion } from '../../../package.json';
 import { starterCar } from '../../../packages/simulation/car-physics';
 import { strings } from './strings';
-import { journeyHud, metroEntrances } from './journey-hud';
+import { journeyHud, metroEntrances, transitStopName } from './journey-hud';
 import { regionalLocation } from './region-location';
 import { allowLoadingPaint, createLoadingMonitor, type LoadCounts, type LoadStage } from './loading';
 
@@ -433,7 +433,7 @@ function drawMap(activity: CityActivity, markers: readonly MapMarker[]) {
   }
   const mapAt = frameProfile.stamp();
   const element = $<HTMLCanvasElement>('minimap');
-  if (activity.passenger.scene !== 'street') paintInteriorMap(element, activity.passenger, minimapZoom);
+  if (activity.passenger.scene !== 'street') paintInteriorMap(element, activity.passenger, minimapZoom, city.network);
   else paintMinimap(element, activity.pocket ? city.pocket.data : region.localMap(pose.x, pose.z),
     pose, selected, minimapZoom * minimapAutoScale, markers, locale);
   frameProfile.record('minimapPaint', mapAt);
@@ -527,8 +527,8 @@ function refreshMovement() {
   if (passenger.scene !== 'street') streetLabel.reset();
   const districtName = regionalLocation(region.manifest.anchors, [pose.x, pose.z], locale, locationKey);
   const location = passenger.scene === 'bus' ? l.busInterior : passenger.scene === 'metro' ? l.metroInterior
-    : (passenger.scene === 'station' && passenger.state.station === 1) ? l.krasnyi
-    : passenger.scene === 'station' || locationKey === leninSquare ? l.location
+    : passenger.scene === 'station' ? transitStopName(passenger.stop,locale)
+    : locationKey === leninSquare ? l.location
     : locationKey ? localizedStreetName(locationKey, locale) : activity.pocket ? l.krasnyi : districtName;
   label('district', districtName);
   show('district', districtName !== location);
