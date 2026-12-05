@@ -2,7 +2,6 @@ import * as T from 'three';
 import { insideSurface, type Building, type Point } from '../world/area';
 import { DetailBatch } from './district-batch';
 
-export const campusAggregate = 'relation/6836799';
 const tower = 'way/474129853';
 const cupola = 'way/474129857';
 const oldMain = 'way/463266525';
@@ -131,18 +130,18 @@ function station(batch: DetailBatch, origin: Point, datum: number, stone: T.Mate
   const glazed = new T.Shape();
   glazed.moveTo(-3.68, 0); glazed.lineTo(3.68, 0); glazed.lineTo(3.68, 5.32);
   glazed.absarc(0, 5.32, 3.68, 0, Math.PI, false); glazed.closePath();
-  batch.add(stone, new T.ExtrudeGeometry(arch, { depth: .45, bevelEnabled: false }), f.at(0, 4.35, 1.35), Math.PI / 2);
-  batch.add(glass, new T.ShapeGeometry(glazed), f.at(0, 4.5, 1.82), Math.PI / 2);
+  batch.add(stone, new T.ExtrudeGeometry(arch, { depth: .45, bevelEnabled: false }), f.at(0, 4.35, 4.35), Math.PI / 2);
+  batch.add(glass, new T.ShapeGeometry(glazed), f.at(0, 4.5, 4.82), Math.PI / 2);
   for (const u of [-2.42, -1.21, 0, 1.21, 2.42]) {
     const h = 5.28 + Math.sqrt(3.68 ** 2 - u ** 2);
-    f.panel(stone, u, 4.50 + h / 2, .084, h, 1.84);
+    f.panel(stone, u, 4.50 + h / 2, .084, h, 4.84);
   }
-  for (const y of [5.46, 7.05, 8.58, 10.12]) f.panel(stone, 0, y, 7.20, .08, 1.85);
-  f.box(stone, 0, 4.20, 2.45, 9.0, .42, 3.9);
-  for (const u of [-3.7, 3.7]) f.box(brick, u, 2.0, 3.9, .75, 3.8, .72);
-  glazing(f, glass, dark, -3.35, 3.35, .51, 3.97, 6, 2, 1.85);
+  for (const y of [5.46, 7.05, 8.58, 10.12]) f.panel(stone, 0, y, 7.20, .08, 4.85);
+  f.box(stone, 0, 4.20, 5.45, 9.0, .42, 3.9);
+  for (const u of [-3.7, 3.7]) f.box(brick, u, 2.0, 6.2, .75, 3.8, .72);
+  glazing(f, glass, dark, -3.35, 3.35, .51, 3.97, 6, 2, 4.85);
   for (let tread = 0; tread < 3; tread++)
-    f.box(stone, 0, .08 + tread * .135, 4.28 - tread * .30, 9.2, .16, 2.32 - tread * .34);
+    f.box(stone, 0, .08 + tread * .135, 6.28 - tread * .30, 9.2, .16, 2.32 - tread * .34);
 }
 
 function hospitalBand(f: ReturnType<typeof frame>, glass: T.Material, dark: T.Material,

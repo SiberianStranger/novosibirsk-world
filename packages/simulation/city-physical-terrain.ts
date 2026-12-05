@@ -1,3 +1,4 @@
+import { dachaGable, dachaProfile } from '../world/south-dacha';
 import {academyParking,academyIslandWidth,academyIslandTop} from '../world/academy-parking';
 import {bankRoofFrame,bankStructuralParts} from '../world/bank-structure';
 import {centerFrontages} from '../world/center-frontages';
@@ -99,7 +100,7 @@ export class CityPhysicalTerrain {
     }
   }
 
-  private walls(mesh: Mesh, houses: Iterable<PhysicalBuilding>, elevation: (x: number, z: number) => number, spacing?:number) {
+  private walls(mesh: Mesh, houses: Iterable<PhysicalBuilding>, elevation: (x: number, z: number) => number, spacing?:number, allotments: readonly Surface[] = []) {
     for (const house of houses) {
       if(house.id===centerFrontages.bank.id){
         const frame=bankRoofFrame(house);
@@ -116,13 +117,23 @@ export class CityPhysicalTerrain {
         }
       }
       const [x, z] = house.rings[0][0];
-      const base = spacing ? buildingDatum(house.rings[0],elevation,spacing,house.id) : elevation(x,z), top = base + Math.max(house.height, house.baseHeight + 0.10);
+      const base = spacing ? buildingDatum(house.rings[0],elevation,spacing,house.id) : elevation(x,z);
+      const dacha = spacing ? dachaProfile(house, allotments) : undefined;
+      const gable = dacha?.shape === 'gable' ? dachaGable(house.rings[0]) : undefined;
+      const top = base + (dacha ? gable ? dacha.eave : dacha.ridge : Math.max(house.height, house.baseHeight + 0.10));
       // Use the same roof plane as the airspace and keep inner courtyards open.
       const roof = spacing ? top : Math.max(house.height,house.baseHeight+.1)+.17;
-      const loops=house.rings.map(r=>r.map(([u,v])=>new Vector2(u,v)));
-      const faces=ShapeUtils.triangulateShape(loops[0],loops.slice(1));
-      const vertices=loops.flat().map(p=>mesh.point(p.x,roof,p.y));
-      for(const [a,b,c] of faces) mesh.indices.push(vertices[c],vertices[b],vertices[a]);
+      if (gable && dacha) {
+        const [a,b,c,d]=gable.corners.map(([x,z])=>mesh.point(x,top,z));
+        const [m,n]=gable.ridge.map(([x,z])=>mesh.point(x,base+dacha.ridge,z));
+        mesh.quad(a,m,n,d); mesh.quad(m,b,c,n);
+        mesh.indices.push(a,b,m,c,d,n);
+      } else {
+        const loops=house.rings.map(r=>r.map(([u,v])=>new Vector2(u,v)));
+        const faces=ShapeUtils.triangulateShape(loops[0],loops.slice(1));
+        const vertices=loops.flat().map(p=>mesh.point(p.x,roof,p.y));
+        for(const [a,b,c] of faces) mesh.indices.push(vertices[c],vertices[b],vertices[a]);
+      }
       const opening = metroBuildingOpenings.get(house.id);
       for (const original of house.rings) {
         const ring = house.id === OPERA_ID ? original.map(point => {
@@ -253,7 +264,7 @@ export class CityPhysicalTerrain {
       const [x, z] = house.rings[0][0];
       return x >= minX && x < maxX && z >= minZ && z < maxZ;
     });
-    this.walls(mesh, houses, (x, z) => tile.terrain(x, z), tile.spacing);
+    this.walls(mesh, houses, (x, z) => tile.terrain(x, z), tile.spacing, tile.data.surfaces.filter(s=>s.kind==='allotments'));
     for (const way of tile.data.roads) {
       if (!way.bridge || !way.deckHeightsM || rebuiltObSpan(way.id) || historicBridgeExcluded(way.id)) continue;
       let previous:number[]=[];
@@ -285,7 +296,8 @@ export class CityPhysicalTerrain {
   private seamWalls(tile:PhysicalTile,origin:Vector3){
     const result:BodyRegion={colliders:[],triangles:0},b=tile.data.bounds;
     const mesh=new Mesh(b.minX,b.minZ);
-    this.walls(mesh,tile.seamBuildings??[],(x,z)=>tile.footprintHeight?.(x,z)??tile.terrain(x,z),Math.min(32,tile.spacing));
+    this.walls(mesh,tile.seamBuildings??[],(x,z)=>tile.footprintHeight?.(x,z)??tile.terrain(x,z),Math.min(32,tile.spacing),
+      tile.data.surfaces.filter(s=>s.kind==='allotments'));
     this.install(mesh,result,origin);return result;
   }
 
