@@ -699,8 +699,19 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
   assert.equal(paths.length, 6);
   assert.equal(seeds.length, 45);
   assert.equal(signals.length, 8);
+  const gosbankApproaches = paths.flatMap(path => path.crossings.filter(crossing => {
+    const { x, z, yaw } = path.at(crossing.distance);
+    return Math.sin(yaw) < -.8 && Math.hypot(x - 12, z + 212) < 24;
+  }).map(crossing => ({ path, crossing })));
+  assert.equal(gosbankApproaches.length, 2);
+  assert.equal(new Set(gosbankApproaches.map(({ path }) => path)).size, 2);
+  for (const { path, crossing } of gosbankApproaches) {
+    assert.equal(crossing.junctions?.length, 2, 'both carriageways share one junction reservation');
+    assert.ok(path.at(crossing.stop!).x > 38 && crossing.clear! - crossing.stop! > 48,
+      'the wait line is upstream of the whole bus turn');
+  }
   for (const path of paths) {
-    assert.equal(path.crossings.length, 2);
+    if (!gosbankApproaches.some(approach => approach.path === path)) assert.equal(path.crossings.length, 2);
     const chapel = path.crossings.filter(crossing => {
       const pose = path.at(crossing.distance);
       return Math.hypot(pose.x - 94, pose.z - 212) < 40;
