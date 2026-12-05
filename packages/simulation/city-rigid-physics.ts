@@ -182,6 +182,13 @@ export class CityRigidPhysics {
     return this.engine.clearVehicleExit(car,point(landing),point(door),landing.feet !== undefined);
   }
 
+  vehiclePointVelocity(id: string, local: Vector3) {
+    const body = this.vehicles.get(id)?.body;
+    if (!body) return;
+    const center = body.translation(), offset = rotate(body.rotation(), local);
+    return body.velocityAtPoint(vector(center.x + offset.x, center.y + offset.y, center.z + offset.z));
+  }
+
   private rightingTarget(point: {x:number;z:number}) {
     const person=this.person;
     if (!person || person.mode!=='standing' || !person.grounded) return;

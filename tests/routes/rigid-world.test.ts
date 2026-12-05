@@ -91,6 +91,10 @@ test('moving exit preserves native chassis motion and transfers momentum at 30, 
       const car = createDriving({ vehicle: { x: 0, z: 0, yaw: 0, model: 0, vehicleId: 'exit' }, isBlocked: () => false,
         exitClear: (_id, landing, door) => world.clearVehicleExit(native,
           { ...landing, y: landing.feet ?? 0 }, { ...door, y: door.feet ?? 0 }, landing.feet !== undefined),
+        exitVelocity: (_id, seat) => {
+          const position = native.body.translation();
+          return native.body.velocityAtPoint({ x: position.x + seat.x, y: position.y + seat.y, z: position.z + seat.z });
+        },
       });
       steps(world, .5);
       assert.ok(car.enter({ x: -1.55, z: 0 }));
@@ -102,7 +106,8 @@ test('moving exit preserves native chassis motion and transfers momentum at 30, 
       assert.ok(departure?.bailout, JSON.stringify(departure));
       assert.equal(departure.side, -1);
       assert.ok(Math.abs(departure.velocityZ - (kmh / 3.6 + .32 * .38)) < .0001);
-      assert.ok(Math.abs(departure.velocityX - (.3 + .32 * .26 - 1.25)) < .0001);
+      const massCenter = native.body.worldCom();
+      assert.ok(Math.abs(departure.velocityX - (.3 + .32 * (frame.position.z + .26 - massCenter.z) - 1.25)) < .0001);
       assert.equal(departure.angularVelocity.y, frame.spin.y);
       assert.deepEqual(native.body.linvel(), frame.velocity);
       assert.equal(car.snapshot().occupied, false);
