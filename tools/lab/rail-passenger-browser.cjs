@@ -1,24 +1,46 @@
 const assert = require('node:assert/strict');
+const southDispatch = require('../../tests/fixtures/rail-south-dispatch-177.json');
 
 const city = { run: 'city-emu', to: 'Пригородный Простор', point: [-1634.3593, -689.4636], yaw: 2.03831 };
 const south = { run: 'south-emu', to: 'Черепаново', point: [-1655.9930, -732.4906], yaw: 2.02050 };
 const walk = [['KeyW','w',87],['KeyS','s',83],['KeyA','a',65],['KeyD','d',68]];
 
 module.exports = async function checkRailPassenger({ begin, pause, save, writeSave, importFile, probe, holdKey,
-  waitFor, capture, key, evaluate }, direction = 'city') {
+  waitFor, capture, key, evaluate, resize }, direction = 'city') {
   const route = direction === 'south' ? south : city;
+  await resize(768,512);
   await begin();
   await pause();
   const { rigidWalker, vehicleDeck, rail, tramRide, ...street } = (await save()).snapshot;
   await importFile(await writeSave('rail-platform-approach', {
     ...street, x: route.point[0], z: route.point[1], yaw: route.yaw, cameraYaw: route.yaw, velocityX: 0, velocityZ: 0,
+    ...(direction === 'south' ? { rail: { service: southDispatch } } : {}),
   }));
-  const dwelling = await waitFor('released ED4M door at the historic berth', async () => {
-    const state = await probe();
-    return state.railTrains.find(train => train.id === route.run && train.cars.some(car =>
-      car.id === route.run + '/3' && Object.values(car.doors).some(open => open > .9)));
-  }, direction === 'south' ? 660_000 : 70_000);
+  let lastReport = 0;
+  async function observe(label, accept, timeout) {
+    let latest;
+    return waitFor(label,async () => {
+      const state = await probe(), car = state.railRide?.car, train = state.railTrains.find(item => item.id === route.run);
+      const dispatch = state.railDispatch?.trains.find(item => item.id === route.run);
+      latest = { sim: state.railDispatch?.time ?? state.passenger.clock, tick: state.tick,
+        distance: train?.distance, speed: train?.speed, stop: train?.stop?.name, next: train?.next?.name,
+        destination: train?.destination, doors: car?.doors, run: dispatch,
+        x: state.x, z: state.z, region: state.regional.resident, bridge: state.railBridge };
+      if (Date.now() - lastReport > 25_000) {
+        lastReport = Date.now();
+        console.log('RAIL_PROGRESS ' + JSON.stringify({ label, ...latest }));
+      }
+      return accept(state,train);
+    },timeout).catch(error => { throw new Error(error.message + ' ' + JSON.stringify(latest),{cause:error}); });
+  }
+  const dwelling = await observe('released ED4M door at the historic berth',(state,train) => {
+    assert.equal(state.railRide,undefined,'the checkpoint starts outside the train');
+    return train?.stop?.name === 'Новосибирск-Главный' && train.speed < .05 && train.cars.some(car =>
+      car.id === route.run + '/3' && Object.values(car.doors).some(open => open > .9)) && train;
+  }, 300_000);
+  assert.equal(dwelling.destination,route.to);
   const firstDistance = dwelling.distance;
+  await capture(direction + '-platform-open-door');
   const compact = ({x,z,yaw,cameraYaw,walkingFeet,walkingGround,railBoarding,railTrains,tick}) => ({x,z,yaw,cameraYaw,
     walkingFeet,walkingGround,tick, cue: railBoarding && { door: railBoarding.door.id, points: railBoarding.points },
     train: railTrains.find(train => train.id === route.run) });
@@ -67,11 +89,10 @@ module.exports = async function checkRailPassenger({ begin, pause, save, writeSa
   assert.ok(contacts?.player.legs.every(leg => Math.abs(leg.sole) < .06));
   await capture(direction + '-player-seated');
 
-  const movement = await waitFor('same seated player travels out of the station', async () => {
-    const state = await probe();
+  const movement = await observe('same seated player travels out of the station',state => {
     assert.equal(state.railRide?.car.id,seated.railRide.car.id);
     return state.railRide.train.speed > 3 && state.railRide.train.distance - firstDistance > 100 && state;
-  },180_000);
+  },600_000);
   await pause();
   const checkpoint = await save();
   const saved = checkpoint.snapshot.rail;
@@ -88,16 +109,14 @@ module.exports = async function checkRailPassenger({ begin, pause, save, writeSa
   await capture(direction + '-moving-restore');
 
   if (direction === 'city') {
-    const witnessed = await waitFor('the same moving carriage crosses the active Ob railway bridge', async () => {
-      const state = await probe();
+    const witnessed = await observe('the same moving carriage crosses the active Ob railway bridge',state => {
       assert.equal(state.railRide?.car.id,saved.rider.carId);
       return state.railBridge && state.railRide.train.speed > 2 && state;
-    }, 1_440_000);
+    }, 1_800_000);
     assert.ok(witnessed.railRide.train.distance - firstDistance > 2_000);
     assert.notDeepEqual(witnessed.regional.resident,restored.regional.resident);
     await capture('rail-bridge-moving');
-    await waitFor('the same train leaves the bridge', async () => {
-      const state = await probe();
+    await observe('the same train leaves the bridge',state => {
       return state.railRide?.car.id === saved.rider.carId && !state.railBridge &&
         state.railRide.train.distance > witnessed.railRide.train.distance + 350 && state;
     },360_000);

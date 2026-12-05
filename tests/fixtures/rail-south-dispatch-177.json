@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "time": 176.99999999999423,
+  "carry": 2.7755575615628914e-17,
+  "trains": [
+    {
+      "id": "city-emu",
+      "routeId": "city-ob",
+      "blockId": "313826823/26/0",
+      "motion": {
+        "direction": -1,
+        "s": 12638.170477100095,
+        "previousS": 12638.828946346775,
+        "speed": 6.56539689516824,
+        "acceleration": -0.38591143279956736,
+        "stopIndex": 7,
+        "nextIndex": 6,
+        "dwell": 0,
+        "doorsHeld": 0,
+        "due": 0,
+        "wait": 0,
+        "active": true
+      }
+    },
+    {
+      "id": "south-emu",
+      "routeId": "south-cherepanovo",
+      "blockId": "91275237/4/0",
+      "motion": {
+        "direction": 1,
+        "s": 546.75,
+        "previousS": 546.75,
+        "speed": 0,
+        "acceleration": 0,
+        "stopIndex": 0,
+        "nextIndex": 1,
+        "dwell": 0,
+        "doorsHeld": 0,
+        "due": 180,
+        "wait": 0,
+        "active": false
+      }
+    },
+    {
+      "id": "transsib-east",
+      "routeId": "transsib-ob-east",
+      "blockId": "26219584/8/0",
+      "motion": {
+        "direction": 1,
+        "s": 252.63,
+        "previousS": 252.63,
+        "speed": 0,
+        "acceleration": 0,
+        "stopIndex": 0,
+        "nextIndex": 1,
+        "dwell": 0,
+        "doorsHeld": 0,
+        "due": 270,
+        "wait": 0,
+        "active": false
+      }
+    },
+    {
+      "id": "transsib-west",
+      "routeId": "transsib-ob-west",
+      "blockId": "100790028/3/0",
+      "motion": {
+        "direction": -1,
+        "s": 24515.03,
+        "previousS": 24515.03,
+        "speed": 0,
+        "acceleration": 0,
+        "stopIndex": 2,
+        "nextIndex": 1,
+        "dwell": 0,
+        "doorsHeld": 0,
+        "due": 820,
+        "wait": 0,
+        "active": false
+      }
+    }
+  ]
+}

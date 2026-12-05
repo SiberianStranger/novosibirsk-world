@@ -1760,6 +1760,7 @@ async function boot() {
             transitAction: activity.passenger.action,
             tramRide: activity.tramRide,
             railRide: activity.railRide,
+            railDispatch: city.railSnapshot()?.service,
             railSeatAvailable: activity.railSeatAvailable,
             railCarVisible: activity.railRide && view?.railCarVisible(activity.railRide.car.id),
             railBridge: bridgePoint && bridge && bridgePoint.distance < 2.5 &&
