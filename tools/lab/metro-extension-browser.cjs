@@ -64,6 +64,13 @@ module.exports = async function checkMetroExtension({ probe, begin, key, holdKey
     await key('KeyC','c',67);
     await waitFor('C stands in '+name,async()=>!(await ride()).squatting);
   }
+  await importState('garina-bench',garinaStreet,{routeId:green,mode:'metro',zone:'platform',station:1,x:1.50,z:40.23,yaw:-Math.PI/2},-Math.PI/2);
+  await key('KeyF','f',70);
+  await waitFor('F sits on a Garina platform bench',async()=>{
+    const seat=(await probe()).seating;
+    return seat?.kind==='station'&&seat.weight>.98;
+  },35000);
+  await frame('garina-seated');
 
   await importState('sibirskaya-central-stair',sibiStreet,{routeId:green,mode:'metro',zone:'platform',station:0,x:0,z:56.55,yaw:0},0);
   await walk('w','enter central transfer stair',p=>p.metroTransfer==='central'&&p.z>62);
@@ -98,10 +105,18 @@ module.exports = async function checkMetroExtension({ probe, begin, key, holdKey
     const moving=await save();
     assert.equal(moving.snapshot.passenger.metroOrigin,origin);
     await importFile(moving.filename);
+    let lastLog=Date.now();
     await waitFor('train arrives '+name,async()=>{
       const p=await ride();
+      if(Date.now()-lastLog>45000){
+        console.log('Approaching '+name,p.elapsed,p.clock,p.zone);
+        lastLog=Date.now();
+      }
       return p.zone==='arrived'&&p.station===1-origin;
-    },520000);
+    },520000).catch(async error=>{
+      const p=await probe();
+      throw new Error(error.message+' '+JSON.stringify({ride:p.passenger,phase:p.phase,overlay:p.overlay}),{cause:error});
+    });
     await walk(side===1?'d':'a','alight '+name,p=>p.zone==='platform'&&p.station===1-origin&&p.x<0);
     await frame(name+'-arrival');
   }

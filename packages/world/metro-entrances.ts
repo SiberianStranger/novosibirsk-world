@@ -100,7 +100,8 @@ export function streetStairHeight(site:StreetMouth,x:number,z:number){
     if(Math.abs(xx*dx+zz*dz)<=w&&Math.abs(-xx*dz+zz*dx)<=w)travel=joint;
     else if(!Number.isFinite(best))return;
     const progress=travel<joint-w?travel:travel>joint+w?travel-2*w:joint-w;
-    return -.15*Math.min(20,Math.floor(Math.max(0,progress-.18)/(length-2*w-.18)*20));
+    const landing=site.facade==='silver-pavilion'?1.68:.18;
+    return -.15*Math.min(20,Math.floor(Math.max(0,progress-landing)/(length-2*w-landing)*20));
   }
   if(!Number.isFinite(best))return;
   return -.15*Math.min(20,Math.floor(Math.max(0,travel-.18)/(length-.18)*20));

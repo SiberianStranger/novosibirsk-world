@@ -78,14 +78,24 @@ export function createMetroInterior(network:PassengerNetwork) {
   function passingTunnel(){
     if(tunnel)return tunnel;
     const m=new MetroMesh(), concrete=finish(0x31363a,.19),dark=finish(0x22282c,.16),glow=finish(0xe5d8a6,.74);
-    m.box(dark,L.trackX,3.45,L.firstCarZ+30,3.62,.22,160);
+    const cable=finish(0x272827,.28,.58,.32);
+    for(let i=0;i<10;i++){
+      const a=i*Math.PI/10,b=(i+1)*Math.PI/10;
+      const at=(q:number,z:number):[number,number,number]=>[L.trackX+Math.cos(q)*1.79,1.26+Math.sin(q)*2.23,z];
+      m.quad(dark,at(a,-51),at(b,-51),at(b,144),at(a,144));
+      for(let z=-48;z<144;z+=2.4)m.strip(concrete,at(a,z),at(b,z),.105,.115);
+    }
     m.box(concrete,L.trackX,-1.42,L.firstCarZ+30,3.62,.14,160);
     for(const side of [-1,1]){
       const x=L.trackX+side*1.76;
-      m.box(dark,x,1.65,L.firstCarZ+30,.11,4.8,160);
-      for(let z=-46;z<135;z+=2)m.box(concrete,x-side*.075,1.6,z,.12,4.65,.19);
+      m.box(dark,x,-.12,L.firstCarZ+24,.11,2.76,195);
+      for(let z=-48;z<144;z+=2.4)m.box(concrete,x-side*.075,-.13,z,.12,2.78,.14);
       for(let z=-37;z<132;z+=16)m.box(glow,x-side*.13,1.57,z,.08,.14,.81);
+      m.box(cable,x-side*.16,.66,45,.071,.049,180);
+      m.box(cable,x-side*.16,.54,45,.063,.046,180);
+      m.box(concrete,L.trackX+side*.76,-1.10,45,.073,.10,180);
     }
+    for(let z=-39;z<132;z+=.86)m.box(dark,L.trackX,-1.29,z,2.18,.12,.19);
     tunnel=m.finish('Window view during travel');tunnel.position.y=railFloor;root.add(tunnel);return tunnel;
   }
   function update(p:PassengerPresentation) {
@@ -160,7 +170,7 @@ export function createMetroInterior(network:PassengerNetwork) {
       const tube=passingTunnel();
       if(distance>=120&&left>=120){
         tube.visible=true;
-        tube.position.z=distance%16;
+        tube.position.z=distance%16*fromTrack;
       }else tube.visible=false;
     }
   }

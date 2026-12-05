@@ -141,23 +141,42 @@ function mosaic(index:number) {
 
 function stationRelief(m:MetroMesh,z:number) {
   const back=finish(0x343736,.36,.66,.48),aluminum=finish(0x888986,.43,.52,.52),polished=finish(0xb5b5ad,.50,.46,.54);
-  const y=3.6;
-  m.box(back,0,y+.69,z,7.0,1.35,.16);
-  for(const side of [-1,1])for(let i=0;i<9;i++){
-    const x=side*(.55+i*.35),base=y+.08+((i*7)%5)*.135,h=.22+(i*3%5)*.14;
-    m.box(aluminum,x,base+h/2,z-.11-(i%3)*.035,.31,h,.20);
-    for(let j=-1;j<=1;j++)m.box(back,x+j*.067,base+h*.52,z-.27,.026,h*.56,.024);
-    m.box(polished,x,base+h,z-.22,.34,.037,.11);
-  }
-  const shield=new T.Shape();
-  shield.moveTo(-.43,.39);shield.lineTo(.43,.39);shield.lineTo(.43,-.22);
-  shield.quadraticCurveTo(.40,-.43,0,-.57);shield.quadraticCurveTo(-.40,-.43,-.43,-.22);shield.closePath();
-  m.add(polished,new T.ExtrudeGeometry(shield,{depth:.135,bevelThickness:.035,bevelSize:.035,bevelSegments:1,steps:1,curveSegments:8}),[0,y+.64,z-.31],Math.PI);
-  m.add(back,new T.TorusGeometry(.19,.052,8,24),[0,y+.64,z-.49]);
-  m.strip(back,[0,y+.33,z-.51],[0,y+.90,z-.51],.06,.07);
-  for(let i=0;i<12;i++)m.box(back,Math.sin(i/6*Math.PI)*.22,y+.64+Math.cos(i/6*Math.PI)*.22,z-.50,.077,.055,.035,-i/6*Math.PI);
+  const y=3.12;
+  m.box(back,0,y+.67,z,7.05,1.35,.16);
   const sign=lettering('Novosibirsk relief inscription','НОВОСИБИРСК','#4e504f','#d2d0c1');
-  m.add(sign,new T.PlaneGeometry(2.39,.265).rotateY(Math.PI),[0,y+1.31,z-.32]);
+  for(const face of [-1,1]){
+    const f=(depth:number)=>z+face*depth;
+    for(const side of [-1,1]){
+      for(let i=0;i<7;i++){
+        const x=side*(.75+i*.39),l=y+.12+((i*7+side+2)%5)*.119,h=.32+(i*3%5)*.115;
+        m.box(aluminum,x,l+h/2,f(.13+(i%3)*.045),.36,h,.23);
+        for(let j=-1;j<=1;j++)for(const inset of [-1,1])
+          m.box(back,x+j*.082,l+h*.48+inset*h*.21,f(.35),.029,h*.28,.025);
+        m.box(polished,x,l+h,f(.25),.40,.041,.19);
+      }
+      const signY=y+1.33;
+      m.quad(polished,[side*1.18,signY-.15,f(.27)],[side*2.07,signY-.21,f(.16)],
+        [side*2.43,signY-.06,f(.17)],[side*1.18,signY+.076,f(.24)]);
+      m.quad(aluminum,[side*1.4,y+.08,f(.29)],[side*3.4,y+.21,f(.19)],
+        [side*3.36,y+.30,f(.20)],[side*1.4,y+.23,f(.31)]);
+      for(let j=0;j<6;j++){
+        const x=side*(1.43+j*.28);
+        m.strip(back,[x,y+.23,f(.32)],[x+side*.18,y+.12+j*.013,f(.31)],.041,.03);
+      }
+    }
+    const shield=new T.Shape();
+    shield.moveTo(-.43,.41);shield.lineTo(.43,.41);shield.lineTo(.43,-.22);
+    shield.quadraticCurveTo(.40,-.43,0,-.57);shield.quadraticCurveTo(-.40,-.43,-.43,-.22);shield.closePath();
+    const yaw=face===1?0:Math.PI;
+    m.add(polished,new T.ExtrudeGeometry(shield,{depth:.135,bevelThickness:.035,bevelSize:.035,bevelSegments:1,steps:1,curveSegments:8}),
+      [0,y+.62,f(.32)],yaw);
+    m.add(back,new T.TorusGeometry(.18,.045,8,24),[0,y+.65,f(.46)]);
+    m.strip(back,[0,y+.29,f(.48)],[0,y+.89,f(.48)],.058,.065);
+    m.add(back,new T.SphereGeometry(.11,9,6).scale(.32,1.1,.55),[0,y+.92,f(.47)]);
+    for(let i=0;i<12;i++)m.box(back,Math.sin(i/6*Math.PI)*.212,y+.65+Math.cos(i/6*Math.PI)*.212,f(.50),.068,.055,.035);
+    m.box(aluminum,0,y+1.27,f(.28),2.50,.288,.155);
+    m.add(sign,new T.PlaneGeometry(2.39,.236).rotateY(yaw),[0,y+1.28,f(.369)]);
+  }
 }
 
 function portalBoard(title:string,sub:string) {
@@ -167,6 +186,30 @@ function portalBoard(title:string,sub:string) {
     ctx.fillText('2',51,95);ctx.font='bold 54px Arial';ctx.fillText(title,140,95,w-160);
     ctx.font='41px Arial';ctx.fillStyle='#d7ddd3';ctx.fillText(sub,141,170,w-170);
   });
+}
+
+function garinaBenches(m:MetroMesh) {
+  const wood=finish(0x593c30,.40,.48),leg=finish(0x2f3231,.25,.48,.25);
+  for(const z of dzerzhinskyBenchZ.garina)for(const side of [-1,1]){
+    const at=(angle:number,r:number,y:number):[number,number,number]=>
+      [side*(dzerzhinskyColumnX-Math.cos(angle)*r),y,z+Math.sin(angle)*r];
+    for(let j=0;j<6;j++){
+      const a=-Math.PI/2+j*Math.PI/6,b=a+Math.PI/6;
+      m.quad(wood,at(a,.52,.52),at(b,.52,.52),at(b,1.06,.52),at(a,1.06,.52));
+      m.quad(wood,at(a,1.06,.46),at(b,1.06,.46),at(b,1.06,.52),at(a,1.06,.52));
+      if(j%2===0)m.strip(leg,at(a,.91,.025),at(a,.91,.48),.048,.058);
+    }
+  }
+  const info=graphic('Hanging passenger information display',640,240,(c,w,h)=>{
+    c.fillStyle='#232e33';c.fillRect(0,0,w,h);c.fillStyle='#75a2a4';c.fillRect(8,8,w-16,47);
+    c.fillStyle='#e2e0cc';c.font='bold 39px Arial';c.fillText('ДЗЕРЖИНСКАЯ ЛИНИЯ',14,115);
+    c.font='35px Arial';c.fillText('СИБИРСКАЯ  →',14,182);
+  });
+  for(const z of [48,78]){
+    m.box(iron,0,4.11,z,1.45,.53,.11);
+    m.strip(iron,[0,4.32,z],[0,4.88,z],.05,.060);
+    for(const side of [-1,1])m.add(info,new T.PlaneGeometry(1.39,.47).rotateY(side===1?0:Math.PI),[0,4.11,z+side*.062]);
+  }
 }
 
 export function createDzerzhinskyStation(kind:'sibirskaya'|'garina',label:string,portals:readonly MetroPortal[]) {
@@ -287,7 +330,8 @@ export function createDzerzhinskyStation(kind:'sibirskaya'|'garina',label:string
     const transfer=portalBoard('КРАСНЫЙ ПРОСПЕКТ','1   Ленинская линия · лестница');
     m.add(transfer,new T.PlaneGeometry(3.50,.55).rotateY(Math.PI),[0,2.81,56.8]);
   }
-  stationPylons(m,dzerzhinskyBenchZ[kind],direction,lower,finish(0x704f3a,.33),chrome,iron);
+  if(garina)garinaBenches(m);
+  else stationPylons(m,dzerzhinskyBenchZ[kind],direction,lower,finish(0x704f3a,.33),chrome,iron);
   const group=m.finish(label);
   group.position.y=artY;
   group.userData.updateClock=updateClock;

@@ -221,7 +221,9 @@ export function stationOpen(x: number, z: number, portals: readonly MetroPortal[
     return metroTransferOpen(transfer,kind,x,z);
   if (kind === 'garina' || kind === 'sibirskaya') {
     if (isPlatform(z) && Math.abs(x)<=metro.platformWalkHalfWidth) {
-      if (Math.abs(x)<1.09 && dzerzhinskyBenchZ[kind].some(center=>Math.abs(center-z)<.61)) return false;
+      if (dzerzhinskyBenchZ[kind].some(center=>kind==='garina'?
+        Math.abs(x)<dzerzhinskyColumnX&&Math.hypot(Math.abs(x)-dzerzhinskyColumnX,center-z)<1.05:
+        Math.abs(x)<1.09&&Math.abs(center-z)<.61)) return false;
       if (dzerzhinskyColumnZ(kind).some(center=>Math.abs(Math.abs(x)-dzerzhinskyColumnX)<.67&&Math.abs(center-z)<.67)) return false;
       if (kind==='sibirskaya' && z>57.4 && z<75 && Math.abs(x)<1.98) return false;
       return true;

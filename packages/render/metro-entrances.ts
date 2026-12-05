@@ -121,7 +121,43 @@ export function makeMetroMouth(site:StreetMouth){
         }
       }
       const [mx,mz]=point(1.0,0);
-      m.add(emblem(true),new T.CircleGeometry(.37,28).rotateY(signYaw),[mx,3.61,mz]);
+      if(site.facade==='silver-pavilion'){
+        const dark=finish(0x495053,.12,.53,.24);
+        const mullions=finish(0xa7aba7,.15,.39,.44);
+        const overhang=width/2-site.width/2;
+        for(const side of [-1,1]){
+          const front=side*(site.width/2+overhang/2);
+          const [x,z]=point(-.545,front);
+          m.box(concrete,x,.36,z,overhang,.68,.22,roofYaw);
+          m.box(glass,x,1.47,z,overhang-.13,1.57,.05,roofYaw);
+          m.box(mullions,x,2.27,z,overhang,.093,.17,roofYaw);
+          m.box(mullions,x,1.46,z,.086,1.62,.094,roofYaw);
+          const [ox,oz]=point(-.545,side*(site.width/2+.07));
+          m.box(concrete,ox,1.34,oz,.33,2.35,.27,roofYaw);
+          const [dx,dz]=point(.11,side*(site.width/2+.28));
+          // The outer glazing bays are closed, with a full central threshold
+          // aligned to the real open stair.
+          m.box(glass,dx,1.29,dz,.94,2.30,.054,roofYaw);
+          for(const v of [side*(site.width/2-.19),side*(site.width/2+.73)]){
+            const [u,w]=point(.11,v);m.box(mullions,u,1.27,w,.092,2.42,.091,roofYaw);
+          }
+          const [fx,fz]=point(length/2-.36,front);
+          m.box(treads,fx,.029,fz,overhang,.09,length-.12,roofYaw);
+        }
+        const [fx,fz]=point(-.54,0);
+        m.box(dark,fx,2.52,fz,site.width,.21,.18,roofYaw);
+        const [bx,bz]=point(length-.36,0);
+        m.box(concrete,bx,1.04,bz,width,.98,.20,roofYaw);
+        m.box(glass,bx,2.01,bz,width-.23,1.05,.062,roofYaw);
+        for(let i=-4;i<=4;i++){
+          const [u,v]=point(length-.36,i*width/9);
+          m.box(mullions,u,2.01,v,.091,1.08,.10,roofYaw);
+        }
+        const [x,z]=point(-.79,0);
+        m.add(emblem(true),new T.CircleGeometry(.37,28).rotateY(signYaw),[x,3.66,z]);
+      }else{
+        m.add(emblem(true),new T.CircleGeometry(.37,28).rotateY(signYaw),[mx,3.61,mz]);
+      }
       const [bx,bz]=point(-.68,0);
       m.add(lettering(name,name,'#a8aeaa','#303536'),new T.PlaneGeometry(Math.min(width-.24,5.3),.25).rotateY(signYaw),
         [bx,2.97,bz]);

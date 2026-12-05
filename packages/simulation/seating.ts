@@ -46,7 +46,11 @@ export function streetBenchSeats(x: number, z: number, yaw: number, floor = 0): 
 const benchSeats = (positions:readonly number[]) => positions.flatMap(z => [-1, 1].flatMap(side =>
   [-.26, .26].map(offset => seat('station', side * 1.32, z + offset, side * Math.PI / 2, .59, .02))));
 export const stationSeats = metroBenchPositions.map(benchSeats);
-const dzerzhinskySeats = { sibirskaya:benchSeats(dzerzhinskyBenchZ.sibirskaya), garina:benchSeats(dzerzhinskyBenchZ.garina) };
+const dzerzhinskySeats = {
+  sibirskaya:benchSeats(dzerzhinskyBenchZ.sibirskaya),
+  garina:dzerzhinskyBenchZ.garina.flatMap(z=>[-1,1].flatMap(side=>
+    [-.23,.23].map(offset=>seat('station',side*1.53,z+offset,-side*Math.PI/2,.52,.06)))),
+};
 export const metroStationSeats = (kind:MetroStationKind) => kind==='lenin'?stationSeats[0]:
   kind==='krasny'?stationSeats[1]:dzerzhinskySeats[kind];
 
