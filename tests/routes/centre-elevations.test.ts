@@ -3,6 +3,8 @@ import {readFileSync,existsSync} from 'node:fs';
 import test from 'node:test';
 import * as T from 'three';
 import {makeSquarePerimeter,perimeterCoverage} from '../../packages/render/square-perimeter';
+import {cooperativeAvenue,cooperativeSquare} from '../../packages/render/centre-cooperative-measurements';
+import type {FacadeRect} from '../../packages/render/centre-stone-facades';
 import {stationArchitectureIds} from '../../packages/render/station-architecture';
 import {makeOperaFrontages,operaFrontageIds} from '../../packages/render/opera-frontages';
 import {makePodorozhnik} from '../../packages/render/podorozhnik-kiosk';
@@ -32,14 +34,48 @@ test('the co-operative keeps glazing behind floor-depth balcony slabs and turns 
  const bounds=new T.Box3().setFromObject(detail);
  assert.ok(bounds.max.y>bounds.min.y+.50);
  assert.ok(bounds.max.z-bounds.min.z>30,'rail sections belong to opposite avenue wings');
- const orielNormals=[];
- for(const name of ['oriel-a-left','oriel-a-front','oriel-a-centre-right','oriel-a-right']){
-   const mesh=meshes(model.mass,'Centre elevation: '+name);
-   assert.ok(mesh,name);
-   const n=mesh.geometry.getAttribute('normal');
-   orielNormals.push(new T.Vector3().fromBufferAttribute(n,0));
+ assert.ok(!meshes(model.mass,'Centre elevation: coop-store-glazing'));
+ for(const elevation of [cooperativeAvenue,cooperativeSquare]){
+   const mesh=meshes(model.mass,'Centre elevation: '+elevation.source);
+   assert.ok(mesh,elevation.source);
+   const normals=mesh.geometry.getAttribute('normal');
+   const positions=mesh.geometry.getAttribute('position');
+   const uv=mesh.geometry.getAttribute('uv');
+   const [width,height]=elevation.size;
+   const cropIndex=([left,top,right,bottom]:FacadeRect)=>{
+     const matches:number[]=[];
+     for(let i=0;i<uv.count;i+=4) {
+       if(Math.abs(uv.getX(i)*width-left)<.001 && Math.abs(uv.getY(i)*height-height+top)<.001 &&
+          Math.abs(uv.getX(i+3)*width-right)<.001 && Math.abs(uv.getY(i+3)*height-height+bottom)<.001)matches.push(i);
+     }
+     assert.equal(matches.length,1,`${elevation.source}: exactly one live UV patch at ${left},${top},${right},${bottom}`);
+     return matches[0];
+   };
+   for(const bounds of [...elevation.firstOfficeFloor,...elevation.secondOfficeFloor])cropIndex(bounds);
+   for(const {opening,signs=[]} of elevation.shops){
+     cropIndex(opening);
+     for(const [l,t,r,b] of signs)assert.ok(l>=opening[0]&&t>=opening[1]&&r<=opening[2]&&b<=opening[3],
+       'a sign stays inside its own storefront transom or glass');
+   }
+   for(const {panes} of elevation.oriels){
+     const facetNormals=panes.map(facet=>{
+       const first=cropIndex(facet[0]);
+       const n=new T.Vector3().fromBufferAttribute(normals,first);
+       const span=(i:number)=>new T.Vector3().fromBufferAttribute(positions,i).distanceTo(
+         new T.Vector3().fromBufferAttribute(positions,i+1));
+       const scale=span(first)/(facet[0][2]-facet[0][0]);
+       for(const bounds of facet){
+         const index=cropIndex(bounds);
+         const other=new T.Vector3().fromBufferAttribute(normals,index);
+         assert.ok(n.dot(other)>.999,'all storeys stay on their own facet normal');
+         assert.ok(Math.abs(span(index)-scale*(bounds[2]-bounds[0]))<.0001,
+           'one horizontal physical scale applies to all measured openings in a facet');
+       }
+       return n;
+     });
+     for(let i=1;i<facetNormals.length;i++)assert.ok(facetNormals[i-1].dot(facetNormals[i])<.99);
+   }
  }
- for(let i=1;i<orielNormals.length;i++)assert.ok(orielNormals[i-1].dot(orielNormals[i])<.99);
 });
 
 test('the Opera perimeter claims interlocking public footprints only once',()=>{
