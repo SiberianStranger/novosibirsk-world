@@ -124,6 +124,13 @@ button[aria-pressed="true"] { color: var(--accent); border-color: #6c7d48; backg
   pointer-events: none;
 }
 .stage-message:empty { display: none; }
+.stage[data-model-state="ready"] .stage-message {
+  inset: auto .65rem .65rem;
+  padding: .42rem .7rem;
+  background: #1d2227e8;
+  border-radius: .4rem;
+  font-size: .875rem;
+}
 .texture-stage { height: 100%; padding: .65rem; display: flex; flex-direction: column; gap: .55rem; align-items: center; }
 .texture-stage select { max-width: 100%; width: auto; font-size: .875rem; }
 .texture-stage canvas {

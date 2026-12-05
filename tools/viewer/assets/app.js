@@ -110,6 +110,16 @@ function variantLabel(variant) {
   return [type[kind] || variant.label || kind, variant.format.toUpperCase()].join(', ');
 }
 
+function variantOptions(variants) {
+  const labels = variants.map(variantLabel);
+  return variants.map((variant, index) => {
+    const label = labels[index];
+    if (labels.indexOf(label) === labels.lastIndexOf(label)) return option(variant.id, label);
+    const suffix = variantKind(variant) === 'original' ? variant.path?.split('/').at(-1) : variant.id.split('-').at(-1);
+    return option(variant.id, `${label}, ${suffix || variant.id}`);
+  });
+}
+
 function variantRank(variant) {
   const kind = variantKind(variant);
   if (/lod-?0$/i.test(variant.id)) return 0;
@@ -180,7 +190,10 @@ function useMode(mode) {
   viewer.setVisible(model);
   showStageMessage();
   if (!model) drawTexture();
-  else state.textureSequence += 1;
+  else {
+    state.textureSequence += 1;
+    state.textureAbort?.abort();
+  }
 }
 
 function showStageMessage() {
@@ -199,6 +212,10 @@ function selectAsset(asset) {
   if (!asset) {
     $('empty').firstElementChild.textContent = 'Материалы по этому запросу не найдены.';
     state.modelSequence += 1;
+    state.textureSequence += 1;
+    state.textureAbort?.abort();
+    state.modelInfo = null;
+    state.textures = [];
     viewer.load(null);
     return;
   }
@@ -220,7 +237,7 @@ function selectAsset(asset) {
   renderSource(asset.source ?? {});
   renderFiles(asset);
   state.variants = variantsFor(asset).sort((a, b) => variantRank(a) - variantRank(b));
-  $('variant').replaceChildren(...state.variants.map(item => option(item.id, variantLabel(item))));
+  $('variant').replaceChildren(...variantOptions(state.variants));
   $('variant').hidden = state.variants.length === 0;
   const hasModel = state.variants.some(item => modelFormats.has(item.format));
   const hasImages = externalTextures(asset).length > 0;
@@ -324,14 +341,21 @@ function renderStats() {
   }
   const stats = { ...variant, ...variant.stats };
   const runtime = state.modelInfo;
+  if (runtime?.versionChanged) {
+    for (const key of ['triangles', 'vertices', 'textures', 'materials', 'animations', 'bounds', 'dimensions']) {
+      delete stats[key];
+    }
+  }
   const extent = dimensions(stats.dimensions) ?? dimensions(stats.bounds) ?? runtime?.size;
   const units = ({ m: 'м', meter: 'м', meters: 'м', metres: 'м', cm: 'см', mm: 'мм' })[stats.units]
     ?? (variantKind(variant) !== 'original' && ['glb', 'gltf'].includes(variant.format) ? 'м' : null);
   addField(list, 'Формат', variant.format.toUpperCase());
-  addField(list, 'Размер файла', bytes(variant.bytes));
+  addField(list, 'Размер файла', bytes(runtime?.bytes ?? variant.bytes));
   addField(list, 'Треугольники', fmt(stats.triangles ?? runtime?.triangles));
   addField(list, 'Вершины', fmt(stats.vertices ?? runtime?.vertices));
-  if (Number.isFinite(stats.materials)) addField(list, 'Материалы', fmt(stats.materials));
+  if (Number.isFinite(stats.materials ?? runtime?.materials)) {
+    addField(list, 'Материалы', fmt(stats.materials ?? runtime.materials));
+  }
   addField(list, 'Текстуры', fmt(Array.isArray(stats.textures) ? stats.textures.length :
     stats.textures ?? runtime?.textures.length));
   addField(list, 'Габариты X × Y × Z', extent?.every(Number.isFinite)
@@ -465,7 +489,10 @@ function selectVariant(variant) {
   renderClips();
   viewer.load(supported ? variant : null).then(() => {
     if (sequence !== state.modelSequence || !supported) return;
-    state.modelMessage = state.modelInfo?.resourceErrors ? 'Часть ресурсов модели недоступна.' : '';
+    const messages = [];
+    if (state.modelInfo?.resourceErrors) messages.push('Часть ресурсов модели недоступна.');
+    if (state.modelInfo?.versionChanged) messages.push('Файл обновился. Обновите каталог, чтобы получить новые сведения.');
+    state.modelMessage = messages.join(' ');
     $('stage').dataset.modelState = 'ready';
     showStageMessage();
   }).catch(error => {
