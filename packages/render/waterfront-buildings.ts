@@ -37,8 +37,48 @@ function frontFor(a:Point,b:Point,site:Building) {
   return insideSurface(x,z,site)?facadeProject(a,b,-1):f;
 }
 
+function concertStage(mesh:StationMesh,lettering:StationLettering,site:Building,base:number) {
+  const ring=site.rings[0];
+  let front:{p:FaceProject;length:number;score:number}|undefined;
+  for(let i=1;i<ring.length;i++){
+    const a=ring[i-1],b=ring[i],length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    if(length<7)continue;
+    const p=frontFor(a,b,site),[x,,z]=p(length/2,0,0),[u,,v]=p(length/2,0,1);
+    const towardAudience=((1205.8-x)*(u-x)+(2536.9-z)*(v-z))/Math.hypot(1205.8-x,2536.9-z);
+    const score=towardAudience*length;
+    if(!front||score>front.score)front={p,length,score};
+  }
+  if(!front)return;
+  const {p,length}=front,[x,,z]=p(0,0,0),[u,,v]=p(0,0,1);
+  const depth=Math.max(4.6,Math.min(13,Math.max(...ring.map(([a,b])=>(x-a)*(u-x)+(z-b)*(v-z)))));
+  const floor=base+1.04, roofDepth=depth+.46;
+  const crown=(t:number)=>base+6.10+1.62*Math.sin(t*Math.PI);
+  mesh.box(p,length/2,base+.49,-depth/2,length,.99,depth,0x555a58);
+  mesh.box(p,length/2,floor,-depth/2-.03,length,.16,depth+.18,0x4a514f);
+  wallRect(mesh,p,.24,floor+.05,length-.24,base+6.28,-depth+.16,0x263137);
+  for(let i=0;i<14;i++){
+    const a=i/14,b=(i+1)/14,ax=length*a,bx=length*b,ay=crown(a),by=crown(b);
+    mesh.face([p(ax,ay,.9),p(bx,by,.9),p(bx,by,-roofDepth),p(ax,ay,-roofDepth)],0x545b5b);
+    mesh.face([p(ax,ay-.20,.9),p(bx,by-.20,.9),p(bx,by,.9),p(ax,ay,.9)],0x353d41);
+    if(i%2===0)bankTube(mesh,p(ax,ay-.09,.64),p(ax,ay-.09,-depth-.23),.048,0x767975,4);
+  }
+  for(const side of [-1,1]){
+    const x=side<0?.2:length-.2;
+    for(const v of [.44,-depth+.26]){
+      bankTube(mesh,p(x,base,v),p(x,crown(.018)-.11,v),.124,0x6c7370,5);
+    }
+    mesh.face([p(x,floor,-depth),p(x,floor,-.85),p(x,base+5.75,-.85),p(x,base+5.75,-depth)],0x414a4c);
+    mesh.box(p,x+side*.39,base+3.71,.24,.63,2.78,.56,0x313c40);
+    for(let i=0;i<5;i++)mesh.box(p,x+side*.39,base+2.57+i*.51,.537,.49,.38,.048,0x252d2f);
+    mesh.box(p,x+side*1.17,base+2.78,.14,.98,2.21,.21,0x394547);
+  }
+  for(let i=0;i<4;i++)mesh.box(p,.92,base+.115*(i+1),.78-i*.178,1.54,.21,1.27-i*.21,0x807d73);
+  lettering.place('МИХАЙЛОВСКАЯ НАБЕРЕЖНАЯ','#d5d7d0',p,length/2,base+5.72,length*.69,.55,-depth+.19);
+}
+
 function building(shell:StationMesh,art:StationMesh,lettering:StationLettering,site:Building,
   style:Landmark,base:number,map:StreetMap) {
+  if(style.mode==='stage'){concertStage(art,lettering,site,base);return;}
   const height=site.height, floor=height/style.floors;
   let signPlaced=false;
   for(const ring of site.rings) for(let i=1;i<ring.length;i++) {
@@ -55,7 +95,6 @@ function building(shell:StationMesh,art:StationMesh,lettering:StationLettering,s
     const count=Math.max(1,Math.round(len/style.width)), gap=len/count;
     const large=style.mode==='glass'||style.mode==='quay'||style.mode==='wheel';
     for(let level=0;level<style.floors;level++){
-      if(style.mode==='stage')break;
       if(style.mode==='brick'&&len<2.25)continue;
       const y=base+floor*(level+.18), high=floor*(large?.69:style.mode==='brick'?.56:.49);
       for(let j=0;j<count;j++) {
@@ -78,13 +117,6 @@ function building(shell:StationMesh,art:StationMesh,lettering:StationLettering,s
         for(let k=-4;k<=4;k++)art.box(p,len*.53+k*.46,base+4.23,1.16,.046,.96,.046,0x484f49);
         art.box(p,len*.53,base+4.73,1.16,4.22,.065,.074,0x525149);
       }
-    }
-    if(style.mode==='stage'&&len>9&&!signPlaced) {
-      wallRect(art,p,.5,base+.8,len-.6,base+height*.8,.024,0x28363a);
-      art.box(p,len/2,base+height-.39,.69,len+1.2,.38,1.38,0x3e4d52);
-      for(const u of [-.22,len+.22])art.box(p,u,base+height*.45,1.05,.29,height*.90,.29,0x353f42);
-      lettering.place('МИХАЙЛОВСКАЯ НАБЕРЕЖНАЯ','#e4e5df',p,len*.50,base+height-.66,len*.8,.65,.16);
-      signPlaced=true;
     }
     if(!signPlaced && ((riverFacing&&len>22&&style.mode==='glass') || (len>20&&style.mode==='wheel') || (len>22&&style.mode==='hotel') || (len>7&&style.mode==='quay'))){
       const text=style.mode==='glass'?'РЕЧНОЙ ВОКЗАЛ':style.mode==='wheel'?'ДОМ С КОЛЕСОМ':style.mode==='hotel'?'RIVER PARK':
@@ -155,9 +187,12 @@ export function makeWaterfrontBuildings(world:Square,map:StreetMap) {
     const shell=new StationMesh(),art=new StationMesh(),base=map.terrainElevation(...site.rings[0][0]);
     building(shell,art,lettering,site,style,base,map);
     if(style.mode==='wheel')wheel(art,site,base);
-    const solid=shell.finish(style.name,style.mode==='brick'?brick:plaster);
-    solid.castShadow=true;
-    root.add(solid,art.finish(style.name+' trim, fixtures and glazing'));
+    if(style.mode!=='stage'){
+      const solid=shell.finish(style.name,style.mode==='brick'?brick:plaster);
+      solid.castShadow=true;
+      root.add(solid);
+    }
+    root.add(art.finish(style.name+' trim, fixtures and glazing'));
   }
   root.add(lettering.finish('Waterfront lettering'));
   return root;

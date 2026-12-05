@@ -506,7 +506,7 @@ async function trees(group: T.Group, world: Square, map: StreetMap, loader: T.Te
   }));
   const noTrees = (x: number, z: number) =>
     Math.hypot(x-kalininaIsland.x,z-kalininaIsland.z)<53 ||
-    (map.waterfront?.groundHeight(x,z)!==undefined && (map.waterfront.coordinate(x,z).side<12 || waterfrontEventView(x,z))) ||
+    (map.waterfront?.groundHeight(x,z)!==undefined && (map.waterfront.coordinate(x,z).side<12 || waterfrontEventView(x,z) || map.waterfront.stairwayAt(x,z,1.1))) ||
     hardscape(x, z).some(s => insideSurface(x, z, s)) ||
     nearbyWays(x, z).some(({ a, b, gap }) => distanceTo(x, z, a, b) < gap);
   for (const s of wood) {
@@ -666,8 +666,9 @@ export async function createSquare(
   root.add(obBridges.root);
   await assembledStep('renderer');
   const curbRims=await addGround(root, world, loader, yieldIfBusy,streetTextures);
+  const bankPaving=map.waterfront ? photo(loader,'waterfront-paving.webp',true) : streetTextures.paving;
   const shoreTerrain=map.waterfront ? await makeWaterfrontTerrain(world,map.waterfront,streetTextures.grass,
-    photo(loader,'waterfront-paving.webp',true),yieldIfBusy) : undefined;
+    bankPaving,yieldIfBusy) : undefined;
   if(shoreTerrain)root.add(shoreTerrain.root);
   await assembledStep('district-ground');
   root.add(makeRoadscape(world));
@@ -676,7 +677,7 @@ export async function createSquare(
   root.add(detail.root, makePlazaLandscape(world), makeOperaStreetDetails(world, map));
   const station = hasStationCorridor(world) ? await makeStationArchitecture(world, map, yieldIfBusy, detail.replacedIds) : undefined;
   if (station) root.add(station.root,makeStationStreet(world,map,photo(loader,'station-court-stone.webp',true),streetTextures.paving));
-  if (map.waterfront) root.add(makeWaterfrontBuildings(world,map),makeWaterfrontPark(map.waterfront,map,streetTextures.paving));
+  if (map.waterfront) root.add(makeWaterfrontBuildings(world,map),makeWaterfrontPark(map.waterfront,map,bankPaving));
   await assembledStep('district-detail');
   const replacedBuildings = new Set([...detail.replacedIds, ...metroRebuiltBuildingIds, ...(station?.replacedIds ?? [])]);
   if(map.waterfront)for(const id of [...waterfrontBuildingIds,...winterWaterfrontBuildingIds])replacedBuildings.add(id);

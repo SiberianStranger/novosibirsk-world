@@ -97,7 +97,7 @@ function plants(root:T.Group,bank:WaterfrontProfile,map:StreetMap,start:number,e
   const points: {p:Point;y:number;h:number;k:number}[]=[];
   for(let s=start+19;s<end;s+=10.8) for(const d of [14.6,27.3,43.7]) {
     const p=bank.pointAt(s+(Math.round(s)%5)*.93,d+(Math.round(s/10)%4-2)*1.6);
-    if(!bank.landAt(...p)||!map.open(...p,.83)||map.ground(...p)!=='grass'||waterfrontEventView(...p))continue;
+    if(!bank.landAt(...p)||!map.open(...p,.83)||map.ground(...p)!=='grass'||waterfrontEventView(...p)||bank.stairwayAt(...p,1.1))continue;
     const y=bank.groundHeight(...p);
     if(y!==undefined)points.push({p,y,h:5.4+(Math.round(s*d)%13)*.47,k:Math.round(s+d)});
   }
@@ -125,8 +125,11 @@ export function makeWaterfrontPark(bank:WaterfrontProfile,map:StreetMap,paving:T
   for(const s of bank.stairs){
     const p=facadeProject(s.a,s.b), len=Math.hypot(s.b[0]-s.a[0],s.b[1]-s.a[1]);
     for(const {top,riser} of bank.stairFaces(s)){
-      treads.face(top,0xc0b9ac);
-      treads.face(riser,0x9b958c);
+      const [a,b,c,d]=top, u:[number,number,number]=[T.MathUtils.lerp(a[0],b[0],.18),a[1],T.MathUtils.lerp(a[2],b[2],.18)],
+        v:[number,number,number]=[T.MathUtils.lerp(d[0],c[0],.18),d[1],T.MathUtils.lerp(d[2],c[2],.18)];
+      treads.face([a,u,v,d],0xeee6d6);
+      treads.face([u,b,c,v],0xd1c6b5);
+      treads.face(riser,0xb8afa1);
     }
     for(const side of [-1,1]){
       const v=side*(s.width/2-.11);
