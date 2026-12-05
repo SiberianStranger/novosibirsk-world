@@ -2,7 +2,7 @@
 
 ## 0.5.6 — Railway station, metro interchange and Mi-2 handling
 
-Release candidate.
+Published December 5, 2026 (Moscow time). [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.6) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47490165184) · [Public Pages hashes](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47492119122) · [Windows packaging](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47491980632).
 
 - Rebuild the Mi-2 in a civilian blue and white livery. Integrate rotor thrust, angular response, loaded wheel contact, airborne exits and native ragdoll recovery. Add a spring orbit camera and rooftop entry, exit and save restoration.
 - Improve aerial road depth and detailed terrain transitions. Classify mapped paving, paths, grass and curb rims separately. Rebuild central stone façades, projecting balconies and mounted street lettering.
@@ -13,6 +13,12 @@ Release candidate.
 - Add the separate local model catalogue and conversion pipeline with source records, metrics and comment backups. Simplify map image collection into resumable paired-layer batches and add panorama preview and image saving.
 
 Verification and known limits are recorded in the [acceptance table](ROADMAP.md#acceptance-for-056).
+
+### Release checks
+
+The tagged source `870d0a5a4b4f4d8a722d68fa17b96f52faee45d2` passed 240 unit tests, 25 regular-browser scenarios and three mapped road routes. The updated GIS reports measured final speeds of 0.306 and 0.146 m/s in the two city circuits, with finish offsets of 0.36 and 0.41 m. [Exact source checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47490165184).
+
+Anonymous HTTPS verified all 4,478 files and 177,504,494 bytes from the tested web artifact. Windows packaging verified the same contents in the archive. An independent runner downloaded the published 647,057,350-byte ZIP, verified SHA-256 `3cb303c4a14a6782d878d27cade81e6ceb3cfc51646071f7ccdcfcf7437dc814`, started the game offline and checked native export, import and export again at the Tatarsk checkpoint. [Web hash checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47492119122) · [Public ZIP and native dialogs](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47492326413) · [Release ledger](knowledge/releases.md).
 
 ## 0.5.5 — Historic streets, Mi-2 flight and diagnostics
 

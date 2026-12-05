@@ -1,10 +1,10 @@
 # Novosibirsk 1:1 — Siberian Kino
 
-[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Download 0.5.5 for Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/download/v0.5.5/Siberian-Kino-v0.5.5-windows-x64.zip)
+[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Download 0.5.6 for Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/download/v0.5.6/Siberian-Kino-v0.5.6-windows-x64.zip)
 
 Siberian Kino is a third-person 1:1 game set in Novosibirsk Oblast. Start beside the monument on Lenin Square and explore the detailed original city centre. Beyond it, 43,443 independently addressed terrain tiles cover the oblast, the Ob Reservoir shore and the mapped approach to Kamen-na-Obi. The regional roads and buildings use OpenStreetMap geometry with general-purpose facades and Copernicus relief.
 
-Drive to Tolmachevo Airport or Akademgorodok, ride the modeled sections of bus routes 8, 21 and 54, or take the metro between Ploshchad Lenina and Krasny Prospekt. The two 100 m passenger halls have separate tracks for each direction, new entrance and transfer geometry, and a four-coach train. [Region and driving checks](docs/research/oblast-streaming.md) · [Metro stations](docs/research/metro-stations.md).
+Drive to Tolmachevo Airport or Akademgorodok, ride the modeled bus routes, or take the metro from Ploshchad Lenina to Krasny Prospekt. Two walking passages join Krasny Prospekt to Sibirskaya, where trains run to Ploshchad Garina-Mikhaylovskogo at the railway square. [Region and driving checks](docs/research/oblast-streaming.md) · [Metro stations](docs/research/metro-stations.md).
 
 | Control | Action |
 | --- | --- |
@@ -25,9 +25,9 @@ Version 0.5.4 extends the detailed city north from Lenin Square through Kalinina
 
 From the repository root, run `npm ci` and then `npm run dev`. Run `npm run build` to write the browser build to `docs/play`. Run `npm test` to check saves, walking, driving, and passenger states.
 
-## 0.5.6 candidate
+## 0.5.6
 
-The candidate extends the detailed route from Lenin Square to Novosibirsk-Glavny and adds the walkable station forecourt. The Dzerzhinskaya line connects Sibirskaya and Ploshchad Garina-Mikhaylovskogo, with two walking corridors to Krasny Prospekt. The street fleet uses VAZ-2101, VAZ-2114 and a reconstructed VAZ-21099. [Station corridor](docs/research/station-corridor-056.md) · [Metro stations](docs/research/metro-stations.md) · [Car models and attribution](docs/research/zhiguli.md) · [Verification](ROADMAP.md#acceptance-for-056).
+Version 0.5.6 extends the detailed route from Lenin Square to Novosibirsk-Glavny and adds the walkable station forecourt. The street fleet uses VAZ-2101, VAZ-2114 and a reconstructed VAZ-21099. The updated Mi-2 has an independent orbit camera, rooftop exits and airborne exits. [Station corridor](docs/research/station-corridor-056.md) · [Metro stations](docs/research/metro-stations.md) · [Car models and attribution](docs/research/zhiguli.md) · [Verification](ROADMAP.md#acceptance-for-056).
 
 | Control | Action in 0.5.6 |
 | --- | --- |

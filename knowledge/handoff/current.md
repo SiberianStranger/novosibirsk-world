@@ -1,8 +1,10 @@
 # Release handoff
 
-## Integrated 0.5.6 candidate
+## Published 0.5.6
 
-The candidate adds the station approach and forecourt, the Dzerzhinskaya journey and Krasny Prospekt interchange, the updated Mi-2, and the Zhiguli fleet. It also carries the close facade, street surfaces, locomotion and Gosbank corrections. The local viewer, asset conversion pipeline and survey applications have their own launch and verification paths. Use the [0.5.6 acceptance table](../../ROADMAP.md#acceptance-for-056) and the [change list](../../CHANGELOG.md#056--railway-station-metro-interchange-and-mi-2-handling) to track evidence before publishing.
+Source tag `v0.5.6` resolves to `870d0a5a4b4f4d8a722d68fa17b96f52faee45d2`. The tagged source passed 240 unit tests, 25 browser scenarios and three mapped driving routes. Close views include the rooftop exit, the station forecourt and both new metro halls. The local viewer, asset conversion pipeline and survey tools have their own launch and verification paths. [Source checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47490165184) · [Acceptance and limits](../../ROADMAP.md#acceptance-for-056).
+
+The browser and Windows launchers use the same 4,478 checked web files. Anonymous HTTPS verified every Pages file and the complete public Windows ZIP. The Windows runner then started offline and worked through native save and restore dialogs, checking the restored position and heading with a second export. [Public game](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows release](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.6) · [Release ledger](../releases.md).
 
 ## Published 0.5.2
 
