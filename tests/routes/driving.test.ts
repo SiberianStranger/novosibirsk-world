@@ -912,6 +912,29 @@ test('VAZ fleet loads all three shipped meshes, seats the civilian, pairs plates
     return new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
   };
   const cars = await Promise.all([glb('scenery/cars/vaz-2101'), glb('scenery/cars/vaz-2114'), glb('scenery/cars/vaz-21099')]);
+  // Test the near-facing panel itself. A ray reaching the opposite door or floor is a hole.
+  for (const { scene } of cars) {
+    const paint = scene.getObjectByName('paint2')!;
+    const glass = scene.getObjectByName('glass2')!;
+    const ray = new Raycaster();
+    for (const side of [-1, 1]) {
+      for (let z = -.84; z < .83; z += .047) for (let y = .358; y < .87; y += .051) {
+        ray.set(new Vector3(2 * side, y, z), new Vector3(-side, 0, 0));
+        const hit = ray.intersectObject(paint)[0];
+        assert.ok(hit && hit.point.x * side > .69, `near door panel is continuous at ${side}, ${y}, ${z}`);
+      }
+      for (const z of [-.65, .052]) for (const y of [.98, 1.12, 1.21]) {
+        ray.set(new Vector3(2 * side, y, z), new Vector3(-side, 0, 0));
+        const hit = ray.intersectObject(glass)[0];
+        assert.ok(hit && hit.point.x * side > .55, 'lateral window covers the aperture');
+      }
+    }
+    for (let z = -.91; z < .31; z += .053) for (let x = -.53; x < .54; x += .061) {
+      ray.set(new Vector3(x, 2, z), new Vector3(0, -1, 0));
+      const hit = ray.intersectObject(paint)[0];
+      assert.ok(hit && hit.point.y > 1.29, 'roof panel is continuous');
+    }
+  }
   const saloon = cars[2].scene.getObjectByName('paint0')!;
   for (const z of [1.12, 1.43, 1.75]) {
     const hit = new Raycaster(new Vector3(0, 2, z), new Vector3(0, -1, 0)).intersectObject(saloon)[0];

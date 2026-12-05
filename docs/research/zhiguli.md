@@ -34,12 +34,12 @@ The ordinary square scene uses a single fleet renderer for the starter, ambient,
 
 ## Measured assets
 
-Counts include four wheels. The near LOD uses the original sidewalls to keep the rims circular and preserves the cabin lining around the sedan windows. The mid and far wheels are closed solids.
+Counts include four wheels. The near LOD uses the original sidewalls to keep the rims circular and preserves the cabin lining around the sedan windows. The mid and far wheels are closed solids. For LOD2 a separate shell follows measured waist, roof and wheel-arch profiles. Adjacent windows and pillars share edge coordinates. This replaces independent triangle collapses that had opened visible gaps through the doors, roof and glazing. The procedural far shells have simplified lights, wheel covers, bumpers and no interior. They are used at 70 m and beyond. The fleet regression test raycasts both doors and side panes as well as the roof on all three models, checking the near-facing surface so a hit on the opposite wall cannot mask a hole.
 
 | Model | Near | Mid | Far | Game GLB bytes | Game GLB SHA-256 |
 | --- | ---: | ---: | ---: | ---: | --- |
-| VAZ-2101 | 16,739 | 4,846 | 1,552 | 309,572 | cc6dc9a6a2af1572b524d998041dabfc7c1fb77978f7bbb4d6ec3ee018304b93 |
-| VAZ-2114 | 23,048 | 4,888 | 2,392 | 397,996 | d26bd8006e2fe8c369866ae1291edd3979dc4064e12b4d262356db115ef7e03a |
-| VAZ-21099 reconstruction | 19,688 | 4,372 | 2,462 | 385,552 | 94682dc3a1d3fcafc742683e228e3ef80b263d8d4bc621e85651ad635095cb20 |
+| VAZ-2101 | 16,739 | 4,846 | 1,650 | 337,060 | 5caa72421d69bc702f981577de0fe4a0b75b14d9b97c6e7d7557c27676cc33ef |
+| VAZ-2114 | 23,048 | 4,888 | 1,662 | 414,924 | 743844c2e673b3c8bbfbcef47df96a08edd411d0c51a43d43bf042a99c5bea60 |
+| VAZ-21099 reconstruction | 19,688 | 4,372 | 1,650 | 387,060 | 9f0b7784090fe3c28446c573779197c585b56a317ff6da6c514e84d2fbc7da99 |
 
-The driving test loads the shipped meshes and the real civilian rig, sets 45 vehicles at each test distance, and inspects instance transforms and geometry counts. At 110 m the 30 classics, eight hatchbacks and seven reconstructed saloons total 82,930 triangles and 13 nonempty mesh batches. At 35 m they total 215,088 triangles and 13 batches. At 4 m with 44 civilian occupants, the deliberately crowded case totals 905,594 triangles and 14 batches. The plate quads add one draw and four triangles per car within 70 m. These geometry counters exclude GPU timing. Mixed distances may activate all three levels in a single frame. The separate walking checks raycast the VAZ paint geometry after front, side and diagonal jumps. The side approach moved back along the shorter bonnet.
+The driving test loads the shipped meshes and the real civilian rig, sets 45 vehicles at each test distance, and inspects instance transforms and geometry counts. At 110 m the 30 classics, eight hatchbacks and seven reconstructed saloons total 74,346 triangles and 13 nonempty mesh batches. At 35 m they total 215,088 triangles and 13 batches. At 4 m with 44 civilian occupants, the deliberately crowded case totals 905,594 triangles and 14 batches. The plate quads add one draw and four triangles per car within 70 m. These geometry counters exclude GPU timing. Mixed distances may activate all three levels in a single frame. The separate walking checks raycast the VAZ paint geometry after front, side and diagonal jumps. The side approach moved back along the shorter bonnet.

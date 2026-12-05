@@ -5,6 +5,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 from fast_simplification import simplify
 from saloon import saloon
+from distant import shell
 
 SOURCES = {
     '2101': ('vaz-2101_1970-1980.glb', 'ac6cfca940efe68917cae2654869ba8ef1a3ce484c93a60f345f5a2cd8e2d1d8'),
@@ -116,6 +117,8 @@ def distant_wheel(segments):
 
 
 def build(model, parts, lod, sedan=False):
+    if lod == 2:
+        return shell('21099' if sedan else model, distant_wheel(10))
     result = {}
     for i, m, xyz, faces in parts:
         spec = classify(model, i, m)
