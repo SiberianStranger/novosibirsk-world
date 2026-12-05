@@ -10,7 +10,7 @@ const entries = ['tests/routes/aircraft.test.ts', 'tests/save.test.ts', 'tests/s
   'tests/routes/people.test.ts', 'tests/routes/passenger.test.ts', 'tests/routes/metro-geometry.test.ts', 'tests/routes/dzerzhinskaya.test.ts', 'tests/routes/pedestrian-contact.test.ts', 'tests/routes/vehicle-dynamics.test.ts',
   'tests/routes/mature-anatomy.test.ts', 'tests/routes/regional-world.test.ts', 'tests/routes/rigid-world.test.ts', 'tests/routes/car-takeover.test.ts',
   'tests/routes/station-corridor.test.ts', 'tests/routes/vaz-calibration.test.ts', 'tests/routes/tram.test.ts',
-  'tests/routes/tram-seat.test.ts', 'tests/routes/ob-bridges.test.ts', 'tests/routes/waterfront.test.ts'];
+  'tests/routes/tram-seat.test.ts', 'tests/routes/ob-bridges.test.ts', 'tests/routes/south-corridor.test.ts', 'tests/routes/waterfront.test.ts'];
 const bundles = [];
 for (const entry of entries) {
   const bundle = output + '/' + entry.split('/').pop().replace(/\.ts$/, '.mjs');

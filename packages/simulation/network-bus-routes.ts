@@ -1,3 +1,4 @@
+import southernNetwork from './south-bus-network.json';
 import { makeBusBerthPlanner } from './bus-berth';
 import { segmentDistance, type Point, type Way } from '../world/area';
 import type { ScheduledBusRoute } from './city-traffic';
@@ -29,6 +30,20 @@ export interface PublicTransitNetwork {
   origin: { easting: number; northing: number };
   stops: NetworkStop[];
   routes: NetworkRoute[];
+}
+
+// Separate identities keep the existing ambient bus slots stable for portable saves.
+const south = southernNetwork as unknown as PublicTransitNetwork;
+
+export function addSouthernTransit(network: PublicTransitNetwork): PublicTransitNetwork {
+  if (network.routes.some(route => route.id === south.routes[0].id) ||
+      !network.routes.some(route => route.id === 'relation/1694925')) return network;
+  const existingStops = new Set(network.stops.map(stop => stop.id));
+  return {
+    ...network,
+    routes: [...network.routes, ...south.routes],
+    stops: [...network.stops, ...south.stops.filter(stop => !existingStops.has(stop.id))],
+  };
 }
 
 const pointKey = ([x, z]: Point) => x.toFixed(2) + ',' + z.toFixed(2);
@@ -235,11 +250,12 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
   if (network?.schemaVersion !== 1 || network.crs !== 'EPSG:32644' ||
       network.origin?.easting !== 622720 || network.origin?.northing !== 6099712 ||
       !Array.isArray(network.routes) || !Array.isArray(network.stops)) return [];
-  const stopsById = new Map(network.stops.map(stop => [stop.id, stop]));
+  const data = addSouthernTransit(network);
+  const stopsById = new Map(data.stops.map(stop => [stop.id, stop]));
   const planBerth = makeBusBerthPlanner(roads);
   const localPlanners = new WeakMap<readonly Way[], ReturnType<typeof makeBusBerthPlanner>>();
   const existing = new Set(existingRelations);
-  const busRoutes = network.routes.filter(route => route.mode === 'bus' &&
+  const busRoutes = data.routes.filter(route => route.mode === 'bus' &&
     Array.isArray(route.path) && route.path.length >= 2 && route.path.every(isPoint) &&
     Array.isArray(route.roadStopPositions) && route.roadStopPositions.every(isPoint) &&
     Array.isArray(route.stopIds) && route.roadStopPositions.length === route.stopIds.length &&
@@ -251,7 +267,8 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
   const planDetailedBerth = detailedRoads.length ? makeBusBerthPlanner(detailedRoads, detailedPaths) : undefined;
   return busRoutes.flatMap(route => {
     const relation = routeKey(route.id);
-    const registry = route.id.startsWith('nsk-registry/54AV34-0116/');
+    const southern = south.routes.some(item => item.id === route.id);
+    const registry = route.id.startsWith('nsk-registry/54AV34-0116/') || southern;
     if (!Number.isSafeInteger(relation) || existing.has(relation)) return [];
     const center = route.path.filter((point, i) => !i || distance(point, route.path[i - 1]) > .02);
     if (center.length < 2) return [];
@@ -264,13 +281,19 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
       .filter(({ gap, name }) => gap <= 0.5 && name.length > 0);
     if (stops.length < 2) return [];
 
+    const laneOffset = (a: Point, b: Point) => preferredLane(a, b) ??
+      (registry ? corridorLane(a, b) : undefined) ??
+      (directedEdges.has(edgeKey(b, a)) ? 1.56 : undefined);
     const lane = center.map((point, index) => {
       const before = center[Math.max(0, index - 1)], after = center[Math.min(center.length - 1, index + 1)];
       // A shared vertex keeps the incoming road's lane offset, as in the
       // ambient route builder. The OSM export can differ by a centimetre.
-      const offset = preferredLane(before, point) ?? (registry ? corridorLane(before, point) : undefined) ??
-        preferredLane(point, after) ?? (registry ? corridorLane(point, after) : undefined) ??
-        (directedEdges.has(edgeKey(after, point)) || directedEdges.has(edgeKey(point, before)) ? 1.56 : 0);
+      const historicalTwoLane = southern && Math.hypot(point[0] - 11342, point[1] - 20817) < 80 &&
+        (point[1] >= (point[0] - 11315.18) * 1.242 + 20784.03 - .35 ||
+          point[1] > 20810);
+      const offset = historicalTwoLane ? 1.6 : laneOffset(before, point) ?? laneOffset(point, after) ??
+        (southern && index > 0 && distance(before, point) < 6 && index === center.length - 1
+          ? laneOffset(center[index - 2] ?? before, before) ?? 0 : 0);
       const span = distance(before, after);
       return span < .01 ? point : [point[0] - (after[1] - before[1]) * offset / span,
         point[1] + (after[0] - before[0]) * offset / span] as Point;
@@ -284,9 +307,8 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
     }).filter(({ at }, i, all) => !i || at - all[i - 1].at >= 9);
     if (stations.length < 2) return [];
 
-    const throughService = route.ref === '34' && !route.partial && route.id.startsWith('nsk-registry/54AV34-0116/');
-    // The registered route 34 remains continuous. Other imported services
-    // retain their existing sections and saved fleet indices.
+    const throughService = (route.ref === '34' || southern) && !route.partial && registry;
+    // Municipal through services use one path. Other records retain existing saved slots.
     const output: ScheduledBusRoute[] = [];
     for (let first = 0; first < stations.length - 1;) {
       let last = throughService ? stations.length - 1 : first + 1;
@@ -314,7 +336,7 @@ export function makeNetworkBusRoutes(network: PublicTransitNetwork | undefined, 
           (registry ? planDetailedBerth?.(path, stop.at - start, stop.roadStop, [stop.platform], berthOptions(index)) : undefined)
         : undefined);
       if (path.length >= 170 && !trafficGates(path).some(crossing => crossing.clear === path.length)) output.push({
-        relation, routeNumber: route.ref, destination: section.at(-1)!.name.slice(0, 80),
+        relation, routeNumber: route.ref, destination: (southern ? route.to || section.at(-1)!.name : section.at(-1)!.name).slice(0, 80),
         ...(throughService ? { throughService } : {}),
         partial: route.partial || first > 0 || last < stations.length - 1,
         requiresBerth: true,
