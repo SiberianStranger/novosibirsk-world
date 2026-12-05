@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 
-const site = { x: 24, z: -125, yaw: -Math.PI / 2, cameraYaw: -Math.PI / 2 };
+const gosbank = { x: 24, z: -125, yaw: -Math.PI / 2, cameraYaw: -Math.PI / 2 };
+const cityHall = { x: 48, z: 20, yaw: Math.PI / 2, cameraYaw: Math.PI / 2 };
 const observationSeconds = 80;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -12,15 +13,16 @@ function penetration(a, b) {
   }));
 }
 
-module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capture, waitFor, resize }) => {
+module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capture, waitFor, resize }, atCityHall = false) => {
+  const site = atCityHall ? cityHall : gosbank, name = atCityHall ? 'city-hall' : 'gosbank';
   await resize(720, 480);
   await begin();
   await pause();
   const { rigidWalker, ...standing } = (await save()).snapshot;
-  await importFile(await writeSave('gosbank-traffic-observer', { ...standing, ...site,
+  await importFile(await writeSave(`${name}-traffic-observer`, { ...standing, ...site,
     velocityX: 0, velocityZ: 0, cameraPitch: .10 }));
   const opening = await probe();
-  assert.ok(distance(opening, site) < 1, 'the save placed the player beside the Gosbank crossing');
+  assert.ok(distance(opening, site) < 1, `the save placed the player beside ${name}`);
   assert.equal(opening.people.mesh, 'civilian.glb');
   const start = opening.passenger.clock;
   const reports = new Map();
@@ -30,15 +32,18 @@ module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capt
   let fleetFrame;
   let peakCrowd = 0;
   let peakCars = 0;
+  const movingCarModels = new Set();
   let nextReport = 20;
-  const end = await waitFor(`${observationSeconds} simulated seconds of ordinary traffic at Gosbank`, async () => {
+  const end = await waitFor(`${observationSeconds} simulated seconds of ordinary traffic at ${name}`, async () => {
     const state = await probe();
     assert.equal(state.phase, 'walk');
     const time = state.passenger.clock - start;
     if (time - lastSample < .28) return false;
     lastSample = time;
     peakCrowd = Math.max(peakCrowd, state.people.people);
-    peakCars = Math.max(peakCars, state.cityPhysics.vehicles.filter(car => car.id.startsWith('ambient/')).length);
+    const cars = state.cityPhysics.vehicles.filter(car => car.id.startsWith('ambient/'));
+    peakCars = Math.max(peakCars, cars.length);
+    for (const car of cars) if (Math.abs(car.speed) > 1 && car.model !== undefined) movingCarModels.add(car.model);
     const fleet = state.buses.filter(bus => distance(site, bus.pose) < 94);
     const native = new Set(state.cityPhysics.vehicles.map(body => body.id));
     const touched = new Set();
@@ -77,12 +82,14 @@ module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capt
     }
     for (const id of contacts.keys()) if (!touched.has(id)) contacts.delete(id);
     if (!fleetFrame && fleet.length >= 2 && fleet.some(({ pose }) => {
-      const ahead = site.x - pose.x;
-      return ahead > 2 && distance(site, pose) < 70 && Math.abs(site.z - pose.z) < .6 * ahead + 8;
+      const dx = pose.x - site.x, dz = pose.z - site.z;
+      const ahead = Math.sin(site.yaw) * dx + Math.cos(site.yaw) * dz;
+      const side = Math.cos(site.yaw) * dx - Math.sin(site.yaw) * dz;
+      return ahead > 2 && distance(site, pose) < 70 && Math.abs(side) < .6 * ahead + 8;
     }))
-      fleetFrame = await capture('gosbank-buses-near-crossing');
+      fleetFrame = await capture(`${name}-buses-near-crossing`);
     if (time >= nextReport) {
-      console.log('GOSBANK_BUS_SAMPLE ' + JSON.stringify({ time, peakCrowd, peakCars, buses: fleet.length }));
+      console.log('CENTRAL_BUS_SAMPLE ' + JSON.stringify({ site: name, time, peakCrowd, peakCars, buses: fleet.length }));
       nextReport += 20;
     }
     return time >= observationSeconds ? time : false;
@@ -92,6 +99,7 @@ module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capt
   assert.ok(moving.length >= 3, `three native buses must continue through the area ${JSON.stringify([...reports.values()])}`);
   assert.deepEqual(congestion, [], 'a bus held its position through consecutive signal phases');
   assert.ok(fleetFrame, 'the crossing was observed with two buses nearby');
-  const endFrame = await capture('gosbank-buses-after-flow');
-  console.log('GOSBANK_BUS_FLOW ' + JSON.stringify({ seconds: end, peakCars, peakCrowd, moving, fleetFrame, endFrame }));
+  const endFrame = await capture(`${name}-buses-after-flow`);
+  console.log('CENTRAL_BUS_FLOW ' + JSON.stringify({ site: name, seconds: end, peakCars, peakCrowd,
+    movingCarModels: [...movingCarModels].sort(), moving, fleetFrame, endFrame }));
 };

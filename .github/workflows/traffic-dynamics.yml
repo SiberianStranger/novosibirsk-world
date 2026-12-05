@@ -67,10 +67,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  righting:
-    name: Ordinary browser rollover recovery
+  browser:
+    name: Ordinary browser (${{ matrix.scenario }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [vaz-righting, city-hall-traffic]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -81,13 +85,13 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run build
-      - run: node tools/lab/ci-browser.cjs docs/play vaz-righting
+      - run: node tools/lab/ci-browser.cjs docs/play ${{ matrix.scenario }}
         env:
           NSK_BROWSER_CAPTURES: ${{ runner.temp }}/righting-frames
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: vaz-righting-${{ github.sha }}
+          name: traffic-browser-${{ matrix.scenario }}-${{ github.sha }}
           path: ${{ runner.temp }}/righting-frames
           if-no-files-found: ignore
           retention-days: 7

@@ -271,6 +271,22 @@ function reserveKrasnyLaneMerge(path: TrafficPath) {
     phase: 1, junction: -1, exclusive: true, unsignalized: true }];
 }
 
+function reserveSouthernCarriageway(path: TrafficPath) {
+  const tapers = [
+    { point: [301.3, 1334] as Point, direction: -1, junction: -4 },
+    { point: [292, 1576] as Point, direction: 1, junction: -5 },
+  ];
+  for (const { point, direction, junction } of tapers) {
+    const { station, gap } = stationAlong(path, point);
+    if (gap > 6 || station < 23 || path.length - station < 24 || Math.cos(path.at(station).yaw) * direction < .65)
+      continue;
+    // The two offsets converge here before separating again. Enter the
+    // constriction only after the previous body has cleared its exit.
+    (path.yields ??= []).push({ distance: station, stop: station - 20, clear: station + 23,
+      phase: 1, junction, exclusive: true, unsignalized: true });
+  }
+}
+
 export const kalininaWestMerge = -2;
 export const kalininaSouthFork = -3;
 
@@ -352,6 +368,7 @@ export function makeScheduledBusRoutes(roads: readonly Way[], coverage?: Square[
     }
     const { path } = buildLane(ways, false, 0, laneCoverage, true);
     reserveKrasnyLaneMerge(path);
+    reserveSouthernCarriageway(path);
     if (coverage && [0, path.length].some((distance) => {
       const { x, z } = path.at(distance);
       return covered([x, z]);
@@ -453,7 +470,10 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
     return counts.map((count, index) => ({ phase, count, cruise, corridor, index,
       ...buildLane(route, counts.length > 1, index, laneCoverage) }));
   });
-  for (const { path } of lanes) reserveKrasnyLaneMerge(path);
+  for (const { path } of lanes) {
+    reserveKrasnyLaneMerge(path);
+    reserveSouthernCarriageway(path);
+  }
   // Residential one-way ways 29276716 and 1078422677 share the north portal bend.
   for (const { path, corridor } of lanes) {
     if (corridor > 1) continue;
@@ -604,6 +624,7 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
   // Insert one additional car on each mapped approach to the square. Keep
   // existing IDs and reserve a full following interval at the initial pose.
   const existing = seeds.flatMap(seed => vehicleFootprint(seed.path.at(seed.distance)));
+  let sharedWestApproachSeeded = false;
   for (const { path, cruise } of lanes) {
     const crossing = path.crossings.find(gate => {
       const { x, z } = path.at(gate.distance);
@@ -611,11 +632,15 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
     });
     if (!crossing) continue;
     const occupied = seeds.filter(seed => seed.path === path);
-    const distance = [29, 89, 145, 53, 117, 174, 197].map(gap => crossing.stop! - gap)
-      .find(at => at > 15 && occupied.every(seed => Math.abs(seed.distance - at) > 18) &&
+    const westbound = crossing.phase === 0 && Math.sin(path.at(crossing.distance).yaw) < -.8;
+    const stations = westbound && sharedWestApproachSeeded
+      ? [28, 45, 66, 80, 110].map(gap => crossing.clear! + gap)
+      : [29, 89, 145, 53, 117, 174, 197].map(gap => crossing.stop! - gap);
+    const distance = stations.find(at => at > 15 && at < path.length - 15 && occupied.every(seed => Math.abs(seed.distance - at) > 18) &&
         [-7, 0, 7].every(advance => vehicleFootprint(path.at(at + advance)).every(disc =>
           existing.every(other => Math.hypot(other.x - disc.x, other.z - disc.z) >= other.radius + disc.radius + .32))));
     if (distance === undefined) continue;
+    sharedWestApproachSeeded ||= westbound;
     seeds.push({ path, distance, cruise: cruise - .56, speed: 5.6 });
     existing.push(...vehicleFootprint(path.at(distance)));
   }
