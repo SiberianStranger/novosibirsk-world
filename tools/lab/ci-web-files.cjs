@@ -23,6 +23,8 @@ const publicFiles = [
   'scenery/cars/vaz-2101.glb',
   'scenery/cars/vaz-2114.glb',
   'scenery/cars/vaz-21099.glb',
+  'scenery/trams/NOTICE.txt',
+  'scenery/trams/ktm5.glb',
   'scenery/centre/arcade-ashlar.jpg',
   'scenery/centre/arcade-clinic-letters.png',
   'scenery/centre/arcade-studio-letters.png',

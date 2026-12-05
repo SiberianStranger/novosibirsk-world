@@ -328,15 +328,21 @@ test('the city capsule jumps from a legacy running save onto the parked starter 
         const file = parseSave(exportSave(saved));
         const reopened = city.prepare(file);
         assert.ok(reopened && file.driving?.rigid);
-        delete actor.vehicleRide;
-        city.restore(reopened, actor, traffic);
+        const resumedActor = { ...actor };
+        delete resumedActor.vehicleRide;
+        const idle = { side: 0, forward: 0, turn: 0, run: false };
+        // The still-moving suspension settles after landing in an uninterrupted run too.
+        for (let tick = 0; tick < 12; tick++) city.tick(actor, idle, controls, 1 / 60, traffic);
+        const continuousDeck = actor.vehicleRide;
+        assert.ok(continuousDeck?.deck === 'bonnet');
+        city.restore(reopened, resumedActor, traffic);
         assert.deepEqual(city.starterDriving().rigid, file.driving.rigid);
-        for (let tick = 0; tick < 12; tick++)
-          city.tick(actor, { side: 0, forward: 0, turn: 0, run: false }, controls, 1 / 60, traffic);
-        const restoredDeck = actor.vehicleRide as typeof actor.vehicleRide | undefined;
-        assert.ok(restoredDeck?.deck === 'bonnet' && Math.abs(restoredDeck.height - deckHeight) < 0.015,
-          JSON.stringify({ deckHeight, restoredDeck, rigid: city.starterDriving().rigid, saved: file.driving.rigid }));
-        t.diagnostic(JSON.stringify({ landedTick: i, peak, deckHeight, restoredHeight: restoredDeck.height }));
+        for (let tick = 0; tick < 12; tick++) city.tick(resumedActor, idle, controls, 1 / 60, traffic);
+        const restoredDeck = resumedActor.vehicleRide as typeof continuousDeck | undefined;
+        assert.ok(restoredDeck?.deck === 'bonnet' && Math.abs(restoredDeck.height - continuousDeck.height) < 0.015,
+          JSON.stringify({ deckHeight, continuousDeck, restoredDeck, rigid: city.starterDriving().rigid, saved: file.driving.rigid }));
+        t.diagnostic(JSON.stringify({ landedTick: i, peak, deckHeight, continuousHeight: continuousDeck.height,
+          restoredHeight: restoredDeck.height }));
         return;
       }
     }

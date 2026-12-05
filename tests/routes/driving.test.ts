@@ -45,7 +45,7 @@ test('a nearby player can acquire one seat, brake, reverse and leave', () => {
   assert.equal(car.enter({ x: 1.7, z: 0 }), false);
   repeat(car, 2, gas);
   assert.ok(car.snapshot().speed > 5);
-  assert.equal(car.exit(), null);
+  assert.equal(car.snapshot().occupied, true);
   repeat(car, 1, brake);
   assert.equal(car.snapshot().speed, 0);
   const stopped = car.snapshot().z;
@@ -54,11 +54,14 @@ test('a nearby player can acquire one seat, brake, reverse and leave', () => {
   assert.ok(car.snapshot().z < stopped);
   repeat(car, 1, brake);
   const parked = car.snapshot();
-  const sideX = Math.cos(parked.yaw) * 1.49, sideZ = -Math.sin(parked.yaw) * 1.49;
+  const sideX = Math.cos(parked.yaw) * 1.54, sideZ = -Math.sin(parked.yaw) * 1.54;
   const left = { x: parked.x - sideX, z: parked.z - sideZ, radius: 0.4 };
   const right = { x: parked.x + sideX, z: parked.z + sideZ, radius: 0.4 };
   assert.equal(car.exit([left, right]), null);
-  assert.deepEqual(car.exit([left]), { x: right.x, z: right.z });
+  const exit = car.exit([left]);
+  assert.ok(exit);
+  assert.deepEqual({ x: exit.x, z: exit.z, side: exit.side, bailout: exit.bailout },
+    { x: right.x, z: right.z, side: 1, bailout: false });
   assert.equal(car.snapshot().occupied, false);
   repeat(car, 1, gas);
   assert.equal(car.snapshot().z, parked.z);
