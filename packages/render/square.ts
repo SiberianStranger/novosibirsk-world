@@ -1153,6 +1153,12 @@ export async function createSquare(
           map:(hit.object as T.Mesh<T.BufferGeometry,T.MeshLambertMaterial>).material?.map?.uuid}))};
     });
   }});
+  if(new URLSearchParams(location.search).get('lab')==='1') Object.defineProperty(window,'nskStationPaintToggle',{value:(show:boolean)=>{
+    const paint=scene.getObjectByName('Corridor carriageway and parking markings');
+    if(!paint) return false;
+    paint.visible=show;
+    return true;
+  }});
   return {
     get streetSeats() { return streetSeats; },
     stopShelters: () => shelters.placements,
