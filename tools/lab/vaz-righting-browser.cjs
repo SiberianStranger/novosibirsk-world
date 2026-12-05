@@ -26,6 +26,14 @@ module.exports = async ({ begin, pause, save, importFile, writeSave, evaluate, k
   const before = await probe();
   assert.equal(before.diagnosticsEnabled, false);
   assert.equal(before.driving.occupied, false);
+  await key('KeyE', 'e', 69);
+  const afterE = await waitFor('the ordinary E press is consumed while the VAZ remains on its side', async () => {
+    const state = await probe();
+    return state.cityPhysics.ticks >= before.cityPhysics.ticks + 8 && state;
+  }, 30000);
+  assert.equal(afterE.driving.occupied, false);
+  assert.ok(Math.abs(native(afterE).upright) < .48);
+  assert.equal(await evaluate("document.querySelector('#interact-hint').textContent.startsWith('P')"), true);
   await capture('vaz-side-righting-prompt');
   await key('KeyP', 'p', 80);
   const after = await waitFor('same VAZ on its tyres after ordinary P', async () => {

@@ -550,6 +550,9 @@ test('either side of the real starter admits a physical push and suppresses the 
       native.body.setTranslation({ ...native.body.translation(), y: .88 }, true);
       tick(70);
       assert.equal(game.carAction(actor, traffic), 'right');
+      assert.equal(game.interact(actor, traffic), 'none');
+      assert.equal(game.driving().occupied, false);
+      assert.ok(Math.abs(physics.frame(native.id)!.upright) < .48);
       assert.ok(game.rightOverturnedCar(actor));
       tick(290);
       const frame = physics.frame(native.id)!;

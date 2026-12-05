@@ -539,7 +539,6 @@ export function createCitySession(
           return 'car-handover';
         }
       }
-      if (physics?.rightOverturnedCar(actor)) return 'righted-car';
     }
     if (ride.position) {
       actor.squatting = ride.snapshot.squatting === true;
