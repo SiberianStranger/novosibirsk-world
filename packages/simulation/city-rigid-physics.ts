@@ -1,4 +1,6 @@
+import Rapier, { type RigidBody } from 'rapier-rigid';
 import type { StreetMap } from '../world/area';
+import { tramModels, type TramFrame } from './tram';
 import { CityPhysicalTerrain } from './city-physical-terrain';
 import { clamp, type DrivingSurface } from './car-physics';
 import type { DriveInput, DrivePose } from './driving';
@@ -25,6 +27,7 @@ export class CityRigidPhysics {
   readonly engine = new RigidWorld();
   readonly terrain: CityPhysicalTerrain;
   private readonly vehicles = new Map<string, RigidVehicle>();
+  private readonly railBodies = new Map<string, RigidBody>();
   private origin = vector(0, 0, 0);
   private focus?: Vector3;
   private aircraftCollider?: ReturnType<RigidWorld['addGround']>;
@@ -53,7 +56,7 @@ export class CityRigidPhysics {
     if (!this.focus || Math.hypot(x - this.origin.x, z - this.origin.z) > rebaseDistance || Math.abs(y - this.origin.y) > 96) {
       const next = vector(Math.round(x / 32) * 32, Math.round(y / 32) * 32, Math.round(z / 32) * 32);
       // Translate all native frames together. Velocities and local orientations remain invariant.
-      const bodies = this.engine.vehicles.map(car => car.body);
+      const bodies = [...this.engine.vehicles.map(car => car.body), ...this.railBodies.values()];
       for (const person of this.engine.pedestrians) {
         if (person.jumpStart) person.jumpStart.y += this.origin.y-next.y;
         if (person.mantle) for (const pt of [person.mantle.start,person.mantle.edge,person.mantle.landing]) {
@@ -94,6 +97,32 @@ export class CityRigidPhysics {
       center:this.local(vector(pose.x,pose.y+1.55,pose.z)),size:vector(2.27,2.1,4.45),
       rotation:{x:0,y:Math.sin(pose.yaw/2),z:0,w:Math.cos(pose.yaw/2)},
     });
+  }
+
+  syncTrams(frames: readonly TramFrame[]) {
+    const active = frames.filter(frame => this.near(frame));
+    const ids = new Set<string>(active.map(frame => frame.id));
+    for (const [id, body] of this.railBodies) {
+      if (ids.has(id)) continue;
+      this.engine.world.removeRigidBody(body);
+      this.railBodies.delete(id);
+    }
+    for (const frame of active) {
+      const spec = tramModels[frame.model];
+      const pose = this.local(vector(frame.x, frame.y, frame.z));
+      const rotation = { x: 0, y: Math.sin(frame.yaw / 2), z: 0, w: Math.cos(frame.yaw / 2) };
+      let body = this.railBodies.get(frame.id);
+      if (!body) {
+        body = this.engine.world.createRigidBody(Rapier.RigidBodyDesc.kinematicPositionBased()
+          .setTranslation(pose.x,pose.y,pose.z).setRotation(rotation));
+        this.engine.world.createCollider(Rapier.ColliderDesc.cuboid(spec.width / 2 - .035,
+          (spec.roof - .32) / 2, spec.length / 2 - .07).setTranslation(0, (spec.roof + .32) / 2, 0)
+          .setFriction(.51).setRestitution(.05),body);
+        this.railBodies.set(frame.id,body);
+      }
+      body.setNextKinematicTranslation(pose);
+      body.setNextKinematicRotation(rotation);
+    }
   }
 
   syncStreetFurniture(boxes: readonly StreetFurnitureBox[]) {
@@ -366,6 +395,7 @@ export class CityRigidPhysics {
 
   reset() {
     this.setParkedAircraft(undefined);
+    this.syncTrams([]);
     for (const id of this.vehicles.keys()) this.remove(id);
     this.removePedestrian();
     this.focus = undefined;

@@ -1,4 +1,6 @@
 import { MetroAudio } from './metro-audio';
+import { TramAudio } from './tram-audio';
+import type { TramFrame } from './tram';
 import type { PassengerPresentation } from './passenger';
 
 type Ground = 'paving' | 'grass' | 'asphalt';
@@ -56,6 +58,7 @@ export class StreetAudio {
   private traffic?: GainNode;
   private rustleLevel?: GainNode;
   private metro?: MetroAudio;
+  private tram?: TramAudio;
   private bed?: AudioBufferSourceNode;
   private tireFilter?: BiquadFilterNode;
   private tireGain?: GainNode;
@@ -139,7 +142,7 @@ export class StreetAudio {
 
   update(
     dt: number, speed: number, ground: Ground, interior = false, nearbyCars = 0,
-    vehicle?: VehicleSound, impact = 0, ride?: PassengerPresentation,
+    vehicle?: VehicleSound, impact = 0, ride?: PassengerPresentation, tram?: TramFrame, tramDistance = 0,
   ): void {
     const context = this.context;
     if (!context || context.state !== 'running' || this.paused || !this.enabled || !this.volume) return;
@@ -148,6 +151,7 @@ export class StreetAudio {
     this.elapsed += delta;
     const underground = ride?.scene === 'station' || ride?.scene === 'metro';
     this.metro?.update(delta, ride);
+    this.tram?.update(underground ? undefined : tram, tramDistance);
     if (!interior) this.birdIn -= delta;
     if (!interior && this.birdIn <= 0) {
       this.playBird(context);
@@ -181,6 +185,7 @@ export class StreetAudio {
     this.disposed = true;
     if (this.context) this.stopVehicle(this.context);
     this.metro?.dispose();
+    this.tram?.dispose();
     this.bed?.stop();
     this.master?.disconnect();
     if (this.context) {
@@ -193,6 +198,7 @@ export class StreetAudio {
     this.traffic = undefined;
     this.rustleLevel = undefined;
     this.metro = undefined;
+    this.tram = undefined;
     this.tireFilter = undefined;
     this.tireGain = undefined;
     this.engineWave = undefined;
@@ -244,6 +250,7 @@ export class StreetAudio {
     this.tireGain.gain.value = 0;
     bed.connect(tires).connect(this.tireGain).connect(master);
     this.metro = new MetroAudio(context, bed, master);
+    this.tram = new TramAudio(context, master);
     bed.start();
   }
 
@@ -256,6 +263,7 @@ export class StreetAudio {
     if (!audible) {
       this.stopVehicle(this.context);
       this.metro?.reset();
+      this.tram?.reset();
       this.walking = false;
       this.stepDistance = 0;
     }

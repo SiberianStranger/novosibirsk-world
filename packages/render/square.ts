@@ -38,6 +38,8 @@ import { createMaturePedestrian } from './mature-pedestrian';
 import { createChaseCamera } from './chase-camera';
 import { carCockpit, carDriverGeometry, loadZhiguli } from './zhiguli';
 import { bakeBusDriver, createPassengerScene } from './passenger-scene';
+import { createTramScene } from './tram-scene';
+import type { TramFrame, TramRideFrame } from '../simulation/tram';
 import { driverDoorReach, planTrafficDriverExit, type presentDriverExit } from '../simulation/car-takeover';
 import { vehicleFootprint, type DrivePose, type DrivingFrame, type DrivingObstacle } from '../simulation/driving';
 import type { PassengerPresentation, PassengerNetwork } from '../simulation/passenger';
@@ -64,6 +66,8 @@ interface Activity {
   aircraft?: AircraftState;
   driving: DrivingFrame; car: DrivingFrame; passenger: PassengerPresentation; pocket: boolean; grid: DistrictZone;
   scheduledBuses: readonly ScheduledBusFrame[];
+  trams?: readonly TramFrame[];
+  tramRide?: TramRideFrame;
   starterCar?: DrivingFrame;
   acquiredCars?: readonly { index: number; frame: DrivingFrame }[];
   departingDriver?: ReturnType<typeof presentDriverExit>;
@@ -786,10 +790,12 @@ export async function createSquare(
   const seatedDriver = bakeBusDriver(busDriver.root, drivingPose);
   const transport = createPassengerScene(options.network, busDriver.root,
     (dt, speed) => busDriver.update(dt, speed), seatedDriver);
+  const trams = createTramScene(map, seatedDriver);
   performance.measure('nsk:assembly:passenger-geometry', { start: transitStarted, end: performance.now() });
   await yieldToBrowser();
   transport.root.name = 'Public transport';
   scene.add(transport.root);
+  scene.add(trams.root);
   root.add(carDriver.root);
   carDriver.root.visible = false;
   const grip = new T.Vector3();
@@ -977,7 +983,7 @@ export async function createSquare(
       const syncAt = frameProfile.stamp();
       regional?.sync();
       frameProfile.record('regionRenderSync', syncAt);
-      const shelterFocus = survey ?? (ride?.scene === 'bus' ? ride.vehiclePose : undefined) ?? p;
+      const shelterFocus = survey ?? (ride?.scene === 'bus' || ride?.scene === 'tram' ? ride.vehiclePose : undefined) ?? p;
       syncShelters(shelterFocus.x, shelterFocus.z);
       const northAt = frameProfile.stamp();
       syncNorthFurniture(shelterFocus.x,shelterFocus.z);
@@ -985,7 +991,7 @@ export async function createSquare(
     }
     const residentSimulationAt = frameProfile.stamp();
     if (activity && !survey && !title && !pocket) {
-      const focus = ride?.scene === 'bus' ? ride.vehiclePose ?? p : p;
+      const focus = ride?.scene === 'bus' || ride?.scene === 'tram' ? ride.vehiclePose ?? p : p;
       streetPlayer=ride?.scene==='street'&&!isDriving ? p : undefined;
       admitWalkers(streetPlayer);
       managedPeople.setPlayerSeat(activity.passenger,seatAnchor);
@@ -1008,10 +1014,13 @@ export async function createSquare(
       const busPose=ride?.scene==='bus'?ride.vehiclePose:null;
       const transportAt = frameProfile.stamp();
       transport.update(activity.passenger, dt, activity.scheduledBuses,busPose?activeMap.elevation(busPose.x,busPose.z):0);
+      trams.root.visible = !belowStreet;
+      trams.update(activity.tramRide?.frame ?? p, activity.trams ?? [], dt);
       frameProfile.record('transportPresentation', transportAt);
       setDistrictDetailVisibility(detail,activity.grid,options.district.featureCells);
     } else {
       transport.root.visible=false;
+      trams.root.visible=false;
     }
     if(ride)transport.root.visible=true;
     scene.background = belowStreet ? underground : sky;
@@ -1045,7 +1054,11 @@ export async function createSquare(
       actor.root.position.set(seat.x, seat.motion ? (seat.floor ?? elevation) + .002 : activeMap.elevation(seat.x, seat.z) + .01, seat.z);
       actor.root.rotation.set(0, seat.yaw, 0);
     }
-    actor.update(dt, seat?.speed ?? speed, animationTime, seat?.yaw ?? p.yaw, p.squatting && !seat, seat, physical?.mantle, vehicleSeat);
+    const tramCab = activity?.tramRide?.cab;
+    const tramSeat: SeatedPose | undefined = tramCab && tramCab.seat !== undefined
+      ? { x: tramCab.x, z: tramCab.z, yaw: tramCab.yaw, kind: 'tram', motion: 'seatedIdle', time: .5, weight: 1, speed: 0 } : undefined;
+    actor.update(dt, seat?.speed ?? tramSeat?.speed ?? speed, animationTime,
+      seat?.yaw ?? tramCab?.yaw ?? p.yaw, p.squatting && !seat && !tramSeat, seat ?? tramSeat, physical?.mantle, vehicleSeat);
     const exitingDriver = activity?.departingDriver;
     if (exitingDriver?.reach && !isDriving && !interior && !physical?.airborne && !p.squatting && !fall) {
       actor.root.rotation.set(0, exitingDriver.reachYaw, 0);
@@ -1076,7 +1089,7 @@ export async function createSquare(
       npc.actor.update(dt, Math.hypot(vx, vz));
     }
     frameProfile.record('pedestrianPresentation', animationAt);
-    const passengerView = interior && ride ? transport.getView(seat ? { ...ride, state: { ...ride.state,
+    const passengerView = activity?.tramRide ? trams.view(activity.tramRide,p) : interior && ride ? transport.getView(seat ? { ...ride, state: { ...ride.state,
       x: seat.x, z: seat.z, yaw: seat.yaw } } : ride, p, seat) : null;
     if (survey) {
       chase.reset();
