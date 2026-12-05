@@ -1,4 +1,4 @@
-import { dachaGable, dachaProfile } from '../world/south-dacha';
+import { dachaGable, dachaProfile, lowRiseSites } from '../world/south-dacha';
 import {academyParking,academyIslandWidth,academyIslandTop} from '../world/academy-parking';
 import {bankRoofFrame,bankStructuralParts} from '../world/bank-structure';
 import {centerFrontages} from '../world/center-frontages';
@@ -259,7 +259,7 @@ export class CityPhysicalTerrain {
       const [x, z] = house.rings[0][0];
       return x >= minX && x < maxX && z >= minZ && z < maxZ;
     });
-    this.walls(mesh, houses, (x, z) => tile.terrain(x, z), tile.spacing, tile.data.surfaces.filter(s=>s.kind==='allotments'));
+    this.walls(mesh, houses, (x, z) => tile.terrain(x, z), tile.spacing, lowRiseSites({id:tile.id,surfaces:tile.data.surfaces}));
     for (const way of [...tile.data.roads, ...tile.data.paths]) {
       if (!way.bridge || !way.deckHeightsM || rebuiltObSpan(way.id) || historicBridgeExcluded(way.id)) continue;
       let left = 0, right = 0;
@@ -283,7 +283,7 @@ export class CityPhysicalTerrain {
     const result:BodyRegion={colliders:[],triangles:0},b=tile.data.bounds;
     const mesh=new Mesh(b.minX,b.minZ);
     this.walls(mesh,tile.seamBuildings??[],(x,z)=>tile.footprintHeight?.(x,z)??tile.terrain(x,z),Math.min(32,tile.spacing),
-      tile.data.surfaces.filter(s=>s.kind==='allotments'));
+      lowRiseSites({id:tile.id,surfaces:tile.data.surfaces}));
     this.install(mesh,result,origin);return result;
   }
 

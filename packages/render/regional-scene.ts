@@ -2,7 +2,7 @@ import * as T from 'three';
 import {jubileeShopFront} from './jubilee-shop';
 import { northArchitecture } from './north-architecture';
 import { southArchitecture } from './south-campus';
-import { dachaGable, dachaProfile } from '../world/south-dacha';
+import { dachaGable, dachaProfile, lowRiseSites } from '../world/south-dacha';
 import { southStreetFurniture } from './south-street-furniture';
 import { insideSurface, type Point, type StreetMap } from '../world/area';
 import type { RegionalTile, RegionWay } from '../world/regional-tile';
@@ -132,7 +132,7 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
   const origin:Point=[tile.data.bounds.minX,tile.data.bounds.minZ];
   const walls=new Faces(origin),plinths=new Faces(origin),roofs=new Faces(origin);
   const cabinWalls=new Faces(origin), cabinRoofs=new Faces(origin), cabinDetails=new Faces(origin);
-  const allotments=tile.data.surfaces.filter(surface => surface.kind === 'allotments');
+  const allotments=lowRiseSites({id:tile.id,surfaces:tile.data.surfaces});
   for (const house of houses) {
     const ring=house.rings[0];
     const cabin=dachaProfile(house,allotments);

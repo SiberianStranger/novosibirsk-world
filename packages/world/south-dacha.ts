@@ -1,5 +1,12 @@
 import { insideSurface, type Building, type Point, type Surface } from './area';
 
+const southPrivateHousing = new Set(['r4_4', 'r5_4', 'r5_5', 'r6_6']);
+
+export function lowRiseSites({ id, surfaces }: { id: string; surfaces: readonly Surface[] }) {
+  return surfaces.filter(surface => surface.kind === 'allotments' ||
+    surface.kind === 'residential' && southPrivateHousing.has(id));
+}
+
 const smallBuildings = new Set(['detached', 'house', 'yes', 'residential']);
 const wallColors = [[.66, .51, .36], [.78, .67, .50], [.54, .63, .45], [.56, .63, .73], [.66, .59, .46]];
 const roofColors = [[.37, .43, .44], [.47, .28, .24], [.34, .40, .34], [.36, .36, .39]];
@@ -20,7 +27,9 @@ export function dachaProfile(house: Building, allotments: readonly Surface[]) {
   const size = Math.abs(area) / 2;
   if (size < 8 || size > (plotHouse ? 210 : 125)) return;
   x /= points.length; z /= points.length;
-  if (!plotHouse && !allotments.some(plot => insideSurface(x, z, plot))) return;
+  if (!plotHouse && !allotments.some(plot =>
+    (plot.kind === 'allotments' || house.kind === 'detached' && plot.kind === 'residential') &&
+    insideSurface(x, z, plot))) return;
   // Known floor counts and explicit total heights take precedence over the generic eight-metre fallback.
   const identity = Array.from(house.id).reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 16777619), 2166136261) >>> 0;
   const levels = house.levels ?? (house.heightSource === 'osm-height' && house.height >= 6.3 ? 2 : 1);
