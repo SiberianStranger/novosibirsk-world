@@ -105,6 +105,7 @@ test('native route 8 stages on the restored historic Tsvetnoy approach', async (
   try {
     const fleet = createScheduledBusTraffic([route], (x, z, radius) => !map.ambientDrivingOpen(x, z, radius), native);
     let seated: { slot: number; origin: number } | undefined;
+    let departed = false;
     let focus = observer;
     for (let step = 0; step < 1650; step++) {
       native.begin(focus);
@@ -126,8 +127,35 @@ test('native route 8 stages on the restored historic Tsvetnoy approach', async (
       const checkpoint = readAmbientBus(fleet.capture(seated));
       assert.ok(checkpoint?.physical && checkpoint.speed > 3);
       assert.ok(fleet.accepts(checkpoint, false));
-      return;
+      departed = true;
+      break;
     }
-    assert.fail('The occupied native bus did not clear the terminal junction');
+    assert.ok(departed, 'the occupied native bus did not clear the terminal junction');
+    native.reset();
+    fleet.reset();
+
+    const distance = 4000, resumePose = route.path.at(distance);
+    region.update(resumePose.x, resumePose.z);
+    await region.settled();
+    const nextStop = route.stations.findIndex(station => station > distance);
+    assert.equal(route.stopNames?.[nextStop], 'Институт Теплофизики');
+    fleet.resume({ ...resumePose, slot: 0, origin: 0, routeNumber: '8', destination: route.destination,
+      distance, speed: 6, dwell: 0, nextStop }, false);
+    focus = resumePose;
+    let served = false;
+    for (let step = 0; step < 3000; step++) {
+      native.begin(focus);
+      fleet.step(1 / 60, [], focus, undefined, seated);
+      native.step(1 / 60);
+      fleet.syncPhysical();
+      const [frame] = fleet.frames();
+      focus = frame.pose;
+      if (frame.open && frame.currentStop === nextStop) {
+        assert.equal(frame.physical?.wheels.filter(wheel => wheel.planted).length, 4);
+        served = true;
+      }
+      if (served && fleet.inspect()[0].distance > 4245) return;
+    }
+    assert.fail('The native bus could not serve and depart the Thermal Physics stop');
   } finally { native.engine.dispose(); }
 });

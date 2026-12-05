@@ -101,6 +101,7 @@ export class RegionalTile {
     }
     this.filterBuiltUpGround();
     if (this.id === 'r5_10') this.gradeTsvetnoyApproach();
+    if (this.id === 'r5_9') this.gradeLavrentyevCrest();
     const margin=this.spacing*3+4;
     if(obRoadBridges.some(bridge=>{
       const b=obBridgeBounds(bridge);
@@ -127,6 +128,24 @@ export class RegionalTile {
       const weight=clamp((112-distance)/59,0,1);
       const blend=weight*weight*(3-2*weight),i=iz*this.nodes+ix;
       const grade=reference+.008*dx+.016*dz;
+      this.heights[i]+=(grade-this.heights[i])*blend;
+    }
+  }
+
+  private gradeLavrentyevCrest() {
+    // The terrain grid carries a short ridge across this straight carriageway.
+    // Reconstruct a planar grade from samples before and after both crests.
+    const x0=12051,z0=18965,tx=.618,tz=.786;
+    const low=gridHeight(this.groundGrid,x0-tx*170,z0-tz*170);
+    const high=gridHeight(this.groundGrid,x0+tx*170,z0+tz*170);
+    const slope=clamp((high-low)/340,-.055,.055);
+    const {minX,minZ}=this.data.bounds;
+    for(let iz=1;iz<this.nodes-1;iz++) for(let ix=1;ix<this.nodes-1;ix++){
+      const dx=minX+ix*this.spacing-x0,dz=minZ+iz*this.spacing-z0;
+      const along=dx*tx+dz*tz,across=-dx*tz+dz*tx;
+      const weight=clamp((248-Math.abs(along))/63,0,1)*clamp((92-Math.abs(across))/53,0,1);
+      const blend=weight*weight*(3-2*weight),i=iz*this.nodes+ix;
+      const grade=(low+high)/2+slope*along;
       this.heights[i]+=(grade-this.heights[i])*blend;
     }
   }
