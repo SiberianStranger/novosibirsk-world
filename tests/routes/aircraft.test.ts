@@ -196,6 +196,17 @@ test('ordinary city controls fly to a mapped roof, disembark, reboard and bail i
     assert.equal(game.interact(actor,traffic),'exited-aircraft');tick();
     const release=native.pedestrianFrame()!;
     assert.ok(release.foot.y>altitude && Math.abs(release.velocity.z-v)<.3,JSON.stringify(release));
+    for (let i=0;i<27;i++) tick({},1);
+    const steering=actor.rigidWalker;
+    assert.ok(steering?.bailout?.pitch && steering.bailout.pitch>.24 && steering.mode==='standing');
+    const fallingSave=parseSave(JSON.stringify(createSnapshot({...actor,aircraft:s,locale:'en',worldRelease:'mi2-roof'})));
+    assert.deepEqual(fallingSave.rigidWalker?.bailout,steering.bailout);
+    const departure=game.prepare(fallingSave,traffic);
+    assert.ok(departure,'an active controlled freefall must be portable');
+    game.restore(departure,actor,traffic);
+    s=game.aircraft();
+    tick({},1);
+    assert.ok(actor.rigidWalker?.bailout?.pitch && actor.rigidWalker.bailout.pitch>steering.bailout.pitch);
     let fell=false,rose=false;
     for(let i=0;i<750;i++) {tick();const mode=native.pedestrianFrame()?.mode;fell ||= mode==='falling';rose ||= mode==='rising';}
     assert.ok(fell && rose && native.pedestrianFrame()?.grounded && s.y<altitude-5 && !s.occupied,
