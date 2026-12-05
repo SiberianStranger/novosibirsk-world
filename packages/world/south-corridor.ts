@@ -9,3 +9,8 @@ export const historicalTsvetnoyApproach: RegionWay = {
 
 // These outer outlines also have complete mapped parts with independent heights.
 export const campusBuildingAggregates = new Set(['relation/6836799', 'way/463266521']);
+
+// NSU records the first four openings in 2024 and the lecture hall in 2025.
+// The bridge attaches that hall to the 2015 lecture building.
+export const post2022CampusBuildings = new Set(['way/1023545310', 'way/1071823874',
+  'way/1071823875', 'way/1071823876', 'way/1085563492', 'way/1579752301']);
