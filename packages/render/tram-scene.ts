@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { passengerCamera, type PassengerOrbit } from './passenger-camera';
+import { tramSeatBack, tramSeatTop } from './tram-seat';
 import { tramBoarding, tramModels, tramOccupiedSeats, tramSeats,
   type TramFrame, type TramRideFrame } from '../simulation/tram';
 import { tramGauge, tramPoint, tramRailRise, tramRouteYaw, tramSample,
@@ -21,6 +22,17 @@ const glass = new T.MeshStandardMaterial({ color: 0xb7d2db, side: T.DoubleSide, 
   opacity: .19, depthWrite: false, roughness: .24 });
 const lamp = new T.MeshStandardMaterial({ color: 0xffedbb, emissive: 0xf4cf87, emissiveIntensity: .42 });
 const tail = new T.MeshStandardMaterial({ color: 0xb33c2b, emissive: 0x9f241d, emissiveIntensity: .28 });
+
+export function tramCameraOpen(frames: readonly TramFrame[], x: number, y: number, z: number, radius: number) {
+  for (const frame of frames) {
+    const spec = tramModels[frame.model];
+    const [side, along] = tramLocal(frame,x,z);
+    if (Math.abs(side) > spec.width / 2 + radius + .065 || Math.abs(along) > spec.length / 2 + radius) continue;
+    const floorY = frame.y + Math.tan(frame.grade) * along;
+    if (y > floorY + .23 - radius && y < floorY + spec.roof + radius + .14) return false;
+  }
+  return true;
+}
 
 class Parts {
   readonly entries = new Map<T.Material, T.BufferGeometry[]>();
@@ -176,9 +188,9 @@ function modelOf(entry: TramFrame, driver: T.Group, passenger: T.Group) {
   cabin.box(grey, 0, spec.floor + .53, hl-.62, spec.width - .18, .17, .62);
   cabin.box(wall, 0, spec.roof-.31, 0, spec.width-.23, .08, spec.length-.26);
   for (const row of tramSeats(entry.model)) {
-    cabin.box(seat, row.x, spec.floor+.43, row.z, .46, .096, .43);
-    cabin.box(seat, row.x, spec.floor+.72, row.z-.21, .46, .56, .087);
-    cabin.box(grey, row.x, spec.floor+.22, row.z, .09, .40, .093);
+    cabin.box(seat, row.x, spec.floor+tramSeatTop-.045, row.z-.018, .46, .09, .48);
+    cabin.box(seat, row.x, spec.floor+tramSeatTop+.23, row.z+tramSeatBack-.043, .46, .46, .086);
+    cabin.box(grey, row.x, spec.floor+.19, row.z-.075, .09, .365, .093);
   }
   for (const x of [-.48, .48]) {
     cabin.rod(handrail, [x, 2.52, -hl+.55], [x, 2.52, hl-1.55], .024);
@@ -384,8 +396,10 @@ export function createTramScene(map: StreetMap, driver: T.Group, passenger: T.Gr
     const eye=cab.seat===undefined ? cab.squatting ? .95 : 1.54 : 1.29;
     const view=passengerCamera(cab.x,spec.floor,cab.z,cab.yaw,orbit,0,
       (x,y,z)=>Math.abs(x)<spec.width/2-.075 && y>spec.floor && y<spec.roof-.25 && Math.abs(z)<spec.length/2-.24,eye);
+    const actorRotation=group.getWorldQuaternion(new T.Quaternion())
+      .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),cab.yaw));
     return {...view, position:group.localToWorld(view.position), target:group.localToWorld(view.target),
-      actor:group.localToWorld(view.actor),yaw:frame.yaw+cab.yaw};
+      actor:group.localToWorld(view.actor), actorRotation, yaw:frame.yaw+cab.yaw};
   }
-  return {root,update,view};
+  return {root,update,view, passengerSeat:passenger.userData.tramSeat as unknown};
 }

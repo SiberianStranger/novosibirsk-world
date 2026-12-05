@@ -48,8 +48,7 @@ export function bakeSteeringPose(model: THREE.Object3D, grips: readonly [THREE.V
   driver.userData.gripError = gripError;
   return driver;
 }
-
-function bakeStaticRig(model: THREE.Object3D) {
+export function bakeStaticRig(model: THREE.Object3D) {
   const baked = new THREE.Group();
   const vertex = new THREE.Vector3();
   const skeletons = new Set<THREE.Skeleton>();
@@ -72,16 +71,4 @@ function bakeStaticRig(model: THREE.Object3D) {
     baked.add(new THREE.Mesh(geometry, body.material));
   });
   return baked;
-}
-
-export function bakeSeatedPassenger(model: THREE.Object3D, clip: THREE.AnimationClip) {
-  const mixer = new THREE.AnimationMixer(model);
-  mixer.clipAction(clip).play();
-  mixer.setTime(clip.duration * .5);
-  model.updateMatrixWorld(true);
-  const passenger = bakeStaticRig(model);
-  mixer.stopAllAction();
-  mixer.uncacheRoot(model);
-  model.updateMatrixWorld(true);
-  return passenger;
 }

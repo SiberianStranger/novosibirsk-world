@@ -45,8 +45,8 @@ import { createMaturePedestrian } from './mature-pedestrian';
 import { createChaseCamera } from './chase-camera';
 import { carCockpit, carDriverGeometry, loadZhiguli } from './zhiguli';
 import { bakeBusDriver, createPassengerScene } from './passenger-scene';
-import { createTramScene } from './tram-scene';
-import { bakeSeatedPassenger } from './bus-driver';
+import { createTramScene, tramCameraOpen } from './tram-scene';
+import { bakeTramPassenger, createTramSeatFit, measureTramSeat } from './tram-seat';
 import type { TramFrame, TramRideFrame } from '../simulation/tram';
 import { driverDoorReach, planTrafficDriverExit, type presentDriverExit } from '../simulation/car-takeover';
 import { vehicleFootprint, type DrivePose, type DrivingFrame, type DrivingObstacle } from '../simulation/driving';
@@ -808,7 +808,9 @@ export async function createSquare(
   const seatedDriver = bakeBusDriver(busDriver.root, drivingPose);
   const transport = createPassengerScene(options.network, busDriver.root,
     (dt, speed) => busDriver.update(dt, speed), seatedDriver);
-  const trams = createTramScene(map, seatedDriver, bakeSeatedPassenger(busDriver.root, drivingPose));
+  const trams = createTramScene(map, seatedDriver, bakeTramPassenger(busDriver.root, drivingPose));
+  const tramSeatFit = createTramSeatFit(actor.root,'mature');
+  let tramSeated = false;
   performance.measure('nsk:assembly:passenger-geometry', { start: transitStarted, end: performance.now() });
   await yieldToBrowser();
   transport.root.name = 'Public transport';
@@ -1077,6 +1079,8 @@ export async function createSquare(
     const tramCab = activity?.tramRide?.cab;
     const tramSeat: SeatedPose | undefined = tramCab && tramCab.seat !== undefined
       ? { x: tramCab.x, z: tramCab.z, yaw: tramCab.yaw, kind: 'bus', motion: 'seatedIdle', time: .5, weight: 1, speed: 0 } : undefined;
+    if (tramSeated) tramSeatFit.reset();
+    tramSeated = false;
     actor.update(dt, seat?.speed ?? tramSeat?.speed ?? speed, animationTime,
       seat?.yaw ?? tramCab?.yaw ?? p.yaw, p.squatting && !seat && !tramSeat, seat ?? tramSeat, physical?.mantle, vehicleSeat);
     const exitingDriver = activity?.departingDriver;
@@ -1137,7 +1141,11 @@ export async function createSquare(
       camera.lookAt(target);
     } else if (passengerView) {
       chase.reset();
-      actor.root.position.copy(passengerView.actor);actor.root.rotation.set(0,passengerView.yaw,0);
+      actor.root.position.copy(passengerView.actor);
+      if ('actorRotation' in passengerView && passengerView.actorRotation instanceof T.Quaternion)
+        actor.root.quaternion.copy(passengerView.actorRotation);
+      else actor.root.rotation.set(0,passengerView.yaw,0);
+      if (tramSeat) { tramSeatFit.apply(); tramSeated = true; }
       actor.root.visible=passengerView.distance>.63;
       camera.position.copy(passengerView.position);camera.lookAt(passengerView.target);
     } else if (title) {
@@ -1158,7 +1166,8 @@ export async function createSquare(
       const elevatedView = !isDriving && followHeight-elevation > .45;
       const shot = chase.step({ pose, elevation: eyeGround - seatedCameraDepth(seat) * .26,
         airborne: Math.min(2,rise), crouched:p.squatting, driving: activity?.driving }, dt,
-      (x, z, radius, y) => (!aircraft || isDriving || parkedMi2CameraOpen(aircraft,x,y,z,radius)) && (elevatedView
+      (x, z, radius, y) => tramCameraOpen(activity?.trams ?? [],x,y,z,radius) &&
+        (!aircraft || isDriving || parkedMi2CameraOpen(aircraft,x,y,z,radius)) && (elevatedView
         ? y-radius >= cameraAirspace.floor(x,z) && !cameraAirspace.blocked(x,z,y,radius)
         : activeMap.cameraOpen(x, y, z, radius)));
       camera.position.set(...shot.eye);
@@ -1243,6 +1252,7 @@ export async function createSquare(
     pedestrianObstacles: () => [...activeWalkerObstacles(),...managedPeople.streetObstacles()],
     peopleDoorOccupancy: managedPeople.doorOccupancy,
     peopleSeatTaken: managedPeople.playerSeatTaken,
+    tramSeatContacts: () => tramSeated ? {player:measureTramSeat(actor.root,'mature'),civilian:trams.passengerSeat} : undefined,
     peopleTrace: () => [...managedPeople.frames(),...pedestrians.flatMap((npc,index)=>npc.admitted ? [{
       ...npc.contact.position,yaw:npc.yaw,space:'street' as const,id:`ambient/${index}`,
       action:'walk' as const,speed:Math.hypot(npc.contact.velocity.x,npc.contact.velocity.z),

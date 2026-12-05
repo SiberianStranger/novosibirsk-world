@@ -3,6 +3,7 @@ const evidence = require('../../data/catalogs/tram13-2022-01-31.json');
 
 const controls = {
   w: ['KeyW', 'w', 87], d: ['KeyD', 'd', 68], f: ['KeyF', 'f', 70], c: ['KeyC', 'c', 67],
+  left: ['ArrowLeft', 'ArrowLeft', 37],
 };
 const normalize = yaw => Math.atan2(Math.sin(yaw),Math.cos(yaw));
 const sums = evidence.directions.map(direction => {
@@ -34,6 +35,22 @@ function approachAcrossDistrict(direction) {
     return { s, speed:6, acceleration:0,next,dwell:0,roll:0,rollRate:0,pitch:0,pitchRate:0,heave:0,heaveRate:0,joint:0 };
   }
   throw Error('Missing east district crossing');
+}
+
+function cameraClear(state) {
+  assert.ok(state.cameraPosition && !state.tramRide);
+  const [a,y,b]=state.cameraPosition, targetY=state.walkingFeet+1.2;
+  for (let j=0;j<12;++j) {
+    const t=j/12, x=a+(state.x-a)*t, z=b+(state.z-b)*t, level=y+(targetY-y)*t;
+    for (const car of state.trams) {
+      const s=Math.sin(car.yaw), c=Math.cos(car.yaw), dx=x-car.x, dz=z-car.z;
+      const side=dx*c-dz*s, along=dx*s+dz*c;
+      const width=car.model==='71-605'?2.6:2.5, length=car.model==='71-605'?15:15.33;
+      const above=level-car.y-Math.tan(car.grade)*along;
+      assert.ok(!(Math.abs(side)<width/2 && Math.abs(along)<length/2 && above>.25 && above<3.17),
+        `Tram ${car.id} obstructs the camera-to-player sightline at ${t}`);
+    }
+  }
 }
 
 module.exports=async function checkTram13({ probe, begin, key, holdKey, pause, save, writeSave, importFile, capture, waitFor }) {
@@ -71,6 +88,18 @@ module.exports=async function checkTram13({ probe, begin, key, holdKey, pause, s
   await typed('f');
   await waitFor('F uses the tram seat',async()=>(await probe()).tramRide?.cab.seat!==undefined);
   await photo('seated');
+  const seat = await evaluate('window.nskTramSeatContacts()');
+  for (const pose of [seat.player,seat.civilian]) {
+    assert.ok(pose.torsoRear > pose.back+.004,'The body clears the back of the seat');
+    for (const leg of pose.legs) {
+      assert.ok(Math.abs(leg.hip[1]-leg.knee[1])<.025 && leg.knee[2]-leg.hip[2]>.27);
+      assert.ok(leg.sole>=0 && leg.sole<.015);
+      assert.ok(leg.worldHip.every(Number.isFinite) && leg.worldAnkle.every(Number.isFinite));
+    }
+  }
+  const sideYaw=(await probe()).cameraYaw;
+  await move('left','rotate the seated camera toward the front',p=>Math.abs(normalize(p.cameraYaw-sideYaw))>.72);
+  await photo('seated-quarter');
   await pause();
   const onboard=await save();
   assert.ok(onboard.snapshot.tramRide,'Portable export includes the tram ride');
@@ -108,8 +137,9 @@ module.exports=async function checkTram13({ probe, begin, key, holdKey, pause, s
     });
     await waitFor('tram arrives at a real accessible stop '+direction,async()=>(await probe()).tramRide?.canExit,165000);
     await move('d','walk off to the boarding side '+direction,p=>!p.tramRide);
+    cameraClear(await probe());
     await photo('alighted-'+direction);
   }
-  assert.equal(hashes.size,6);
-  console.log('TRAM13_PROOF '+JSON.stringify({ seated:true,crouch:true,restore:true,crossings,distinctFrames:hashes.size }));
+  assert.equal(hashes.size,7);
+  console.log('TRAM13_PROOF '+JSON.stringify({ seated:true,crouch:true,restore:true,seat,crossings,exitCameraClear:true,distinctFrames:hashes.size }));
 };
