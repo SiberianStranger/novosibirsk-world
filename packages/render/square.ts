@@ -46,6 +46,7 @@ import { createChaseCamera } from './chase-camera';
 import { carCockpit, carDriverGeometry, loadZhiguli } from './zhiguli';
 import { bakeBusDriver, busCockpit, createPassengerScene } from './passenger-scene';
 import { createTramScene, tramCameraOpen } from './tram-scene';
+import { loadKtm5 } from './ktm5';
 import { bakeTramPassenger, createTramSeatFit, measureTramSeat } from './tram-seat';
 import type { TramFrame, TramRideFrame } from '../simulation/tram';
 import { driverDoorReach, planTrafficDriverExit, type presentDriverExit } from '../simulation/car-takeover';
@@ -792,13 +793,13 @@ export async function createSquare(
   registered = true;
   manager.itemEnd(registration);
   let modelsLoaded = 0;
-  options.onAssets?.('models', modelsLoaded, 5);
+  options.onAssets?.('models', modelsLoaded, 6);
   const model = <T,>(job: Promise<T>) => job.then((value) => {
-    options.onAssets?.('models', ++modelsLoaded, 5);
+    options.onAssets?.('models', ++modelsLoaded, 6);
     return value;
   });
-  const [actor, firPack, busDriver, carDriver, carAssets] = await Promise.all([
-    model(createMaturePedestrian()), model(preloadFir()), model(createPedestrian(2)), model(createPedestrian(4)), model(loadZhiguli()), texturesReady,
+  const [actor, firPack, busDriver, carDriver, carAssets, ktm] = await Promise.all([
+    model(createMaturePedestrian()), model(preloadFir()), model(createPedestrian(2)), model(createPedestrian(4)), model(loadZhiguli()), model(loadKtm5()), texturesReady,
   ]);
   options.signal?.throwIfAborted();
   actor.root.name = 'Player model';
@@ -811,7 +812,7 @@ export async function createSquare(
   const seatedDriver = bakeBusDriver(busDriver.root, drivingPose);
   const transport = createPassengerScene(options.network, busDriver.root,
     (dt, speed) => busDriver.update(dt, speed), seatedDriver);
-  const trams = createTramScene(map, seatedDriver, bakeTramPassenger(busDriver.root, drivingPose));
+  const trams = createTramScene(map, seatedDriver, bakeTramPassenger(busDriver.root, drivingPose), ktm);
   const tramSeatFit = createTramSeatFit(actor.root,'mature');
   let tramSeated = false;
   performance.measure('nsk:assembly:passenger-geometry', { start: transitStarted, end: performance.now() });

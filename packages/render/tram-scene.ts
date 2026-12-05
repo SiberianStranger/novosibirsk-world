@@ -7,6 +7,7 @@ import { tramBoarding, tramModels, tramOccupiedSeats, tramSeats,
 import { tramGauge, tramPoint, tramRailRise, tramRouteYaw, tramSample,
   tramLocal, tramStops, tramTrackPoints, tramWireHeight } from '../world/tram-track';
 import type { StreetMap } from '../world/area';
+import type { Ktm5Asset } from './ktm5';
 
 const matte = (color: number) => new T.MeshStandardMaterial({ color, roughness: .85 });
 const rail = new T.MeshStandardMaterial({ color: 0x73716d, roughness: .53, metalness: .45 });
@@ -98,7 +99,7 @@ function plate(text: string, color: string, width: number, height: number) {
   } };
 }
 
-function modelOf(entry: TramFrame, driver: T.Group, passenger: T.Group) {
+function modelOf(entry: TramFrame, driver: T.Group, passenger: T.Group, ktm: Ktm5Asset) {
   const spec = tramModels[entry.model], early = entry.model === '71-605';
   const shell = new T.Group(), carrier = new T.Group(), inside = new T.Group();
   const outer = early ? red : blue, upper = early ? cream : pale;
@@ -108,27 +109,30 @@ function modelOf(entry: TramFrame, driver: T.Group, passenger: T.Group) {
   const wheelLayers: T.Group[][] = [];
   carrier.add(shell, ...trucks);
   shell.add(inside);
-  parts.box(grey, 0, .54, 0, spec.width - .18, .18, spec.length - .28);
+  if (!early) parts.box(grey, 0, .54, 0, spec.width - .18, .18, spec.length - .28);
   parts.box(floor, 0, spec.floor - .06, 0, spec.width - .1, .12, spec.length - .16);
-  parts.box(upper, 0, spec.roof - .12, 0, spec.width, .21, spec.length - .045);
-  parts.box(upper, 0, spec.roof - .04, 0, spec.width - .39, .08, spec.length - .12);
-  parts.box(undercarriage, 0, spec.roof + .05, -1.8, 1.34, .13, 2.18);
-  parts.box(early ? cream : blue, 0, .60, 0, spec.width - .29, .31, 4.3);
   const headY = early ? 2.84 : 2.85;
-  for (const end of [-1, 1]) {
-    const z = hl * end;
-    parts.box(outer, 0, 1.05, z, spec.width, 1.17, .13);
-    parts.box(upper, 0, headY, z, spec.width, .28, .13);
-    parts.box(rubber, 0, 2.12, z, .074, 1.20, .12);
-    for (const x of [-hw + .07, hw - .07]) parts.box(upper, x, 2.10, z, .14, 1.25, .15);
-    for (const x of [-hw / 2, hw / 2]) parts.pane(x * .94, 2.11, z + end * .043, hw - .19, 1.10);
-    parts.box(tire, 0, .55, z + end * .085, spec.width - .09, .16, .25);
-    for (const x of [-.88, .88]) {
-      if (early) parts.rod(end > 0 ? lamp : tail, [x, .93, z], [x, .93, z + end * .093], .12, 12);
-      else parts.box(end > 0 ? lamp : tail, x, .99, z + end * .083, .36, .17, .045);
-      parts.box(tail, x, 1.26, z + end * .08, .14, .07, .05);
+  if (!early) {
+    parts.box(upper, 0, spec.roof - .12, 0, spec.width, .21, spec.length - .045);
+    parts.box(upper, 0, spec.roof - .04, 0, spec.width - .39, .08, spec.length - .12);
+    parts.box(undercarriage, 0, spec.roof + .05, -1.8, 1.34, .13, 2.18);
+    parts.box(early ? cream : blue, 0, .60, 0, spec.width - .29, .31, 4.3);
+    for (const end of [-1, 1]) {
+      const z = hl * end;
+      parts.box(outer, 0, 1.05, z, spec.width, 1.17, .13);
+      parts.box(upper, 0, headY, z, spec.width, .28, .13);
+      parts.box(rubber, 0, 2.12, z, .074, 1.20, .12);
+      for (const x of [-hw + .07, hw - .07]) parts.box(upper, x, 2.10, z, .14, 1.25, .15);
+      for (const x of [-hw / 2, hw / 2]) parts.pane(x * .94, 2.11, z + end * .043, hw - .19, 1.10);
+      parts.box(tire, 0, .55, z + end * .085, spec.width - .09, .16, .25);
+      for (const x of [-.88, .88]) {
+        if (early) parts.rod(end > 0 ? lamp : tail, [x, .93, z], [x, .93, z + end * .093], .12, 12);
+        else parts.box(end > 0 ? lamp : tail, x, .99, z + end * .083, .36, .17, .045);
+        parts.box(tail, x, 1.26, z + end * .08, .14, .07, .05);
+      }
     }
   }
+  if (early) shell.add(ktm.body.clone(true));
   const sign = plate('13', '#1d2c30', early ? 1.36 : 1.69, .245);
   sign.mesh.position.set(0, headY, hl + .073);
   shell.add(sign.mesh);
@@ -142,7 +146,7 @@ function modelOf(entry: TramFrame, driver: T.Group, passenger: T.Group) {
   shell.add(rearSign.mesh);
 
   const doors: { group: T.Group; center: number; half: number; sign: number; pivot: number }[] = [];
-  for (const side of [-1, 1]) {
+  if (!early) for (const side of [-1, 1]) {
     const x = hw * side;
     const bounds = side < 0 ? [-hl, ...spec.doors.flatMap(d => [d - spec.doorWidth / 2, d + spec.doorWidth / 2]), hl]
       : [-hl, hl];
@@ -168,8 +172,8 @@ function modelOf(entry: TramFrame, driver: T.Group, passenger: T.Group) {
   }
   for (const center of spec.doors) {
     const half = spec.doorWidth / 2, width = half - .022;
-    parts.box(upper, -hw, 2.8, center, .15, .18, spec.doorWidth);
-    for (const factor of [-1, 1]) {
+    if (!early) parts.box(upper, -hw, 2.8, center, .15, .18, spec.doorWidth);
+    if (!early) for (const factor of [-1, 1]) {
       const group = new T.Group(), panel = new Parts();
       const pivot = center + factor * half;
       group.position.set(-hw - .043, 0, pivot);
@@ -186,6 +190,12 @@ function modelOf(entry: TramFrame, driver: T.Group, passenger: T.Group) {
     for (const [x, y] of [[-hw+.062, spec.firstStep], [-hw+.30, .49], [-hw+.55, .69]]) {
       parts.box(grey, x, y-.036, center, .25, .072, spec.doorWidth);
     }
+  }
+  if (early) for (const leaf of ktm.leaves) {
+    const group = leaf.group.clone(true);
+    group.position.z = leaf.center;
+    doors.push({ group, center: leaf.center, half: spec.doorWidth / 2, sign: leaf.sign, pivot: leaf.center });
+    shell.add(group);
   }
   parts.finish(shell);
   cabin.box(wall, 0, spec.floor+.07, hl-1.1, spec.width-.17, .15, .24);
@@ -284,7 +294,7 @@ type Chunk = { x: number; z: number; segments: Segment[]; signs: number[]; group
 const chunkSize = 192;
 const keyOf = (x: number, z: number) => `${Math.floor(x/chunkSize)}/${Math.floor(z/chunkSize)}`;
 
-export function createTramScene(map: StreetMap, driver: T.Group, passenger: T.Group) {
+export function createTramScene(map: StreetMap, driver: T.Group, passenger: T.Group, ktm: Ktm5Asset) {
   const root = new T.Group();
   root.name = 'January 2022 tram tracks and cars';
   const chunks = new Map<string, Chunk>(), models = new Map<string, ReturnType<typeof modelOf>>();
@@ -374,7 +384,7 @@ export function createTramScene(map: StreetMap, driver: T.Group, passenger: T.Gr
     for (const [id, model] of models) model.carrier.visible=visible.has(id);
     for (const frame of frames) {
       let model=models.get(frame.id);
-      if (!model){model=modelOf(frame,driver,passenger);models.set(frame.id,model);root.add(model.carrier);}
+      if (!model){model=modelOf(frame,driver,passenger,ktm);models.set(frame.id,model);root.add(model.carrier);}
       model.carrier.visible=true;
       const distance=Math.hypot(frame.x-focus.x,frame.z-focus.z);
       model.update(frame,dt,distance<110,tramBoarding(frame,ground).map(place=>place.door),ground.height);

@@ -1,0 +1,12 @@
+USSR Tram 71-605 (hollow) by Darkkostas25, 2020.
+CC BY 4.0. https://creativecommons.org/licenses/by/4.0/
+Author: https://sketchfab.com/Darkkostas25
+Original: https://sketchfab.com/3d-models/ussr-tram-71-605-hollow-d35bc393ef41411184f5a4e50d1efd6b
+
+ktm5.glb is the unmodified binary copy from the Allen Institute Objaverse 1.0 public dataset.
+https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-100/d35bc393ef41411184f5a4e50d1efd6b.glb
+SHA256 4375e5dc000cf6fe1ab56ffe0abbead085d32071e69909b63f1839389ebf5737
+
+Runtime adaptations by SiberianStranger: scale and orient to the 71-605 body dimensions,
+adapt paint and window materials, section the shell mesh at the six sliding leaves, and
+fit the source body to the simulator's suspension, passenger saloon and overhead wire.

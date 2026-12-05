@@ -15,6 +15,7 @@
 | Vehicle dynamics adapted from Jolt Physics | Copyright 2021 Jorrit Rouwe, MIT | Adapted wheel slip and impulses, automatic shifting and clutch timing, and normalized torque-curve lookup for the two-dimensional city simulation. [Jolt Physics source revision](https://github.com/jrouwe/JoltPhysics/tree/7c06cfc25903844e2b9e1618bb7b107969f9b607) · [MIT notice](apps/web/public/licenses/jolt-vehicle.txt) |
 | Rapier 0.21.0 by Dimforge | Apache-2.0 | Unmodified WASM and JavaScript bindings for rigid-body driving in the city and test yard. [Source revision](https://github.com/dimforge/rapier/tree/b716d375efc0201003f0cd9ef7168eee0b62c177) · [License](apps/web/public/licenses/Apache-2.0.txt) |
 | Architectural studies, street props, footsteps, and synthesized urban ambience | SiberianStranger, Apache-2.0 | Original procedural assets. [Dimensions and reference sources](assets/source/landmark-notes.md) |
+| USSR Tram 71-605 (hollow) | Darkkostas25, CC BY 4.0 | Calibrated the shell proportions and converted the door leaves and glazing for movement in the game. [Original and changes](apps/web/public/scenery/trams/NOTICE.txt) |
 | Documentation and landmark catalog | SiberianStranger, CC BY 4.0 | Each catalog entry lists a source for identifying the landmark. |
 
 Research catalogs identify candidates for later releases. The distribution excludes 2GIS source files, screenshots, marketplace previews, and texture samples from local research. [Licenses](LICENSE.md).
