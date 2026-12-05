@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { createTrams, readTramRide, tramBoarding, tramModels, tramTraction } from '../../packages/simulation/tram';
+import { tramDistanceAhead, tramLength, tramPoint, tramSample, tramStops, tramTurn, tramTrackPoints } from '../../packages/world/tram-track';
+import { loadStreamedSquare } from '../../packages/world/streamed-square';
+import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
+
+const level = { height: () => 0, covered: () => true, open: () => true };
+const opera = { x: 407, z: -242 };
+const stoppedAtOpera = (fleet: ReturnType<typeof createTrams>) =>
+  fleet.frames(opera).find(car => car.id === 'tram-3135')!;
+
+test('January route track and stops form a continuous circuit in both directions', () => {
+  assert.deepEqual(tramTrackPoints[0], tramTrackPoints.at(-1));
+  assert.ok(Math.abs(tramTurn - 11888.197) < .05);
+  assert.ok(Math.abs(tramLength - tramTurn - 12232.729) < .05);
+  assert.equal(tramStops.length, 48);
+  assert.equal(tramStops.filter(stop => stop.terminal).length, 2);
+  assert.equal(tramStops.filter(stop => stop.access === 'reconstruction').length, 10);
+  for (const [i, stop] of tramStops.entries()) {
+    if (i) assert.ok(stop.distance > tramStops[i-1].distance, stop.label);
+    const point = tramSample(stop.distance);
+    assert.ok(point.way && Number.isFinite(point.yaw), stop.label);
+  }
+});
+
+test('the fixed-step service covers the complete two-direction circuit, including all stops and wheel-joint events', t => {
+  const fleet = createTrams(level);
+  const seen = new Map<string, number>();
+  let subject = stoppedAtOpera(fleet);
+  let maximumSpeed = 0, maxRoll = 0, travelled = 0;
+  const dt = 1/120;
+  for (let n=0; n<120*5400; ++n) {
+    fleet.step(dt, subject, []);
+    if (n%60) continue;
+    const now = fleet.frames(subject).find(car => car.id===subject.id)!;
+    travelled += tramDistanceAhead(subject.s,now.s);
+    subject=now;
+    if (now.doors) {
+      assert.ok(now.speed < .05);
+      seen.set(now.stop.id, (seen.get(now.stop.id)??0)+1);
+    }
+    maximumSpeed=Math.max(maximumSpeed,now.speed);
+    maxRoll=Math.max(maxRoll,Math.abs(now.roll));
+    if (travelled > tramLength && seen.size === tramStops.length) break;
+  }
+  t.diagnostic(JSON.stringify({ visits: seen.size, travelled, maximumSpeed, maxRoll, jointEvents: subject.joint }));
+  assert.equal(seen.size, tramStops.length);
+  assert.ok(travelled > tramLength && travelled < tramLength + 500);
+  assert.ok(maximumSpeed > 8 && maximumSpeed <= 13.9);
+  assert.ok(subject.joint > 3500 && maxRoll > .005 && maxRoll <= .06);
+  const spec = tramModels['71-605'];
+  assert.ok(tramTraction('71-605', 13) * 13 <= spec.power);
+});
+
+test('open right-hand doors admit a passenger, support seating and crouching, and round-trip a moving ride', () => {
+  const fleet=createTrams(level), frame=stoppedAtOpera(fleet), width=tramModels[frame.model].width;
+  const door=tramBoarding(frame,level)[1];
+  assert.ok(door);
+  assert.deepEqual(tramBoarding(frame, { ...level, open: () => false }), []);
+  const [x,z]=tramPoint(frame,-width/2-.5,door.door),[ax,az]=tramPoint(frame,-width/2-.22,door.door);
+  const enter=fleet.board({x,z,yaw:frame.yaw}, {x:ax,z:az});
+  assert.notEqual(enter,undefined);
+  assert.equal(fleet.presentation()?.frame.id,'tram-3135');
+  fleet.walk(.1,{side:0,forward:0,squat:true});
+  assert.equal(fleet.presentation()?.cab.squatting,true);
+  fleet.walk(.1,{side:0,forward:0,squat:true});
+  fleet.walk(.74,{side:-1,forward:0});
+  assert.equal(fleet.seat(),true);
+  assert.notEqual(fleet.presentation()?.cab.seat,undefined);
+  for(let i=0;i<120*24;++i)fleet.step(1/120,frame,[]);
+  assert.ok(fleet.riding()!.speed>1);
+  const save = readTramRide(JSON.parse(JSON.stringify(fleet.snapshot())));
+  assert.ok(save);
+  const restored=createTrams(level);
+  restored.restore(save);
+  assert.deepEqual(restored.snapshot(),save);
+  assert.equal(restored.riding()?.speed,fleet.riding()?.speed);
+  assert.equal(restored.presentation()?.canExit,false);
+  assert.equal(restored.walk(1,{side:1,forward:0}),undefined);
+  assert.equal(readTramRide({ ...save, motion: { ...save.motion, speed: Infinity } }),undefined);
+});
+
+test('standing passengers leave through an accessible door at a stop', () => {
+  const fleet=createTrams(level), frame=stoppedAtOpera(fleet), width=tramModels[frame.model].width;
+  const door=tramBoarding(frame,level)[1];
+  const [x,z]=tramPoint(frame,-width/2-.5,door.door),[ax,az]=tramPoint(frame,-width/2-.22,door.door);
+  assert.notEqual(fleet.board({x,z,yaw:frame.yaw}, {x:ax,z:az}),undefined);
+  const exit=fleet.walk(.4,{side:1,forward:0});
+  assert.equal(exit?.x,door.x);
+  assert.equal(exit?.z,door.z);
+  assert.equal(fleet.riding(),undefined);
+});
+
+test('the historical route has resident terrain on both sides of the district boundary', async t => {
+  const base = new URL('https://tram-regression.test/world/');
+  const fetchWorld: typeof fetch = async input => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    return new Response(await readFile('apps/web/public' + url.pathname));
+  };
+  const district = await loadStreamedSquare(new URL('p2/manifest.json',base),{fetch:fetchWorld});
+  const manifest = await (await fetchWorld(new URL('region/manifest.json',base))).json() as RegionalManifest;
+  const map = district.streetMap;
+  const region = new RegionalWorld(manifest,new URL('region/manifest.json',base),map,fetchWorld);
+  map.regional = region;
+  const travelled = new Set<string>();
+  const inaccessible: string[] = [];
+  const uncovered: object[] = [];
+  const ground = { height: (x:number,z:number) => map.elevation(x,z), covered: (x:number,z:number) => map.covered(x,z),
+    open: (x:number,z:number,radius:number) => map.open(x,z,radius) };
+  const fleet = createTrams(ground);
+  let inDistrict = 0, inRegion = 0;
+  let currentTile = '';
+  for (let s=0; s<tramLength; s+=80) {
+    const point=tramSample(s);
+    const tile=`${Math.floor(point.x/manifest.tileSize)}/${Math.floor(point.z/manifest.tileSize)}`;
+    if (tile !== currentTile || !map.covered(point.x,point.z)) {
+      travelled.add(tile);
+      await region.prepare([point]);
+      currentTile = tile;
+    }
+    if (map.legacyCovered(point.x,point.z)) ++inDistrict;
+    else ++inRegion;
+    if (!map.covered(point.x,point.z)) uncovered.push({ s, tile, x: point.x, z: point.z,
+      resident: Boolean(region.tileAt(point.x,point.z)), bridge: point.way?.bridge, way: point.way?.id });
+  }
+  for (const [i, stop] of tramStops.entries()) {
+    const point = tramSample(stop.distance);
+    await region.prepare([point]);
+    fleet.restore({ car:'tram-3135', x:0,z:0,yaw:0,squatting:false,
+      motion:{s:stop.distance,speed:0,acceleration:0,next:(i+1)%tramStops.length,dwell:10,roll:0,rollRate:0,
+        pitch:0,pitchRate:0,heave:0,heaveRate:0,joint:0} });
+    const doors=tramBoarding(fleet.riding()!,ground);
+    if (!doors.length) inaccessible.push(`${stop.label} · ${stop.direction} · ${stop.access}`);
+  }
+  region.releasePins();
+  t.diagnostic(JSON.stringify({inDistrict,inRegion,tiles:travelled.size,inaccessible,uncovered}));
+  assert.deepEqual(uncovered, []);
+  assert.ok(inDistrict>0 && inRegion>0);
+  assert.ok(inaccessible.length <= 8, inaccessible.join(', '));
+});
