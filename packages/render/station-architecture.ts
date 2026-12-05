@@ -2,7 +2,7 @@ import * as T from 'three';
 import { insideSurface, type Building, type Point, type Square, type StreetMap } from '../world/area';
 import { mainRailwayStationId, suburbanRailwayStationId } from '../world/station-corridor';
 import { genericBuildingSurfaces, type WallStrip } from './generic-buildings';
-import { facadeProject, StationLettering, StationMesh, wallRect, type FaceProject } from './station-mesh';
+import { facadeProject, stationGrain, StationLettering, StationMesh, wallRect, type FaceProject } from './station-mesh';
 import { makeRailwayArchitecture, railStationFront } from './station-railway';
 
 type Style = 'ribbon' | 'pilasters' | 'residence' | 'brick' | 'panel' | 'hotel' | 'shop' | 'glazed' | 'masonry' | 'railway';
@@ -269,6 +269,11 @@ function streetElevations(body: StationMesh, near: StationMesh, distant: Station
     for(let j=l+1;j<r;j+=3) near.box(p,j,grade+b.height+.55,.02,.045,.94,.05,f.trim);
     lettering.place('Marins Park Hotel','#263f6c',p,mid,grade+4.5,wide*.66,2.15,.16,'italic 700 40px Georgia');
   }
+  if (f.style==='brick' && wide>16) {
+    const h=grade+b.height;
+    for(let u=l+Math.min(4,wide*.2);u<r-2;u+=12.1)
+      body.box(p,u,h+.57,-1.98,Math.min(5.2,r-u),1.14,3.4,0x94513d);
+  }
   if (f.name==='Garin-Mikhailovsky Square 2' && wide>24) {
     const axis = l+Math.min(wide*.27,13), crown = grade+b.height;
     for (let j=-3;j<=3;j++) near.box(p,axis+j*2.4,crown-5.4,.21,.54,7.7,.44,f.trim);
@@ -283,16 +288,10 @@ function streetElevations(body: StationMesh, near: StationMesh, distant: Station
   }
 }
 
-export async function makeStationArchitecture(world: Square, map: StreetMap, loader: T.TextureLoader,
-  yieldIfBusy: () => Promise<void> | undefined) {
+export async function makeStationArchitecture(world: Square, map: StreetMap, yieldIfBusy: () => Promise<void> | undefined) {
   const root = new T.Group(), lettering = new StationLettering(), replacedIds = new Set<string>();
   root.name = 'Railway station corridor buildings';
-  const textures: Record<string,T.Texture> = {};
-  for (const [key,file] of [['stone','paving.jpg'],['brick','nsk-brick.webp']]) {
-    const texture = loader.load(import.meta.env.BASE_URL+'scenery/'+file);
-    texture.colorSpace=T.SRGBColorSpace; texture.wrapS=texture.wrapT=T.RepeatWrapping; texture.anisotropy=4;
-    textures[key] = texture;
-  }
+  const stone=stationGrain('plaster'), brick=stationGrain('brick');
   const detail: { near: T.Mesh; body: T.Mesh; far: T.Mesh; center: T.Vector3; railway: boolean; radius: number }[] = [];
   for (const f of frontages) {
     const buildings = world.buildings.filter(b=>byId.get(b.id)===f);
@@ -305,7 +304,7 @@ export async function makeStationArchitecture(world: Square, map: StreetMap, loa
     for (const w of walls) streetElevations(body,near,distant,lettering,skin,buildings[w.index],grade[w.index],f,w);
     if (f.style==='railway') buildings.forEach((b,i)=>makeRailwayArchitecture(body,near,lettering,b,grade[i]));
     for (const r of roofs) roofSurface(top,r.rings,r.height+grade[r.index],f.style==='railway' ? 0x5b7774 : 0x666965);
-    const shell = skin.finish(f.name+' exterior',f.style==='brick' ? textures.brick : textures.stone);
+    const shell = skin.finish(f.name+' exterior',f.style==='brick' ? brick : stone);
     const structures = body.finish(f.name+' windows and structure');
     const fine = near.finish(f.name+' close details');
     const roof = top.finish(f.name+' roof');

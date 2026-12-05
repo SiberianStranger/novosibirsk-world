@@ -13,6 +13,7 @@ import { makeMetroMouth } from './metro-entrances';
 import { regionalScene } from './regional-scene';
 import { makeStationArchitecture } from './station-architecture';
 import { makeStationStreet } from './station-street';
+import { stationGrain } from './station-mesh';
 import { hasStationCorridor, stationCourtCut, vokzalRoadLanes } from '../world/station-corridor';
 import { streetGroundColors, withGroundGrain, type StreetGroundTextures } from './street-ground-material';
 import type { RegionalWorld } from '../world/regional-world';
@@ -322,8 +323,10 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   const mouths=streetMetroMouths.filter(site=>{const [x,z]=site.line[0],b=world.bounds;return x>=b.minX&&x<=b.maxX&&z>=b.minZ&&z<=b.maxZ;});
   const cutouts=mouths.flatMap(site=>mouthRings(site).map(ring=>({ring,bounds:polyBounds(ring)})));
   const railway=hasStationCorridor(world);
+  const railwayPaving=railway ? new Batch(mat(0xabaaa3,stationGrain('plaza'))) : undefined;
   if(railway)cutouts.push({ring:stationCourtCut,bounds:polyBounds(stationCourtCut)});
   for(const bucket of [core,garden,woodland,yard,river,parked,street,curb,walk,paint])bucket.cutouts=cutouts;
+  if(railwayPaving)railwayPaving.cutouts=cutouts;
   for(const mouth of mouths)group.add(makeMetroMouth(mouth));
   const baseRects = cellGrid ? cellGrid.ids.map(id => {
     const [ix,iz] = id.slice(1).split('_').map(Number), size=cellGrid.size;
@@ -344,6 +347,10 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   for (const s of sorted) {
     const pause = yieldIfBusy();
     if (pause) await pause;
+    if (railwayPaving && s.id==='relation/4106721') {
+      flat(railwayPaving,s.rings,streetLevels.paving,3.1);
+      continue;
+    }
     if (s.id === plazaPavingId) {
       group.add(makePlazaPaving(s, photo(loader, 'plaza-slabs.webp', true),
         photo(loader, 'plaza-bond.webp', true), photo(loader, 'square-stone.jpg', true)));
@@ -401,6 +408,7 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   for (const [a,b] of lenina.lines) stripe(paint, a, b, .085, .066);
   for (const bucket of [core, river, garden, woodland, yard, parked, street, curb, walk, paint])
     await bucket.finish(group, 'Ground and roads', yieldIfBusy);
+  if(railwayPaving)await railwayPaving.finish(group,'Station forecourt ground',yieldIfBusy);
 }
 function shadeTexture() {
   const c = document.createElement('canvas');
@@ -605,7 +613,7 @@ export async function createSquare(
   await assembledStep('roadscape');
   const detail = makeDistrictDetail(world, loader);
   root.add(detail.root, makePlazaLandscape(world));
-  const station = hasStationCorridor(world) ? await makeStationArchitecture(world,map,loader,yieldIfBusy) : undefined;
+  const station = hasStationCorridor(world) ? await makeStationArchitecture(world,map,yieldIfBusy) : undefined;
   if (station) root.add(station.root,makeStationStreet(world,map,photo(loader,'station-court-stone.webp',true),streetTextures.paving));
   await assembledStep('district-detail');
   await addBuildings(root, world, loader, yieldIfBusy, new Set([...detail.replacedIds,...station?.replacedIds ?? []]));
