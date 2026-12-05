@@ -163,8 +163,10 @@ function aircraftSnapshot(value: unknown): AircraftState | undefined {
     ...(r.rollRate===undefined?{}:{rollRate:n('rollRate',.53)}),
     ...(r.pitchRate===undefined?{}:{pitchRate:n('pitchRate',8)}),
     ...(r.yawRate===undefined?{}:{yawRate:n('yawRate',1.2)}),
+    ...(r.longitudinalCyclic===undefined?{}:{longitudinalCyclic:n('longitudinalCyclic',1)}),
     ...(r.lateralCyclic===undefined?{}:{lateralCyclic:n('lateralCyclic',1)}),
     ...(r.heldCyclic===undefined?{}:{heldCyclic:inRange(r.heldCyclic,0,4,'aircraft.heldCyclic')}),
+    ...(r.rotorLoad===undefined?{}:{rotorLoad:inRange(r.rotorLoad,0,23,'aircraft.rotorLoad')}),
     occupied:r.occupied,grounded:r.grounded,running:r.running };
   if (!s.occupied && s.running ||
       Math.hypot(s.velocityX,s.velocityZ)>mi2.maxSpeed+.01)

@@ -36,7 +36,8 @@ export interface AircraftState {
   rpm: number;
   // Optional in pre-0.5.7 checkpoints. Angles and angular rates use radians.
   rollRate?: number; yawRate?: number; pitchRate?: number;
-  lateralCyclic?: number; heldCyclic?: number;
+  longitudinalCyclic?: number; lateralCyclic?: number; heldCyclic?: number;
+  rotorLoad?: number; // commanded thrust per unit mass at full rotor speed (m/s²)
   running: boolean; occupied: boolean; grounded: boolean;
 }
 export function parkedMi2(y: number): AircraftState {
@@ -45,6 +46,14 @@ export function parkedMi2(y: number): AircraftState {
 }
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const axis = (v: number) => clamp(v, -1, 1);
+const gravity = 9.81;
+const rad = Math.PI / 180;
+const follow = (current:number, target:number, timeConstant:number, dt:number) =>
+  current + (target-current) * -Math.expm1(-dt/timeConstant);
+function cyclicRate(attitude:number, rate:number, target:number, dt:number) {
+  const angularAcceleration = clamp(8*(target-attitude)-4.85*rate, -48*rad, 48*rad);
+  return clamp(rate + angularAcceleration*dt, -30*rad, 30*rad);
+}
 export function aircraftDoor(s: AircraftState, side = 1) {
   // +Z is the nose, +X is the pilot's left.
   const dx = 2 * side, dz = 1.5, c = Math.cos(s.yaw), a = Math.sin(s.yaw);
@@ -72,10 +81,9 @@ export function landingHeight(space:Airspace,x:number,z:number,y:number,radius=1
 }
 export function helicopter(s: AircraftState, space: Airspace, type: HelicopterType = mi2) {
   let landingBlocked = false;
-  const rad=Math.PI/180;
-  let pitchRate=s.pitchRate??0,rollRate=s.rollRate??0,yawRate=s.yawRate??0;
-  let filtered=s.lateralCyclic??0,held=s.heldCyclic??0;
-  let wheelsLoaded=s.grounded;
+  let pitchRate=clamp(s.pitchRate??0,-30*rad,30*rad),rollRate=s.rollRate??0,yawRate=s.yawRate??0;
+  let longitudinal=s.longitudinalCyclic??0,lateral=s.lateralCyclic??0,held=s.heldCyclic??0;
+  let rotorLoad=s.rotorLoad??(s.grounded?8.15:gravity);
   const clearanceRadius = Math.max(type.rotorRadius,type.tailOffset+type.tailRadius);
   const nearDoor = (x:number,z:number,feet?:number) => {
     const door=aircraftDoor(s);
@@ -103,52 +111,60 @@ export function helicopter(s: AircraftState, space: Airspace, type: HelicopterTy
     s.rpm=clamp(s.rpm+(s.running?.26:-.22)*dt,0,1);
     if(!s.occupied) input=neutralFlight;
     const power=clamp((s.rpm-.65)/.35,0,1)**2;
-    const cyclic=axis(input.cyclicForward),lateral=axis(input.cyclicRight);
+    const stickForward=axis(input.cyclicForward),stickRight=axis(input.cyclicRight);
+    longitudinal=follow(longitudinal,stickForward,.22,dt);
+    lateral=follow(lateral,stickRight,.22,dt);
     const speed=Math.hypot(s.velocityX,s.velocityZ);
     const altitude=s.y-landingHeight(space,s.x,s.z,s.y);
     const free=clamp((altitude-.38)/5,0,1);
-    // RLE 2.5.1 �0.5 gives operating bank limits, not step-response
+    const c0=Math.cos(s.yaw), a0=Math.sin(s.yaw);
+    const forwardSpeed=s.velocityX*a0+s.velocityZ*c0;
+    const rightSpeed=-s.velocityX*c0+s.velocityZ*a0;
+    // RLE 2.5.1 §0.5 gives operating bank limits, not step-response
     // measurements. Blend the bands over 10 km/h around each threshold.
     const kmh=3.6*speed;
     const band=10+20*clamp((kmh-55)/10,0,1)-10*clamp((kmh-175)/10,0,1);
-    filtered+=(lateral-filtered)*(1-Math.exp(-dt/.22));
     // A sustained, nearly full stick at speed is a deliberate game manoeuvre.
     // A reversal must build up again even if the previous bank was held.
-    held=Math.abs(lateral)>.9 && lateral*filtered>0 && speed>14 && free>.8 ?
+    held=Math.abs(stickRight)>.9 && stickRight*lateral>0 && speed>14 && free>.8 ?
       Math.min(4,held+dt) : 0;
     const blend=clamp((held-1.45)/2.2,0,1)*clamp((kmh-50)/20,0,1);
     const bank=rad*(band+(67-band)*blend*blend*(3-2*blend));
-    const demand=power*filtered*(.09+(bank-.09)*free);
-    // Estimated damped roll dynamics, with finite torque and rate authority.
-    // Published hover yaw limit is separate from the roll-rate estimate.
-    const angularAcceleration=clamp(8*(demand-s.roll)-4.85*rollRate,-48*rad,48*rad);
-    rollRate=clamp(rollRate+angularAcceleration*dt,-30*rad,30*rad);
-    pitchRate+=(22*(power*cyclic*(.145+.80*free)-s.pitch)-7.2*pitchRate)*dt;
+    const pitchAuthority=(15-4*clamp(forwardSpeed/45,0,1))*rad;
+    // Centred cyclic provides a bounded hover assist through opposing tilt.
+    // It blends out continuously with the stick; air drag never changes with input.
+    const assist=s.occupied?free*(1-Math.max(Math.abs(stickForward),Math.abs(stickRight))):0;
+    const pitchTrim=-clamp(.031*forwardSpeed,-7*rad,7*rad)*(1-Math.abs(longitudinal))*assist;
+    const rollTrim=-clamp(.031*rightSpeed,-7*rad,7*rad)*(1-Math.abs(lateral))*assist;
+    const pitchDemand=power*(longitudinal*(.145+(pitchAuthority-.145)*free)+pitchTrim);
+    const rollDemand=power*(lateral*(.09+(bank-.09)*free)+rollTrim);
+    pitchRate=cyclicRate(s.pitch,pitchRate,pitchDemand,dt);
+    rollRate=cyclicRate(s.roll,rollRate,rollDemand,dt);
     s.pitch=clamp(s.pitch+pitchRate*dt,-1.08,1.08);
     s.roll=clamp(s.roll+rollRate*dt,-1.42,1.42);
-    const forwardSpeed=s.velocityX*Math.sin(s.yaw)+s.velocityZ*Math.cos(s.yaw);
-    // Tilt rotates the force vector. Coordinated yaw follows the same turn
-    // without rotating the existing world-space momentum.
-    const turn=clamp(9.81*Math.tan(s.roll)/Math.max(12,speed),-.68,.68)*clamp(forwardSpeed/12,-1,1);
+    // A single rotor vector supplies both lift and acceleration.
+    const up=Math.cos(s.pitch)*Math.cos(s.roll), collective=axis(input.collective);
+    const loadedWheels=s.grounded || (s.velocityY<=.1 && altitude<=gearClearance(s.pitch,s.roll)+.12);
+    const liftTrim=loadedWheels?8.15:gravity+Math.min(3.4,.78*gravity*(1-up)/Math.max(.57,up));
+    const liftDemand=clamp(liftTrim+(collective>0?6.9:4.9)*collective-s.velocityY*.83,0,23);
+    rotorLoad=follow(rotorLoad,liftDemand,.32,dt);
+    const thrust=power*rotorLoad;
+    const forward=thrust*Math.sin(s.pitch)*Math.cos(s.roll), right=thrust*Math.sin(s.roll);
+    // Heading follows the lateral force in forward flight. The world-space
+    // velocity changes only when a force or collision acts on the aircraft.
+    const turn=clamp(right/Math.max(12,speed),-.68,.68)*clamp(forwardSpeed/12,-1,1);
     const pedalRate=rad*(20+9*clamp(speed/24,0,1));
     yawRate+=(-power*(axis(input.pedals)*pedalRate+turn)*(s.grounded?.38:1)-yawRate)*(1-Math.exp(-2.65*dt));
-    Object.assign(s,{pitchRate,rollRate,yawRate,lateralCyclic:filtered,heldCyclic:held});
+    Object.assign(s,{pitchRate,rollRate,yawRate,longitudinalCyclic:longitudinal,
+      lateralCyclic:lateral,heldCyclic:held,rotorLoad});
     const yaw=angle(s.yaw+yawRate*dt),a=Math.sin(yaw),c=Math.cos(yaw);
-    const up=Math.cos(s.pitch)*Math.cos(s.roll),collective=axis(input.collective);
-    // Partial collective compensation holds a cruise attitude. Steep banks
-    // spend lift on turning and require active collective to limit sink.
-    if(collective>0 || altitude>2.5) wheelsLoaded=false;
-    else if(s.grounded) wheelsLoaded=true;
-    const g=9.81, trim=wheelsLoaded ? 8.15 : g/Math.max(.57,up);
-    const thrust=power*clamp(trim+(collective>0?6.9:4.9)*collective-s.velocityY*.83,0,23);
-    const forward=thrust*Math.sin(s.pitch)*Math.cos(s.roll), right=thrust*Math.sin(s.roll);
-    const damping=.029+.0037*speed+(!cyclic&&!lateral&&s.occupied&&!s.grounded ? .31+.68/(1+.08*speed*speed) : 0);
+    const damping=.018+.0014*speed;
     const drag=Math.exp(-damping*dt);
     s.velocityX=s.velocityX*drag+(a*forward-c*right)*dt;
     s.velocityZ=s.velocityZ*drag+(c*forward+a*right)*dt;
     const scale=Math.min(1,type.maxSpeed/Math.max(.01,Math.hypot(s.velocityX,s.velocityZ)));
     s.velocityX*=scale;s.velocityZ*=scale;
-    s.velocityY+=(thrust*up-g-.009*s.velocityY*Math.abs(s.velocityY))*dt;
+    s.velocityY+=(thrust*up-gravity-.009*s.velocityY*Math.abs(s.velocityY))*dt;
     const x=s.x+s.velocityX*dt,z=s.z+s.velocityZ*dt;
     const loaded=space.ready(x,z,clearanceRadius);
     if(loaded && clearAircraft(space,s,x,s.y,z,yaw,type) && space.floor(x,z)<=s.y+.38) {
@@ -170,10 +186,9 @@ export function helicopter(s: AircraftState, space: Airspace, type: HelicopterTy
     s.grounded=!landingBlocked && s.y<=contact+.002 && s.velocityY<=0;
     if(s.y>=4000) s.velocityY=Math.min(0,s.velocityY);
     if(s.grounded) {
-      wheelsLoaded=true;
       s.velocityY=0;
       const v=Math.hypot(s.velocityX,s.velocityZ);
-      const friction=(s.running?.065:.38)*Math.max(0,g-thrust*up);
+      const friction=(s.running?.065:.38)*Math.max(0,gravity-thrust*up);
       const ratio=Math.max(0,1-friction*dt/Math.max(1e-8,v));
       s.velocityX*=ratio;s.velocityZ*=ratio;
     }
