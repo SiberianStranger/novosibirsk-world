@@ -16,6 +16,7 @@ const bankStart: Point = [248.5, 1903.9];
 const bankEnd: Point = [1533.0, 2955.3];
 export const parkMonument: Point = [334.68,1856.84];
 export const preservedSpanEnds: [Point,Point] = [[266.66,1958.435],[313.72,1886.325]];
+export const waterfrontEventView = (x:number,z:number) => Math.hypot(x-1187,z-2567)<27.5;
 const waterwardExtent = 31;
 const landwardExtent = 139;
 const pitch = 2;
@@ -135,6 +136,7 @@ export class WaterfrontProfile {
       const bounds = { minX:extent.minX-width,maxX:extent.maxX+width,minZ:extent.minZ-width,maxZ:extent.maxZ+width };
       return [{ id: w.id, a: low, b: high, width, bottom, top, count, bounds }];
     });
+    this.samples.clear();
     this.rails = this.parapets();
   }
 
@@ -199,7 +201,22 @@ export class WaterfrontProfile {
     const edgeBlend=ramp(Math.sqrt(edgeSq),0,23);
     const metroBlend = ramp(Math.hypot(x - this.metroAnchor[0], z - this.metroAnchor[1]),22,55);
     const natural=mix(.035,profile,extent*metroBlend*edgeBlend);
-    return this.accessHeight(x,z,natural,edgeBlend);
+    return this.stairChannel(x,z,this.accessHeight(x,z,natural,edgeBlend));
+  }
+
+  private stairChannel(x:number,z:number,height:number) {
+    for(const stair of this.stairs??[]) {
+      if(!within(stair.bounds,x,z,3))continue;
+      const dx=stair.b[0]-stair.a[0],dz=stair.b[1]-stair.a[1],length=Math.hypot(dx,dz);
+      const along=((x-stair.a[0])*dx+(z-stair.a[1])*dz)/(length*length);
+      if(along<0||along>1)continue;
+      const side=Math.abs(signedSide([x,z],stair.a,stair.b))/length;
+      if(side>stair.width/2+5.2)continue;
+      const end=Math.min(ramp(along,0,.018),1-ramp(along,.982,1));
+      const blend=(1-ramp(side,stair.width/2+1.65,stair.width/2+5.2))*end;
+      return mix(height,mix(stair.bottom,stair.top,along)-.16,blend);
+    }
+    return height;
   }
 
   private accessHeight(x:number,z:number,natural:number,edge:number) {
@@ -281,8 +298,8 @@ export class WaterfrontProfile {
 
   obstacleAt(x: number,z: number,r: number,feet: number) {
     if (!within(this.bounds,x,z,r)) return false;
-    const monumentBase=this.groundHeight(...parkMonument)??.035;
-    if(feet<monumentBase+8 && Math.hypot(x-parkMonument[0],z-parkMonument[1])<2.34+r)return true;
+    if(Math.hypot(x-parkMonument[0],z-parkMonument[1])<2.34+r &&
+      feet<(this.groundHeight(...parkMonument)??.035)+8)return true;
     for(const rail of this.rails) {
       if(Math.abs(rail.a[0]-x)>6+r||Math.abs(rail.a[1]-z)>6+r)continue;
       const dx=rail.b[0]-rail.a[0], dz=rail.b[1]-rail.a[1], len=dx*dx+dz*dz;

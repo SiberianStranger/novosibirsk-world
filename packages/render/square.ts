@@ -18,7 +18,7 @@ import { makeStationStreet } from './station-street';
 import { makeWaterfrontTerrain } from './waterfront-terrain';
 import { makeWaterfrontBuildings } from './waterfront-buildings';
 import { makeWaterfrontPark } from './waterfront-park';
-import { waterfrontBuildingIds, waterfrontProfile, winterWaterfrontBuildingIds } from '../world/waterfront';
+import { waterfrontBuildingIds, waterfrontEventView, waterfrontProfile, winterWaterfrontBuildingIds } from '../world/waterfront';
 import { stationGrain } from './station-mesh';
 import { hasStationCorridor, stationCourtCut, vokzalRoadLanes } from '../world/station-corridor';
 import { streetGroundColors, streetWaterColor, withFilteredRoadPaint, withGroundGrain,
@@ -506,7 +506,7 @@ async function trees(group: T.Group, world: Square, map: StreetMap, loader: T.Te
   }));
   const noTrees = (x: number, z: number) =>
     Math.hypot(x-kalininaIsland.x,z-kalininaIsland.z)<53 ||
-    (map.waterfront?.groundHeight(x,z)!==undefined && map.waterfront.coordinate(x,z).side<12) ||
+    (map.waterfront?.groundHeight(x,z)!==undefined && (map.waterfront.coordinate(x,z).side<12 || waterfrontEventView(x,z))) ||
     hardscape(x, z).some(s => insideSurface(x, z, s)) ||
     nearbyWays(x, z).some(({ a, b, gap }) => distanceTo(x, z, a, b) < gap);
   for (const s of wood) {
@@ -666,7 +666,9 @@ export async function createSquare(
   root.add(obBridges.root);
   await assembledStep('renderer');
   const curbRims=await addGround(root, world, loader, yieldIfBusy,streetTextures);
-  if(map.waterfront)root.add(await makeWaterfrontTerrain(world,map.waterfront,streetTextures.grass,yieldIfBusy));
+  const shoreTerrain=map.waterfront ? await makeWaterfrontTerrain(world,map.waterfront,streetTextures.grass,
+    photo(loader,'waterfront-paving.webp',true),yieldIfBusy) : undefined;
+  if(shoreTerrain)root.add(shoreTerrain.root);
   await assembledStep('district-ground');
   root.add(makeRoadscape(world));
   await assembledStep('roadscape');
@@ -1202,6 +1204,7 @@ export async function createSquare(
     }
     regional?.drawn.clear();
     station?.update(activeCamera.position.x,activeCamera.position.z);
+    shoreTerrain?.update(activeCamera.position.x,activeCamera.position.y,activeCamera.position.z);
     const profile = frameProfile.current();
     if (profile) {
       if (gpuTimer === undefined) gpuTimer = createGpuTimer(renderer.getContext()) ?? null;
