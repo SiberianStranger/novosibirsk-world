@@ -45,6 +45,18 @@ export function busLocalPoint(pose: DrivePose, person: DrivePoint) {
 export const busFootprint = (pose: DrivePose): DrivingObstacle[] =>
   bodyOffsets.map((offset) => ({ ...busPoint(pose, 0, offset), radius, yieldMargin: 0.75 }));
 
+/** Positive clearance or negative penetration of the full upright body outlines. */
+export function busBodyGap(a: DrivePose, b: DrivePose) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const separation = (axis: number) => {
+    const reach = (pose: DrivePose) => (urbanBus.length * Math.abs(Math.cos(axis - pose.yaw)) +
+      urbanBus.width * Math.abs(Math.sin(axis - pose.yaw))) / 2;
+    return Math.abs(dx * Math.sin(axis) + dz * Math.cos(axis)) - reach(a) - reach(b);
+  };
+  return Math.max(separation(a.yaw), separation(a.yaw + Math.PI / 2),
+    separation(b.yaw), separation(b.yaw + Math.PI / 2));
+}
+
 export function busSpaceOpen(pose: DrivePose, isBlocked: DrivingOptions['isBlocked'], obstacles: readonly DrivingObstacle[]) {
   return busFootprint(pose).every((disc) => busDoorClear(disc, isBlocked, obstacles));
 }

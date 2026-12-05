@@ -1,6 +1,6 @@
 import { berthPose, curbsideDoor, type BusBerth } from './bus-berth';
 import { laneSweep, laneSweepBlocker } from './lane-manoeuvre';
-import { busFootprint, busPoint, busSpaceOpen, createBusContact, nearBusDoor } from './bus-driving';
+import { busBodyGap, busFootprint, busPoint, busSpaceOpen, createBusContact, nearBusDoor } from './bus-driving';
 import type { ScheduledBusRoute } from './city-traffic';
 import { crossingOccupant, nativeEntryClearance, occupiedTrafficZones, trafficGates, trafficStopLine, type DrivePoint, type DrivePose, type DrivingObstacle, type DrivingOptions, type TrafficCrossing, type TrafficWait } from './driving';
 import type { CityRigidFrame, CityRigidPhysics } from './city-rigid-physics';
@@ -57,6 +57,7 @@ export interface ScheduledBusFrame {
 const extraFleetLimit = 14;
 const dispatchClearance = 135;
 const terminalRetirementDistance = 350;
+const busBodyClearance = .35;
 
 export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], blocked: DrivingOptions['isBlocked'], physics?: CityRigidPhysics) {
   const agents = routes.flatMap((route) => route.initial.map((initial) => {
@@ -175,12 +176,11 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         agent.cold = false;
         agent.distance = distance;
         agent.entryDistance = distance;
-        if (atOrigin) {
-          agent.berth = agent.route.berths?.[0] ?? agent.route.resolveBerth?.(0);
-          if (!agent.berth) continue;
-          agent.berthIndex = 0;
-          agent.distance = agent.berth.station;
-        }
+        const berth = atOrigin ? agent.route.berths?.[0] ?? agent.route.resolveBerth?.(0) : undefined;
+        if (atOrigin && !berth) continue;
+        agent.berth = berth;
+        agent.berthIndex = berth ? 0 : -1;
+        if (berth) agent.distance = berth.station;
       }
       if (!agent.live && agent.cold && clock > 1.5) {
         agent.distance = 0;
@@ -196,9 +196,13 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       const pose = agent.live ? agent.pose : nominal;
       const registration = { ...pose, speed: agent.speed, rigid: agent.pending?.rigid };
       const close = ({ x, z }: DrivePoint) => Math.abs(x - pose.x) < 46 && Math.abs(z - pose.z) < 46;
-      const obstacles = external.filter(close);
+      const vicinity = external.filter(close);
+      const obstacles = [...vicinity];
+      const peers: { id: string; pose: DrivePose; gap: number }[] = [];
       for (const [slot, other] of agents.entries()) {
-        if (index !== slot && other.live && close(other.pose)) obstacles.push(...footprint(other, slot));
+        if (index === slot || !other.live || !close(other.pose)) continue;
+        obstacles.push(...footprint(other, slot));
+        peers.push({ id: busId(slot), pose: other.pose, gap: busBodyGap(pose, other.pose) });
       }
       const manoeuvreTraffic = () => {
         const visible = (disc: DrivePoint) => Math.abs(disc.x - pose.x) < 78 && Math.abs(disc.z - pose.z) < 78;
@@ -207,9 +211,13 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
           if (index !== slot && other.live && visible(other.pose)) traffic.push(...footprint(other, slot));
         return traffic;
       };
-      const clearAt = (distance: number) => busSpaceOpen(at(agent, distance), blocked, obstacles);
       if (!agent.live) {
-        if (!clearAt(agent.distance) || !clearAt(Math.min(path.length, agent.distance + 5))) {
+        const clear = [0, 2.5, 5].every(ahead => {
+          const entry = at(agent, Math.min(path.length, agent.distance + ahead));
+          return busSpaceOpen(entry, blocked, obstacles) &&
+            peers.every(other => busBodyGap(entry, other.pose) >= busBodyClearance);
+        });
+        if (!clear) {
           agent.wait = { reason: 'entry' };
           continue;
         }
@@ -362,15 +370,29 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       let target = Math.min(pace, Math.sqrt(2 * 2.2 * Math.max(0, stopAt - agent.distance)));
       if (target <= .45) agent.wait = manoeuvreWait ?? (station <= signal
         ? { reason: agent.berth && !curbsideDoor(agent.pose, agent.berth) ? 'berth' : 'dwell' } : gate);
-      const horizon = 2.8 + agent.speed ** 2 / (2 * 3.4);
-      for (let ahead = 1; obstacles.length && ahead < horizon && agent.distance + ahead < path.length; ahead++) {
-        if (clearAt(agent.distance + ahead)) continue;
-        const limit = Math.sqrt(2 * 3.4 * Math.max(0, ahead - 1.3));
+      const current = physics?.frame(id);
+      const movement = current ? Math.hypot(current.velocity.x, current.velocity.z) : agent.speed;
+      const deceleration = current ? 2.4 : 3.4;
+      const headway = current ? 1.6 + movement * .4 : 1.3;
+      const horizon = headway + 1.5 + movement ** 2 / (2 * deceleration);
+      const yawError = Math.atan2(Math.sin(pose.yaw - nominal.yaw), Math.cos(pose.yaw - nominal.yaw));
+      for (let ahead = .5; obstacles.length && ahead < horizon && agent.distance + ahead < path.length; ahead++) {
+        const guide = at(agent, agent.distance + ahead);
+        const residual = current ? Math.max(0, 1 - ahead / 7) : 0;
+        const predicted = { x: guide.x + (pose.x - nominal.x) * residual,
+          z: guide.z + (pose.z - nominal.z) * residual, yaw: guide.yaw + yawError * residual };
+        const peer = peers.find(other => {
+          const gap = busBodyGap(predicted, other.pose);
+          // After a bump the bus that can increase the gap may pull away.
+          // The other driver holds until there is clearance ahead.
+          return gap < busBodyClearance && (other.gap >= busBodyClearance || gap <= other.gap + .015);
+        });
+        if (!peer && busSpaceOpen(predicted, blocked, vicinity)) continue;
+        const limit = Math.sqrt(2 * deceleration * Math.max(0, ahead - headway));
         if (limit < target) {
           target = limit;
-          const footprint = busFootprint(path.at(agent.distance + ahead));
-          const blocker = overlapping(footprint, obstacles);
-          agent.wait = { reason: blocker ? 'following' : 'terrain', blocker: blocker?.trafficId };
+          const blocker = overlapping(busFootprint(predicted), vicinity);
+          agent.wait = { reason: peer || blocker ? 'following' : 'terrain', blocker: peer?.id ?? blocker?.trafficId };
         }
         break;
       }
@@ -379,7 +401,6 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       const next = Math.min(station, signal, manoeuvreStop, path.length, agent.distance + speed * dt);
       if (physics) {
         if (target > .6 && stopAt - agent.distance > nativeEntryClearance) agent.admitted = admit;
-        const current = physics.frame(id);
         if (current && Math.hypot(current.position.x - nominal.x, current.position.z - nominal.z) < 1.35) physics.demote(id);
         const lookahead = agent.berth ? 3.6 + Math.max(0, agent.speed) * .25 : 6 + Math.max(0, agent.speed) * .55;
         const goal = at(agent, Math.min(path.length, agent.distance + lookahead));

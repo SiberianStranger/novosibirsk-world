@@ -1,5 +1,6 @@
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { createStreetTraffic } from '../../packages/render/street-props';
+import { urbanBus } from '../../packages/simulation/bus-driving';
 import { createDrivingGround } from '../../packages/simulation/city-session';
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import { kalininaWestMerge, makeScheduledBusRoutes } from '../../packages/simulation/city-traffic';
@@ -24,12 +25,12 @@ const seconds = Number(args.get('--seconds') ?? 480);
 const seed = Number(args.get('--seed') ?? 0);
 const native = args.has('--native');
 const scenario = args.get('--scenario') ?? 'normal';
-const allowed = ['--seconds', '--seed', '--native', '--scenario', '--output', '--site', '--assert-flow', '--network', '--trace'];
+const allowed = ['--seconds', '--seed', '--native', '--scenario', '--output', '--site', '--assert-flow', '--assert-gosbank', '--network', '--trace'];
 if (!Number.isSafeInteger(seconds) || seconds <= 0 || !Number.isSafeInteger(seed) || seed < 0 ||
   !['normal', 'dense', 'obstruction', 'west-merge-replay', 'south-fork-replay'].includes(scenario) ||
   [...args.keys()].some(key => !allowed.includes(key)) ||
-  !['plaza', 'chapel', 'spawn', 'kalinina'].includes(args.get('--site') ?? 'plaza')) {
-  throw new Error('Use --seconds=N --seed=N --scenario=normal|dense|obstruction|west-merge-replay --site=plaza|chapel|spawn|kalinina [--native] [--network] [--assert-flow] [--output=FILE] [--trace=FILE]');
+  !['plaza', 'gosbank', 'chapel', 'spawn', 'kalinina'].includes(args.get('--site') ?? 'plaza')) {
+  throw new Error('Use --seconds=N --seed=N --scenario=normal|dense|obstruction|west-merge-replay|south-fork-replay --site=plaza|gosbank|chapel|spawn|kalinina [--native] [--network] [--assert-flow] [--assert-gosbank] [--output=FILE] [--trace=FILE]');
 }
 const ringReplay = scenario === 'west-merge-replay' ? { car: 408, speed: 6, carX: -642, carZ: -3390,
   bus: 2265, busX: -621, busZ: -3393 }
@@ -45,9 +46,12 @@ const fetchWorld: typeof fetch = async input =>
 const { world, streetMap } = await loadStreamedSquare(new URL('p2/manifest.json', base), { fetch: fetchWorld });
 console.error(JSON.stringify({ loaded: true, roads: world.roads.length }));
 const site = args.get('--site') ?? 'plaza';
+if (args.has('--assert-gosbank') && (!native || site !== 'gosbank' || !args.has('--network') || seconds < 120))
+  throw new Error('The Gosbank flow assertion requires --native --network --site=gosbank and at least 120 seconds');
 const [spawnX, spawnZ] = world.spawn.position;
 const center = site === 'kalinina' ? { x: -631, z: -3341, yaw: 0 } : site === 'spawn' ? { x: spawnX, z: spawnZ, yaw: 0 }
-  : site === 'chapel' ? { x: 94, z: 212, yaw: 0 } : { x: 4, z: -210, yaw: 0 };
+  : site === 'chapel' ? { x: 94, z: 212, yaw: 0 } : site === 'gosbank' ? { x: 24, z: -125, yaw: -Math.PI / 2 }
+    : { x: 4, z: -210, yaw: 0 };
 const north = site === 'kalinina' ? JSON.parse(readFileSync(worldRoot + 'transit/north-corridor.json', 'utf8')) as
   { roads: Way[]; paths: Way[] } : undefined;
 const region = north ? new RegionalWorld(JSON.parse(readFileSync(worldRoot + 'region/manifest.json', 'utf8')) as RegionalManifest,
@@ -107,8 +111,45 @@ const fleet = replayBus && ringReplay ? [{ ...replayBus, initial: [ringReplay.bu
   : [...routes, ...extra];
 const busSlots = fleet.flatMap(route => route.initial.map(() => route));
 const buses = createScheduledBusTraffic(fleet, blocked, physics);
+const busContacts: { slots: number[]; first: number; last: number; depth: number; poses: DrivePose[] }[] = [];
+const currentContacts = new Map<string, (typeof busContacts)[number]>();
+function bodyOverlap(a: DrivePose, b: DrivePose) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  if (Math.hypot(dx, dz) >= Math.hypot(urbanBus.length, urbanBus.width)) return 0;
+  const separation = (axis: number) => {
+    const reach = (pose: DrivePose) => (urbanBus.length * Math.abs(Math.cos(axis - pose.yaw)) +
+      urbanBus.width * Math.abs(Math.sin(axis - pose.yaw))) / 2;
+    return reach(a) + reach(b) - Math.abs(dx * Math.sin(axis) + dz * Math.cos(axis));
+  };
+  return Math.min(separation(a.yaw), separation(a.yaw + Math.PI / 2),
+    separation(b.yaw), separation(b.yaw + Math.PI / 2));
+}
+function observeBusContacts(time: number) {
+  const active = buses.frames().flatMap((bus, slot) => bus.active && Math.hypot(bus.pose.x - center.x, bus.pose.z - center.z) < 100
+    ? [{ slot, pose: bus.pose }] : []);
+  const touching = new Set<string>();
+  for (const [index, a] of active.entries()) for (const b of active.slice(index + 1)) {
+    const depth = bodyOverlap(a.pose, b.pose);
+    // The shells have rounded corners and a little native solver slop.
+    if (depth < .18) continue;
+    const key = `${a.slot}/${b.slot}`;
+    touching.add(key);
+    const previous = currentContacts.get(key);
+    if (previous) {
+      previous.last = time;
+      if (depth <= previous.depth) continue;
+      Object.assign(previous, { depth, poses: [a.pose, b.pose] });
+    } else {
+      const contact = { slots: [a.slot, b.slot], first: time, last: time, depth, poses: [a.pose, b.pose] };
+      currentContacts.set(key, contact);
+      busContacts.push(contact);
+    }
+  }
+  for (const key of currentContacts.keys()) if (!touching.has(key)) currentContacts.delete(key);
+}
 const observations = new Map<string, { pose: DrivePose; anchor: number; since: number; distance: number; inactive: number;
   active: boolean; wait?: TrafficWait; routeDistance: number; speed: number }>();
+const localBusTravel = new Map<string, number>();
 const pendingCycles = new Map<string, { since: number; last: number }>();
 const cycles: { members: string[]; since: number; until: number }[] = [];
 // Kalinina verification covers the ring and its approaches. The authored
@@ -118,7 +159,8 @@ const circulationTransitions: (ReturnType<typeof auditCirculation> & { time: num
 const violations: { time: number; id: string; type: string }[] = [];
 const release = { time: 90, blocking: new Set<string>(), cleared: new Set<string>() };
 const obstructionId = 'player';
-const events: unknown[] = [];
+const events: { time: number; id: string; secondsStopped: number; x: number; z: number;
+  routeDistance: number; speed: number; wait?: TrafficWait }[] = [];
 const replayProgress = { car: 0, bus: 0 };
 const trace = args.get('--trace');
 if (trace) writeFileSync(trace, '');
@@ -147,6 +189,9 @@ const walkers = confirmedCrossings(world).map(({ path, phase }) => {
 function observe({ id, wait, distance: routeDistance, speed }: ReturnType<typeof cars.inspect>[number], pose: DrivePose, active: boolean, elapsed: number) {
   const last = observations.get(id);
   const step = last ? Math.hypot(last.pose.x - pose.x, last.pose.z - pose.z) : 0;
+  if (site === 'gosbank' && active && last?.active && id.startsWith('scheduled/') &&
+      Math.hypot(pose.x - center.x, pose.z - center.z) < 94 && Math.hypot(last.pose.x - center.x, last.pose.z - center.z) < 94)
+    localBusTravel.set(id, (localBusTravel.get(id) ?? 0) + step);
   const advanced = !last || !active || !last.active || routeDistance - last.anchor > 1;
   const route = id.startsWith('scheduled/') ? busSlots[Number(id.slice('scheduled/'.length))] : undefined;
   if (route?.dispatch && active) dispatched.add(id);
@@ -237,6 +282,7 @@ for (let tick = 0; tick < seconds / dt; tick++) {
   physics?.step(dt);
   cars.syncPhysical();
   buses.syncPhysical();
+  if (site === 'gosbank') observeBusContacts(time + dt);
   if ((tick + 1) % Math.round(1 / dt) !== 0) continue;
   const elapsed = Math.round(time + dt);
   const carStatuses = cars.inspect(), busStatuses = buses.inspect();
@@ -259,7 +305,7 @@ for (let tick = 0; tick < seconds / dt; tick++) {
   });
   waitGraph(elapsed);
   if (trace) appendFileSync(trace, JSON.stringify({ time: elapsed, vehicles: [...observations].map(([id, state]) => ({
-    id, active: state.active, x: state.pose.x, z: state.pose.z, station: state.routeDistance,
+    id, active: state.active, x: state.pose.x, z: state.pose.z, yaw: state.pose.yaw, station: state.routeDistance,
     speed: state.speed, secondsStopped: elapsed - state.since, wait: state.wait,
   })) }) + '\n');
   if (elapsed % 30 === 0) console.error(JSON.stringify({ elapsed, events: events.length }));
@@ -269,7 +315,12 @@ for (const [key, { since, last }] of pendingCycles)
 const gridlock = [...observations].flatMap(([id, state]) => state.active && state.wait?.reason !== 'terminal' && seconds - state.since >= 64
   ? [{ id, secondsStopped: seconds - state.since, pose: state.pose, wait: state.wait }]
   : []);
-const result = { scenario, site, center, seed, native, seconds,
+const gosbank = site === 'gosbank' ? {
+  busTravel: Object.fromEntries(localBusTravel),
+  longWaits: events.filter(event => event.secondsStopped >= 64 && Math.hypot(event.x - center.x, event.z - center.z) < 118),
+  overlap: busContacts.filter(contact => contact.depth > .45 || contact.last - contact.first > .5),
+} : undefined;
+const result = { scenario, site, center, seed, native, seconds, busContacts, gosbank,
   replayProgress: ringReplay ? replayProgress : undefined, fleet: { cars: carRoster.length, baseBuses: ringReplay ? 1 : routes.reduce((sum, route) => sum + route.initial.length, 0),
   stopsServed: Object.fromEntries(stopsServed),
   network: catalog ? { sections: extra.length, signalSections: extra.filter(route => route.path.crossings.length).length,
@@ -293,5 +344,10 @@ if (args.has('--assert-flow') && (!replayCleared || cycles.length || gridlock.le
   (isObstruction && (!release.blocking.size || release.cleared.size !== release.blocking.size)))) {
   console.error(JSON.stringify({ gridlock: gridlock.length, cycles: cycles.length, violations: violations.length,
     blocked: release.blocking.size, cleared: release.cleared.size }));
+  process.exitCode = 1;
+}
+if (args.has('--assert-gosbank') && gosbank && (gosbank.longWaits.length || gosbank.overlap.length || violations.length ||
+    [...localBusTravel.values()].filter(distance => distance >= 25).length < 3)) {
+  console.error(JSON.stringify({ gosbank, violations }));
   process.exitCode = 1;
 }

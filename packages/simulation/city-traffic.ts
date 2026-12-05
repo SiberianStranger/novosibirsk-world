@@ -568,5 +568,32 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
       return { phase, pose: { x: x - Math.cos(yaw) * curb, z: z + Math.sin(yaw) * curb, yaw } };
     });
   });
+  const plazaJunctions = junctions.flatMap(({ point }, index) =>
+    metres(point, [12, -212]) < 24 ? [index] : []);
+  for (const { path, phase } of lanes) {
+    if (phase !== 0) continue;
+    const plaza = path.crossings.filter(crossing => {
+      const { x, z, yaw } = path.at(crossing.distance);
+      return Math.sin(yaw) < -.8 && Math.hypot(x - 12, z + 212) < 24;
+    });
+    if (!plaza.length && plazaJunctions.length >= 2) {
+      const { station, gap } = stationAlong(path, [7, -213]);
+      // This mapped connector approaches from the same lane before turning
+      // north. Its transfer segments have no inferred intersection gates.
+      if (gap < 4 && Math.sin(path.at(station).yaw) < -.8 && station > 36 && station + 24 < path.length)
+        path.crossings.push({ distance: station, stop: station - 36, clear: station + 24,
+          phase, junctions: plazaJunctions, exclusive: true });
+      continue;
+    }
+    if (plaza.length < 2) continue;
+    // A bus turning west across the two carriageways shares the whole box
+    // with the through lane. A car must not queue in the gap between gates.
+    const first = plaza.reduce((a, b) => a.distance < b.distance ? a : b);
+    first.junctions = plaza.flatMap(crossing => crossing.junction === undefined ? [] : [crossing.junction]);
+    first.stop = Math.min(...plaza.map(crossing => crossing.stop!));
+    first.clear = Math.max(...plaza.map(crossing => crossing.clear!));
+    first.walkLinks = [...new Set(plaza.flatMap(crossing => crossing.walkLinks ?? []))];
+    path.crossings = path.crossings.filter(crossing => crossing === first || !plaza.includes(crossing));
+  }
   return { seeds, signals };
 }

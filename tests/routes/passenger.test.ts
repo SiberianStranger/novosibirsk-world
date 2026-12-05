@@ -875,6 +875,23 @@ test('extra scheduled routes dispatch within the fleet cap and retain their slot
   assert.equal(fleet.frames()[movingSlot].active, false);
 });
 
+test('dispatch waits for complete bus corners to clear, then releases both services', () => {
+  const route = (x: number, start: number) => ({
+    path: { length: 120, at: (z: number) => ({ x, z: z + start, yaw: 0 }), crossings: [] },
+    stations: [], initial: [0], destination: 'Shared departure lanes', dispatch: () => 0,
+  });
+  // The staggered corners overlap by 23 cm even though every pair of the
+  // terrain/contact discs has space between them.
+  const fleet = createScheduledBusTraffic([route(175, 0), route(177.25, 10.17)], () => false);
+  const observer = { x: 0, z: 0 };
+  fleet.step(.125, [], observer);
+  assert.deepEqual(fleet.frames().map(bus => bus.active), [true, false]);
+  for (let i = 0; i < 14 * 8; i++) fleet.step(.125, [], observer);
+  const [first, second] = fleet.frames();
+  assert.ok(first.active && first.pose.z > 40);
+  assert.ok(second.active && second.pose.z > 24);
+});
+
 test('a scheduled bus and the player car exchange contact forces in both directions', () => {
   const path: TrafficPath = {
     length: 200, at: (z) => ({ x: 0, z, yaw: 0 }), crossings: [{ distance: 40, stop: 30, phase: 1 }],
