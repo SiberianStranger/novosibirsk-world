@@ -5,12 +5,16 @@ import type { Quaternion } from './rigid-world';
 import { sedan } from './car-ground';
 import { starterCar } from './car-physics';
 import { streetLevels } from '../world/street-levels';
+import { vazModelAt, vazProfiles, type VazModel } from './vaz-profiles';
+
+export { vazModelAt } from './vaz-profiles';
 
 export interface TrafficCarFrame extends DrivePose {
   speed: number;
   active: boolean;
   steeringSide?: SteeringSide;
   physical?: CityRigidFrame;
+  model?: VazModel;
 }
 
 export const trafficBodyBase = streetLevels.road;
@@ -43,8 +47,6 @@ export const starterRoof: [number, number][] = [
 ];
 export const starterCabinWidth = 1.36, starterRoofWidth = 1.15, starterUpperBevel = 0.035;
 
-/** 0 = classic, 1 = Samara hatch, 2 = reconstructed Samara saloon. The starter has index -1. */
-export const vazModelAt = (index: number) => index % 3 !== 0 ? 0 : index % 6 === 0 ? 1 : 2;
 const hatchHood: [number, number][] = [[.91, .943], [1.1, .896], [1.4, .873], [1.5, .85], [1.8, .759], [1.92, .697]];
 const hatchRoof: [number, number][] = [[-.92, 1.388], [-.3, 1.399], [0, 1.394], [.30, 1.37], [.43, 1.30]];
 
@@ -90,17 +92,17 @@ function topAt(profile: [number, number][], low: number, high: number) {
   return top;
 }
 
-function physicalHeight(centerY: number, q: Quaternion, x: number, y: number, z: number) {
-  const offsetY = y - starterCar.centreHeight;
+function physicalHeight(centerY: number, q: Quaternion, x: number, y: number, z: number, centerHeight: number) {
+  const offsetY = y - centerHeight;
   return centerY + 2 * (q.x * q.y + q.w * q.z) * x +
     (1 - 2 * (q.x * q.x + q.z * q.z)) * offsetY + 2 * (q.y * q.z - q.w * q.x) * z;
 }
 
 function starterHeight(pose: DrivingFrame, x: number, y: number, z: number) {
-  if (pose.physical) return physicalHeight(pose.physical.position.y, pose.physical.rotation, x, y, z);
-  if (pose.rigid) return physicalHeight(pose.rigid.y, pose.rigid.orientation, x, y, z);
+  if (pose.physical) return physicalHeight(pose.physical.position.y, pose.physical.rotation, x, y, z, pose.physical.centerHeight);
+  const pivot = pose.model === undefined ? starterCar.centreHeight : vazProfiles[pose.model].centerHeight;
+  if (pose.rigid) return physicalHeight(pose.rigid.y, pose.rigid.orientation, x, y, z, pivot);
   const { groundHeight, bodyHeave, bodyPitch, bodyRoll } = pose.telemetry;
-  const pivot = starterCar.centreHeight;
   return groundHeight + bodyHeave + pivot + ((y - pivot) * Math.cos(bodyRoll) + x * Math.sin(bodyRoll)) *
     Math.cos(bodyPitch) - z * Math.sin(bodyPitch);
 }
@@ -122,7 +124,7 @@ function starterBodyTop(pose: DrivingFrame, x: number, z: number, radius: number
 export function starterDeck(pose: DrivingFrame, x: number, z: number) {
   const p = toTrafficLocal(pose, x, z);
   const index = /^ambient:(\d+)$/.exec(pose.vehicleId);
-  const panel = panelAt(p.x, p.z, index ? vazModelAt(Number(index[1])) : 0);
+  const panel = panelAt(p.x, p.z, pose.model ?? (index ? vazModelAt(Number(index[1])) : 0));
   return panel && { ...panel, height: starterHeight(pose, p.x, panel.height, p.z) };
 }
 
@@ -148,7 +150,7 @@ export function trafficBodyTop(pose: DrivePose & { physical?: CityRigidFrame }, 
   };
   const top = Math.max(bevelTop(trafficBodyShell, trafficShellHalfWidth - trafficShellBevel, trafficShellBevel),
     bevelTop(trafficBodyCabin, 0.695, trafficCabinBevel), bevelTop(trafficBodyRoof, 0.685, trafficRoofBevel));
-  return top ? (pose.physical ? physicalHeight(pose.physical.position.y, pose.physical.rotation, p.x, top * sy, p.z)
+  return top ? (pose.physical ? physicalHeight(pose.physical.position.y, pose.physical.rotation, p.x, top * sy, p.z, pose.physical.centerHeight)
     : trafficBodyBase + top * sy) : 0;
 }
 
@@ -156,6 +158,6 @@ export function trafficDeck(pose: DrivePose & { physical?: CityRigidFrame }, ind
   const p = toTrafficLocal(pose, x, z);
   const panel = panelAt(p.x, p.z, vazModelAt(index));
   return panel && { ...panel, height: pose.physical
-    ? physicalHeight(pose.physical.position.y, pose.physical.rotation, p.x, panel.height, p.z)
+    ? physicalHeight(pose.physical.position.y, pose.physical.rotation, p.x, panel.height, p.z, pose.physical.centerHeight)
     : trafficBodyBase + panel.height };
 }

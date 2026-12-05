@@ -2,6 +2,8 @@ import { makeBusBerthPlanner, type BusBerth, type BusPlatform } from './bus-bert
 import type { Point, Square, Way } from '../world/area';
 import { confirmedCrossings } from '../world/pedestrian-crossings';
 import type { DrivePoint, DrivePose, TrafficPath, TrafficSeed } from './driving';
+import { vehicleFootprint } from './driving';
+import { vazModelAt } from './vaz-profiles';
 
 interface LaneRun {
   start: number;
@@ -489,9 +491,12 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
     // Turning scheduled buses sweep across the waiting lines at the chapel.
     // Give their full body room between the two staggered carriageways.
     const chapel = isChapelTrafficJunction({ x: point[0], z: point[1] });
-    const entrance = chapel ? 12 : 6.5;
     const exit = chapel ? 9 : 6.5;
     for (const [lane, { first, last }] of lanes) {
+      // Route 5 crosses both carriageways, runs south briefly, then turns
+      // east into the theatre approach. Leave its complete rear swing free.
+      const northbound = lane.phase === 1 && Math.cos(lane.path.at(first).yaw) < 0;
+      const entrance = chapel ? northbound ? 22 : 12 : 6.5;
       lane.path.crossings.push({
         distance: (first + last) / 2, phase: lane.phase, junction, stop: first - entrance, clear: last + exit,
       });
@@ -595,5 +600,24 @@ export function makeCityTraffic(roads: readonly Way[], paths: readonly Way[] = [
     first.walkLinks = [...new Set(plaza.flatMap(crossing => crossing.walkLinks ?? []))];
     path.crossings = path.crossings.filter(crossing => crossing === first || !plaza.includes(crossing));
   }
+  // Insert one additional car on each mapped approach to the square. Keep
+  // existing IDs and reserve a full following interval at the initial pose.
+  const existing = seeds.flatMap(seed => vehicleFootprint(seed.path.at(seed.distance)));
+  for (const { path, cruise } of lanes) {
+    const crossing = path.crossings.find(gate => {
+      const { x, z } = path.at(gate.distance);
+      return Math.hypot(x - 12, z + 212) < 32;
+    });
+    if (!crossing) continue;
+    const occupied = seeds.filter(seed => seed.path === path);
+    const distance = [29, 89, 145, 53, 117, 174, 197].map(gap => crossing.stop! - gap)
+      .find(at => at > 15 && occupied.every(seed => Math.abs(seed.distance - at) > 18) &&
+        [-7, 0, 7].every(advance => vehicleFootprint(path.at(at + advance)).every(disc =>
+          existing.every(other => Math.hypot(other.x - disc.x, other.z - disc.z) >= other.radius + disc.radius + .32))));
+    if (distance === undefined) continue;
+    seeds.push({ path, distance, cruise: cruise - .56, speed: 5.6 });
+    existing.push(...vehicleFootprint(path.at(distance)));
+  }
+  seeds.forEach((seed, index) => { seed.model = vazModelAt(index); });
   return { seeds, signals };
 }

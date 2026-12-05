@@ -89,9 +89,11 @@ export function mapBusCrossings(path: TrafficPath, sites: MappedSignalSites) {
       Math.abs(Math.cos(after.yaw - approach.yaw)) > Math.abs(Math.cos(after.yaw - nearest.yaw)) ? approach : nearest);
     // The chapel carriageway bends bring neighboring vehicle footprints together
     // even on through movements. Keep one bus or conflicting movement in its box.
-    const exclusive = aligned.unsignalized || turn > .48 || approaches.some(isChapelTrafficJunction);
+    const chapel = approaches.some(isChapelTrafficJunction);
+    const exclusive = aligned.unsignalized || turn > .48 || chapel;
     const movement = { distance: (first + last) / 2, stop, clear, phase: aligned.phase,
       junctions: [...new Set(junctions)], exclusive, walkLinks,
+      ...(chapel && turn > .65 && aligned.phase === 0 ? { turnPriorityAfter: 14 } : {}),
       ...(junctions.some(id => id === kalininaWestMerge || id === kalininaSouthFork) ? { entryReach: 14 } : {}) };
     if (aligned.unsignalized) (path.yields ??= []).push({ ...movement, unsignalized: true });
     else path.crossings.push(movement);
