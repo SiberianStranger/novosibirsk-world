@@ -1,0 +1,47 @@
+name: Dzerzhinskaya verification
+on:
+  push:
+    branches: [verify/metro056]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [metro-extension, survey]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - run: node tools/lab/ci-browser.cjs docs/play ${{ matrix.scenario }}
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/metro-captures
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: metro-056-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/metro-captures/*.png
+          if-no-files-found: ignore
+          retention-days: 1
