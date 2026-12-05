@@ -16,12 +16,18 @@ import { dzerzhinskaya, metroFrames, metroStationY, metroTransferOpen, metroTran
 import { streetMetroMouths } from '../../packages/world/metro-entrances';
 import { metroLayout, metroTrackZ } from '../../packages/world/metro-layout';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
+import { StreetMap, type Square } from '../../packages/world/area';
 
 const base = JSON.parse(readFileSync('apps/web/public/world/p3/transit.json','utf8')) as PassengerNetwork;
 const network = {...base,metroLines:[dzerzhinskaya]};
 const save = parseSave(readFileSync('tests/fixtures/p1.nsk-save.json','utf8'));
 const checkpoint = (p:ReturnType<typeof createPassenger>) =>
   parseSave(exportSave(createSnapshot({...save,passenger:p.snapshot()}))).passenger!;
+const worldFiles='apps/web/public/world/';
+const worldUrl=new URL('file:///siberian-kino/world/');
+const loadCityMap=()=>loadStreamedSquare(new URL('p2/manifest.json',worldUrl),{
+  fetch:async input=>new Response(readFileSync(worldFiles+new URL(String(input)).pathname.slice(worldUrl.pathname.length))),
+});
 
 function toward(p:ReturnType<typeof createPassenger>,x:number,z:number,stop=()=>false) {
   for(let i=0;i<2500;i++){
@@ -179,11 +185,7 @@ test('new halls use modeled stone columns, light wells and mosaic geometry withi
 
 test('all six street mouths admit the native walking capsule on the assembled street map',async()=>{
   await initRigidPhysics();
-  const prefix='apps/web/public/world/';
-  const url=new URL('file:///siberian-kino/world/');
-  const district=await loadStreamedSquare(new URL('p2/manifest.json',url),{
-    fetch:async input=>new Response(readFileSync(prefix+new URL(String(input)).pathname.slice(url.pathname.length))),
-  });
+  const district=await loadCityMap();
   const map=district.streetMap;
   const traffic={trafficStep(){},trafficObstacles:()=>[],reseatTraffic(){}};
   const walk={side:0,forward:1,turn:0,run:false}, controls={throttle:0,steer:0,brake:0};
@@ -212,4 +214,63 @@ test('all six street mouths admit the native walking capsule on the assembled st
     for(let i=0;i<34;i++)city.tick(actor,{...walk,forward:-1},controls,1/60,traffic);
     assert.ok(Math.hypot(actor.x-gate.x,actor.z-gate.z)>.45,portal.id+' walks away from the station');
   }
+});
+
+test('ordinary city movement joins the Sibirskaya street, central passage, Krasny platform and exit 6',async()=>{
+  await initRigidPhysics();
+  const district=await loadCityMap(),map=district.streetMap;
+  const pocket=new StreetMap(JSON.parse(readFileSync(worldFiles+'p3/metro-krasnyi-6.json','utf8')) as Square);
+  const city=createCitySession(district,pocket,network,{id:'starter-car',position:[12,-233],headingDeg:168.7},district.world.roads,
+    ground=>new CityRigidPhysics(map,(x,z)=>map.legacyCovered(x,z),undefined,ground.surfaceAt));
+  const traffic={trafficStep(){},trafficObstacles:()=>[],reseatTraffic(){}};
+  const walk={side:0,forward:1,turn:0,run:false}, controls={throttle:0,steer:0,brake:0};
+  const stop=dzerzhinskaya.stops[0],portal=stop.portals![0],gate=metroPortalStreetGate(portal,stop.portals!)!;
+  const [x,z]=portal.streetSpawn!;
+  const actor=Object.assign(spawnWalker(map),{x,z,yaw:gate.yaw,cameraYaw:gate.yaw});
+  function move(tx:number,tz:number,done=()=>false) {
+    for(let i=0;i<2500;i++){
+      if(done())return;
+      const current=city.passenger().zone==='street'?actor:city.passenger();
+      const dx=tx-current.x,dz=tz-current.z;
+      if(Math.hypot(dx,dz)<.087)return;
+      actor.cameraYaw=Math.atan2(dx,dz);
+      city.tick(actor,walk,controls,.05,traffic);
+    }
+    assert.fail(JSON.stringify({target:[tx,tz],passenger:city.passenger()}));
+  }
+  move(gate.x+Math.sin(gate.yaw)*.36,gate.z+Math.cos(gate.yaw)*.36,()=>city.passenger().zone==='passage');
+  assert.equal(city.passenger().zone,'passage');
+  for(const [x,z] of portal.corridor.slice(1))move(x,z);
+  move(0,112.5);
+  move(4.45,112.5);
+  move(4.45,55.6);
+  move(0,55.6);
+  const nodes=transferNodes('central','sibirskaya');
+  for(let i=nodes.length-2;i>0;i--){
+    const [x,z]=nodes[i];
+    if(i>=4&&i<=7){
+      const [a,b]=[nodes[i-1],nodes[i+1]],dx=b[0]-a[0],dz=b[1]-a[1],span=Math.hypot(dx,dz);
+      move(x+dz/span*.72,z-dx/span*.72);
+    }else move(x,z);
+    if(i===6){
+      assert.equal(city.passenger().metroTransfer,'central');
+      const file=createSnapshot({...actor,worldRelease:'metro-test',locale:'ru',passenger:city.passenger(),driving:city.starterDriving()});
+      const prepared=city.prepare(parseSave(exportSave(file)));
+      assert.ok(prepared);
+      city.restore(prepared,actor,traffic);
+    }
+  }
+  const [[ax,az],[bx,bz]]=nodes;
+  const d=Math.hypot(bx-ax,bz-az);
+  move(ax+(ax-bx)/d*.32,az+(az-bz)/d*.32,()=>city.passenger().routeId===base.metro.id);
+  assert.equal(city.passenger().routeId,base.metro.id);
+  assert.equal(city.passenger().zone,'platform');
+  move(0,64.3);
+  move(1.76,64.3);
+  move(1.76,15.25);
+  move(0,15.25);
+  move(0,.22,()=>city.passenger().zone==='street');
+  assert.equal(city.passenger().zone,'street');
+  const [ex,ez]=base.metro.stops[1].position;
+  assert.ok(Math.hypot(actor.x-ex,actor.z-ez)<1.3);
 });
