@@ -64,7 +64,7 @@ function tramFrame(car: Car, ground: TramGround) {
   return { ...car.entry, x, z, y: (yFront + yRear) / 2, yaw: Math.atan2(front.x - rear.x, front.z - rear.z),
     grade: Math.atan2(yFront - yRear, spec.base), s: m.s, speed: m.speed, roll: m.roll, pitch: m.pitch,
     heave: m.heave, joint: m.joint, stop, destination: tramDestination(m.s + 2),
-    doors: m.dwell > 0 && m.dwell < (stop.terminal ? terminalDwell : dwellTime) - .25 && m.speed < .05,
+    doors: m.dwell > 0 && m.speed < .05,
     front: { ...front, y: yFront, yaw: tramRouteYaw(m.s + spec.base * .5, spec.truckBase / 2) },
     rear: { ...rear, y: yRear, yaw: tramRouteYaw(m.s - spec.base * .5, spec.truckBase / 2) },
   };
@@ -215,7 +215,7 @@ export function createTrams(ground: TramGround) {
   const cars: Car[] = tramConsist.map((entry, i) => ({
     entry,
     motion: rest(i === 0 ? byStop('Театр оперы и балета', 0) :
-      i === 1 ? byStop('Театр оперы и балета', 1) : byStop('Сад Мичуринцев', 0), 17),
+      i === 1 ? byStop('Театр оперы и балета', 1) : byStop('Сад Мичуринцев', 0), 26),
   }));
   let ride: { car: Car; cab: Cab } | undefined;
   const frame = (car: Car) => tramFrame(car, ground);
@@ -227,8 +227,8 @@ export function createTrams(ground: TramGround) {
       const shown = frame(car), spec = tramModels[shown.model];
       const [ax, az] = tramLocal(shown, from.x, from.z), [bx, bz] = tramLocal(shown, to.x, to.z);
       const threshold = -spec.width / 2 - .38;
-      if (ax > threshold || bx <= threshold || ax === bx) continue;
-      const z = az + (bz - az) * (threshold - ax) / (bx - ax);
+      if (bx <= threshold || bx - ax < .0005 || ax > -spec.width / 2 + .09) continue;
+      const z = az + (bz - az) * clamp((threshold - ax) / (bx - ax), 0, 1);
       if (!tramBoarding(shown, ground).some(place => Math.abs(place.door - z) < spec.doorWidth / 2 - .15)) continue;
       ride = { car, cab: { x: -spec.width / 2 + .27, z, yaw: normalized(from.yaw - shown.yaw), squatting: false } };
       return -shown.yaw;
