@@ -10,7 +10,7 @@ import type { RegionalWorld } from '../world/regional-world';
 import { regionalGroundWays, roadContext, roadFaces, roadStrips } from '../world/regional-road';
 import { bridgeSections, roadBridgeSections, footbridgeStructure, foundationEdge, buildingDatum } from '../world/physical-terrain';
 import { rebuiltObSpan } from '../world/ob-bridges';
-import { tramNetworkOwnsTrack } from '../world/tram-track';
+import { tramNetworkOwnsTrack, tramPhysicalEdges } from '../world/tram-track';
 import { aerialTerrain } from './aerial-terrain';
 import { clipRegionalTerrain, legacyGroundCover, regionalGroundCover, type GroundCover } from './terrain-coverage';
 import { regionalGreen } from './regional-green';
@@ -81,6 +81,17 @@ function groundTexture(tile:RegionalTile, aprons:Point[][], streets?:GroundWays)
         ctx.fill();
       }
     }
+    const { minX, maxX, minZ, maxZ } = data.bounds;
+    ctx.strokeStyle = '#81776d';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    for (const { points: [a, b] } of tramPhysicalEdges) {
+      if (Math.max(a[0], b[0]) < minX || Math.min(a[0], b[0]) > maxX ||
+          Math.max(a[1], b[1]) < minZ || Math.min(a[1], b[1]) > maxZ) continue;
+      ctx.moveTo(...a);
+      ctx.lineTo(...b);
+    }
+    ctx.stroke();
   }
   const texture=new T.CanvasTexture(canvas);
   texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;

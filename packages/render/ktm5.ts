@@ -178,7 +178,8 @@ export function prepareKtm5(scene: T.Object3D) {
     object.geometry.dispose();
   });
   body.name = 'KTM-5 body by Darkkostas25';
-  return { body, leaves, trucks, pantograph, pantographHeight: rawPantographHeight };
+  const lamps = [calibrated.get('Translucent_Glass_Gold')].filter((material): material is T.MeshStandardMaterial => !!material);
+  return { body, leaves, trucks, pantograph, pantographHeight: rawPantographHeight, lamps };
 }
 
 export type Ktm5Asset = Awaited<ReturnType<typeof loadKtm5>>;

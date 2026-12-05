@@ -477,5 +477,6 @@ export function createTramScene(map: StreetMap, driver: T.Group, passenger: T.Gr
     return {...view, position:group.localToWorld(view.position), target:group.localToWorld(view.target),
       actor:group.localToWorld(view.actor), actorRotation, yaw:frame.yaw+cab.yaw};
   }
-  return {root,update,view, passengerSeat:passenger.userData.tramSeat as unknown};
+  return {root,update,view, emissiveMaterials: [lamp, tail, ...ktm.lamps],
+    passengerSeat:passenger.userData.tramSeat as unknown};
 }

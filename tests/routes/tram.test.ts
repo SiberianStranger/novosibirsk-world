@@ -249,7 +249,7 @@ test('the rendered rail crown clears the roadway across real district and region
   const map = district.streetMap;
   const region = new RegionalWorld(manifest, new URL('region/manifest.json', base), map, fetchWorld);
   map.regional = region;
-  const ktm = { body: new Group(), leaves: [], trucks: [], pantograph: new Group(), pantographHeight: 1 };
+  const ktm = { body: new Group(), leaves: [], trucks: [], pantograph: new Group(), pantographHeight: 1, lamps: [] };
   const scene = createTramScene(map, new Group(), new Group(), ktm);
   const cases = [
     ['district at Opera', opera],
