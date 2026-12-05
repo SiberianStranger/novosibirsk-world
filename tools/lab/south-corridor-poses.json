@@ -6,6 +6,7 @@
     {"id":"nsu-old-main-facade","x":11689.3,"z":20395.1,"height":9,"heading":359,"pitch":2,"hfov":73,"grounded":true},
     {"id":"nsu-studgorodok","x":11782.0,"z":20133.0,"height":37,"heading":29,"pitch":-10,"hfov":86,"grounded":true},
     {"id":"berdsk-staroye-allotments","x":13560.0,"z":13110.0,"height":59,"heading":351,"pitch":-30,"hfov":90,"grounded":true},
+    {"id":"berdsk-detached-neighbourhood","x":9256,"z":9950,"height":74,"heading":255,"pitch":-24,"hfov":89,"grounded":true},
     {"id":"berdsk-seyatel-station","x":10654,"z":17575,"height":8.5,"heading":270,"pitch":1,"hfov":72,"grounded":true},
     {"id":"berdsk-meshalkin-clinic","x":10435,"z":17743,"height":28,"heading":315,"pitch":-5,"hfov":82,"grounded":true},
     {"id":"tsvetnoy-2022-boarding-lane","x":11309,"z":20764,"height":7.5,"heading":126,"pitch":-10,"hfov":79,"grounded":true}

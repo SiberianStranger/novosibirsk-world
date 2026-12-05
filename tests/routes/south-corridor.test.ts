@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { dachaProfile } from '../../packages/world/south-dacha';
+import { dachaGable, dachaProfile, lowRiseSites } from '../../packages/world/south-dacha';
 import { RegionWay } from '../../packages/world/regional-tile';
 import { historicalTsvetnoyApproach } from '../../packages/world/south-corridor';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
-import type { Building, Surface } from '../../packages/world/area';
+import { StreetMap, type Building, type Surface } from '../../packages/world/area';
+import { RegionalWorld } from '../../packages/world/regional-world';
+import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
+import { initRigidPhysics } from '../../packages/simulation/rigid-world';
 import { addSouthernTransit, makeNetworkBusRoutes, type PublicTransitNetwork } from '../../packages/simulation/network-bus-routes';
 import { createScheduledBusTraffic, readAmbientBus } from '../../packages/simulation/scheduled-buses';
 
@@ -14,6 +17,7 @@ const world = 'apps/web/public/world/';
 const base = new URL('https://south.test/world/p2/manifest.json');
 const manifest = JSON.parse(readFileSync(world + 'region/manifest.json', 'utf8')) as { tiles: { id: string; url: string }[] };
 const network: PublicTransitNetwork = JSON.parse(readFileSync(world + 'transit/network.json', 'utf8'));
+const fileFetch: typeof fetch = async input => new Response(readFileSync('apps/web/public' + new URL(String(input)).pathname));
 const local = new Map<string, readonly RegionWay[]>();
 function localRoads(x: number, z: number) {
   const key = 'r' + Math.floor(x / 2048) + '_' + Math.floor(z / 2048);
@@ -31,16 +35,20 @@ test('allotment dwellings use their footprint and height evidence', () => {
   const house: Building = { id: 'home', kind: 'detached', rings: [[[2, 2], [10, 2], [10, 7], [2, 7], [2, 2]]],
     baseHeight: 0, height: 8, heightSource: 'default-estimate' };
   assert.equal(dachaProfile(house, []), undefined);
+  const residential = { ...plot, kind: 'residential' };
+  assert.ok(dachaProfile(house, lowRiseSites({ id: 'r4_4', surfaces: [residential] })));
+  assert.equal(dachaProfile(house, lowRiseSites({ id: 'r0_0', surfaces: [residential] })), undefined);
+  assert.equal(dachaProfile({ ...house, kind: 'yes' }, [residential]), undefined);
   const estimate = dachaProfile(house, [plot]);
   assert.ok(estimate && estimate.shape === 'gable' && estimate.ridge > 3.5 && estimate.ridge < 5 && estimate.eave === 2.6);
+  assert.deepEqual(dachaGable(house.rings[0]).ridge, [[10, 4.5], [2, 4.5]]);
   assert.equal(dachaProfile({ ...house, levels: 3 }, [plot]), undefined);
   assert.equal(dachaProfile({ ...house, kind: 'apartments' }, [plot]), undefined);
   assert.equal(dachaProfile({ ...house, heightSource: 'osm-height', height: 5.1 }, [plot])?.ridge, 5.1);
 });
 
 test('eight southern through services stage at mapped platforms and resume a moving ride', async () => {
-  const get: typeof fetch = async input => new Response(readFileSync('apps/web/public' + new URL(String(input)).pathname));
-  const district = await loadStreamedSquare(base, { fetch: get });
+  const district = await loadStreamedSquare(base, { fetch: fileFetch });
   const extended = addSouthernTransit(network);
   assert.deepEqual(extended.routes.slice(0, network.routes.length), network.routes);
   assert.strictEqual(addSouthernTransit(extended), extended);
@@ -77,4 +85,37 @@ test('eight southern through services stage at mapped platforms and resume a mov
     }
     assert.ok(nextDoor, 'no further passenger stop: ' + label + ' ' + JSON.stringify(resumed.inspect()) + ' ' + JSON.stringify(resumed.rideDetails(seat)));
   }
+});
+
+test('native route 8 stages on the restored historic Tsvetnoy approach', async () => {
+  await initRigidPhysics();
+  const district = await loadStreamedSquare(base, { fetch: fileFetch });
+  const map = new StreetMap(district.world);
+  const regionalManifest = JSON.parse(readFileSync(world + 'region/manifest.json', 'utf8'));
+  const region = new RegionalWorld(regionalManifest, new URL('https://south.test/world/region/manifest.json'), map, fileFetch);
+  map.regional = region;
+  const observer = { x: 11321.50, z: 20774.07 };
+  region.update(observer.x, observer.z);
+  await region.settled();
+  const localRoads = (x: number, z: number) => region.covered(x, z, 0) ? region.localMap(x, z).roads : undefined;
+  const route = makeNetworkBusRoutes(network, district.world.roads, [], undefined, localRoads)
+    .find(route => route.throughService && route.routeNumber === '8' && route.destination.includes('Главный'));
+  assert.ok(route);
+  const native = new CityRigidPhysics(map, (x, z) => map.legacyCovered(x, z), region, (x, z) => map.ground(x, z));
+  try {
+    const fleet = createScheduledBusTraffic([route], (x, z, radius) => !map.ambientDrivingOpen(x, z, radius), native);
+    for (let step = 0; step < 150; step++) {
+      native.begin(observer);
+      fleet.step(1 / 60, [], observer);
+      native.step(1 / 60);
+      fleet.syncPhysical();
+      const [frame] = fleet.frames();
+      if (!frame.open) continue;
+      assert.equal(frame.platformId, 'south-2022/node/995127855');
+      assert.ok(frame.physical && frame.physical.upright > .85);
+      assert.equal(fleet.atDoor(observer)?.origin, 0);
+      return;
+    }
+    assert.fail('The native route 8 body never opened at the documented origin');
+  } finally { native.engine.dispose(); }
 });
