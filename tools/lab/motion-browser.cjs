@@ -1,0 +1,84 @@
+const assert = require('node:assert/strict');
+const { mkdir, writeFile } = require('node:fs/promises');
+const { join } = require('node:path');
+
+const back = ['KeyS', 's', 83];
+const right = ['KeyD', 'd', 68];
+const walk = ['ShiftLeft', 'Shift', 16];
+const cases = [
+  { name: 'walk-oblique', keys: [walk, back, right], bearing: 135, metersPerSecond: 1.52 },
+  { name: 'run-front', keys: [back], bearing: 180, metersPerSecond: 4.2 },
+  { name: 'run-side', keys: [right], bearing: 90, metersPerSecond: 4.2 },
+  { name: 'run-oblique', keys: [back, right], bearing: 135, metersPerSecond: 4.2 },
+  { name: 'sprint-side', keys: [right], bearing: 90, metersPerSecond: 7.4 },
+  { name: 'sprint-oblique', keys: [back, right], bearing: 135, metersPerSecond: 7.4 },
+];
+
+async function checkMotion({ probe, begin, pause, save, writeSave, importFile, key, holdKey, capture, waitFor }) {
+  await begin();
+  await pause();
+  const base = (await save()).snapshot;
+  const { rigidWalker, ...street } = base;
+  // Begin each sequence at the same open surface. Camera and facing are
+  // ordinary save settings, and no diagnostic command advances the player.
+  const checkpoint = { ...street, cameraDistance: 2.85, cameraPitch: -0.13,
+    velocityX: 0, velocityZ: 0, jumpElapsed: 0, sprintRemaining: 0, sprintRecovery: 0 };
+  const filename = await writeSave('motion-square', checkpoint);
+  const hold = (keys, action) => keys.length
+    ? holdKey(...keys[0], () => hold(keys.slice(1), action))
+    : action();
+  const bearing = state => {
+    const yaw = state.yaw - state.cameraYaw;
+    return Math.abs(Math.atan2(Math.sin(yaw), Math.cos(yaw))) * 180 / Math.PI;
+  };
+  const traveled = (first, next) => Math.hypot(next.x - first.x, next.z - first.z);
+  const stateSummary = state => ({ tick: state.tick, x: state.x, z: state.z, yaw: state.yaw,
+    speed: state.speed, angularSeparation: bearing(state), camera: state.cameraPosition,
+    physics: state.pedestrianPhysics?.mode });
+  const trace = {};
+
+  for (const motion of cases) {
+    await importFile(filename);
+    const start = await probe();
+    assert.ok(traveled(checkpoint, start) < 0.15, 'ordinary save restored the same starting point');
+    trace[motion.name] = [];
+    if (motion.metersPerSecond > 5) await key('KeyR', 'r', 82);
+    await hold(motion.keys, async () => {
+      let previous = start;
+      for (let frame = 0; frame < 3; frame++) {
+        const before = await waitFor(`${motion.name} movement, frame ${frame + 1}`, async () => {
+          const state = await probe();
+          return state.tick >= previous.tick + 5 && traveled(previous, state) > 0.1 &&
+            Math.abs(state.speed - motion.metersPerSecond) < 0.18 &&
+            Math.abs(bearing(state) - motion.bearing) < 5 &&
+            state.phase === 'walk' && !state.overlay && state.jumpElapsed === 0 && state;
+        }, 30000).catch(async failure => {
+          throw new Error(`${failure.message}: ${JSON.stringify(stateSummary(await probe()))}`, { cause: failure });
+        });
+        const image = await capture(`${motion.name}-${frame + 1}`);
+        const after = await probe();
+        assert.ok(Math.abs(after.speed - motion.metersPerSecond) < 0.18,
+          `The player stopped during ${motion.name} capture: ${JSON.stringify(stateSummary(after))}`);
+        assert.ok(Math.abs(bearing(after) - motion.bearing) < 5);
+        trace[motion.name].push({ before: stateSummary(before), after: stateSummary(after), image });
+        previous = before;
+      }
+    });
+    assert.equal(new Set(trace[motion.name].map(frame => frame.image.sha256)).size, 3);
+    await waitFor('the player brakes back to idle', async () => (await probe()).speed < 0.03);
+    await pause();
+  }
+  await importFile(filename);
+  await key('KeyC', 'c', 67);
+  await waitFor('ordinary C enters squat', async () => (await probe()).squatting);
+  await capture('squat');
+  await key('KeyC', 'c', 67);
+  await waitFor('ordinary C stands again', async () => !(await probe()).squatting);
+  if (process.env.NSK_BROWSER_CAPTURES) {
+    await mkdir(process.env.NSK_BROWSER_CAPTURES, { recursive: true });
+    await writeFile(join(process.env.NSK_BROWSER_CAPTURES, 'motion.json'), JSON.stringify(trace, null, 2));
+  }
+  console.log('Verified walking, running and sprinting at steady speeds with three moving views, release to idle and C squat.');
+}
+
+module.exports = checkMotion;

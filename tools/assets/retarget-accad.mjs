@@ -74,11 +74,15 @@ scene.traverse(bone => {
   });
 });
 const hip = node('Hip'), pelvis = node('Pelvis'), spine = node('Spine02'), head = node('Head');
+const waist = node('Waist'), lumbar = node('Spine01');
+const lateral = new Vector3(1, 0, 0);
 const tags = sides.map(side => {
   const p = `${side[0]}_`;
   return { side, thigh: node(p + 'Thigh'), calf: node(p + 'Calf'), foot: node(p + 'Foot'), toe: node(p + 'ToeBase'),
     upper: node(p + 'Upperarm'), fore: node(p + 'Forearm'), hand: node(p + 'Hand'), index: node(p + 'Index1'),
-    thumb: node(p + 'Thumb1'), sign: side === 'Left' ? 1 : -1 };
+    thumb: node(p + 'Thumb1'), sign: side === 'Left' ? 1 : -1,
+    fingers: ['Index', 'Mid', 'Ring', 'Pinky'].map(digit => [1, 2, 3].map(link => node(p + digit + link))),
+    thumbLinks: [2, 3].map(link => node(p + 'Thumb' + link)) };
 });
 const world = joint => joint.getWorldPosition(new Vector3());
 const delta = (a, b) => b.clone().sub(a);
@@ -167,7 +171,7 @@ function poseHand(leg, distal, bend, palmPitch) {
   }
 }
 
-function orientArm(leg, upperPitch, spread, bend, wristDirection, curl, palmPitch = 0.30) {
+function aimArm(leg, upperPitch, spread, bend) {
   const upper = armDirection(upperPitch, leg.sign * spread);
   const fore = armDirection(upperPitch + bend, leg.sign * spread * 0.46);
   align(leg.upper, leg.fore, upper);
@@ -178,8 +182,56 @@ function orientArm(leg, upperPitch, spread, bend, wristDirection, curl, palmPitc
   const current = bindDelta(leg.fore, leg.hand).normalize()
     .applyQuaternion(bind.get(leg.fore).world.clone().invert()).applyQuaternion(inherited);
   worldRotation(leg.fore, new Quaternion().setFromUnitVectors(current, fore).multiply(inherited));
-  const hand = fore.clone().lerp(wristDirection, 0.08).normalize();
-  poseHand(leg, hand, curl, palmPitch);
+  return fore;
+}
+
+function orientArm(leg, upperPitch, spread, bend, wristDirection, curl, palmPitch = 0.30) {
+  const fore = aimArm(leg, upperPitch, spread, bend);
+  poseHand(leg, fore.lerp(wristDirection, 0.08).normalize(), curl, palmPitch);
+}
+
+const gaitGrip = {
+  walk: { curl: [10, 13, 7], thumb: 7, down: 0.29 },
+  run: { curl: [21, 32, 16], thumb: 13, down: 0.63 },
+  sprint: { curl: [41, 54, 24], thumb: 25, down: 0.76 },
+};
+
+function swingArm(leg, upperPitch, spread, bend, rhythm, name) {
+  const fore = aimArm(leg, upperPitch, spread, bend);
+  const grip = gaitGrip[name];
+  // On the restored source rig +Y runs along the palm and mirrored +X
+  // points into the palm. The thumb base is oblique to both these axes.
+  const normal = new Vector3(-leg.sign, -grip.down - rhythm * 0.09, 0);
+  const hand = fore.clone().addScaledVector(up, -0.085).normalize();
+  const axes = handFrame(up, new Vector3(leg.sign, 0, 0));
+  const wrist = handFrame(hand, normal).multiply(axes.invert());
+
+  // Carry part of the wrist roll in the forearm while preserving the elbow
+  // hinge and the location of the wrist.
+  const foreRotation = leg.fore.getWorldQuaternion(new Quaternion());
+  const forePalm = new Vector3(leg.sign, 0, 0).applyQuaternion(bind.get(leg.hand).world)
+    .applyQuaternion(bind.get(leg.fore).world.clone().invert()).applyQuaternion(foreRotation);
+  forePalm.addScaledVector(fore, -forePalm.dot(fore)).normalize();
+  const desired = normal.clone().addScaledVector(fore, -normal.dot(fore)).normalize();
+  const roll = Math.atan2(fore.dot(forePalm.clone().cross(desired)), forePalm.dot(desired));
+  const twist = new Quaternion().setFromAxisAngle(fore, MathUtils.clamp(roll * 0.45, -rad(24), rad(24)));
+  worldRotation(leg.fore, twist.multiply(foreRotation));
+  worldRotation(leg.hand, wrist);
+
+  const flexAxis = new Vector3(0, 0, -leg.sign);
+  for (const [digit, links] of leg.fingers.entries()) for (const [link, joint] of links.entries()) {
+    const flexion = grip.curl[link] + (digit - 1.5) * 2 + rhythm * 1.75;
+    joint.quaternion.copy(bind.get(joint).local).multiply(new Quaternion().setFromAxisAngle(flexAxis, rad(flexion)));
+  }
+  // Adduct the thumb toward the index, then flex its two distal links.
+  const thumbAxis = up.clone().cross(up.clone().applyQuaternion(bind.get(leg.thumb).local).negate())
+    .applyQuaternion(bind.get(leg.thumb).local.clone().invert()).normalize();
+  leg.thumb.quaternion.copy(bind.get(leg.thumb).local)
+    .multiply(new Quaternion().setFromAxisAngle(thumbAxis, rad(grip.thumb)));
+  for (const [link, joint] of leg.thumbLinks.entries()) {
+    joint.quaternion.copy(bind.get(joint).local)
+      .multiply(new Quaternion().setFromAxisAngle(flexAxis, rad(grip.thumb * (link ? 0.29 : 0.55))));
+  }
 }
 
 function legFrame(down, hinge) {
@@ -254,6 +306,8 @@ const sole = (ankle, footDirection, tag) => {
 };
 const jointOrder = [pelvis, spine, head,
   ...tags.flatMap(leg => [leg.upper, leg.fore, leg.hand, leg.index, leg.thumb, leg.thigh, leg.calf, leg.foot])];
+const gaitJointOrder = [...jointOrder, waist, lumbar,
+  ...tags.flatMap(leg => [...leg.fingers.flat().filter(joint => joint !== leg.index), ...leg.thumbLinks])];
 const preview = {};
 const meshFrames = {};
 const body = scene.getObjectByProperty('isSkinnedMesh', true);
@@ -322,7 +376,8 @@ function retarget(stage) {
   const pathHeight = land === undefined ? 0 : Math.max(...source.slice(start, land + 1).map((pose, i) =>
     pose.Hips.y - MathUtils.lerp(first.y, source[land].Hips.y, i / (land - start))));
   const frames = [], times = [], roots = [];
-  const quaternions = Object.fromEntries(jointOrder.map(joint => [joint.name, []]));
+  const joints = loop ? gaitJointOrder : jointOrder;
+  const quaternions = Object.fromEntries(joints.map(joint => [joint.name, []]));
   const metrics = { worstSoleM: 1, peakSoleM: 0, contactMaxSlipM: 0, contactSamples: 0 };
   let previousFeet;
   for (let frame = start; frame <= end; frame++) {
@@ -394,11 +449,13 @@ function retarget(stage) {
     const chest = bodyFrame(direction('RightArm', 'LeftArm'), direction('Hips', 'Neck'));
     if (loop) {
       const tilt = new Euler().setFromQuaternion(chest, 'YXZ');
-      const lean = name === 'walk' ? 2 : name === 'run' ? 7 : 10;
+      const lean = name === 'walk' ? 2 : name === 'run' ? 9 : 12;
       tilt.x = MathUtils.clamp(rad(lean) + tilt.x * 0.32, rad(lean - 2), rad(lean + 5));
       tilt.y = MathUtils.clamp(tilt.y * 0.58, -rad(11), rad(11));
       tilt.z = MathUtils.clamp(tilt.z * 0.58, -rad(4), rad(4));
       chest.setFromEuler(tilt);
+      worldRotation(waist, new Quaternion().setFromAxisAngle(lateral, tilt.x * 0.42).multiply(bind.get(waist).world));
+      worldRotation(lumbar, new Quaternion().setFromAxisAngle(lateral, tilt.x * 0.76).multiply(bind.get(lumbar).world));
     }
     worldRotation(spine, chest.clone().multiply(bind.get(spine).world));
     const neck = direction('Neck', 'Head').normalize();
@@ -426,9 +483,9 @@ function retarget(stage) {
         const armPitch = MathUtils.clamp(MathUtils.lerp(upperPitch, target, 0.66) + rad(walking ? 3 : -5),
           -rad(walking ? 30 : 43), rad(walking ? 30 : 23));
         const bend = walking ? MathUtils.clamp(elbow * 0.82 + rad(8), rad(11), rad(29)) :
-          MathUtils.clamp(elbow * 0.7 + rad(30 + 8 * rhythm), rad(66), rad(92));
-        orientArm(leg, armPitch, rad(walking ? 7 : 12), bend, hand,
-          (walking ? 26 : 43) + 4 * rhythm, walking ? 0.30 : 0.56);
+          MathUtils.clamp(elbow * 0.7 + rad((name === 'sprint' ? 36 : 27) + 12 * rhythm),
+            rad(name === 'sprint' ? 58 : 52), rad(name === 'sprint' ? 104 : 97));
+        swingArm(leg, armPitch, rad(walking ? 7 : 10), bend, rhythm, name);
       } else {
         const bracing = name === 'jump';
         orientArm(leg, MathUtils.clamp(upperPitch, rad(-32), rad(bracing ? 57 : 38)),
@@ -457,7 +514,7 @@ function retarget(stage) {
       }
     }
     previousFeet = feet;
-    for (const joint of jointOrder) quaternions[joint.name].push(...joint.quaternion.toArray());
+    for (const joint of joints) quaternions[joint.name].push(...joint.quaternion.toArray());
     roots.push(...hip.position.toArray());
     times.push(land === undefined ? phase * (stage.end - stage.start) * secondsPerFrame : frame <= land ? 0.72 * flight :
       0.72 + 0.18 * (frame - land) / (end - land));

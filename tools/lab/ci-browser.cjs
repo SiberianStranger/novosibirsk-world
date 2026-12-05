@@ -12,7 +12,7 @@ const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
 if (scenario === 'profile') require('./local-admission.cjs')('browser-smoke');
 const profileHardware = scenario === 'profile' && process.env.NSK_PROFILE_GL === 'hardware';
-assert.ok(['aircraft', 'surfaces', 'walking', 'diagnostics', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'survey', 'streaming-survey', 'architecture-survey', 'facade-walk', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'profile'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['aircraft', 'surfaces', 'walking', 'motion', 'diagnostics', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'survey', 'streaming-survey', 'architecture-survey', 'facade-walk', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'profile'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -528,6 +528,14 @@ async function main() {
       }
       if (scenario === 'surfaces') {
         await require('./surface-browser.cjs')({ ...session, waitFor });
+        assert.deepEqual(issues, []);
+        return;
+      }
+      if (scenario === 'motion') {
+        await require('./motion-browser.cjs')({ ...session, waitFor });
+        for (const required of ['street-lod0.glb', 'locomotion.json']) {
+          assert.ok(loaded.has('people/mature/' + required), `Browser did not load the player ${required}`);
+        }
         assert.deepEqual(issues, []);
         return;
       }
