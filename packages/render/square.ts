@@ -343,7 +343,7 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
     soil = new Batch(withGroundGrain(mat(streetGroundColors.soil),asphalt));
   const yard = new Batch(mat(0xf0ede4, paving)),
     frontage = new Batch(mat(0xe0dbd0, paving)),
-    river = new Batch(new T.MeshBasicMaterial({color:streetWaterColor,side:T.DoubleSide})),
+    river = new Batch(new T.MeshBasicMaterial({color:streetWaterColor,side:T.DoubleSide,userData:{nightTint:true}})),
     parked = new Batch(mat(0xa6a6a1, asphalt)),
     street = new Batch(mat(0xbbbcb9, asphalt)),
     curb = new Batch(mat(0xcfc6ad)),
@@ -587,6 +587,7 @@ async function trees(group: T.Group, world: Square, map: StreetMap, loader: T.Te
       alphaTest: 0.38,
       side: T.DoubleSide,
       color: 0xe5e4cb,
+      userData: { nightTint: true },
     });
     const mesh = new T.InstancedMesh(plane, mat, pts.length);
     mesh.frustumCulled = false;
@@ -673,7 +674,9 @@ export async function createSquare(
   const root = new T.Group();
   scene.add(root);
   const streetTextures={grass:photo(loader,'grass.jpg',true),asphalt:photo(loader,'asphalt.jpg',true),paving:photo(loader,'paving.jpg',true)};
-  const regional = options.region && regionalScene(options.region, facade(731, "#bdb09c"),streetTextures);
+  const regionalFacade = options.region && facade(731, '#bdb09c');
+  const regional = options.region && regionalFacade && regionalScene(options.region, regionalFacade, streetTextures,
+    { facadeLight: facadeLightMaps.get(regionalFacade), register: environment.registerOutdoorMaterial });
   if (regional) root.add(regional.root);
   const obBridges=makeObBridges(streetTextures.asphalt);
   root.add(obBridges.root);
@@ -689,7 +692,7 @@ export async function createSquare(
   const detail = makeDistrictDetail(world, loader);
   root.add(detail.root, makePlazaLandscape(world), makeOperaStreetDetails(world, map));
   const station = hasStationCorridor(world) ? await makeStationArchitecture(world, map, yieldIfBusy, detail.replacedIds) : undefined;
-  if (station) root.add(station.root,makeStationStreet(world,map,photo(loader,'station-court-stone.webp',true),streetTextures.paving));
+  if (station) root.add(station.root,makeStationStreet(world,map,photo(loader,'station-court-stone.webp',true),streetTextures.paving,environment.addLamp));
   if (map.waterfront) root.add(makeWaterfrontBuildings(world,map),makeWaterfrontPark(map.waterfront,map,bankPaving));
   await assembledStep('district-detail');
   const replacedBuildings = new Set([...detail.replacedIds, ...metroRebuiltBuildingIds, ...(station?.replacedIds ?? [])]);
@@ -767,7 +770,11 @@ export async function createSquare(
   let northRequest:Promise<void>|undefined, northRetry = 0;
   const inNorthCorridor = (x:number,z:number) => z<=-340 && z>=-8300 && x>=-1500 && x<=4400;
   const syncNorthFurniture = (x:number,z:number) => {
-    if(northFurniture) { northFurniture.update(x,z,shelterGround,options.region?.revision); return; }
+    if(northFurniture) {
+      const lamps = northFurniture.update(x,z,shelterGround,options.region?.revision);
+      if (lamps) environment.setStreamedLamps(lamps);
+      return;
+    }
     if(!inNorthCorridor(x,z) || performance.now()<northRetry) return;
     if(northRequest)return northRequest;
     const url=(import.meta.env?.BASE_URL??'./')+'world/transit/north-corridor.json';
@@ -778,6 +785,7 @@ export async function createSquare(
     northRequest=dataRequest.then(data=>{
       northFurniture=northStreetFurniture(data,id=>Boolean(station && vokzalRoadLanes.has(id)));
       root.add(northFurniture.group);
+      environment.registerEmissive(northFurniture.lampMaterial, 2.0);
     }).catch(error=>{
       console.warn('Northern street furniture unavailable',error);
       northRetry=performance.now()+30000;
@@ -1318,7 +1326,8 @@ export async function createSquare(
       if(!inNorthCorridor(x,z))return;
       await syncNorthFurniture(x,z);
       if(!northFurniture)throw new Error('North survey furniture did not load');
-      northFurniture.update(x,z,shelterGround,options.region?.revision);
+      const lamps = northFurniture.update(x,z,shelterGround,options.region?.revision);
+      if (lamps) environment.setStreamedLamps(lamps);
     },
     trafficStep,
     trafficGreen: props.isGreen,

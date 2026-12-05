@@ -1,3 +1,4 @@
+import type { StreetLamp } from './weather/night-lights';
 import * as T from 'three';
 import { insideSurface, polyBounds, segmentDistance, type Building, type Point, type Surface, type Way } from '../world/area';
 import { tramNetworkOwnsTrack } from '../world/tram-track';
@@ -296,13 +297,17 @@ export function northStreetFurniture(data:NorthCorridor,hasAuthoredLanePaint:(os
   shelterGlass.transparent = true;
   shelterGlass.opacity = .42;
   shelterGlass.depthWrite = false;
+  const lampMaterial=materials.get('lamp')!;
+  lampMaterial.emissive.setHex(0xffba74);
+  lampMaterial.emissiveIntensity=0;
+  const lightPositions: StreetLamp[]=[];
   const meshes=new Map<Piece,T.InstancedMesh>();
   const ground=new Map<string,number>();
   let last='',count=0;
-  function update(x:number,z:number,height:(x:number,z:number)=>number,terrainRevision=0){
+  function update(x:number,z:number,height:(x:number,z:number)=>number,terrainRevision=0) {
     const cx=Math.floor(x/cell),cz=Math.floor(z/cell),key=cx+','+cz+','+terrainRevision;
     if(last===key)return;
-    last=key;count=0; ground.clear();
+    last=key;count=0; ground.clear(); lightPositions.length=0;
     const nearby=new Map<Piece,Part[]>();
     for(let ix=cx-2;ix<=cx+2;ix++)for(let iz=cz-2;iz<=cz+2;iz++){
       for(const part of bins.get(ix+','+iz)??[]){
@@ -333,6 +338,7 @@ export function northStreetFurniture(data:NorthCorridor,hasAuthoredLanePaint:(os
         direction.set(b[0]-a[0],by-ay,b[2]-a[2]);
         const length=direction.length();
         position.set((a[0]+b[0])/2,(ay+by)/2,(a[2]+b[2])/2);
+        if(kind==='lamp')lightPositions.push({position:[position.x,position.y-(Math.abs(by-ay)<.1?d:length)/2-.07,position.z]});
         if(kind==='paint'||kind==='stop-roof'||kind==='stop-glass'||kind==='stop-plate'||kind==='bench'||kind==='lamp'&&Math.abs(by-ay)<.1){
           rotation.setFromAxisAngle(axisY,Math.atan2(direction.x,direction.z));
           scale.set(w,d,length);
@@ -344,6 +350,7 @@ export function northStreetFurniture(data:NorthCorridor,hasAuthoredLanePaint:(os
       });
       mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();count+=list.length;
     }
+    return lightPositions;
   }
-  return {group,update,stats:()=>({instances:count,draws:[...meshes.values()].filter(m=>m.visible).length})};
+  return {group,update,lampMaterial,stats:()=>({instances:count,draws:[...meshes.values()].filter(m=>m.visible).length})};
 }

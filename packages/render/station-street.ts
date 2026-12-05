@@ -1,3 +1,4 @@
+import type { StreetLamp } from './weather/night-lights';
 import * as T from 'three';
 import type { Point, Square, StreetMap, Way } from '../world/area';
 import { insideSurface } from '../world/area';
@@ -72,7 +73,7 @@ function fence(mesh: StationMesh,p: FaceProject,a: number,b: number,v: number,y:
   }
 }
 
-function lamp(mesh: StationMesh,p: FaceProject,u: number,v: number,y: number,ornate = false,paired = false) {
+function lamp(mesh: StationMesh,p: FaceProject,u: number,v: number,y: number,ornate = false,paired = false,addLamp?: (source: StreetLamp) => void) {
   const h=ornate?3.6:8.4;
   mesh.box(p,u,y+.18,v,ornate?.46:.31,.36,ornate?.46:.31,ornate?granite:0x8b8b80);
   rod(mesh,p(u,y+.32,v),p(u,y+h,v),ornate?.092:.073,ornate?iron:0x707975,8);
@@ -83,10 +84,12 @@ function lamp(mesh: StationMesh,p: FaceProject,u: number,v: number,y: number,orn
     }
     if(ornate){
       globe(mesh,p,u,y+h-.08,v+side*.67,.19);
+      addLamp?.({ position:p(u,y+h-.27,v+side*.67) });
       globe(mesh,p,u,y+h+.19,v,.22);
     }else{
       mesh.box(p,u,y+h-.13,v+side*1.86,.25,.15,.63,0x4d5958);
       mesh.box(p,u,y+h-.19,v+side*1.89,.15,.04,.38,0xcecec0);
+      addLamp?.({ position:p(u,y+h-.25,v+side*1.89) });
     }
   }
 }
@@ -156,7 +159,7 @@ function advertisement(mesh: StationMesh,letters: StationLettering,p: FaceProjec
   letters.place(caption,'#f3ead7',f,u,y+h+.48,w*.85,wide?.76:.48,depth*.75);
 }
 
-function stationCourtyard(root: T.Group,pavingTexture: T.Texture) {
+function stationCourtyard(root: T.Group,pavingTexture: T.Texture, addLamp?: (source: StreetLamp) => void) {
   const ground=new StationMesh(),walls=new StationMesh(),rails=new StationMesh();
   for (const {kind,points} of stationCourtQuads()) {
     if(kind==='paving') ground.face(points,0xa5a29b);
@@ -169,7 +172,7 @@ function stationCourtyard(root: T.Group,pavingTexture: T.Texture) {
     for(let v=v0+1;v<v1;v+=8.8) {
       rails.box(p,v,y+.37,0,.83,.74,.83,mint);
       rails.box(p,v,y+.72,0,1,.17,.97,0x8dcfc7);
-      if(v<29)lamp(rails,p,v,0,y+.78,true);
+      if(v<29)lamp(rails,p,v,0,y+.78,true,false,addLamp);
       else globe(rails,p,v,y+.99,0,.17);
     }
   }
@@ -322,17 +325,17 @@ function alongStreet(mesh: StationMesh,paint: StationMesh,green: StationMesh,let
   }
 }
 
-export function makeStationStreet(world:Square,map:StreetMap,paving:T.Texture,sidewalkPaving=paving) {
+export function makeStationStreet(world:Square,map:StreetMap,paving:T.Texture,sidewalkPaving=paving,addLamp?: (source: StreetLamp) => void) {
   const root=new T.Group(),metal=new StationMesh(),green=new StationMesh(),paint=new StationMesh(),letters=new StationLettering();
   const wires:number[]=[];
   root.name='Station square and Vokzalnaya Magistral street furniture';
-  stationCourtyard(root,paving);
+  stationCourtyard(root,paving,addLamp);
   parkingPaint(paint,world,map);
   alongStreet(metal,paint,green,letters,wires,world,map);
   for(const [u,v] of [[-41,32],[-28,32],[52,31],[65,31],[77,31],[92,34],[105,35],[119,36]] as Location[]){
     const [x,z]=stationWorld(u,v);
     if(map.open(x,z,.45)&&map.ground(x,z)!=='asphalt'){
-      lamp(metal,railwayProject,u,v,map.elevation(x,z),true);
+      lamp(metal,railwayProject,u,v,map.elevation(x,z),true,false,addLamp);
       if(u>45 && u<95)bench(metal,railwayProject,u+2.4,v,map.elevation(x,z));
     }
   }

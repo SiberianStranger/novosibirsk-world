@@ -34,9 +34,9 @@ export function createWeatherParticles(scene: T.Scene) {
       void main() {
         vec3 p = emitter + vec3(
           (fract(position.x + windClock * .045) - .5) * 36.0,
-          fract(position.y - windClock * (.38 + position.z * .13)) * 26.0 - 12.0,
+          fract(position.y - windClock * (.61 + position.z * .22)) * 21.0 - 12.0,
           (fract(position.z + windClock * .019) - .5) * 36.0);
-        p += tip * vec3(-.16, .62 + position.y * .56, -.07);
+        p += tip * vec3(-.08, .25 + position.y * .36, -.035);
         float edge = 1.0 - smoothstep(13.0, 18.0, length(p.xz - emitter.xz));
         float distanceToEye = length(p - cameraPosition);
         float alpha = strength * edge * smoothstep(.45, 2.5, distanceToEye) * (1.0 - smoothstep(11.0, 22.0, distanceToEye));

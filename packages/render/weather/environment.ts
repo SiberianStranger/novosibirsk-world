@@ -47,6 +47,8 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
   const fog = new T.FogExp2(day.horizon, weather.haze);
   const flightFog = new T.FogExp2(fog.color, fog.density);
   const emitters = new Map<T.MeshStandardMaterial | T.MeshLambertMaterial, number>();
+  const nightTints = new Map<T.MeshBasicMaterial, T.Color>();
+  const nightTint = new T.Color();
   const wetSurfaces = new Map<T.MeshLambertMaterial | T.MeshStandardMaterial, { color: T.Color; amount: number }>();
   let invalidated = true, weatherClock = 0, displayClock = 0, nextSun = 0, sunUpdates = 0;
   let currentMapSize = 0, lastOutdoor = false, lastNight = 0, lastCloudStrength = 0;
@@ -58,15 +60,19 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
   function registerOutdoorMaterials(root: T.Object3D) {
     root.traverse(object => {
       if (!(object instanceof T.Mesh)) return;
-      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-        sky.cloudShadows(material);
-        if (!(material instanceof T.MeshStandardMaterial || material instanceof T.MeshLambertMaterial)) continue;
-        if (typeof material.userData.nightEmission === 'number')
-          registerEmissive(material, material.userData.nightEmission);
-        if (typeof material.userData.wetDarkening === 'number' && !wetSurfaces.has(material))
-          wetSurfaces.set(material, { color: material.color.clone(), amount: material.userData.wetDarkening });
-      }
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) registerOutdoorMaterial(material);
     });
+  }
+
+  function registerOutdoorMaterial(material: T.Material) {
+    sky.cloudShadows(material);
+    if (material instanceof T.MeshBasicMaterial && material.userData.nightTint && !nightTints.has(material))
+      nightTints.set(material, material.color.clone());
+    if (!(material instanceof T.MeshStandardMaterial || material instanceof T.MeshLambertMaterial)) return;
+    if (typeof material.userData.nightEmission === 'number')
+      registerEmissive(material, material.userData.nightEmission);
+    if (typeof material.userData.wetDarkening === 'number' && !wetSurfaces.has(material))
+      wetSurfaces.set(material, { color: material.color.clone(), amount: material.userData.wetDarkening });
   }
 
   function set(patch: Partial<EnvironmentSettings>, options?: { immediate?: boolean }) {
@@ -137,13 +143,15 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
     ambient.color.copy(dayAmbient).lerp(nightAmbient, outside ? darkness : .12);
     ambient.groundColor.copy(groundDay).lerp(groundDusk, outside ? twilit * .55 : .32)
       .lerp(groundNight, outside ? darkness : .28);
-    ambient.intensity = outside ? mix(.62, 1.61, daylight) * mix(1, .82, overcast) : 1.65;
+    ambient.intensity = outside ? mix(.91, 1.61, daylight) * mix(1, .82, overcast) : 1.65;
     sun.color.copy(uniforms.sunColor.value);
     sun.intensity = outside ? 2.15 * smooth(-.6, 15, solar.altitude) * mix(1, .55, overcast) : 1.0;
     for (const [material, strength] of emitters) material.emissiveIntensity = outside ? lampStrength * strength : 0;
     for (const [material, dry] of wetSurfaces)
       material.color.copy(dry.color).multiplyScalar(1 - dry.amount * weather.rain);
-    lastNight = lampStrength;
+    nightTint.setRGB(mix(.18, 1, daylight), mix(.24, 1, daylight), mix(.37, 1, daylight));
+    for (const [material, color] of nightTints) material.color.copy(color).multiply(nightTint);
+    lastNight = outside ? lampStrength : 0;
 
     const tier = environmentQuality[settings.quality];
     const outdoorChanged = lastOutdoor !== outside;
@@ -186,14 +194,14 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
   }
 
   return {
-    get: () => ({ ...settings }), set, draw, registerOutdoorMaterials, registerEmissive,
-    addLamp: nightLights.addLamp, fog, flightFog,
+    get: () => ({ ...settings }), set, draw, registerOutdoorMaterial, registerOutdoorMaterials, registerEmissive,
+    addLamp: nightLights.addLamp, setStreamedLamps: nightLights.setStreamedLamps,
     stats: () => {
       const budget = environmentQuality[settings.quality];
       const solar = solarPosition(settings.minuteOfDay);
       return {
         ...settings, solarAltitude: solar.altitude, solarAzimuth: solar.azimuth, cloudCover: weather.clouds,
-        cloudOcclusionStrength: lastCloudStrength, rainIntensity: weather.rain, nightLighting: lastNight,
+        cloudOcclusionStrength: lastCloudStrength, cloudDrift: sky.uniforms.cloudDrift.value.toArray(), rainIntensity: weather.rain, nightLighting: lastNight,
         outdoor: lastOutdoor, sunShadowUpdates: sunUpdates, emissiveMaterials: emitters.size,
         budget: { ...budget }, localLights: nightLights.stats(), ...particles.stats(),
       };

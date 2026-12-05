@@ -145,7 +145,7 @@ export function makeCrownCaps(crowns: Crown[], texture: T.Texture) {
   geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const material = new T.MeshBasicMaterial({ map: texture, alphaTest: .38, side: T.DoubleSide });
+  const material = new T.MeshBasicMaterial({ map: texture, alphaTest: .38, side: T.DoubleSide, userData: { nightTint: true } });
   const mesh = new T.InstancedMesh(geometry, material, crowns.length);
   const transform = new T.Object3D();
   mesh.name = 'Park upper crowns';

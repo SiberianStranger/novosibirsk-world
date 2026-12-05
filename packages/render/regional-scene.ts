@@ -284,7 +284,8 @@ function structures(tile:RegionalTile,group:T.Group,wall:T.Material,roof:T.Mater
   buildingMeshes(tile,tile.localBuildings,group,wall,roof,dachaWall,dachaRoof);
 }
 
-export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:StreetGroundTextures) {
+export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:StreetGroundTextures,
+  weather?: { facadeLight?:T.Texture; register:(material:T.Material)=>void }) {
   type RegionMesh={group:T.Group; near?:T.Group; roads?:T.Group; roadSignature:string;
     terrain:ReturnType<typeof terrainMesh>; aprons:Point[][]};
   const root=new T.Group(), meshes=new Map<string,RegionMesh>();
@@ -292,7 +293,9 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
   const city=legacyGroundCover(world.legacy);
   const aerial=aerialTerrain(world,city);
   root.add(aerial.root);
-  const wall=new T.MeshLambertMaterial({map:facade,side:T.DoubleSide,vertexColors:true});
+  const wall=new T.MeshLambertMaterial({map:facade,side:T.DoubleSide,vertexColors:true,
+    emissiveMap:weather?.facadeLight, emissive:0xffe6c8, emissiveIntensity:0, userData:{nightEmission:.61}});
+
   const distantWall=new T.MeshLambertMaterial({color:0xbdb09c,side:T.DoubleSide,vertexColors:true});
   const roof=new T.MeshLambertMaterial({color:0x97948d,side:T.DoubleSide});
   const dachaWall=withGroundGrain(new T.MeshLambertMaterial({ color:0xe6dcc1,side:T.DoubleSide,vertexColors:true }),textures.paving);
@@ -307,11 +310,15 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
   };
   const trunk=new T.MeshLambertMaterial({color:0x665745}),crown=new T.MeshLambertMaterial();
   const shared=new Set<T.Material>([wall,distantWall,roof,deck,dachaWall,dachaRoof,...Object.values(cover),trunk,crown]);
+  cover.asphalt.userData.wetDarkening=.26;
+  for(const material of shared)weather?.register(material);
   const laneMaterials=new Map<number,T.MeshLambertMaterial>();
   const marked=(lanes:number)=>{
     let material=laneMaterials.get(lanes);
     if(!material){
       material=withLanePaint(surfaceMaterial(0xbbbcb9),textures.asphalt);material.map=laneTexture(lanes);
+      material.userData.wetDarkening=.24;
+      weather?.register(material);
       laneMaterials.set(lanes,material);shared.add(material);
     }
     return material;
@@ -402,6 +409,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
       const aprons=[...frontagePaving(tile.data)].flat();
       const terrain=terrainMesh(tile,world.legacy,regionalGroundCover(tile,city),textures.asphalt,
         groundTexture(tile,aprons,close ? undefined : ways));
+      weather?.register(terrain.material);
       terrain.onAfterRender=()=>{drawn.add(id);};
       group.add(terrain);
       structures(tile,group,close ? wall : distantWall,roof,deck,dachaWall,dachaRoof);

@@ -13,6 +13,7 @@ const cases = [
   ['night', 77, 'clear', square],
   ['rain', 1120, 'rain', square],
   ['fog', 108, 'fog', square],
+  ['lamplight', 77, 'clear', { x: -38, z: -110, height: 2, heading: 24, pitch: -4, hfov: 84 }, 'high'],
 ];
 const queries = pose => Object.fromEntries(Object.entries(pose).map(([k, v]) => [k, String(v)]));
 (async () => {
@@ -33,10 +34,35 @@ const queries = pose => Object.fromEntries(Object.entries(pose).map(([k, v]) => 
     await page.goto(url.href, { timeout: 120000 });
     await page.waitForFunction(() => document.documentElement.dataset.survey === 'ready', null, { timeout: 150000 });
     const metrics = {};
-    for (const [name, minuteOfDay, mode, pose] of cases) {
+    const baseline = process.env.NSK_WEATHER_BASELINE_URL;
+    if (baseline) {
+      const control = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
+      await control.goto(new URL(url.search, baseline).href, { timeout: 120000 });
+      await control.waitForFunction(() => document.documentElement.dataset.survey === 'ready', null, { timeout: 150000 });
+      const fixed = queries(square);
+      metrics.samePose = {};
+      for (const [name, tab] of [['baseline057', control], ['candidate058', page]]) {
+        const result = await tab.evaluate(async pose => {
+          for (let i = 0; i < 3; i++) await window.nskSetSurveyPose(pose);
+          const ms = [], stats = [];
+          for (let i = 0; i < 12; i++) {
+            const time = performance.now();
+            stats.push((await window.nskSetSurveyPose(pose)).stats);
+            ms.push(performance.now() - time);
+          }
+          ms.sort((a, b) => a - b);
+          return { medianSubmitMs: (ms[5] + ms[6]) / 2, maxSubmitMs: ms.at(-1),
+            tracks: stats.map(frame => ({ calls: frame.calls, triangles: frame.triangles })) };
+        }, fixed);
+        metrics.samePose[name] = result;
+        await tab.screenshot({ path: path.join(out, name + '.png'), timeout: 120000 });
+      }
+      await control.close();
+    }
+    for (const [name, minuteOfDay, mode, pose, quality = 'medium'] of cases) {
       await page.evaluate(p => window.nskSetSurveyPose(p), queries(pose));
       const stats = await page.evaluate(config => window.nskSetSurveyEnvironment(config),
-        { minuteOfDay, mode, quality: 'medium', running: false });
+        { minuteOfDay, mode, quality, running: false });
       metrics[name] = stats;
       await page.screenshot({ path: path.join(out, name + '.png'), timeout: 120000 });
     }
@@ -53,6 +79,9 @@ const queries = pose => Object.fromEntries(Object.entries(pose).map(([k, v]) => 
     assert.ok(after.environment.minuteOfDay > before.environment.minuteOfDay);
     assert.ok(after.environment.solarAzimuth > before.environment.solarAzimuth);
     assert.ok(after.environment.sunShadowUpdates > before.environment.sunShadowUpdates);
+    assert.notDeepEqual(after.environment.cloudDrift, before.environment.cloudDrift);
+    assert.ok(metrics.lamplight.environment.localLights.shadowed >= 1);
+    assert.ok(metrics.lamplight.environment.localLights.shadowed <= 2);
     await page.screenshot({ path: path.join(out, 'moving-sun.png'), timeout: 120000 });
     await page.evaluate(p => window.nskSetSurveyPose(p), queries({ ...square, metro: 'lenin' }));
     const tunnel = await page.evaluate(() => window.nskSetSurveyEnvironment({ mode: 'rain', minuteOfDay: 77 }));
