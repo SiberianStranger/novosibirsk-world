@@ -148,9 +148,10 @@ export class RigidWorld {
     return collider;
   }
 
-  addTerrain(vertices: Float32Array, indices: Uint32Array, origin: Vector3, grip = 0.96) {
+  addTerrain(vertices: Float32Array, indices: Uint32Array, origin: Vector3, grip = 0.96, smoothInternalEdges = false) {
     if (!indices.length) return undefined;
-    const collider = this.world.createCollider(Rapier.ColliderDesc.trimesh(vertices, indices)
+    const flags = smoothInternalEdges ? Rapier.TriMeshFlags.FIX_INTERNAL_EDGES : undefined;
+    const collider = this.world.createCollider(Rapier.ColliderDesc.trimesh(vertices, indices, flags)
       .setTranslation(origin.x, origin.y, origin.z).setCollisionGroups(0x0003ffff).setFriction(grip).setRestitution(0.06));
     this.terrainGrip.set(collider.handle, grip);
     return collider;

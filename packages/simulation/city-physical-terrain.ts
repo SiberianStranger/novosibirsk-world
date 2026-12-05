@@ -88,8 +88,11 @@ export class CityPhysicalTerrain {
       mesh.baseX, mesh.baseZ, region, origin);
   }
 
-  private installArrays(vertices: Float32Array, indices: Uint32Array, x: number, z: number, region: BodyRegion, origin: Vector3) {
-    const collider = this.physics.addTerrain(vertices, indices, { x: x - origin.x, y: -origin.y, z: z - origin.z });
+  private installArrays(vertices: Float32Array, indices: Uint32Array, x: number, z: number, region: BodyRegion, origin: Vector3,
+    heightfield = false) {
+    // A continuous ground grid has no physical curb at an internal triangle edge.
+    const collider = this.physics.addTerrain(vertices, indices, { x: x - origin.x, y: -origin.y, z: z - origin.z },
+      undefined, heightfield);
     if (collider) {
       region.colliders.push(collider);
       region.triangles += indices.length / 3;
@@ -173,7 +176,7 @@ export class CityPhysicalTerrain {
     const cuts = metroCutouts.filter(cut => intersects(cut.bounds, bounds));
     if (this.hasRailwayCourt && intersects(stationCutout.bounds,bounds)) cuts.push(stationCutout);
     if (cuts.length) this.cutMetroOpenings(grid, cuts, result, bx, bz, origin);
-    else this.installArrays(grid.vertices, grid.indices, bx, bz, result, origin);
+    else this.installArrays(grid.vertices, grid.indices, bx, bz, result, origin, true);
     const mesh = new Mesh(bx, bz);
     // A footprint can touch several cells. Install it where its first vertex belongs.
     const houses = (this.buildings.get(`${x}/${z}`) ?? []).filter(house => {
@@ -242,7 +245,7 @@ export class CityPhysicalTerrain {
     const water = tile.data.surfaces.filter(surface => surface.kind === 'water');
     const grid = terrainTriangles(tile, (x, z) => this.legacy(x, z) || !tile.covers(x, z) || closedObCrossingWater(x,z) ||
       water.some(surface => insideSurface(x, z, surface)));
-    this.installArrays(grid.vertices, grid.indices, minX, minZ, result, origin);
+    this.installArrays(grid.vertices, grid.indices, minX, minZ, result, origin, true);
     const mesh = new Mesh(minX, minZ);
     const houses = tile.localBuildings ?? tile.data.buildings.filter(house => {
       const [x, z] = house.rings[0][0];

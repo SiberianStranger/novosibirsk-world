@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { insideRing, StreetMap, type Point } from '../../packages/world/area';
 import { regionalGroundWays, roadContext, roadFaces } from '../../packages/world/regional-road';
 import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
+import { roadBridgeSections } from '../../packages/world/physical-terrain';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import { createDrivingGround } from '../../packages/simulation/city-session';
@@ -33,8 +34,8 @@ const physics = new CityRigidPhysics(map,(x,z)=>map.legacyCovered(x,z),region,gr
 const meshes = new Map<number,{vertices:Float32Array;indices:Uint32Array}>();
 const addTerrain=physics.engine.addTerrain.bind(physics.engine);
 const removeTerrain=physics.engine.removeTerrain.bind(physics.engine);
-physics.engine.addTerrain=(vertices,indices,origin,grip)=>{
-  const collider=addTerrain(vertices,indices,origin,grip);
+physics.engine.addTerrain=(vertices,indices,origin,grip,smoothInternalEdges)=>{
+  const collider=addTerrain(vertices,indices,origin,grip,smoothInternalEdges);
   if(collider)meshes.set(collider.handle,{vertices,indices});
   return collider;
 };
@@ -77,6 +78,14 @@ function covered(x:number,z:number) {
     const faces:Point[][] = [];
     const ways = regionalGroundWays(tile,roadContext(tile,region.resident));
     for(const way of ways.roads)roadFaces(tile,way,polygon=>faces.push(polygon));
+    for(const way of tile.data.roads)if(way.bridge && way.deckHeightsM){
+      let previous:Point[]=[];
+      roadBridgeSections(way,tile.data.bounds,(x,z)=>tile.terrain(x,z),(i,t,x,z)=>tile.deckAt(way,i,t,x,z),(row,i)=>{
+        const points=row.map(([x,,z]):Point=>[x,z]);
+        if(i)for(let j=1;j<points.length;j++)faces.push([previous[j-1],points[j-1],points[j],previous[j]]);
+        previous=points;
+      });
+    }
     probeFaces.set(tile.id,faces);
   }
   return probeFaces.get(tile.id)!.some(ring=>insideRing(x,z,ring));
@@ -164,9 +173,18 @@ try {
         const contact = controller.wheelContactPoint(i), normal = controller.wheelContactNormal(i);
         if(!contact || !normal || !controller.wheelIsInContact(i))return {wheel:i,planted:false};
         const x=contact.x+q.x-body.x,y=contact.y+q.y-body.y,z=contact.z+q.z-body.z;
+        const sampleTile=region.tileAt(x,z);
+        let groundTriangle:{row:number;column:number;half:0|1}|undefined;
+        if(sampleTile && Math.abs(y-sampleTile.terrain(x,z))<.002){
+          const gx=(x-sampleTile.data.bounds.minX)/sampleTile.spacing;
+          const gz=(z-sampleTile.data.bounds.minZ)/sampleTile.spacing;
+          const row=Math.floor(gz),column=Math.floor(gx);
+          groundTriangle={row,column,half:gx+gz-row-column<=1?0:1};
+        }
         return {wheel:i,planted:true,point:[round(x),round(y),round(z)],
           normal:[round(normal.x),round(normal.y),round(normal.z)],asphaltDrawn:covered(x,z),
-          heightResidual:round(y-map.elevation(x,z)),collider:controller.wheelGroundObject(i)?.shapeType()};
+          heightResidual:round(y-map.elevation(x,z)),collider:controller.wheelGroundObject(i)?.shapeType(),
+          groundTriangle:groundTriangle&&{tile:sampleTile!.id,...groundTriangle}};
       });
       seams.push({...site,from:priorTile,to:tile,wheels});
     }
