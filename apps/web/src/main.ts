@@ -1585,6 +1585,14 @@ async function boot() {
         return {camera:[scene.camera.position.x,scene.camera.position.y,scene.camera.position.z],stats:scene.stats()};
       };
       Object.defineProperty(window,'nskSetSurveyPose',{value:setSurveyPose});
+      Object.defineProperty(window, 'nskSetSurveyEnvironment', { value: (
+        patch: Parameters<typeof scene.environment.set>[0], steps = 0, immediate = true,
+      ) => {
+        scene.environment.set(patch, { immediate });
+        if (!steps) renderSurvey();
+        for (let i = 0; i < Math.min(steps, 180); i++) scene.draw(actor, 0, 1 / 30, true);
+        return scene.stats();
+      } });
       if(query.get('grounded')==='1'){
         const fields:Record<string,string>={};query.forEach((v,k)=>{fields[k]=v;});
         await setSurveyPose(fields);
