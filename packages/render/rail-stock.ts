@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { railStock, type RailStockDoor, type RailStockId } from '../world/rail-stock';
+import { buildReferenceRailVehicle } from './rail-vehicle-shell';
 
 export interface RailStockPose {
   x: number;
@@ -10,6 +11,7 @@ export interface RailStockPose {
   yaw: number;
   /** Positive pitch raises the +z end. */
   pitch: number;
+  roll?: number;
 }
 
 export interface RailStockFrame {
@@ -42,6 +44,7 @@ interface CoachTemplate {
   door: THREE.Object3D;
   step: THREE.Object3D;
   cabinLight: THREE.MeshStandardMaterial;
+  splitDoors?: boolean;
 }
 
 class GeometryBatch {
@@ -62,7 +65,10 @@ class GeometryBatch {
 
   finish(): THREE.Group {
     for (const [material, pieces] of this.geometries) {
-      const geometry = mergeGeometries(pieces);
+      const mixed = pieces.some((piece) => piece.index) && pieces.some((piece) => !piece.index);
+      const compatible = mixed ? pieces.map((piece) => piece.index ? piece.toNonIndexed() : piece) : pieces;
+      const geometry = mergeGeometries(compatible);
+      if (mixed) for (const piece of compatible) if (!pieces.includes(piece)) piece.dispose();
       for (const piece of pieces) piece.dispose();
       if (geometry) this.group.add(new THREE.Mesh(geometry, material));
     }
@@ -190,12 +196,13 @@ function coachFittings(): Pick<CoachTemplate, 'interior' | 'door' | 'step' | 'ca
 
 function place(node: THREE.Object3D, pose: RailStockPose): void {
   node.position.set(pose.x, pose.y, pose.z);
-  node.rotation.set(-pose.pitch, pose.yaw, 0, 'YXZ');
+  node.rotation.set(-pose.pitch, pose.yaw, pose.roll ?? 0, 'YXZ');
 }
 
 /** Lazily load only rail assets needed by a visible service. Meshes are shared between cars. */
 export function createRailStockFactory(assetUrl: (relative: string) => string) {
   let pendingCoach: Promise<CoachTemplate> | undefined;
+  const originals = new Map<RailStockId, CoachTemplate>();
 
   function coachTemplate(): Promise<CoachTemplate> {
     pendingCoach ??= new GLTFLoader().loadAsync(assetUrl('rail-stock/tvz-61-4447.glb')).then(({ scene }) => {
@@ -231,10 +238,13 @@ export function createRailStockFactory(assetUrl: (relative: string) => string) {
   }
 
   return {
-    async create(id: RailStockId): Promise<RenderedRailCar | null> {
-      if (id !== 'tvz-61-4447') return null;
+    async create(id: RailStockId): Promise<RenderedRailCar> {
       const spec = railStock[id];
-      const template = await coachTemplate();
+      let template = id === 'tvz-61-4447' ? await coachTemplate() : originals.get(id);
+      if (!template) {
+        template = buildReferenceRailVehicle(spec, () => new GeometryBatch());
+        originals.set(id, template);
+      }
       const root = new THREE.Group();
       root.name = id;
       const body = new THREE.Group();
@@ -248,7 +258,7 @@ export function createRailStockFactory(assetUrl: (relative: string) => string) {
       const cabinLight = template.cabinLight.clone();
       const cabinPool = new THREE.PointLight(0xffe6cf, 12, 10, 2);
       cabinPool.visible = false;
-      cabinPool.position.set(.37, spec.interior!.ceilingY - .17, 0);
+      cabinPool.position.set(.37, (spec.interior?.ceilingY ?? 3.55) - .17, 0);
       interior.traverse((node) => {
         if ((node as THREE.Mesh).material === template.cabinLight) (node as THREE.Mesh).material = cabinLight;
       });
@@ -257,15 +267,19 @@ export function createRailStockFactory(assetUrl: (relative: string) => string) {
       frontCoupler.position.set(0, spec.frontCouplerY, spec.couplerLengthM / 2);
       rearCoupler.position.set(0, spec.rearCouplerY, -spec.couplerLengthM / 2);
       body.add(shell, fittings, glass, distantGlass, interior, frontCoupler, rearCoupler, cabinPool);
-      const doorFrames = spec.interior!.doors.map((door) => {
-        const leaf = template.door.clone();
-        leaf.scale.x = door.side;
-        body.add(leaf);
+      const splitDoors = template.splitDoors;
+      const doorFrames = (spec.interior?.doors ?? []).map((door) => {
+        const leaves = (splitDoors ? [-1, 1] : [0]).map((direction) => {
+          const leaf = template.door.clone();
+          leaf.scale.x = door.side;
+          body.add(leaf);
+          return { leaf, direction };
+        });
         const steps = template.step.clone();
         steps.scale.x = door.side;
         steps.position.set(door.x, 0, door.z);
         body.add(steps);
-        return { leaf, steps, door };
+        return { leaves, steps, door };
       });
       const bogies = spec.bogieCenterZ.map(() => {
         const frame = new THREE.Group();
@@ -288,16 +302,22 @@ export function createRailStockFactory(assetUrl: (relative: string) => string) {
           const close = frame.occupied || frame.cameraDistanceM <= 120;
           interior.visible = frame.occupied || frame.cameraDistanceM <= 46;
           cabinLight.emissive.setHex(frame.cabinLights ? 0xffecd3 : 0x000000);
-          cabinPool.visible = frame.cabinLights && frame.occupied;
+          cabinPool.visible = Boolean(spec.interior && frame.cabinLights && frame.occupied);
           cabinPool.position.z = THREE.MathUtils.clamp(frame.interiorViewerZ ?? 0, -11, 11);
           fittings.visible = close;
           glass.visible = frame.occupied || frame.cameraDistanceM <= 46;
           distantGlass.visible = !glass.visible;
           frontCoupler.visible = rearCoupler.visible = close;
-          for (const { leaf, steps, door } of doorFrames) {
+          for (const { leaves, steps, door } of doorFrames) {
             const open = THREE.MathUtils.clamp(frame.doors[door.id] ?? 0, 0, 1);
             const slide = Math.max(0, (open - .15) / .85);
-            leaf.position.set(door.x + door.side * Math.min(1, open / .15) * .072, door.y, door.z - Math.sign(door.z) * slide * .90);
+            for (const { leaf, direction } of leaves) {
+              const z = splitDoors
+                ? door.z + direction * (door.width / 4 + slide * (door.width / 2 + .02))
+                : door.z - Math.sign(door.z) * slide * .90;
+              const x = door.x + door.side * (splitDoors ? -.031 : Math.min(1, open / .15) * .072);
+              leaf.position.set(x, door.y, z);
+            }
             steps.visible = close && open > .15;
           }
           for (const [index, bogie] of bogies.entries()) {

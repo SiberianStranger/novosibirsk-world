@@ -82,3 +82,36 @@ test('TVZ coach loads as GLTF, opens four real doors and keeps the wheel motion 
   assert.ok(car.root.children[0]!.localToWorld(new THREE.Vector3(0, 0, 10)).y > .59);
   assert.equal(car.emissiveMaterials[0]!.emissive.getHex(), 0);
 });
+
+test('ED4M and EP2K render as wire-independent vehicles with traversable EMU doors', async () => {
+  const factory = createRailStockFactory(() => { throw new Error('Original railway reconstruction fetched an asset'); });
+  const origin = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: .08 };
+  for (const id of ['ed4m-head', 'ed4m-motor', 'ed4m-trailer', 'ep2k'] as const) {
+    const model = railStock[id];
+    const car = await factory.create(id);
+    const frame = {
+      body: { ...origin, roll: 0 },
+      bogies: [{ ...origin, z: model.bogieCenterZ[0] }, { ...origin, z: model.bogieCenterZ[1] }] as const,
+      wheelDistanceM: 0, doors: {}, cameraDistanceM: 10, occupied: false, cabinLights: true,
+    };
+    car.update(frame);
+    car.root.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(car.root);
+    assert.ok(bounds.max.z - bounds.min.z >= model.bodyLengthM);
+    assert.ok(bounds.max.y >= 4.2);
+    const doors = model.interior?.doors ?? [];
+    for (const door of doors) {
+      const sample = new THREE.Raycaster(new THREE.Vector3(door.side * 2.20, 2.03, door.z), new THREE.Vector3(-door.side, 0, 0), 0, .63);
+      assert.ok(sample.intersectObject(car.root, true).length > 0, `${id} ${door.id} closed`);
+    }
+    car.update({ ...frame, doors: Object.fromEntries(doors.map((door) => [door.id, 1])) });
+    car.root.updateMatrixWorld(true);
+    for (const door of doors) for (const dz of [-.30, 0, .30]) {
+      const sample = new THREE.Raycaster(new THREE.Vector3(door.side * 2.20, 2.03, door.z + dz), new THREE.Vector3(-door.side, 0, 0), 0, .63);
+      assert.equal(sample.intersectObject(car.root, true).length, 0, `${id} ${door.id} open at ${dz}`);
+    }
+    car.update({ ...frame, body: origin });
+    car.root.updateMatrixWorld(true);
+    assert.ok(car.root.children[0]!.localToWorld(new THREE.Vector3(1, 0, 0)).y > .075);
+  }
+});
