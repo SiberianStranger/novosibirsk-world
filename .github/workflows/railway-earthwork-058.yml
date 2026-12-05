@@ -1,0 +1,40 @@
+name: Verify integrated railway terrain
+on:
+  push:
+    branches: [qa/058-railway-earthwork]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: |
+          node node_modules/esbuild/bin/esbuild tests/routes/rail-infrastructure.test.ts tests/routes/rail-stock.test.ts tests/routes/ob-bridges.test.ts --outdir=local/qa/railway --out-extension:.js=.mjs --bundle --platform=node --format=esm --external:rapier-rigid
+          node --test --test-concurrency=1 local/qa/railway/*.mjs
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 19
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run build
+      - run: node tools/lab/ci-web-files.cjs capture docs/play "$RUNNER_TEMP/web-manifest.json"
+      - run: node tools/lab/ci-browser.cjs docs/play architecture-survey rail-infrastructure-058-poses.json
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/proof
+          NSK_TITLE_TIMEOUT_MS: 150000
+      - uses: actions/upload-artifact@v6
+        if: "!cancelled()"
+        with:
+          name: integrated-railway-ground-views
+          path: ${{ runner.temp }}/proof
+          retention-days: 3
