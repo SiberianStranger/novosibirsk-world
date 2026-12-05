@@ -73,16 +73,20 @@ export function* frontagePaving(world: Pick<Square,'roads'|'paths'|'buildings'>)
               const start=Math.max(lo,walk.min), end=Math.min(hi,walk.max);
               if (end-start < 1) continue;
               const middle=(start+end)/2;
+              const walkStart=walk.at(start),walkEnd=walk.at(end);
+              if (Math.min(walkStart,walkEnd)<.7 || Math.max(walkStart,walkEnd)>9) continue;
               const road=candidates.find(r=>{
                 if (r.min>start || r.max<end) return false;
                 const curb=r.at(middle)-(r.width+curbExtraWidth)/2;
-                return curb >= walk.at(middle)-.5 && curb <= walk.at(middle)+walk.width/2+3;
+                return curb >= walk.at(middle)-.5 && curb <= walk.at(middle)+14;
               });
               if (!road) continue;
               const edge=(t:number)=>road.at(t)-(road.width+curbExtraWidth)/2;
-              const d1=edge(start),d2=edge(end);
-              if (Math.min(d1,d2)<1 || Math.max(d1,d2)>12 ||
-                  Math.min(walk.at(start),walk.at(end))<.7 || Math.max(walk.at(start),walk.at(end))>9) continue;
+              const curbStart=edge(start),curbEnd=edge(end);
+              const reachCurb=Math.min(curbStart,curbEnd)>=1 && Math.max(curbStart,curbEnd)<=12 &&
+                Math.min(curbStart-walkStart,curbEnd-walkEnd)>=-.5 &&
+                Math.max(curbStart-walkStart,curbEnd-walkEnd)<=walk.width/2+3;
+              const [d1,d2]=reachCurb ? [curbStart,curbEnd] : [walkStart,walkEnd];
               patches.push([place(start,0),place(end,0),place(end,d2),place(start,d1)]);
             }
           }
