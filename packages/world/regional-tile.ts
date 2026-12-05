@@ -1,6 +1,6 @@
 import { insideSurface, polyBounds, segmentDistance, type Point, type Square, type Surface, type Way } from './area';
 import { bridgeApproachGround, obBridgeBounds, obRoadBridges, rebuiltObSpan } from './ob-bridges';
-import { prepareInyaRoadOverpass } from './inya-road-overpass';
+import { prepareRegionalRoadOverpasses } from './regional-road-overpasses';
 
 export const TILE_SIZE = 2048;
 const STEP = 32;
@@ -109,7 +109,7 @@ export class RegionalTile {
         const x=bounds.minX+(i%this.nodes)*this.spacing,z=bounds.minZ+Math.floor(i/this.nodes)*this.spacing;
         this.heights[i]=bridgeApproachGround(x,z,this.heights[i],this.spacing);
       }
-    this.roadOverpasses=new Set(prepareInyaRoadOverpass(data.roads,(x,z)=>this.terrain(x,z),reference));
+    this.roadOverpasses=new Set(prepareRegionalRoadOverpasses(data.roads,(x,z)=>this.terrain(x,z),reference));
     this.resolveOverpasses();
   }
 

@@ -1,21 +1,30 @@
 import { segmentDistance, type Point } from './area';
 import type { RegionWay } from './regional-tile';
 
-const approaches = ['way/49901892', 'way/35861289', 'way/146358649'];
-const carriageways = ['way/491762732', 'way/491762738'];
+const crossings = [
+  { approaches:['way/49901892','way/35861289','way/146358649'],
+    carriageways:['way/491762732','way/491762738'] },
+  { approaches:['way/306390266','way/615622487','way/306821434'],
+    carriageways:['way/1027256014','way/59719878'] },
+];
 const source = (way: RegionWay) => way.id.split('@',1)[0];
 
 /**
- * The Inya overpass is layer 1, above the two through carriageways.
- * The municipal register and OSM identify the structure, but provide no surveyed
- * elevation. Fit its upper profile to the 5 m roadway envelope of the period
- * standard (SNiP 2.05.03-84, Appendix 1, §§2,9), using the mapped approaches.
+ * Fit the upper profiles of confirmed urban overpasses to the 5 m road
+ * clearance of the period standard (SNiP 2.05.03-84, Appendix 1, §§2,9).
+ * The geometry uses the mapped upper approaches and through carriageways.
  */
-export function prepareInyaRoadOverpass(roads: RegionWay[], terrain:(x:number,z:number)=>number, reference:number) {
-  const upper = approaches.map(id=>roads.find(way=>source(way)===id));
-  const lower = roads.filter(way=>carriageways.includes(source(way)));
-  if (upper.some(way=>!way) || lower.length!==carriageways.length || !upper[1]!.bridge) return [];
-  const ways=upper as RegionWay[];
+export function prepareRegionalRoadOverpasses(roads: RegionWay[], terrain:(x:number,z:number)=>number, reference:number) {
+  return crossings.flatMap(({approaches,carriageways})=>{
+    const upper=approaches.map(id=>roads.find(way=>source(way)===id));
+    if(upper.some(way=>!way) || !upper[1]!.bridge)return [];
+    const lower=roads.filter(way=>carriageways.includes(source(way)));
+    if(lower.length!==carriageways.length)return [];
+    return fitProfile(upper as RegionWay[],lower,terrain,reference);
+  });
+}
+
+function fitProfile(ways:RegionWay[],lower:RegionWay[],terrain:(x:number,z:number)=>number,reference:number) {
   if(ways.some((way,i)=>i>0 && way.points[0].join(',')!==ways[i-1].points.at(-1)!.join(',')))return [];
 
   let total=0;
@@ -30,7 +39,9 @@ export function prepareInyaRoadOverpass(roads: RegionWay[], terrain:(x:number,z:
   for(let i=1;i<bridge.length;i++){
     const a=bridge[i-1],b=bridge[i];
     const dx=b.point[0]-a.point[0],dz=b.point[1]-a.point[1];
-    const length=b.station-a.station,samples=Math.ceil(length);
+    const length=b.station-a.station;
+    if(!length)continue;
+    const samples=Math.ceil(length);
     for(let j=0;j<=samples;j++){
       const t=j/samples;
       const center:Point=[a.point[0]+t*dx,a.point[1]+t*dz];

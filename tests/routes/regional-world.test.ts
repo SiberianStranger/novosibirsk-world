@@ -801,12 +801,15 @@ test('Staroye footbridge does not build a pier on the neighboring carriageway at
   assert.equal(nearGround(true),0);
 });
 
-test('Inya road overpass preserves both lower carriageways and connects its mapped upper approaches',async t=>{
+const roadOverpassChecks=[
+  {name:'Inya',x:7661,z:6047,upper:['49901892','35861289','146358649'],lower:['491762732','491762738']},
+  {name:'Bugrinsky side',x:4544,z:4384,upper:['306390266','615622487','306821434'],lower:['1027256014','59719878']},
+];
+for(const check of roadOverpassChecks)test(`${check.name} road overpass preserves both lower carriageways and connects its mapped upper approaches`,async t=>{
   const {region}=create();
-  await region.prepare([{x:7661,z:6047}]);
-  const tile=region.tileAt(7661,6047)!;
-  const ids=['49901892','35861289','146358649'];
-  const upper=ids.map(id=>tile.data.roads.find(way=>way.id.startsWith('way/'+id+'@'))!);
+  await region.prepare([check]);
+  const tile=region.tileAt(check.x,check.z)!;
+  const upper=check.upper.map(id=>tile.data.roads.find(way=>way.id.startsWith('way/'+id+'@'))!);
   let maximumRamp=0;
   for(const [index,way] of upper.entries()){
     assert.ok(way.bridge && way.deckHeightsM);
@@ -822,7 +825,7 @@ test('Inya road overpass preserves both lower carriageways and connects its mapp
     }
   }
   const bridge=upper[1];
-  const lower=['491762732','491762738'].map(id=>tile.data.roads.find(way=>way.id.startsWith('way/'+id+'@'))!);
+  const lower=check.lower.map(id=>tile.data.roads.find(way=>way.id.startsWith('way/'+id+'@'))!);
   let minClearance=Infinity,samples=0;
   for(const way of lower)assert.ok(!way.bridge);
   for(let i=1;i<bridge.points.length;i++){
