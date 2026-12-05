@@ -1,11 +1,15 @@
 export const overviewStep = 512;
 export const overviewCells = 64;
 export const overviewSize = overviewStep * overviewCells;
-const nodeBytes = (overviewCells + 1) ** 2 * 2;
-const cellBytes = overviewCells ** 2;
+export const overviewHeightBytes = (overviewCells + 1) ** 2 * 2;
+export const overviewSilhouetteOffset = overviewHeightBytes + overviewCells ** 2 + 2;
+export const overviewSilhouetteBytes = 8;
+export const overviewSilhouetteLimit = 512;
+export const overviewHydroSide = 64;
+export const overviewHydroRecord = 1+overviewHydroSide**2/4;
 const sha256 = /^[0-9a-f]{64}$/;
 
-export type OverviewPage = { x:number; z:number; buffer:ArrayBuffer };
+export type OverviewPage = { x:number; z:number; buffer:ArrayBuffer; silhouettes:number; hydroTiles:number };
 type Reference = { x:number; z:number; hash:string };
 type Request = { controller:AbortController; result:Promise<void> };
 
@@ -16,7 +20,8 @@ export function aerialViewRange(height:number) {
 /** Separate visual data. Overview pages never provide collision or navigation. */
 export class AerialOverview {
   readonly resident = new Map<string,OverviewPage>();
-  readonly metrics = { fetched:0, evictions:0, cancellations:0, failures:0, peakResident:0, peakInFlight:0 };
+  readonly metrics = { fetched:0, fetchedBytes:0, peakResidentBytes:0,
+    evictions:0, cancellations:0, failures:0, peakResident:0, peakInFlight:0 };
   private index?: Map<string,Reference>;
   private loading?: Promise<void>;
   private indexRequest?: AbortController;
@@ -31,10 +36,10 @@ export class AerialOverview {
 
   private async fetchIndex(signal:AbortSignal) {
     const get=this.get;
-    const response=await get(this.url,{signal});
+    const response=await get(this.url,{signal,cache:'no-cache'});
     if (!response.ok) throw new Error('Aerial overview index HTTP '+response.status);
     const {schemaVersion, step, cells, pages}=await response.json();
-    if (schemaVersion!==1 || step!==overviewStep || cells!==overviewCells || !Array.isArray(pages) || pages.length>350)
+    if (schemaVersion!==3 || step!==overviewStep || cells!==overviewCells || !Array.isArray(pages) || pages.length>350)
       throw new Error('Invalid aerial overview index');
     const rows=new Map<string,Reference>();
     for (const [x,z,hash] of pages) {
@@ -62,15 +67,26 @@ export class AerialOverview {
     const response=await get(new URL(`${id}.${ref.hash.slice(0,16)}.bin`,this.url),{signal});
     if (!response.ok) throw new Error('Aerial overview HTTP '+response.status);
     const buffer=await response.arrayBuffer();
-    if (buffer.byteLength!==nodeBytes+cellBytes) throw new Error('Invalid aerial overview length');
+    if (buffer.byteLength<overviewSilhouetteOffset) throw new Error('Short aerial overview page');
+    const view=new DataView(buffer);
+    const silhouettes=view.getUint16(overviewSilhouetteOffset-2,true);
+    const hydroOffset=overviewSilhouetteOffset+silhouettes*overviewSilhouetteBytes;
+    if (silhouettes>overviewSilhouetteLimit || buffer.byteLength<hydroOffset+2)
+      throw new Error('Invalid aerial overview length');
+    const hydroTiles=view.getUint16(hydroOffset,true);
+    if (hydroTiles>256 || buffer.byteLength!==hydroOffset+2+hydroTiles*overviewHydroRecord)
+      throw new Error('Invalid aerial overview hydrology');
     const digest=await crypto.subtle.digest('SHA-256',buffer);
     const hash=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
     if (hash!==ref.hash) throw new Error('Aerial overview checksum');
     signal.throwIfAborted();
-    this.resident.set(id,{x:ref.x*overviewSize,z:ref.z*overviewSize,buffer});
+    this.resident.set(id,{x:ref.x*overviewSize,z:ref.z*overviewSize,buffer,silhouettes,hydroTiles});
     this.retry.delete(id);
     this.metrics.fetched++;
+    this.metrics.fetchedBytes+=buffer.byteLength;
     this.metrics.peakResident=Math.max(this.metrics.peakResident,this.resident.size);
+    this.metrics.peakResidentBytes=Math.max(this.metrics.peakResidentBytes,
+      [...this.resident.values()].reduce((sum,page)=>sum+page.buffer.byteLength,0));
   }
 
   private pump() {

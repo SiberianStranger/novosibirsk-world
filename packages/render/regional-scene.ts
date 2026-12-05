@@ -5,8 +5,9 @@ import type { Point, StreetMap } from '../world/area';
 import type { RegionalTile, RegionWay } from '../world/regional-tile';
 import type { RegionalWorld } from '../world/regional-world';
 import { roadFaces } from '../world/regional-road';
-import { bridgeSections, footbridgeStructure, foundationEdge, buildingDatum, terrainTriangles } from '../world/physical-terrain';
+import { bridgeSections, footbridgeStructure, foundationEdge, buildingDatum } from '../world/physical-terrain';
 import { aerialTerrain } from './aerial-terrain';
+import { clipRegionalTerrain, legacyGroundCover, regionalGroundCover, type GroundCover } from './terrain-coverage';
 import { regionalGreen } from './regional-green';
 import { streetGroundColors, withGroundGrain, withLanePaint, type StreetGroundTextures } from './street-ground-material';
 import { frontagePaving, wayCover } from './street-cover';
@@ -63,27 +64,23 @@ function groundTexture(tile:RegionalTile, aprons:Point[][], detailedRoads:boolea
     for (const way of data.paths) stroke(way,coverColors[wayCover(way,true)],way.width);
     for (const way of data.roads) stroke(way,coverColors[wayCover(way,false)],way.width);
   }
-  ctx.globalCompositeOperation='destination-in';
-  ctx.fillStyle='#fff';ctx.beginPath();
-  for (const polygon of data.coverage) for (const ring of polygon) {line(ring);ctx.closePath();}
-  ctx.fill('evenodd');
   const texture=new T.CanvasTexture(canvas);
   texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
   return texture;
 }
 
-function terrainMesh(tile:RegionalTile,legacy:StreetMap,grain:T.Texture,map:T.Texture) {
-  const {vertices,indices}=terrainTriangles(tile,(x,z)=>legacy.legacyCovered(x,z)||!tile.covers(x,z));
+function terrainMesh(tile:RegionalTile,legacy:StreetMap,cover:readonly GroundCover[],grain:T.Texture,map:T.Texture) {
+  const {vertices,indices}=clipRegionalTerrain(tile,legacy,cover);
   const uv:number[]=[];
-  const {nodes}=tile, cells=nodes-1;
-  for (let z=0;z<nodes;z++) for (let x=0;x<nodes;x++) {
-    uv.push(x/cells,1-z/cells);
+  const {bounds}=tile.data;
+  for (let i=0;i<vertices.length;i+=3) {
+    uv.push(vertices[i]/(bounds.maxX-bounds.minX),1-vertices[i+2]/(bounds.maxZ-bounds.minZ));
   }
   const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
   geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   geometry.setIndex(new T.BufferAttribute(indices,1));geometry.computeVertexNormals();
-  const material=withGroundGrain(new T.MeshLambertMaterial({map,alphaTest:.3}),grain);
+  const material=withGroundGrain(new T.MeshLambertMaterial({map}),grain);
   const mesh=new T.Mesh(geometry,material);
   mesh.receiveShadow=true;
   return mesh;
@@ -210,7 +207,8 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
   type RegionMesh={group:T.Group; near?:T.Group; terrain:ReturnType<typeof terrainMesh>; aprons:Point[][]};
   const root=new T.Group(), meshes=new Map<string,RegionMesh>();
   const detailTiles=new Map<string,RegionalTile>();
-  const aerial=aerialTerrain(world);
+  const city=legacyGroundCover(world.legacy);
+  const aerial=aerialTerrain(world,city);
   root.add(aerial.root);
   const wall=new T.MeshLambertMaterial({map:facade,side:T.DoubleSide,vertexColors:true});
   const distantWall=new T.MeshLambertMaterial({color:0xbdb09c,side:T.DoubleSide,vertexColors:true});
@@ -301,7 +299,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
       group.position.set(tile.data.bounds.minX,0,tile.data.bounds.minZ);
       const close=nearEnough(tile,false);
       const aprons=[...frontagePaving(tile.data)].flat();
-      const terrain=terrainMesh(tile,world.legacy,textures.asphalt,groundTexture(tile,aprons,close));
+      const terrain=terrainMesh(tile,world.legacy,regionalGroundCover(tile,city),textures.asphalt,groundTexture(tile,aprons,close));
       terrain.onAfterRender=()=>{drawn.add(id);};
       group.add(terrain);
       structures(tile,group,close ? wall : distantWall,roof,deck);

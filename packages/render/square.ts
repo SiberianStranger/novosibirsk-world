@@ -18,6 +18,7 @@ import { stationGrain } from './station-mesh';
 import { hasStationCorridor, stationCourtCut, vokzalRoadLanes } from '../world/station-corridor';
 import { streetGroundColors, withGroundGrain, type StreetGroundTextures } from './street-ground-material';
 import { frontagePaving, wayCover } from './street-cover';
+import { avenueInfill, groundRectangle, intersects, legacyWaterY, roadJointRing, roadStripRing } from './surface-partition';
 import type { RegionalWorld } from '../world/regional-world';
 import { loadStreamedSquare, type DistrictZone } from '../world/streamed-square';
 import { curbExtraWidth, memorialPlacement, operaApproach, operaApproachRing, operaPlacement, plazaPavingId, streetLevels } from '../world/street-levels';
@@ -180,25 +181,8 @@ function flatPiece(batch: Batch, rings: Point[][], y: number, scale: number) {
   }
 }
 function stripe(batch: Batch, a: Point, b: Point, width: number, y: number) {
-  const dx = b[0] - a[0],
-    dz = b[1] - a[1],
-    length = Math.hypot(dx, dz);
-  if (length < 0.01) return;
-  const x = ((-dz / length) * width) / 2,
-    z = ((dx / length) * width) / 2;
-  flat(
-    batch,
-    [
-      [
-        [a[0] + x, a[1] + z],
-        [b[0] + x, b[1] + z],
-        [b[0] - x, b[1] - z],
-        [a[0] - x, a[1] - z],
-      ],
-    ],
-    y,
-    3,
-  );
+  const ring=roadStripRing(a,b,width);
+  if (ring) flat(batch,[ring],y,3);
 }
 function drawWay(batch: Batch, way: Way, y: number, curb?: Batch) {
   const half=way.width/2, lip=curbExtraWidth/2;
@@ -216,13 +200,9 @@ function drawWay(batch: Batch, way: Way, y: number, curb?: Batch) {
   }
   // The asphalt cap and curb ring share an edge at the bends.
   for (const [x, z] of way.points.slice(1, -1)) {
-    const joint = (r:number):Point[] => Array.from({ length: 10 }, (_, i) => [
-      x + r * Math.cos((i * Math.PI) / 5),
-      z + r * Math.sin((i * Math.PI) / 5),
-    ]);
-    const cap=joint(half);
+    const cap=roadJointRing(x,z,half);
     flat(batch, [cap], y, 3);
-    if (curb) flat(curb,[joint(half+lip),cap],streetLevels.curb,3);
+    if (curb) flat(curb,[roadJointRing(x,z,half+lip),cap],streetLevels.curb,3);
   }
 }
 function facade(seed: number, base: string): T.CanvasTexture {
@@ -352,10 +332,21 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   // A narrow underlay catches grazing rays at the 5 cm difference between the
   // lowered district base and the regional terrain along the grid line.
   const cellIds=new Set(cellGrid?.ids);
-  const floorRect=(minX:number,minZ:number,maxX:number,maxZ:number) =>
-    flat(core,[[[minX,minZ],[minX,maxZ],[maxX,maxZ],[maxX,minZ]]],streetLevels.base,3.1);
+  const waters=world.surfaces.filter(surface=>surface.kind==='water')
+    .map(surface=>({rings:surface.rings,bounds:polyBounds(surface.rings[0])}));
+  function floorRect(minX:number,minZ:number,maxX:number,maxZ:number,ownsWater=false) {
+    const rect=groundRectangle(minX,minZ,maxX,maxZ);
+    const [first,...nearby]=waters.filter(w=>intersects(w.bounds,{minX,minZ,maxX,maxZ})).map(w=>w.rings);
+    if (!first) {
+      flat(core,rect,streetLevels.base,3.1);
+      return;
+    }
+    const wet=polygonClipping.intersection(rect,polygonClipping.union(first,...nearby));
+    for (const dry of polygonClipping.difference(rect,wet)) flat(core,dry,streetLevels.base,3.1);
+    if (ownsWater) for (const part of wet) flat(river,part,legacyWaterY,3);
+  }
   for (const {minX,minZ,maxX,maxZ} of baseRects) {
-    floorRect(minX,minZ,maxX,maxZ);
+    floorRect(minX,minZ,maxX,maxZ,true);
     if (!cellGrid) continue;
     const x=minX/cellGrid.size,z=minZ/cellGrid.size, lip=2.25;
     if (!cellIds.has(`c${x-1}_${z}`)) floorRect(minX-lip,minZ,minX,maxZ);
@@ -391,7 +382,6 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
       continue;
     }
     const batches: Record<string, [Batch, number, number]> = {
-      water: [river, -0.043, 3],
       park: [garden, streetLevels.park, 2.2],
       wood: [woodland, streetLevels.wood, 2],
       grass: [lawn, streetLevels.grass, 2.2],
@@ -403,7 +393,7 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
   }
   const avenue = centralAvenuePavement(world);
   if (world.buildings.some((building) => building.id === OPERA_ID)) flat(walk, [operaApproachRing], operaApproach.height, 3);
-  if (avenue.length > 3) flat(street, [avenue], streetLevels.avenue, 3);
+  for (const part of avenueInfill(avenue,world.roads)) flat(street,part,streetLevels.road,3);
   const cover={asphalt:street,paving:walk,soil,grass:lawn};
   for (const way of world.roads) {
     const pause = yieldIfBusy();

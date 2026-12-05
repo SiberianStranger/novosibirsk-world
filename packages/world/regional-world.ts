@@ -234,7 +234,7 @@ export class RegionalWorld {
     const priority=new Set([...protectedIds,...approach]);
     const ahead=this.nearby(x+vx*look,z+vz*look,620);
     const visible=this.nearby(x,z,Math.min(2500,1050+h*1.15));
-    const wanted=new Set([...priority,...ahead,...visible].slice(0,aerialTileBudget));
+    const wanted=new Set([...new Set([...priority,...ahead,...visible])].slice(0,aerialTileBudget));
     return {wanted,priority};
   }
   update(x:number,z:number,flight?:RegionalFlight) {
