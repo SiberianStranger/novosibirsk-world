@@ -194,7 +194,7 @@ test('the player clips and live gait blends keep the knee, ankle and skinned sho
         for (const { side, hand, sign, palmNormal, tips, knuckles } of wrists) {
           const rotation = hand.getWorldQuaternion(new Quaternion());
           const normal = palmNormal.clone().applyQuaternion(rotation);
-          assert.ok(normal.y < 0.16 && normal.x * sign < -0.60, `${label} ${hand.name} palm stays mostly medial`);
+          assert.ok(normal.y <= 0 && normal.x * sign < -0.60, `${label} ${hand.name} palm faces in and down`);
           const forearm = direction(`${side}_Forearm`, hand.name);
           const flexion = degrees(direction(`${side}_Upperarm`, `${side}_Forearm`).angleTo(forearm));
           assert.ok(flexion > minElbow && flexion < maxElbow, `${label} ${hand.name} elbow flex ${flexion.toFixed(1)}°`);

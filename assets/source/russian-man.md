@@ -41,7 +41,15 @@ These are the 80th-percentile clearance values in six preselected bands. Both ve
 | Oxford shoes | Mindfront, MakeHuman, CC BY 4.0 | Adjusted stance, heel position, ball width and length to the character's fitting last. [Shoes 02 source catalogue](https://static.makehumancommunity.org/assets/assetpacks/shoes02.html) |
 | Short swept hair | MakeHuman short04 and the CC0 export by kblood | Fitted, recolored and trimmed the source strand cutouts to opaque geometry. The close taper is baked into the original scalp UVs. [CharacterCreator license and part inventory](https://github.com/kblood/CharacterCreator/blob/master/LICENSE-NOTES.md) |
 
-The local candidate ships its own `CREDITS.txt`. The department-store and personal reference photos informed the fit. Their pixels are absent from the game atlas. The model uses one opaque skinned draw, one shared atlas and 30 joints. Switching among the three geometries retains the same skeleton and animation time.
+The local candidate ships its own `CREDITS.txt`. The department-store and personal reference photos informed the fit. Their pixels are absent from the game atlas. The model uses one opaque skinned draw, one shared atlas and a common skeleton across all three detail levels. Switching geometry retains the animation time.
+
+The running revision restores 26 original finger joints to the 30-joint fitted player rig. The converter matches existing hand vertices to the attributed GLB by centimetre-space position, then checks that the original weights collapse to the fitted weights before restoring each match. It retains the fitted rest pose, positions, normals, UVs, triangle indices and atlas. The distant mesh has no vertices weighted to the middle phalanx of the right little finger after simplification, and retains the joint for compatibility with the shared animation. [Reproduction script](../../tools/assets/restore-player-fingers.py)
+
+| Player mesh | Triangles | Reweighted vertices | SHA-256 |
+| --- | ---: | ---: | --- |
+| `street-lod0.glb` | 19,631 | 669 | `4be2b5a4457130fe82bd6442d1d94cdbb3a2ed29d54ae2ecff3c38d2da4be011` |
+| `street-lod1.glb` | 11,068 | 312 | `8954c6cfbbb37727c1eb7abb88e50a87a7d50502bba5ef58603d8ec74fa1a5f2` |
+| `street-lod2.glb` | 7,861 | 171 | `ec9f3a9515ee98d16f9ffbadaa2a554fc95fab373c045b3e1a5f72d2fb4fff68` |
 
 The runtime uses an authored standing idle and a sidecar of retargeted Open Motion Project captures. The walk, run, two turning steps, stop and jump come from the Ohio State recordings. The sprint extends the recorded running stride. The retargeter aligns corresponding left and right steps and corrects foot contact, eye line, palm orientation and hand flexion. [Motion provenance and measurements](../../docs/research/player-locomotion.md)
 

@@ -25,7 +25,7 @@ The conversion uses the captured positions of shoulders, elbows, hands, knees an
 
 `Male1_A1_Stand`, frames 45–109, calibrates the capture skeleton's ankle-to-toe pitch. The original GLB idle can still play if a cached legacy sidecar has no authored idle. [In-game credits](../../apps/web/public/people/mature/CREDITS.txt)
 
-The converter targets 6 mm of sole clearance during support. Head pitch is relative to the actor's bind pose, shoe yaw uses the ankle-to-toe axis relative to forward, and arm swing uses the upper arm projected into the character's sagittal plane. The hands use a palm frame oriented inward. The existing finger and thumb groups flex independently, and the rig uses the same flexion for fingers that share a joint. Local pose sheets use the deformed LOD2 mesh and original atlas. The unit test checks the packaged tracks, the standing weight shift, finger curl, outward shoe yaw, sole height, paused airborne pose and landing. [Rig test](../../tests/routes/walking.test.ts)
+The converter targets 6 mm of sole clearance during support. Head pitch is relative to the actor's bind pose, shoe yaw uses the ankle-to-toe axis relative to forward, and arm swing uses the upper arm projected into the character's sagittal plane. Local pose sheets use the deformed LOD2 mesh and original atlas. The unit test checks the packaged tracks, the standing weight shift, finger curl, outward shoe yaw, sole height, paused airborne pose and landing. [Rig test](../../tests/routes/walking.test.ts)
 
 | Measurement from 40 samples per clip | 0.3.0 sidecar | 0.4.0 posture pass |
 | --- | --- | --- |
@@ -54,6 +54,21 @@ The regression samples 49 poses from each of the eight clips and 556 frames thro
 The before-and-after frames show the same phase and textured LOD0 mesh in `local/screenshots/locomotion/ankle-anatomy-before-after.jpg`. The current sidecar is 97,862 bytes with SHA-256 `3f86856e75fefc951622a2b1638ec156f6eb7adc7f51950c5e06abd2f2952ec1`. The mesh checks use sampled poses and sole points. Appearance between samples and during live collisions requires a browser playthrough.
 
 With the seven named source BVHs extracted into `local/research/locomotion/`, run `python -I -S tools/lab/host_budget.py run asset-convert -- node tools/assets/retarget-accad.mjs --publish` to reproduce the sidecar. `--preview-mesh` also writes the local skinned geometry samples used for the pose sheets.
+
+## Running hands and torso
+
+The 0.5.5 player merged the middle, ring and little fingers into the wrist and used one retained joint per index finger and thumb. Its walk, run and sprint could swing a straight finger silhouette despite the converter's hand flexion. Restored source phalanges provide bend at the knuckles and interphalangeal joints. The converter uses the hand's anatomical frame to roll the palm towards the body and slightly down. The forearm carries part of that roll and the wrist follows the forearm through the swing. The sprint closes the fingers further. The waist and lumbar spine now share the forward lean with the chest. [Player mesh provenance](../../assets/source/russian-man.md) · [Running arm swing study](https://med.stanford.edu/content/dam/sm/ortho/documents/humanperformance/publications/Hamner2013.pdf)
+
+| Sampled measurement | Walk | Run | Sprint |
+| --- | ---: | ---: | ---: |
+| 0.5.5 pelvis-to-neck lean, 96 samples | 1.02°–1.12° | 4.59°–5.60° | 6.22°–7.23° |
+| Revised pelvis-to-neck lean, 49 samples | 1.49°–1.62° | 7.95°–9.34° | 10.21°–11.61° |
+| Revised elbow flexion, 96 samples per side | 17.4°–29.1° | 51.8°–96.1° | 58.4°–102.9° |
+| Revised fingertip reach along the palm from the knuckles, LOD0 | 78.4 mm | 58.9 mm | 28.3 mm |
+
+The upward component of the palm normal was 0.08–0.14 through the 0.5.5 run and is now −0.58 to −0.08. The gait cycle times, distances, hip translations and leg and foot rotations match 0.5.5 exactly. The other eighteen clips, including squat, jump, stop, turns and the four seating sets, retain their packed keys. Direct comparison of 162 poses from these clips across the three LODs found a maximum deformed vertex displacement of 0.000079 mm. The fingertip measurement uses vertices skinned to the four distal phalanges on each hand. Tests cover palm and wrist orientation, elbow bend, torso pitch, fingertip reach, shoe and cuff geometry, seated poses and squat support at all three LODs. The updated sidecar is 466,199 bytes, SHA-256 `c985c4a23c9283ac8cb5eca077937b14c0f08ad9b202f97fd99c60771d64da9b`. [Rig and mesh regression](../../tests/routes/mature-anatomy.test.ts)
+
+To regenerate the hand skin, run `python tools/assets/restore-player-fingers.py <original-glb> <0.5.5-mature-directory> <output-directory>` with NumPy and SciPy. Copy the three resulting LODs into the game asset directory before running the ACCAD retargeter. The original mesh is identified by SHA-256 in the asset passport. A direct comparison of all 25,000 deformed vertices in the two released rest poses found a maximum displacement of 0.000044 mm. [Skin reconstruction](../../tools/assets/restore-player-fingers.py)
 
 ## Character controllers
 
