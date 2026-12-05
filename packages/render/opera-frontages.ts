@@ -199,6 +199,7 @@ function entry(detail: StationMesh, decor: StationMesh, distant: StationMesh, p:
     distant.box(p,mid,4.70,1.51,width,.52,3.14,0xb89c87);
     detail.box(p,mid,4.83,1.51,width,.39,3.13,0xa5877b);
     detail.box(p,mid,4.58,1.51,width-.14,.12,3.15,0xd8cbb6);
+    detail.box(p,mid,3.96,.42,Math.min(width*.61,5.55),.76,.18,0xae9e8b);
     for(const side of [-1,1]){
       distant.box(p,mid+side*(width/2-.5),2.28,2.67,.82,4.55,.67,0xa5998a);
       detail.box(p,mid+side*(width/2-.5),2.26,2.67,.77,4.53,.64,0xb4a394);
@@ -224,10 +225,10 @@ function entry(detail: StationMesh, decor: StationMesh, distant: StationMesh, p:
       detail.box(p,mid+side*width*.34,.93,.80,.045,.046,1.63,iron);
     }
   }
-  const y=hotel?4.83:height-.86;
+  const y=hotel?3.96:height-.86;
   const dimension=hotel?Math.min(width*.46,4.8):Math.min(width+2,7.4);
   const row=profile.label!, top=1-(row*48+4)/96,bottom=1-(row*48+44)/96;
-  const rise=hotel?.145:.24, depth=hotel?3.107:.025;
+  const rise=hotel?.28:.24, depth=hotel?.53:.025;
   const a=p(mid-dimension/2,y-rise,depth),b=p(mid+dimension/2,y-rise,depth);
   const c=p(mid+dimension/2,y+rise,depth),d=p(mid-dimension/2,y+rise,depth);
   const axis=p(1,0,0),origin=p(0,0,0),out=p(0,0,1);
