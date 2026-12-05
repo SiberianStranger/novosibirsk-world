@@ -3,6 +3,7 @@ import { OblastStream, type OblastCatalog } from './oblast-stream';
 import { RegionalTile, TILE_SIZE, type RegionalData } from './regional-tile';
 import { AerialOverview, aerialViewRange } from './aerial-overview';
 import { historicBridgeExcluded } from './ob-bridges';
+import { periodRoadName } from './regional-road';
 
 type Bounds = Square['bounds'];
 type TileRef = { id: string; ix: number; iz: number; url: string; sha256: string; terrainUrl: string; terrainSha256: string };
@@ -158,7 +159,7 @@ export class RegionalWorld {
     const data=original && extension ? joinCoverage(original,extension.data) : original ?? extension?.data;
     const values=base ? new Uint16Array(base[1].payload) : extension?.heights;
     if (!data || !values || base && extension?.heights) throw new Error('Missing or duplicated regional terrain '+id);
-    data.roads=data.roads.filter(road=>!historicBridgeExcluded(road.id));
+    data.roads=data.roads.filter(road=>!historicBridgeExcluded(road.id)).map(periodRoadName);
     data.paths=data.paths.filter(route=>!historicBridgeExcluded(route.id));
     const decoded=(base ? base[0].payload.byteLength+base[1].payload.byteLength : 0)+(extension?.decodedBytes ?? 0);
     const fetched=(base ? base[0].bytes+base[1].bytes : 0)+(extension?.fetchedBytes ?? 0);

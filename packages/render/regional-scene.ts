@@ -4,7 +4,7 @@ import { northArchitecture } from './north-architecture';
 import type { Point, StreetMap } from '../world/area';
 import type { RegionalTile, RegionWay } from '../world/regional-tile';
 import type { RegionalWorld } from '../world/regional-world';
-import { roadFaces } from '../world/regional-road';
+import { regionalGroundWays, roadContext, roadFaces, roadStrips } from '../world/regional-road';
 import { bridgeSections, footbridgeStructure, foundationEdge, buildingDatum } from '../world/physical-terrain';
 import { rebuiltObSpan } from '../world/ob-bridges';
 import { route13OwnsTrack } from '../world/tram-track';
@@ -28,9 +28,12 @@ const groundOrder=['residential','commercial','industrial','rail-yard','farmland
 
 const coverColors={asphalt:'#5a5b59',paving:'#9e9789',soil:'#8e7f67',grass:terrainColors.grass};
 
-function groundTexture(tile:RegionalTile, aprons:Point[][], detailedRoads:boolean) {
+type GroundWays = ReturnType<typeof regionalGroundWays>;
+
+function groundTexture(tile:RegionalTile, aprons:Point[][], streets?:GroundWays) {
   const {data}=tile, canvas=document.createElement('canvas');
-  const hasRoads=data.roads.length+data.paths.length+data.rail.length>0;
+  const hasRoads=data.roads.length+data.paths.length+data.rail.length+
+    (streets?.roads.length??0)+(streets?.paths.length??0)>0;
   const size=tile.spacing===32 || hasRoads ? 1024 : 512;
   canvas.width=canvas.height=size;
   const ctx=canvas.getContext('2d')!;
@@ -66,9 +69,15 @@ function groundTexture(tile:RegionalTile, aprons:Point[][], detailedRoads:boolea
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();line(way.points);ctx.stroke();
   };
   for (const way of data.rail) if (!rebuiltObSpan(way.id) && !route13OwnsTrack(way.id)) stroke(way,'#776d66',1.65);
-  if (!detailedRoads) {
-    for (const way of data.paths) if(!rebuiltObSpan(way.id))stroke(way,coverColors[wayCover(way,true)],way.width);
-    for (const way of data.roads) if(!rebuiltObSpan(way.id))stroke(way,coverColors[wayCover(way,false)],way.width);
+  if (streets) {
+    for (const [ways, pedestrian] of [[streets.paths, true],[streets.roads, false]] as const) {
+      for (const way of ways) if (!rebuiltObSpan(way.id)) {
+        ctx.fillStyle=coverColors[wayCover(way,pedestrian)];
+        ctx.beginPath();
+        for (const { quad } of roadStrips(way)) { line(quad);ctx.closePath(); }
+        ctx.fill();
+      }
+    }
   }
   const texture=new T.CanvasTexture(canvas);
   texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
@@ -165,11 +174,12 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
 }
 const facadeTints=[[1.0,1.0,1.0],[.91,.88,.82],[1.06,.96,.89],[.91,.97,1.04],[.84,.91,.88],[1.13,1.07,1.00]];
 
-function streets(tile:RegionalTile,group:T.Group,cover:Record<keyof typeof coverColors,T.Material>,marked:(lanes:number)=>T.Material) {
+function streets(tile:RegionalTile,group:T.Group,ways:GroundWays,
+  cover:Record<keyof typeof coverColors,T.Material>,marked:(lanes:number)=>T.Material) {
   const b=tile.data.bounds, origin:Point=[b.minX,b.minZ];
   const roadGroups=new Map<T.Material,Faces>();
-  const paths=new Set(tile.data.paths);
-  for (const way of [...tile.data.paths,...tile.data.roads]) {
+  const paths=new Set(ways.paths);
+  for (const way of [...ways.paths,...ways.roads]) {
     const isPath=paths.has(way), surface=wayCover(way,isPath);
     const lanes=Number(way.lanes);
     const arterial=['motorway','trunk','primary','secondary','tertiary'].includes(way.kind);
@@ -210,7 +220,8 @@ function structures(tile:RegionalTile,group:T.Group,wall:T.Material,roof:T.Mater
 }
 
 export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:StreetGroundTextures) {
-  type RegionMesh={group:T.Group; near?:T.Group; terrain:ReturnType<typeof terrainMesh>; aprons:Point[][]};
+  type RegionMesh={group:T.Group; near?:T.Group; roads?:T.Group; roadSignature:string;
+    terrain:ReturnType<typeof terrainMesh>; aprons:Point[][]};
   const root=new T.Group(), meshes=new Map<string,RegionMesh>();
   const detailTiles=new Map<string,RegionalTile>();
   const city=legacyGroundCover(world.legacy);
@@ -260,14 +271,21 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
       if (!shared.has(o.material)) {o.material.map?.dispose();o.material.dispose();}
     });
   }
-  function setNear(tile:RegionalTile,item:RegionMesh,close:boolean) {
+  function setNear(tile:RegionalTile,item:RegionMesh,close:boolean,ways:GroundWays) {
     if (close) {
-      const near=new T.Group();
-      streets(tile,near,cover,marked);
-      near.add(regionalGreen(tile,world.legacy,trunk,crown));
-      item.group.add(near); item.near=near;
+      if (!item.near) {
+        const near=new T.Group();
+        near.add(regionalGreen(tile,world.legacy,trunk,crown));
+        item.group.add(near); item.near=near;
+      }
+      if (item.roads) {
+        item.near.remove(item.roads);dispose(item.roads);
+      }
+      item.roads=new T.Group();
+      streets(tile,item.roads,ways,cover,marked);
+      item.near.add(item.roads);
     } else if (item.near) {
-      item.group.remove(item.near); dispose(item.near); item.near=undefined;
+      item.group.remove(item.near);dispose(item.near);item.near=undefined;item.roads=undefined;
     }
     item.group.traverse(o=>{
       if (o instanceof T.Mesh && (o.material===wall || o.material===distantWall)) o.material=close ? wall : distantWall;
@@ -287,14 +305,21 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
     let assembled=false;
     for (const [id,tile] of world.resident) {
       const existing=meshes.get(id);
+      const neighbors=roadContext(tile,world.resident);
+      const roadSignature=neighbors.map(neighbor=>neighbor.id).join('/');
       if(existing){
         syncBuildings(tile,existing.group,existing.near ? wall : distantWall);
         const close=nearEnough(tile,!!existing.near);
-        if (!assembled && close!==!!existing.near) {
-          const old=existing.terrain.material.map;
-          existing.terrain.material.map=groundTexture(tile,existing.aprons,close);
-          old?.dispose();
-          setNear(tile,existing,close);
+        const detailChanged=close!==!!existing.near;
+        if (!assembled && (detailChanged || existing.roadSignature!==roadSignature)) {
+          const ways=regionalGroundWays(tile,neighbors);
+          if (detailChanged || !close) {
+            const old=existing.terrain.material.map;
+            existing.terrain.material.map=groundTexture(tile,existing.aprons,close ? undefined : ways);
+            old?.dispose();
+          }
+          setNear(tile,existing,close,ways);
+          existing.roadSignature=roadSignature;
           assembled=true;
         }
         continue;
@@ -304,14 +329,16 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
       group.name=id;
       group.position.set(tile.data.bounds.minX,0,tile.data.bounds.minZ);
       const close=nearEnough(tile,false);
+      const ways=regionalGroundWays(tile,neighbors);
       const aprons=[...frontagePaving(tile.data)].flat();
-      const terrain=terrainMesh(tile,world.legacy,regionalGroundCover(tile,city),textures.asphalt,groundTexture(tile,aprons,close));
+      const terrain=terrainMesh(tile,world.legacy,regionalGroundCover(tile,city),textures.asphalt,
+        groundTexture(tile,aprons,close ? undefined : ways));
       terrain.onAfterRender=()=>{drawn.add(id);};
       group.add(terrain);
       structures(tile,group,close ? wall : distantWall,roof,deck);
       syncBuildings(tile,group,close ? wall : distantWall);
-      const item={group,terrain,aprons};
-      setNear(tile,item,close);
+      const item={group,terrain,aprons,roadSignature};
+      setNear(tile,item,close,ways);
       meshes.set(id,item);detailTiles.set(id,tile);root.add(group);
       assembled=true;
     }

@@ -1,6 +1,6 @@
 import Rapier from 'rapier-rigid';
 import { gunzipSync } from 'node:zlib';
-import { roadFaces } from '../../packages/world/regional-road';
+import { regionalGroundWays, roadContext, roadFaces, roadStrips } from '../../packages/world/regional-road';
 import { buildingDatum, foundationEdge, terrainTriangles } from '../../packages/world/physical-terrain';
 import assert from 'node:assert/strict';
 import { open, readFile } from 'node:fs/promises';
@@ -660,6 +660,53 @@ const berdskCrossings=[
   {bridge:'35861291', road:'92409491', a:[9689.28,8722.24], b:[9723.32,8797.96]},
   {bridge:'35861292', road:'93057744', a:[10027.88,9521.54], b:[10106.44,9703.5]},
 ] as const;
+
+test('both regional road detail levels cover the legal carriageway across Berdsk tile seams',async t=>{
+  const {region}=create();
+  const seams=[
+    {id:'92409510',point:[9460.33,8192],next:[9464.75,8201.58],name:'Бердское шоссе'},
+    {id:'93057744',point:[9449.94,8192],next:[9453.82,8199.94],name:'Бердское шоссе'},
+    {id:'92409494',point:[10240,9982.67],next:[10288.99,10105.36],name:'Бердское шоссе'},
+    {id:'93057744',point:[10240,10008],next:[10254.84,10043.76],name:'Бердское шоссе'},
+    {id:'92409513',point:[10240,12217.97],next:[10246.8,12089.59],name:'Старое шоссе'},
+  ];
+  let samples=0, originalMissing=0;
+  for(const {id,point:[x,z],next:[qx,qz],name} of seams){
+    await region.prepare([{x,z}]);
+    const detail=new Map<string,{near:Point[][];far:Point[][];original:Point[][]}>();
+    const matches=(way:{id:string})=>way.id.startsWith('way/'+id+'@');
+    for(const tile of region.resident.values()){
+      const near:Point[][]=[],far:Point[][]=[],original:Point[][]=[];
+      const spans=regionalGroundWays(tile,roadContext(tile,region.resident));
+      const ways=spans.roads.filter(matches);
+      assert.ok(ways.length>0,tile.id+'/'+id);
+      for(const way of ways){
+        assert.equal(way.name,name);
+        assert.equal(way.oneway,'yes');
+        assert.equal(way.lanes,'3');
+        assert.equal(way.width,10.5);
+        roadFaces(tile,way,points=>near.push(points));
+        far.push(...Array.from(roadStrips(way),value=>value.quad));
+      }
+      for(const way of tile.data.roads.filter(matches))roadFaces(tile,way,points=>original.push(points));
+      detail.set(tile.id,{near,far,original});
+    }
+    const dx=qx-x,dz=qz-z,length=Math.hypot(dx,dz);
+    for(const u of [-4.1,-2.1,-.13,.17,2.2,4.3])for(const v of [-4.9,-3.2,-1.5,.31,1.7,3.2,4.9]){
+      const px=x+(dx*u-dz*v)/length,pz=z+(dz*u+dx*v)/length;
+      const tile=region.tileAt(px,pz)!;
+      const patches=detail.get(tile.id)!;
+      const covered=(polygons:Point[][])=>polygons.some(ring=>insideRing(px,pz,ring));
+      assert.ok(covered(patches.near),`near way/${id} ${px},${pz} ${tile.id}`);
+      assert.ok(covered(patches.far),`far way/${id} ${px},${pz} ${tile.id}`);
+      if(!covered(patches.original))originalMissing++;
+      samples++;
+    }
+  }
+  assert.ok(originalMissing>=50,`the released crop reproduces only ${originalMissing} missing samples`);
+  t.diagnostic(JSON.stringify({samples,originalMissing}));
+});
+
 for(const route of berdskCrossings) test('normal sedan passes under Berdsk footbridge '+route.bridge,async t=>{
   await initRigidPhysics();
   const {region,map}=create(),{a,b}=route;
