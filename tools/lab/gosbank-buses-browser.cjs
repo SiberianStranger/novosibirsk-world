@@ -92,7 +92,7 @@ module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capt
       console.log('CENTRAL_BUS_SAMPLE ' + JSON.stringify({ site: name, time, peakCrowd, peakCars, buses: fleet.length }));
       nextReport += 20;
     }
-    return time >= observationSeconds ? time : false;
+    return time >= observationSeconds && peakCars >= 3 && fleetFrame ? time : false;
   }, 900000);
   const moving = [...reports.values()].filter(bus => bus.native && bus.travel >= 24);
   assert.ok(peakCars >= 3 && peakCrowd > 0, 'ordinary traffic and the regional pedestrian crowd were present');

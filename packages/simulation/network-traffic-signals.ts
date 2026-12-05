@@ -85,8 +85,13 @@ export function mapBusCrossings(path: TrafficPath, sites: MappedSignalSites) {
     }
     const before = path.at(stop), after = path.at(clear);
     const turn = Math.abs(Math.atan2(Math.sin(after.yaw - before.yaw), Math.cos(after.yaw - before.yaw)));
+    const fromKrasny = turn > .65 && Math.abs(Math.cos(before.yaw)) > .82 &&
+      approaches.some(({ x, z }) => Math.hypot(x - 12, z + 212) < 24);
+    // The long westbound turn starts on Krasny Prospekt. The signal for
+    // Ordzhonikidze allows through traffic, which shares the receiving lane.
+    const signalHeading = fromKrasny ? before.yaw : after.yaw;
     const aligned = approaches.reduce((nearest, approach) =>
-      Math.abs(Math.cos(after.yaw - approach.yaw)) > Math.abs(Math.cos(after.yaw - nearest.yaw)) ? approach : nearest);
+      Math.abs(Math.cos(signalHeading - approach.yaw)) > Math.abs(Math.cos(signalHeading - nearest.yaw)) ? approach : nearest);
     // The chapel carriageway bends bring neighboring vehicle footprints together
     // even on through movements. Keep one bus or conflicting movement in its box.
     const chapel = approaches.some(isChapelTrafficJunction);
