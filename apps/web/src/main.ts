@@ -1607,6 +1607,7 @@ async function boot() {
     requestAnimationFrame(frame);
     // Read-only observations are available only for the explicit QA launch.
     if (labEnabled) {
+      Object.defineProperty(window,'nskTramSeatContacts',{value:()=>view?.tramSeatContacts(),configurable:true});
       Object.defineProperty(window, 'nskProbe', {
         value: () => {
           const walkingGround = city.surfaceAt(actor).elevation(actor.x, actor.z);
