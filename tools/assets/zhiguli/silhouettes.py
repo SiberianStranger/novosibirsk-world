@@ -30,7 +30,7 @@ def shipped(model):
     _, parts = read_glb(path)
     raw = path.read_bytes()
     data = json.loads(raw[20:20+int.from_bytes(raw[12:16],'little')])
-    result = [[],[],[]]
+    result = [[] for _ in range(4 if model == '21099' else 3)]
     for node, _, x, t in parts:
         name = data['nodes'][node]['name']
         if name.startswith('wheel'): continue
@@ -81,6 +81,6 @@ if __name__ == '__main__':
     report = {m: compare(m,out) for m in ['2101','2114','21099']}
     (out/'silhouettes.json').write_text(json.dumps(report,indent=2),encoding='utf8')
     for m,rows in report.items():
-        for lod in range(3):
+        for lod in range(4 if m == '21099' else 3):
             a = [r['iou'] for r in rows if r['lod'] == lod]
             print(m,lod,round(min(a),4),round(max(a),4))

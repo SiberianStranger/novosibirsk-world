@@ -936,14 +936,30 @@ test('VAZ fleet loads all three shipped meshes, seats the civilian, pairs plates
     }
     for (let z = -.91; z < .31; z += .053) for (let x = -.53; x < .54; x += .061) {
       ray.set(new Vector3(x, 2, z), new Vector3(0, -1, 0));
-      const hit = ray.intersectObject(paint)[0];
-      assert.ok(hit && hit.point.y > 1.29, 'roof panel is continuous');
+      const header = scene === cars[2].scene && z > .27;
+      const hit = header ? ray.intersectObjects([paint, glass, scene.getObjectByName('trim2')!])[0]
+        : ray.intersectObject(paint)[0];
+      assert.ok(hit && hit.point.y > 1.29, `roof panel is continuous at ${x}, ${z}`);
+    }
+  }
+  // On the stock sedan the rubber header (215) and glazing (147) meet the
+  // paint (216) on a curve. A paint-only test misses genuine gaps between them.
+  for (const lod of [0, 1, 2, 3]) {
+    const surfaces = ['paint','trim','glass'].map(name => cars[2].scene.getObjectByName(name + lod)!);
+    const ray = new Raycaster();
+    for (const z of [.245,.27,.275,.29,.30,.309,.32,.34,.37]) {
+      for (const mm of [-530,-500,-450,-400,-300,-200,-100,0,100,200,300,400,450,500,530]) {
+        ray.set(new Vector3(mm / 1000, 2, z), new Vector3(0, -1, 0));
+        const hit = ray.intersectObjects(surfaces)[0];
+        assert.ok(hit && hit.point.y > 1.24, `21099 LOD${lod} header gap at ${mm} mm, ${z} m`);
+      }
     }
   }
   const saloon = cars[2].scene.getObjectByName('paint0')!;
-  for (const z of [1.12, 1.43, 1.75]) {
+  // Axle-calibrated 87-Motors bonnet 85, measured before simplification.
+  for (const [z, height] of [[1.12, .9080], [1.43, .8635], [1.75, .7995]]) {
     const hit = new Raycaster(new Vector3(0, 2, z), new Vector3(0, -1, 0)).intersectObject(saloon)[0];
-    assert.ok(hit && Math.abs(hit.point.y - (.945 - .178 * (z - .88))) < .025);
+    assert.ok(hit && Math.abs(hit.point.y - height) < .002);
   }
   const { scene, animations } = await glb('people/civilian');
   const body = new Group();

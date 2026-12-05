@@ -14,7 +14,7 @@ def assemble(source, out):
     hatch = source.stem in {'vaz-2114', 'vaz-21099'}
     front, rear, axle = (.7, .685, 1.230) if hatch else (.6745, .6525, 1.212)
     result = []
-    for lod in range(3):
+    for lod in range(4 if source.stem == 'vaz-21099' else 3):
         scene = {'nodes': [], 'name': f'LOD{lod}'}
         doc = dict(asset=data['asset'], scenes=[scene], scene=0, nodes=[], meshes=[], materials=[],
                    accessors=[], bufferViews=[], buffers=[])

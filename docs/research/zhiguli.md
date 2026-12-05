@@ -14,7 +14,7 @@ Counts include triangle primitives. The 2114 also has line primitives, multiple 
 
 The [Riva set by rtrule](https://sketchfab.com/3d-models/lada-zhiguli-riva-1058625a0f8940c9871e3f252140422e) is CC BY-NC. It remains a separate library item. The [VAZ 21099 by d4n1laaa](https://www.cgtrader.com/free-3d-models/car/car/vaz-21099) is a local catalogue item. The [CGTrader royalty-free terms](https://help.cgtrader.com/hc/en-us/articles/360015124437-Royalty-Free-License) restrict separately retrievable models. A public, directly downloadable GLB would expose the mesh. No bytes from either item are included in these game resources.
 
-The owner supplied the 16,650,372-byte CC BY 4.0 sedan GLB separately from the CGTrader FBX. The embedded metadata identifies 87-Motors and Sketchfab UID 8ed7c416c704422ea9c1c44d1c8e3479. There are 250 nodes and 37 materials, with no embedded images. The complete original bonnet (node 85, 664 triangles) stays at all three distances. The game uses original fenders, doors, boot, roof, glass, bumpers, grille 110, lenses 149/172 and indicators 150/173. Vertex colours tint the original grey lenses. The shared wheel comes from the credited 2101.
+The owner supplied the 16,650,372-byte CC BY 4.0 sedan GLB separately from the CGTrader FBX. The embedded metadata identifies 87-Motors and Sketchfab UID 8ed7c416c704422ea9c1c44d1c8e3479. There are 250 nodes and 37 materials, with no embedded images. The complete original bonnet (node 85, 664 triangles) stays at the three closer distances. The game uses original fenders, doors, boot, roof, glass, bumpers, grille 110, lenses 149/172 and indicators 150/173. Vertex colours tint the original grey lenses. The shared wheel comes from the credited 2101.
 
 The [dimension drawing, figure 1-1](https://expertvaz.ru/wp-content/uploads/lib/VAZ_21099.pdf#page=1) gives a 2.46 m wheelbase and 0.785 m / 0.960 m overhangs. One map on all components sends source stations -2.38323, -1.27083, 1.45164 and 2.33416 to -2.19, -1.23, 1.23 and 2.015 m. The shell measures 1.65 m across the body and 1.40 m high. Steering wheel 28 gives upper-rim grip medians X .478/.166, Y .890, Z .475 m. Plates use the source mounting points, including the offset rear plate.
 
@@ -27,7 +27,7 @@ python tools/assets/zhiguli/build.py "$HOME/Downloads" apps/web/public/scenery/c
 python tools/assets/zhiguli/catalogue.py local/zhiguli-catalogue
 ~~~
 
-Each game GLB stores independent paint, trim, glass, brake and wheel meshes at three scales of detail in one component library. A generic viewer will superimpose these parts. The second command assembles a standalone GLB for each level, instancing four wheels on their axles, and records hashes, dimensions, vertices and triangles in manifest.json. Simplification welds material-local seams, coarsens dense disconnected clusters in metres and uses quadric error collapse per part. At a distance, closed rings and discs replace the stamped wheel. The near wheel and cabin window borders have separate budgets.
+Each game GLB stores independent paint, trim, glass, brake and wheel meshes at three scales of detail, plus a fourth horizon mesh for the 21099 in one component library. A generic viewer will superimpose these parts. The second command assembles a standalone GLB for each level, instancing four wheels on their axles, and records hashes, dimensions, vertices and triangles in manifest.json. Simplification welds material-local seams, coarsens dense disconnected clusters in metres and uses quadric error collapse per part. At a distance, closed rings and discs replace the stamped wheel. The near wheel and cabin window borders have separate budgets.
 
 ## Runtime and identity in 0.5.7
 
@@ -54,15 +54,21 @@ Run `python tools/assets/zhiguli/surfaces.py "$HOME/Downloads" local/depth.json`
 | 21099 middle | 17,215 | 3.166% / 1.172% | 27.440% / 3.530% | 30.583% / 0.149% |
 | 21099 far | 7,160 | 3.782% / 2.044% | 20.393% / 12.846% | 47.925% / 0.866% |
 
-The hatchback's closed distant envelope remains an approximation. A source reduction to 1,986 triangles tore the glazing and distorted the hood, so it was rejected. On the sedan, the original front fold turns down over the headlights. The panel test checks heights at all 62 samples on the last two rows and requires 12 hits on the actual lenses. The 30-degree crown limit remains in effect for the other rows.
+The depth table above records the pre-header revision at 7b9679f. The hatchback's closed distant envelope remains an approximation. A source reduction to 1,986 triangles tore the glazing and distorted the hood, so it was rejected. On the sedan, the original front fold turns down over the headlights. The panel test checks heights at all 62 samples on the last two rows and requires 12 hits on the actual lenses. The 30-degree crown limit remains in effect for the other rows.
 
 | Public file | Bytes | SHA-256 |
 | --- | ---: | --- |
 | vaz-2101.glb | 949,644 | cdce68c7b8ad8393c8ad5c141f39b4175430a98f1e45e0c9a8feef0c1f9e13d5 |
-| vaz-21099.glb | 2,341,040 | d24eba639b7f9f01e0348aec72d178ab0d514ea79244e239e9c62016738de283 |
+| vaz-21099.glb | 2,501,268 | e6dcca2c4018157ebd391f70a08590e4bc5e4b254a06307bf648cc4df5bb35f4 |
 | vaz-2114.glb | 3,101,288 | c6d8e8e1423558869d776b4fd1c6198e0408af3c3295f2a11df48df47fe2177a |
 
-The 166-frame WebGL sweep includes eight elevated approach views per Samara. It uses production instancing and materials. Both Samaras switch detail at 14 and 48 m, with driver visibility retained to 24 m. At 14-24 m this saves 39,761 triangles per hatchback and 43,662 per sedan compared with holding the new near meshes to the former boundary. At 48-70 m the reductions are 19,449 and 10,055. The 2101 still switches at 24 and 70 m. Counts exclude drivers and registration overlays. They do not measure hardware frame rate.
+The earlier 166-frame WebGL sweep includes eight elevated approach views per Samara. It uses production instancing and materials. Both Samaras switch detail at 14 and 48 m, with driver visibility retained to 24 m. At 14-24 m this saves 39,761 triangles per hatchback and 43,662 per sedan compared with holding the new near meshes to the former boundary. At 48-70 m the reductions are 19,449 and 10,055. The 2101 still switches at 24 and 70 m. Counts exclude drivers and registration overlays. They do not measure hardware frame rate.
+
+### 21099 windscreen header and horizon budget
+
+The integrated fleet test exposed a real hole at Z .309 m. The previous far-material filter had removed rubber header 215 and headlining 218. Preserve the original seal above the windshield and the headlining at both reduced source levels. Its hidden front return extends 12 mm under the seal and drops 8 mm. A CPU sweep across X [-.53,.53] in .01 m steps and Z [.23,.39] in .005 m steps found zero misses below 1.21 m across 3,531 rays per level. Roof, trim and glass share the transition. The regression test also checks the source bonnet centre at Z 1.12, 1.43 and 1.75 m against Y .9080, .8635 and .7995 m.
+
+The three source levels contain 60,877, 17,669 and 8,254 triangles with wheels. At 85 m the renderer switches to a 1,754-triangle continuous envelope fitted to the source boot, backlight, roof and bonnet cross-sections. This fourth level omits the cabin and uses shared distant wheels. The 45-car test measures 2,032,255 triangles at 4 m, 667,880 at 35 m and 75,186 at 110 m (13 batches, under the unchanged 85,000 limit). The mixed 45/51 car layouts measure 489,816/499,892 triangles. The expanded browser harness requests 180 frames on 18 sheets. The header revision was checked with CPU renders and the targeted fleet test, pending fresh browser captures.
 
 ## Historical 0.5.7 repair method
 

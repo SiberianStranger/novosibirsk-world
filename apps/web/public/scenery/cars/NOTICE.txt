@@ -17,7 +17,8 @@ Siberian Kino selected the stock body components, rescaled the meshes around the
 removed duplicate parts and registration plates, simplified each part at three distances,
 replaced source textures with vertex colours and adapted the glazing and lamps.
 The VAZ 2114 uses the wheel from zhe_kan's VAZ-2101. The two distant wheel meshes are new.
-The VAZ-21099 uses the original 87-Motors sedan at every detail level.
+The VAZ-21099 uses the original 87-Motors sedan at three detail levels.
+Beyond 85 m a compact shell follows measured sections of that sedan.
 The game calibrates it to axle and bumper stations, colours the lamp lenses,
 simplifies the cabin and fits the shared 2101 wheels from zhe_kan.
 Fictional registration plates and seated characters are added by the game.

@@ -173,7 +173,7 @@ export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.B
   const signals = batch('Amber turn indicators', new T.BoxGeometry(.10, .065, .035),
     new T.MeshBasicMaterial({ color: 0xffae24 }), capacity * 2);
   const commonWheels: T.InstancedMesh[] = [];
-  const groups = assets.map(({ scene }, index) => [0, 1, 2].map(lod => {
+  const groups = assets.map(({ scene }, index) => (index === 2 ? [0, 1, 2, 3] : [0, 1, 2]).map(lod => {
     function part(name: string) {
       const node = scene.getObjectByName(name + lod) as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
       const { geometry, material } = node;
@@ -190,7 +190,7 @@ export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.B
       mesh.receiveShadow = lod < 2;
       return mesh;
     }
-    return { shell: part('paint'), trim: part('trim'), glass: part('glass'), brake: part('brake'), wheels: commonWheels[lod] ??= part('wheel') };
+    return { shell: part('paint'), trim: part('trim'), glass: part('glass'), brake: part('brake'), wheels: commonWheels[Math.min(2, lod)] ??= part('wheel') };
   }));
   const frame = new T.Object3D(), local = new T.Object3D(), matrix = new T.Matrix4();
   const sphere = new T.Sphere(new T.Vector3(), 2.8);
@@ -214,7 +214,8 @@ export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.B
     if (!frustum.intersectsSphere(sphere)) return;
     const distance = eye.distanceTo(frame.position);
     // The two Samaras retain detailed authored door frames and light assemblies.
-    const lod = distance < (samara ? 14 : 24) ? 0 : distance < (samara ? 48 : 70) ? 1 : 2;
+    const lod = distance < (samara ? 14 : 24) ? 0 : distance < (samara ? 48 : 70) ? 1 :
+      model === 2 && distance >= 85 ? 3 : 2;
     const { shell, trim, glass, brake, wheels } = groups[model][lod];
     shell.setColorAt(shell.count, paint[carPaintIndex(id)]);
     brake.setColorAt(brake.count, (physical?.brake ?? telemetry?.brake ?? 0) > .05 ? braking : unlit);

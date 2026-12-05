@@ -51,7 +51,7 @@ def compare(model):
                                  recessed20mm=int(np.sum(delta > .02)),
                                  forward20mm=int(np.sum(delta < -.02)),
                                  medianMM=float(np.median(np.abs(delta))*1000)))
-    for lod in range(3):
+    for lod in range(len(levels)):
         subset = [r for r in rows if r['lod'] == lod]
         total = sum(r['pixels'] for r in subset)
         print(model, lod, total, {k: round(sum(r[k] for r in subset)/total*100, 3)

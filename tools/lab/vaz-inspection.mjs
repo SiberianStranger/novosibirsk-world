@@ -33,7 +33,7 @@ const server=createServer(async (req,res)=>{
       res.end('ok');
       if(url.endsWith('.json')){
         const log=JSON.parse(data);
-        if(log.length!==166||saved!==17) throw Error('Incomplete camera sweep');
+        if(log.length!==180||saved!==18) throw Error('Incomplete camera sweep');
         done.resolve({frames:log.length,sheets:saved});
       }
       return;

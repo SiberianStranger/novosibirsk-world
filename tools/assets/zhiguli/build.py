@@ -131,7 +131,7 @@ def samara(parts, normals, lod, sedan=False):
     for i, m, xyz, faces in parts:
         spec = component(i, m) if sedan else classify('2114', i, m)
         if sedan and ((lod and i in (97, 98, 104, 105, 116)) or
-                      (lod == 2 and i not in (110, 118, 135, 149, 150, 172, 173) and m not in (5, 15, 29))):
+                      (lod == 2 and i not in (110, 118, 135, 149, 150, 172, 173, 215, 218) and m not in (5, 15, 29))):
             continue
         if not spec or (not sedan and (i in (249, 252) or lod and i in (76, 77, 305, 306))):
             continue
@@ -139,6 +139,22 @@ def samara(parts, normals, lod, sedan=False):
         x = calibrated(xyz) if sedan else (xyz + [0, 0, .0175]) * scale
         n = normals[i] / scale
         n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1.e-12)
+        if sedan and lod and i == 218:
+            # The donor lining stops short of the windscreen at the shoulders.
+            # Extend only its hidden leading return, beneath the rubber seal.
+            edge = x[:, 2] > .275
+            x[edge, 2] += .012
+            x[edge, 1] -= .008
+            groups.setdefault('trim', []).append((x, faces, color, n))
+            continue
+        if sedan and lod == 2 and i == 215:
+            # Preserve the original rubber header and lining where the roof meets glass.
+            tri = x[faces]
+            mask = ((tri[:, :, 1].max(1) > 1.245) & (tri[:, :, 2].max(1) >= .23)
+                    & (tri[:, :, 2].min(1) <= .39))
+            keep, ids = np.unique(faces[mask], return_inverse=True)
+            groups.setdefault('trim', []).append((x[keep], ids.reshape(-1, 3), color, n[keep]))
+            continue
         skin = name in ('paint', 'glass', 'brake') or i in (61, 64, 90, 94, 221, 224, 231, 258, 142, 143, 145, 146)
         if sedan: skin = ratio == 1
         if i == 251:
@@ -344,9 +360,10 @@ if __name__ == '__main__':
         if model == '2114':
             credits['modifications'] += ', source door frames, mouldings, handles and complete bonnet; authored normals retained on exterior panels; added radiator strips'
         if model == '21099':
-            credits['modifications'] = ('Axle and bumper calibration, source exterior at all three distances, '
+            credits['modifications'] = ('Axle and bumper calibration, source exterior at three distances, measured horizon envelope, '
                                         'decimated trim and cabin, stock paint, coloured lenses and animated wheels')
             levels = [samara(parts, normals, lod, sedan=True) for lod in range(3)]
+            levels.append(shell('21099', distant_wheel(10)))
         else:
             levels = [samara(parts, normals, lod) if normals is not None and lod < 2 else build(model, parts, lod) for lod in range(3)]
         if model == '2101':
