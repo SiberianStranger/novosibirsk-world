@@ -12,7 +12,7 @@ const root = path.resolve(process.argv[2]);
 const scenario = process.argv[3] ?? 'walking';
 if (scenario === 'profile') require('./local-admission.cjs')('browser-smoke');
 const profileHardware = scenario === 'profile' && process.env.NSK_PROFILE_GL === 'hardware';
-assert.ok(['aircraft', 'walking', 'diagnostics', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'survey', 'streaming-survey', 'architecture-survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'profile'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['aircraft', 'walking', 'diagnostics', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'metro-extension', 'survey', 'streaming-survey', 'architecture-survey', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'profile'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -539,6 +539,7 @@ async function main() {
       else if (scenario.startsWith('people-')) await checkPeople(session,scenario.slice(7));
       else if (scenario === 'region') await checkRegion(session);
       else if (scenario === 'oblast') await checkOblast(session,memory);
+      else if (scenario === 'metro-extension') await require('./metro-extension-browser.cjs')({...session,waitFor});
       else await checkMetro(session);
       for (const required of scenario === 'p2'
         ? ['world/p2/manifest.json', 'world/p2/driving-surface.json', 'world/p2/cells/c0_-1.json',

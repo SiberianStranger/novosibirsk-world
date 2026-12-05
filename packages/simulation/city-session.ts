@@ -198,7 +198,7 @@ export function createCitySession(
     if (ride.scene === 'station') {
       const {state}=ride;
       const kind=metroStationKind(state.routeId,state.station);
-      const [x,z]=kind==='lenin'?metroTrip(network,state.routeId).stops[state.station].position:
+      const [x,z]=kind==='lenin'||kind==='krasny'&&!state.metroTransfer?metroTrip(network,state.routeId).stops[state.station].position:
         metroFrames[kind].world(state.x,state.z);
       return { x, z };
     }
