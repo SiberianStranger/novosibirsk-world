@@ -4,7 +4,7 @@ The 0.5.7 report showed a character folded at the side of one car with a second 
 
 ## Joint coordinates
 
-The local anatomical frame uses X for pitch, Y for twist, and Z for lateral spread. The hip, shoulder, neck and spine use three limited Rapier revolute joints at one anchor. Their two internal bodies have inertia and no colliders. Thirteen visible segments carry aligned capsule or foot colliders. The complete rig weighs 78 kg including its internal bodies. The solver suppresses contacts between directly connected skin segments. The remaining segments retain mutual contacts and collide with the street and vehicles.
+The local anatomical frame uses X for pitch, Y for twist, and Z for lateral spread. The hip, shoulder, neck and spine use three limited Rapier revolute joints at one anchor. Their two internal bodies have inertia and no colliders. Two additional distance constraints between the pelvis and chest carry high forward and backward bending loads directly. Their lengths enclose the full authored lumbar angle envelope. Thirteen visible segments carry aligned capsule or foot colliders. The complete rig weighs 78 kg including its internal bodies. The solver suppresses contacts between directly connected skin segments. The remaining segments retain mutual contacts and collide with the street and vehicles.
 
 | Joint | Pitch | Twist | Lateral spread |
 | --- | ---: | ---: | ---: |
@@ -42,12 +42,12 @@ Up to four nearby street NPCs enter the same world when the predicted vehicle co
 
 ## Verification
 
-At 120 Hz the standard sedan hit recovered in 2.52 s. Peak temporary overshoot was 0.132 rad at the shoulder and anchor drift was 18.4 mm. It exercised at least 0.429 rad knee and 2.669 rad elbow bend.
+At 120 Hz the standard sedan hit recovered in 3.14 s. Peak temporary overshoot was 0.176 rad at the shoulder and anchor drift was 15.3 mm. It exercised 2.199 rad knee and 2.393 rad elbow bend.
 
-The squeeze between stopped sedans recovered in 9.15 s. With a second sedan advancing 0.97 m it recovered in 15.44 s. An interrupted rise first moves the character to a fresh position with more clearance, and the next rise applies horizontal force toward that starting point to keep support under the body. The capsule stayed disabled for all 264 and 1,079 samples in the central gap respectively. The largest horizontal pelvis movement was 12.4 mm per fixed step.
+The squeeze between stopped sedans recovered in 9.69 s. With a second sedan advancing 0.98 m it recovered in 6.48 s. An interrupted rise first moves the character to a fresh position with more clearance, and the next rise applies horizontal force toward that starting point to keep support under the body. The capsule stayed disabled for all 294 and 352 samples in the central gap respectively. The largest horizontal pelvis movement was 13.1 mm per fixed step.
 
 A mirrored air input test produced opposite lateral and fore-aft acceleration. The road release retained more than 53 m/s of a 55.5 m/s seed after one simulated second in air. The NPC test admitted four of eight candidates, recovered the struck person under the same ID and removed its native body. The save round trip recreated the pelvis position and each link direction from JSON.
 
-Four seeded articulated releases struck a wall at 30, 80, 120, and 200 km/h of initial forward speed. The pelvis remained on the near side of the wall and all four cases returned to standing by the six-second mark. Anchor drift peaked at 52 mm in the 200 km/h case. Rapier's iterative solve can temporarily exceed a joint stop during compounded wall and ground contacts. The measured maximum was 0.665 rad in the 30 km/h case. The largest continuous excursion above 0.24 rad lasted 35 steps, about 0.29 s.
+Four seeded articulated releases struck a wall at 30, 80, 120, and 200 km/h of initial forward speed. The pelvis remained on the near side of the wall and all four cases returned to standing by the six-second mark. Anchor drift peaked at 52 mm in the 200 km/h case. At 30 km/h the relative pelvis-to-torso pitch exceeded its bound by 0.665 rad before the redundant stops and by 0.082 rad with them. This is a measurement around the anatomical joint's neutral frame. Across 30, 80, and 120 km/h the largest excursion over any bound was 0.255 rad, and excursions over 0.24 rad lasted at most two fixed steps. At 200 km/h lumbar twist still exceeded its bound by 0.409 rad for a peak interval of 22 steps above 0.24 rad. The lumbar pitch excess was below 0.141 rad at every speed.
 
 Run the source tests with `npm test`. The normal-client `aircraft` and `vehicle-motion` scenarios are driven by keyboard. The latter records the cockpit release, native impact, poses during the rise and return to gait when `NSK_BROWSER_CAPTURES` is configured. Set `NSK_CHARACTER_ONLY=1` to start the same input sequence from an ordinary airborne aircraft save. Note which build, browser and input sequence produced any captured evidence.

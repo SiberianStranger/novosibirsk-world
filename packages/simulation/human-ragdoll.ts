@@ -45,6 +45,7 @@ const inverse = ({ x, y, z, w }: Quaternion): Quaternion => ({ x: -x, y: -y, z: 
 const neutral: Quaternion = { x: 0, y: 0, z: 0, w: 1 };
 const jointAxes = [v(1,0,0), v(0,1,0), v(0,0,1)] as const;
 const frameMass = .52;
+const lumbarStopReach = .25;
 const clamp = (value: number, [lo, hi]: Range) => Math.min(hi, Math.max(lo, value));
 const ranges = (joint: Joint): readonly [Range, Range, Range] =>
   'hinge' in joint ? [joint.hinge, [0, 0], [0, 0]] : joint.swing;
@@ -56,6 +57,27 @@ function anatomyRotation(angles: Angles) {
   const yaw = { x: 0, y: Math.sin(y), z: 0, w: Math.cos(y) };
   const roll = { x: 0, y: 0, z: Math.sin(z), w: Math.cos(z) };
   return compose(pitch, compose(yaw, roll));
+}
+
+function addLumbarStops(world: World, pelvis: RigidBody, torso: RigidBody,
+  pelvisAnchor: Vector3, torsoAnchor: Vector3, [pitch, twist, spread]: readonly [Range, Range, Range]) {
+  const lever = v(0, lumbarStopReach);
+  const tether = (first: Vector3, second: Vector3, minCosine: number) => {
+    const limit = lumbarStopReach * Math.sqrt(2 - 2 * minCosine) + .002;
+    const stop = R.JointData.rope(limit, sum(pelvisAnchor,first), sum(torsoAnchor,second));
+    world.createImpulseJoint(stop,pelvis,torso,true).setContactsEnabled(false);
+  };
+  const maxSpread = Math.max(Math.abs(spread[0]), Math.abs(spread[1]));
+  const maxTwist = Math.max(Math.abs(twist[0]), Math.abs(twist[1]));
+  // A second constraint across the spine distributes the wall-contact load
+  // directly between the two skin bodies instead of through both internal frames.
+  for (const [reference, extreme] of [[radians(-30),pitch[1]], [radians(60),pitch[0]]]) {
+    const difference = Math.abs(extreme - reference);
+    const minCosine = Math.cos(difference)*Math.cos(maxSpread) -
+      Math.sin(difference)*Math.sin(maxTwist)*Math.sin(maxSpread);
+    const frame = rotate(anatomyRotation([reference,0,0]), lever);
+    tether(frame,lever,minCosine);
+  }
 }
 
 function anatomyAngles(q: Quaternion): Angles {
@@ -169,6 +191,7 @@ export function createHumanRagdoll(world: World, capsule: RigidBody, bailout?: B
         hinges.set(part.name, [connect(parentBody,pitch,a,zero,jointAxes[0],pitchLimit),
           connect(pitch,twist,zero,zero,jointAxes[1],twistLimit),
           connect(twist,body,zero,b,jointAxes[2],spreadLimit)]);
+        if (part.name === 'torso') addLumbarStops(world,parentBody,body,a,b,part.joint.swing);
       }
     }
   }

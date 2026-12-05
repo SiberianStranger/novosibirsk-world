@@ -438,7 +438,7 @@ test('a physical pedestrian changes position and rotates on contact then rises w
         if (!ragdollFrames++) {
           assert.equal(rig.capsule.isEnabled(),false);
           assert.equal(rig.bodies.size,13);
-          assert.equal(world.world.impulseJoints.len(),24);
+          assert.equal(world.world.impulseJoints.len(),26);
           assert.ok(Math.abs([...rig.bodies.values(),...rig.frames].reduce((mass,b) => mass+b.mass(),0) - 78) < .01);
         }
       }
@@ -572,7 +572,7 @@ test('articulated road release retains bounded anchors at four wall-impact speed
       person.bailoutSeed = { source:'road', side:-1, age:.28 };
       person.body.setLinvel({ x:0,y:-.4,z:kmh / 3.6 },true);
       let peakDrift = 0, maxForward = 0, peakImpact = 0, peakOvershoot = 0, worst = '';
-      let excursion = 0, longestExcursion = 0;
+      let excursion = 0, longestExcursion = 0, lumbarPitchOvershoot = 0;
       for (let tick=0;tick<720;tick++) {
         world.step();
         const { z } = person.body.translation();
@@ -586,23 +586,26 @@ test('articulated road release retains bounded anchors at four wall-impact speed
             assert.ok(Number.isFinite(value));
             const overshoot = Math.max(joint.limits[axis][0] - value,value - joint.limits[axis][1]);
             frameOvershoot = Math.max(frameOvershoot,overshoot);
+            if (joint.name === 'torso' && axis === 0) lumbarPitchOvershoot = Math.max(lumbarPitchOvershoot,overshoot);
             if (overshoot > peakOvershoot) {
               peakOvershoot = overshoot;
-              worst = `${joint.name}/${axis}:${person.mode}:${tick}`;
+              worst = `${joint.name}/${axis}:${person.mode}:${tick}:${value.toFixed(3)}`;
             }
           });
         }
         excursion = frameOvershoot > .24 ? excursion + 1 : 0;
         longestExcursion = Math.max(longestExcursion,excursion);
       }
-      const result = { kmh, maxForward, peakImpact, peakDrift, peakOvershoot, longestExcursion, worst, mode: person.mode };
+      const result = { kmh, maxForward, peakImpact, peakDrift, peakOvershoot, lumbarPitchOvershoot, longestExcursion, worst,
+        mode: person.mode };
       t.diagnostic(JSON.stringify(result));
       results.push(result);
     } finally { world.dispose(); }
   }
-  assert.deepEqual(results.filter(({peakImpact,maxForward,peakDrift,peakOvershoot,longestExcursion,mode}) =>
-    !(peakImpact > 150 && maxForward < 4.64 && maxForward > 2.5 && peakDrift < .065 && peakOvershoot < .70 &&
-      longestExcursion <= 36 && mode === 'standing')),[]);
+  assert.deepEqual(results.filter(({kmh,peakImpact,maxForward,peakDrift,peakOvershoot,lumbarPitchOvershoot,longestExcursion,mode}) =>
+    !(peakImpact > 150 && maxForward < 4.64 && maxForward > 2.5 && peakDrift < .065 &&
+      peakOvershoot < (kmh === 200 ? .43 : .27) && lumbarPitchOvershoot < .16 &&
+      longestExcursion <= (kmh === 200 ? 24 : 3) && mode === 'standing')),[]);
 });
 test('native vehicle contacts respond to speed, direction and a moving recipient', t => {
   for (const kmh of [20,50,75]) for (const angle of [45,90]) for (const moving of [false,true]) {
