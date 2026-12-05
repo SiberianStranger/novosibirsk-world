@@ -93,7 +93,7 @@ export function mapBusCrossings(path: TrafficPath, sites: MappedSignalSites) {
     const exclusive = aligned.unsignalized || turn > .48 || chapel;
     const movement = { distance: (first + last) / 2, stop, clear, phase: aligned.phase,
       junctions: [...new Set(junctions)], exclusive, walkLinks,
-      ...(chapel && turn > .65 && aligned.phase === 0 ? { turnPriorityAfter: 14 } : {}),
+      ...(turn > .65 && aligned.phase === 0 ? { turnPriorityAfter: 14 } : {}),
       ...(junctions.some(id => id === kalininaWestMerge || id === kalininaSouthFork) ? { entryReach: 14 } : {}) };
     if (aligned.unsignalized) (path.yields ??= []).push({ ...movement, unsignalized: true });
     else path.crossings.push(movement);

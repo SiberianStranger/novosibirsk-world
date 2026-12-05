@@ -699,7 +699,7 @@ test('P2 traffic makes sustained progress past the chapel and uses only boundary
   const paths = [...new Set(seeds.map(({ path }) => path))];
   assert.equal(paths.length, 6);
   assert.equal(seeds.length, 51);
-  assert.deepEqual([0, 1, 2].map(model => seeds.filter(seed => seed.model === model).length), [21, 15, 15]);
+  assert.deepEqual(vazProfiles.map(profile => seeds.filter(seed => seed.model === profile.model).length), [21, 15, 15]);
   assert.equal(signals.length, 8);
   const gosbankApproaches = paths.flatMap(path => path.crossings.filter(crossing => {
     const { x, z, yaw } = path.at(crossing.distance);

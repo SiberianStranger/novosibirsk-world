@@ -301,9 +301,10 @@ export class RigidWorld {
       axis.y*(inv.m21*axis.x+inv.m22*axis.y+inv.m23*axis.z)+axis.z*(inv.m31*axis.x+inv.m32*axis.y+inv.m33*axis.z);
     if (response<=0) return false;
     const rollInertia=1/response;
-    car.righting={axis,remaining:1.7};
-    body.applyImpulse({x:0,y:profile.mass*2.3,z:0},true);
-    body.applyTorqueImpulse(scale(axis,Math.sqrt(2*rollInertia*profile.mass*gravity*profile.width*.55)),true);
+    const roof = normal.y < -.65;
+    car.righting={axis,remaining:3};
+    body.applyImpulse({x:0,y:profile.mass*(roof ? 2.3 : .75),z:0},true);
+    body.applyTorqueImpulse(scale(axis,Math.sqrt(2*rollInertia*profile.mass*gravity*profile.width*(roof ? .55 : .19))),true);
     return true;
   }
 
@@ -368,12 +369,15 @@ export class RigidWorld {
     car.rotation = body.rotation();
     if (car.righting) {
       const push=car.righting, normal=rotate(car.rotation,up);
+      const angular = body.angvel();
       push.remaining-=rigidStep;
-      if (normal.y > .80 || push.remaining<=0) car.righting=undefined;
+      const onWheels = car.wheelMounts.filter((_, index) => controller.wheelIsInContact(index)).length >= 3;
+      if (push.remaining<=0 || normal.y > .985 && onWheels && Math.hypot(angular.x, angular.z) < .25) car.righting=undefined;
       else {
         const tilt=cross(normal,up);
-        const axis=magnitude(tilt)>.15 ? scale(tilt,1/magnitude(tilt)) : push.axis;
-        const speed=dot(body.angvel(),axis), demand=Math.min(4.0,Math.acos(clamp(normal.y,-1,1))*3);
+        const inclination = Math.acos(clamp(normal.y,-1,1));
+        const axis=magnitude(tilt)>.035 ? scale(tilt,1/magnitude(tilt)) : push.axis;
+        const speed=dot(angular,axis), demand=inclination < .06 ? 0 : Math.min(3.2,inclination*3.3);
         const torque=clamp((demand-speed)*profile.mass*2.7,-profile.mass*4.5,profile.mass*9.5);
         body.applyTorqueImpulse(scale(axis,torque*rigidStep),true);
       }

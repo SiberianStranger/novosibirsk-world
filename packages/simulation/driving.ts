@@ -735,7 +735,10 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         let gate: TrafficWait | undefined;
         let admit: TrafficCrossing | undefined;
         for (let probe = distance + 0.5; nearby.length && probe <= probeEnd; probe += 0.5) {
-          const pose = routePose(car, path.endsAtBoundary ? probe : probe % path.length);
+          const guide = routePose(car, path.endsAtBoundary ? probe : probe % path.length);
+          const residual = Math.max(0, 1 - (probe - distance) / 7);
+          const pose = { x: guide.x + car.offsetX * residual, z: guide.z + car.offsetZ * residual,
+            yaw: guide.yaw + car.offsetYaw * residual };
           const footprint = vehicleFootprint(pose);
           for (const obstacle of nearby) {
             if (!footprint.some((disc) => overlaps(disc, obstacle))) continue;
@@ -746,6 +749,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
                 pedestrian = obstacle;
               }
             } else if (following === Infinity) {
+              if (canAdvanceFootprint(footprints[index], footprint, [obstacle], body)) continue;
               leader = obstacle;
               const body = obstacle.body;
               const ahead = body ? Math.max(0, body.velocityX * Math.sin(pose.yaw) + body.velocityZ * Math.cos(pose.yaw)) : 0;
