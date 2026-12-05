@@ -48,7 +48,7 @@ module.exports = async ({begin,pause,save,writeSave,importFile,probe,holdKey,cap
     return s.driving.occupied&&s.physicalDrive?.speed>3&&s.driving.x<drive.x-23&&s;
   },50000));
   frames.drive=await capture('station-corridor-driving');
-  console.log('STATION_RAY_AUDIT '+JSON.stringify(await evaluate('nskStationAudit([[349,372],[367,372],[615,372],[676,372],[340,278],[348,278],[419,278],[431,278]])')));
+  console.log('STATION_RAY_AUDIT '+JSON.stringify(await evaluate('nskStationAudit([268,344])',60000)));
   console.log('STATION_CORRIDOR '+JSON.stringify({frames,drive:{x:driven.driving.x,z:driven.driving.z,speed:driven.physicalDrive.speed},
     court:descended.pedestrianPhysics.foot}));
 };
