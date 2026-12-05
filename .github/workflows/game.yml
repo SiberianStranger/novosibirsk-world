@@ -159,6 +159,16 @@ jobs:
       - run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" ${{ matrix.scenario }}
         env:
           NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures
+      - name: Survey both banks and every rebuilt Ob crossing
+        if: matrix.scenario == 'ob-bridges'
+        run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" architecture-survey ob-bridges-poses.json
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures/bridge-views
+      - name: Survey the reconstructed Opera perimeter from the reference angles
+        if: matrix.scenario == 'facade-walk'
+        run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" architecture-survey centre-facades-057-poses.json
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures/facade-views
       - name: Save map and moving bonnet captures
         if: matrix.scenario == 'p2' && !cancelled()
         uses: actions/upload-artifact@v6

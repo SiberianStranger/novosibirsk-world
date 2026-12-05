@@ -146,6 +146,7 @@ function run(name: string) {
   let state = car.snapshot(), maxErrorAt: Point = start;
   let yielding: { origin: Point; until: number; holding: boolean } | undefined;
   let yieldCount = 0, lastYieldAt = -Infinity;
+  const yieldBlockers: { vehicle: string; reason: string }[] = [];
   const cells: string[] = [];
   const recent: unknown[] = [];
   while (elapsed < 1650 && (progress < count - 1 || rangeFrom(state, start) > 0.6 || Math.abs(state.speed) > 0.32)) {
@@ -184,7 +185,7 @@ function run(name: string) {
       if (radians > 0.04) speed = Math.min(speed, Math.sqrt(1.7 * (2 * step / radians) + 4.6 * lead * step));
     }
     if (remaining > 1.05) speed = Math.max(1.15, speed);
-    const footprint = car.obstacles();
+    const footprint = car.obstacles().map(disc => ({ ...disc, trafficId: state.vehicleId }));
     traffic.step(dt, footprint);
     const obstacles = traffic.obstacles();
     let queued = false;
@@ -211,12 +212,14 @@ function run(name: string) {
     const throttle = stoppingAtFinish ? 0 : Math.max(0, (speed - state.speed) * 0.52 + 0.045);
     if (!yielding && queued && Math.abs(state.speed)<.2 && elapsed-lastAdvance>3 && elapsed-lastYieldAt>20) {
       const observations=traffic.inspect();
-      const blocked=traffic.states().some((other,index)=>other.active && Math.hypot(other.x-state.x,other.z-state.z)<5 &&
-        observations[index].wait?.reason==='contact');
-      if (blocked) {
+      const blocked=traffic.states().findIndex((other,index)=>other.active && Math.hypot(other.x-state.x,other.z-state.z)<7 &&
+        observations[index].wait?.blocker===state.vehicleId);
+      if (blocked>=0) {
         yielding={origin:[state.x,state.z],until:elapsed+7,holding:false};
         lastYieldAt=elapsed;
         yieldCount++;
+        const other=observations[blocked];
+        yieldBlockers.push({vehicle:other.id,reason:other.wait!.reason});
       }
     }
     let controls={throttle:limit(throttle,0,1),steer,brake};
@@ -257,7 +260,7 @@ function run(name: string) {
     finishHeadingErrorDeg: round(Math.abs(angle(state.yaw - yaw)) * 180 / Math.PI),
     initial: start.map(round), finish: [state.x, state.z].map(round),
     maximumDeviationM: round(maxDeviation), maxErrorAt: maxErrorAt.map(round), seconds: round(elapsed),
-    peakSpeedMps: round(peakSpeed), stoppedSeconds: round(idle), queuedSeconds: round(queue), staticBlocks, yieldCount,
+    peakSpeedMps: round(peakSpeed), stoppedSeconds: round(idle), queuedSeconds: round(queue), staticBlocks, yieldCount, yieldBlockers,
     cells, expectedCells: route.cells.length, cellsInMappedOrder: cellOrder,
     missingCells: [...new Set(route.cells)].filter((id) => !cells.includes(id)),
   };
