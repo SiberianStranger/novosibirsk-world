@@ -4,10 +4,11 @@ import { frameProfile } from '../diagnostics/frame-profile';
 import { insideSurface, polyBounds, roadLookup, StreetMap, type Point, type Surface, type Way } from '../world/area';
 import type { DistrictZone, loadStreamedSquare } from '../world/streamed-square';
 import { createDriving, type DriveInput, type DrivingObstacle, type DrivingSnapshot, type DrivingSurface } from './driving';
-import { createPassenger, type PassengerNetwork, type PassengerPoint, type PassengerSnapshot } from './passenger';
+import { createPassenger, metroTrip, type PassengerNetwork, type PassengerPoint, type PassengerSnapshot } from './passenger';
 import { makeNetworkBusRoutes, type PublicTransitNetwork } from './network-bus-routes';
 import { mappedSignalSites } from './network-traffic-signals';
-import { metroCabinPoint, metroCabinRotation, metroTrackSide } from '../world/metro-layout';
+import { metroCabinPoint, metroCabinRotation } from '../world/metro-layout';
+import { metroBerthSide, metroFrames, metroStationKind } from '../world/metro-dzerzhinskaya';
 import type { BusSignal } from './bus-driving';
 import { makeCityTraffic, makeScheduledBusRoutes } from './city-traffic';
 import { createScheduledBusTraffic } from './scheduled-buses';
@@ -195,7 +196,10 @@ export function createCitySession(
   const travelPose = (actor: Walker) => {
     const ride = passenger.presentation(actor);
     if (ride.scene === 'station') {
-      const [x, z] = network.metro.stops[ride.state.station].position;
+      const {state}=ride;
+      const kind=metroStationKind(state.routeId,state.station);
+      const [x,z]=kind==='lenin'?metroTrip(network,state.routeId).stops[state.station].position:
+        metroFrames[kind].world(state.x,state.z);
       return { x, z };
     }
     return ride.vehiclePose ?? actor;
@@ -263,7 +267,7 @@ export function createCitySession(
       if (ride.mode) {
         const stops = ride.mode === 'bus'
           ? network.bus.stops.slice(0, ride.zone === 'arrived' ? 2 : 1)
-          : network.metro.stops;
+          : metroTrip(network,ride.routeId).stops;
         if (ride.ambientBus) {
           const origin = nextPassenger.ambientOrigin();
           if (!origin || Math.hypot(origin.x - save.x, origin.z - save.z) > 6) return null;
@@ -384,10 +388,18 @@ export function createCitySession(
     const inCoach = (ride: PassengerSnapshot) => ride.mode === 'metro' &&
       (ride.zone === 'onboard' || ride.zone === 'arrived');
     let from: PassengerPoint = before, to: PassengerPoint = after;
+    if (before.mode==='metro' && after.mode==='metro' && before.routeId!==after.routeId) {
+      const a=metroStationKind(before.routeId,before.station),b=metroStationKind(after.routeId,after.station);
+      if (a!=='lenin' && b!=='lenin') {
+        const [x,z]=metroFrames[b].local(...metroFrames[a].world(before.x,before.z));
+        from={x,z};
+        actor.cameraYaw=angle(actor.cameraYaw+metroFrames[a].yaw-metroFrames[b].yaw);
+      }
+    }
     if (inCoach(before) !== inCoach(after)) {
       const cabin = inCoach(before) ? before : after;
       const station = inCoach(before) ? after : before;
-      const side = metroTrackSide(station.station, cabin.metroOrigin!);
+      const side = metroBerthSide(station.routeId,station.station,cabin.metroOrigin!);
       const point = metroCabinPoint(cabin.x, cabin.z, side);
       if (inCoach(before)) from = point;
       else to = point;

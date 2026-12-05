@@ -63,7 +63,7 @@ function bronzeRelief(m:MetroMesh,z:number,side:number){
   }
 }
 
-export function createMetroStation(index:0|1,label:string,portals:readonly MetroPortal[]=[]){
+export function createMetroStation(index:0|1,label:string,portals:readonly MetroPortal[]=[],connected=false){
   const m=new MetroMesh(), lenin=index===0;
   const clock=graphic('Departure clock',768,192,()=>{});
   const cityTime=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Novosibirsk',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
@@ -144,7 +144,7 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
     }
     for(let k=0;k<18;k++)m.box(marble,0,-.053-k*.105,lo+k*.43+.215,r*2,.13,.433);
     m.box(floor,0,-1.9,(lo+18*.43+hi)/2,r*2,.14,hi-(lo+18*.43));
-    m.box(marble,0,-.83,hi,r*2,2.17,.22);
+    if(!connected)m.box(marble,0,-.83,hi,r*2,2.17,.22);
     const transfer=lettering('Transfer destination','ПЕРЕХОД НА СТАНЦИЮ СИБИРСКАЯ','#584844','#f6e5ce');
     transfer.side=T.FrontSide;
     for(const side of [-1,1]){
@@ -301,7 +301,7 @@ export function createMetroStation(index:0|1,label:string,portals:readonly Metro
       m.box(lower,0,4.36,z,9.92,1.60,.39);
       bronzeRelief(m,z,side);
     }
-    if(side>0&&!portals.some(p=>p.corridor.some(([,pz])=>pz>end))){
+    if(side>0&&!connected&&!portals.some(p=>p.corridor.some(([,pz])=>pz>end))){
       for(let i=0;i<18;i++)m.box(marble,0,i*.15-.05,z+.34+i*.32,4.45,.16,.33);
       for(const d of [-1,0,1])m.strip(metal,[d*1.78,.76,z+.13],[d*1.78,3.38,z+5.73],.092,.092);
     }

@@ -1,6 +1,7 @@
 import {academyParking,academyIslandTop} from './academy-parking';
 import {touchesPodorozhnik} from './centre-kiosk';
-import { metroStreetLevel, touchesMetroParapet } from './metro-entrances';
+import { metroRebuiltBuildingIds, metroStationOpening, metroStationOpeningBuilding, metroStationOpeningTop,
+  metroStreetLevel, touchesMetroParapet } from './metro-entrances';
 import { theatreGardenPaths } from './theatre-paths';
 import { containsGroundBox, curbExtraWidth, landmarkLocal, memorialApron, memorialApronHeight, memorialDais,
   memorialSurfaces, memorialRaisedSolids, memorialFigureSolids, memorialPlacement, operaDoorWallX, operaLampPlinths, operaLanding,
@@ -289,6 +290,9 @@ export class StreetMap {
     for (let ix = Math.floor((x - margin) / collisionBin); ix <= Math.floor((x + margin) / collisionBin); ix++) {
       for (let iz = Math.floor((z - margin) / collisionBin); iz <= Math.floor((z + margin) / collisionBin); iz++) {
         for (const { surface, box } of this.solids.get(`${ix},${iz}`) ?? []) {
+          if(metroRebuiltBuildingIds.has(surface.id))continue;
+          if(surface.id===metroStationOpeningBuilding&&mode!=='car'&&metroStationOpening(x,z,r)&&
+            (!Number.isFinite(feetLimit)||feetLimit+bodyHeight<metroStationOpeningTop))continue;
           if (x < box.minX - r || x > box.maxX + r || z < box.minZ - r || z > box.maxZ + r) continue;
           if (mode !== 'planar' && surface.id === OPERA_ID) {
             const local = landmarkLocal(operaPlacement, x, z);

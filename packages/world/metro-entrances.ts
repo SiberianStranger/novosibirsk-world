@@ -6,16 +6,58 @@ export const plazaEntranceWalk:Point[]=[
 ];
 
 /** Numbered public street mouths. #1 has two mapped branches, #3 is a building doorway. */
-export const streetMetroMouths: {id:string;number:string;station:0|1;kind:'stair'|'building';line:Point[];width:number}[]=[
+export const streetMetroMouths: {
+  id:string;number:string;station:0|1;kind:'stair'|'building';line:Point[];width:number;
+  dzerzhinsky?:boolean; facade?:'granite'|'dark-granite'|'silver-pavilion'|'station-glass';
+}[]=[
   {id:'lenin-1-bank',number:'1',station:0,kind:'stair',line:[[-58.48,-156.49],[-59.74,-164.18]],width:3.05},
   {id:'lenin-1-west',number:'1',station:0,kind:'stair',line:[[-81.68,-176.53],[-74.74,-174.51]],width:2.85},
   {id:'lenin-2',number:'2',station:0,kind:'stair',line:[[51.5,-202.91],[44.21,-201.95],[42.98,-207.8]],width:3.05},
   {id:'lenin-3',number:'3',station:0,kind:'building',line:[[22.73,-21.91]],width:2.9},
   {id:'lenin-4',number:'4',station:0,kind:'stair',line:[[85.2,-34.66],[77.23,-33.23],[78.46,-26.35]],width:3.05},
   {id:'krasny-6',number:'6',station:1,kind:'building',line:[[-148.43,-1258.94]],width:2.85},
+  {id:'sibirskaya-1',number:'1',station:0,kind:'stair',line:[[-5.73,-1535.91],[-24.44,-1532.70]],width:3.5,dzerzhinsky:true},
+  {id:'sibirskaya-2',number:'2',station:0,kind:'stair',line:[[13.10,-1457.44],[-10.74,-1453.34]],width:3.5,dzerzhinsky:true},
+  {id:'garina-1',number:'1',station:1,kind:'stair',line:[[-1360.71,-776.20],[-1352.66,-781.38]],width:4.8,dzerzhinsky:true,facade:'granite'},
+  {id:'garina-2',number:'2',station:1,kind:'building',line:[[-1314.32,-742.60]],width:4.6,dzerzhinsky:true,facade:'station-glass'},
+  {id:'garina-3',number:'3',station:1,kind:'stair',line:[[-1416.64,-595.61],[-1429.24,-589.06]],width:5.6,dzerzhinsky:true,facade:'dark-granite'},
+  {id:'garina-4',number:'4',station:1,kind:'stair',line:[[-1362.57,-586.87],[-1372.64,-581.62],[-1379.1,-590.9]],width:5.0,dzerzhinsky:true,facade:'silver-pavilion'},
 ];
 export type StreetMouth=typeof streetMetroMouths[number];
 export type MetroStreetGate = { x: number; z: number; yaw: number; height: number; halfWidth: number };
+// The footprints are represented by the walkable stair models, including their parapets.
+export const metroRebuiltBuildingIds = new Set(['way/332226838','way/453519252',
+  'way/1255699241','way/1255699242','way/91275219']);
+
+const suburbanMouth=streetMetroMouths.find(site=>site.id==='garina-3')!;
+const [suburbanStair]=entranceRuns(suburbanMouth);
+export const metroStationOpeningBuilding='way/52078520';
+export const metroStationOpeningTop=2.80;
+
+function suburbanLocal(x:number,z:number):Point {
+  const {a,tx,tz}=suburbanStair;
+  return [(x-a[0])*tx+(z-a[1])*tz,-(x-a[0])*tz+(z-a[1])*tx];
+}
+export function metroStationOpening(x:number,z:number,radius=0){
+  const [u,v]=suburbanLocal(x,z);
+  return u>-1.6&&u<suburbanStair.length+.9&&Math.abs(v)<suburbanMouth.width/2-radius;
+}
+
+export function metroStationOpeningEdge(a:Point,b:Point){
+  const p=suburbanLocal(...a),q=suburbanLocal(...b);
+  const breaks=[0,1];
+  for(const [axis,edges] of [[0,[-1.6,suburbanStair.length+.9]],[1,[-suburbanMouth.width/2,suburbanMouth.width/2]]] as const){
+    for(const edge of edges){
+      const span=q[axis]-p[axis];
+      const t=(edge-p[axis])/span;
+      if(t>0&&t<1)breaks.push(t);
+    }
+  }
+  breaks.sort((u,v)=>u-v);
+  const sample=(t:number):Point=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+  return breaks.slice(1).map((t,i)=>({a:sample(breaks[i]),b:sample(t),
+    arch:metroStationOpening(...sample((breaks[i]+t)/2))}));
+}
 
 export function entranceRuns(site:StreetMouth){
   let distance=0;
@@ -66,7 +108,7 @@ export function streetStairHeight(site:StreetMouth,x:number,z:number){
 
 export function metroStreetStair(x:number,z:number){
   for(const site of streetMetroMouths){
-    const [a,b]=site.line[0];if(Math.abs(x-a)>13||Math.abs(z-b)>13)continue;
+    const [a,b]=site.line[0];if(Math.abs(x-a)>28||Math.abs(z-b)>28)continue;
     const height=streetStairHeight(site,x,z);if(height!==undefined)return {id:site.id,height};
   }
 }

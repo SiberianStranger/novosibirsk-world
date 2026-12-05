@@ -1,4 +1,5 @@
 import type { Square } from './area';
+import type { MetroStationKind } from './metro-dzerzhinskaya';
 
 export interface SurveyView {
   x: number;
@@ -8,7 +9,7 @@ export interface SurveyView {
   pitch: number;
   hfov: number;
   span?: number;
-  metro?: 'lenin'|'krasny';
+  metro?: MetroStationKind;
   metroDoors?: 'open'|'closed';
 }
 // This camera is opt-in, never writes a save and cannot move the player.
@@ -23,7 +24,7 @@ export function readSurvey(search: URLSearchParams, bounds: Square['bounds']): S
     return value;
   }
   const metro=search.get('metro');
-  if(metro!==null&&metro!=='lenin'&&metro!=='krasny')throw new Error('Invalid metro survey station');
+  if(metro!==null&&metro!=='lenin'&&metro!=='krasny'&&metro!=='sibirskaya'&&metro!=='garina')throw new Error('Invalid metro survey station');
   const doors=search.get('metroDoors');
   if(doors!==null&&(!metro||(doors!=='open'&&doors!=='closed')))throw new Error('Invalid metro survey doors');
   return {

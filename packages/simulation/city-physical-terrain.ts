@@ -5,7 +5,8 @@ import type { Collider } from 'rapier-rigid';
 import polygonClipping from 'polygon-clipping';
 import { ShapeUtils, Vector2 } from 'three';
 import { insideSurface, OPERA_ID, polyBounds, type Point, type StreetMap, type Surface, type Way } from '../world/area';
-import { metroParapets, metroStreetLevel, metroStreetTreads, mouthRings, streetMetroMouths } from '../world/metro-entrances';
+import { metroParapets, metroRebuiltBuildingIds, metroStationOpeningBuilding, metroStationOpeningEdge, metroStationOpeningTop,
+  metroStreetLevel, metroStreetTreads, mouthRings, streetMetroMouths } from '../world/metro-entrances';
 import { bridgeSections, footbridgeStructure, foundationEdge, buildingDatum, terrainTriangles, type BridgeWay, type TerrainGrid } from '../world/physical-terrain';
 import { landmarkLocal, landmarkWorld, memorialApron, memorialApronHeight, memorialSolids, memorialFigureSolids,
   memorialPlacement, operaApproach, operaDoorWallX, operaLampPlinths, operaLanding, operaPierPlinths, operaPlacement, operaTreads,
@@ -118,8 +119,12 @@ export class CityPhysicalTerrain {
           const edge=spacing && house.baseHeight<=0 ? foundationEdge(a,b,spacing) : [a,b];
           for(let i=1;i<edge.length;i++){
             const p=edge[i-1],q=edge[i];
-            mesh.quad(mesh.point(p[0],low(p),p[1]),mesh.point(q[0],low(q),q[1]),
-              mesh.point(q[0],top,q[1]),mesh.point(p[0],top,p[1]));
+            const segments=house.id===metroStationOpeningBuilding?metroStationOpeningEdge(p,q):[{a:p,b:q,arch:false}];
+            for(const {a,b,arch} of segments){
+              mesh.quad(mesh.point(a[0],arch?metroStationOpeningTop:low(a),a[1]),
+                mesh.point(b[0],arch?metroStationOpeningTop:low(b),b[1]),
+                mesh.point(b[0],top,b[1]),mesh.point(a[0],top,a[1]));
+            }
           }
         }
       }
@@ -146,7 +151,7 @@ export class CityPhysicalTerrain {
     // A footprint can touch several cells. Install it where its first vertex belongs.
     const houses = (this.buildings.get(`${x}/${z}`) ?? []).filter(house => {
       const [u, v] = house.rings[0][0];
-      return Math.floor(u / cellSize) === x && Math.floor(v / cellSize) === z;
+      return !metroRebuiltBuildingIds.has(house.id)&&Math.floor(u / cellSize) === x && Math.floor(v / cellSize) === z;
     });
     this.walls(mesh, houses, (u, v) => this.map.elevation(u, v));
     this.install(mesh, result, origin);
@@ -298,7 +303,8 @@ export class CityPhysicalTerrain {
     }
     const atLandmarks = ({ x, z }: Vector3) => Math.hypot(x - 170, z + 140) < 275;
     const landmarks = atLandmarks(focus) || vehicles.some(atLandmarks);
-    const atMetro = ({ x, z }: Vector3) => Math.hypot(x, z + 120) < 220;
+    const atMetro = ({ x, z }: Vector3) => streetMetroMouths.some(({line:[[mx,mz]]})=>
+      Math.abs(x-mx)<105&&Math.abs(z-mz)<105);
     const metro = atMetro(focus) || vehicles.some(atMetro);
     const signature = `${minX},${maxX},${minZ},${maxZ},${landmarks},${metro},${this.region?.revision ?? 0},${[...this.tiles.keys()].sort()},${[...extra.keys()].sort()}`;
     if (signature === this.last) return;

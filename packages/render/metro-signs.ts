@@ -11,13 +11,14 @@ const strokes: Record<string, string[]> = {
   Ы:['08 00 30 52 34 04','70 78'], Й:['08 00 68 60','19 3: 59'], Т:['08 68','38 30'],
 };
 
-export function raisedStationName(m: MetroMesh, label:string, side:number, z:number, y:number, metal:T.Material) {
-  const text=label.toUpperCase(), unit=.050, start=-text.length*8.6*unit/2;
+export function raisedStationName(m: MetroMesh, label:string, side:number, z:number, y:number, metal:T.Material,
+  wallX=8.035,unit=.050) {
+  const text=label.toUpperCase(), start=-text.length*8.6*unit/2;
   for (let i=0;i<text.length;i++) {
     for(const path of strokes[text[i]]??[]){
       const points=path.split(' ').map(pair=>{
         const u=Number(pair[0]), v=pair[1]===':'?10:Number(pair.slice(1));
-        return [side*8.035,y+v*unit,z+side*(start+(i*8.6+u)*unit)] as [number,number,number];
+        return [side*wallX,y+v*unit,z+side*(start+(i*8.6+u)*unit)] as [number,number,number];
       });
       for(let j=1;j<points.length;j++)m.strip(metal,points[j-1],points[j],.095,.065);
     }

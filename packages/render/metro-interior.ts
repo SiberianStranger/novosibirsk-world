@@ -1,7 +1,10 @@
 import * as T from 'three';
-import { stationFloor, stationOpen, type PassengerNetwork, type PassengerPresentation } from '../simulation/passenger';
-import { metroCabinPoint, metroCabinRotation, metroDepartureRun, metroLayout as L, metroTrackSide, metroTrackZ, metroPlatformPhase, type MetroTrackSide } from '../world/metro-layout';
+import { metroTrip, stationFloor, stationOpen, type PassengerNetwork, type PassengerPresentation, type PassengerTrip } from '../simulation/passenger';
+import { metroCabinPoint, metroCabinRotation, metroDepartureRun, metroLayout as L, metroTrackZ, metroPlatformPhase, type MetroTrackSide } from '../world/metro-layout';
+import { dzerzhinskayaId, metroBerthSide, metroFrames, metroStationKind, metroStationY, type MetroStationKind, type MetroTransferId } from '../world/metro-dzerzhinskaya';
 import { createMetroStation } from './metro-station';
+import { createDzerzhinskyStation } from './metro-dzerzhinskaya';
+import { createInterchange } from './metro-concourse';
 import { createMetroTrain } from './metro-train';
 import { finish, MetroMesh } from './metro-mesh';
 import { seatedCameraDepth, type SeatedPose } from '../simulation/seating';
@@ -10,19 +13,67 @@ import { passengerCamera, type PassengerOrbit } from './passenger-camera';
 
 export function createMetroInterior(network:PassengerNetwork) {
   const root=new T.Group();root.name='Public underground passenger scene';
-  const halls=new Map<number,T.Group>();
+  const halls=new Map<MetroStationKind,T.Group>();
+  const interchanges=new Map<MetroTransferId,T.Group>();
+  const trains=new Map<string,ReturnType<typeof createMetroTrain>>();
   let consist:ReturnType<typeof createMetroTrain>|null=null,tunnel:T.Group|null=null;
   let visibleOrigin: 0 | 1 | undefined, visibleRun: number | undefined;
-  let lastRidden: {origin:0|1; run:number} | undefined;
+  let lastRidden: {routeId:string;origin:0|1; run:number} | undefined;
+  let currentLine=network.metro;
   const railFloor=stationFloor(L.hallStart+.5);
+  const connected=network.metroLines?.some(line=>line.id===dzerzhinskayaId)??false;
 
-  function showHall(index:0|1,offset:number,side:MetroTrackSide=1,seconds=0,departure?:{track:MetroTrackSide;at:number}) {
-    let hall=halls.get(index);
-    if(!hall){const stop=network.metro.stops[index];hall=createMetroStation(index,stop.label,stop.portals);halls.set(index,hall);root.add(hall);}
+  function lineTrain(line:PassengerTrip) {
+    let train=trains.get(line.id);
+    if (!train) {
+      train=createMetroTrain([line.direction,line.reverseDirection??'Площадь Маркса']);
+      root.add(train.group);
+      trains.set(line.id,train);
+    }
+    return train;
+  }
+  function getHall(line:PassengerTrip,index:0|1) {
+    const kind=metroStationKind(line.id,index);
+    let hall=halls.get(kind);
+    if(!hall){
+      const stop=line.stops[index];
+      hall=kind==='sibirskaya'||kind==='garina'?createDzerzhinskyStation(kind,stop.label,stop.portals??[]):
+        createMetroStation(index,stop.label,stop.portals,kind==='krasny'&&connected);
+      halls.set(kind,hall);
+      root.add(hall);
+    }
+    return hall;
+  }
+  function showHall(line:PassengerTrip,index:0|1,offset:number,side:MetroTrackSide=1,seconds=0,
+    departure?:{track:MetroTrackSide;at:number},y?:number) {
+    const hall=getHall(line,index);
     hall.visible=true;
     hall.rotation.y=side===1?0:Math.PI;
-    hall.position.z=metroTrackZ(0,side)+offset;
-    hall.userData.updateClock(seconds,network.metro.headway,network.metro.dwell,departure);
+    hall.position.set(0,y??metroStationY(metroStationKind(line.id,index)),metroTrackZ(0,side)+offset);
+    hall.userData.updateClock(seconds,line.headway,line.dwell,departure);
+  }
+  function positionInFrame(group:T.Group,source:'krasny'|'sibirskaya',target:'krasny'|'sibirskaya',height:number) {
+    const from=metroFrames[source],to=metroFrames[target];
+    const [x,z]=to.local(...from.origin);
+    group.rotation.y=from.yaw-to.yaw;
+    group.position.set(x,height,z);
+    group.visible=true;
+  }
+  function showTransfers(kind:'krasny'|'sibirskaya',z:number,inTransfer?:MetroTransferId) {
+    for(const id of ['central','vestibule'] as const){
+      // Only build the two corridors when the station pair is entered, and
+      // draw each corridor when it can actually be seen from a public mouth.
+      const edge=id==='central'?(kind==='krasny'?72:64):(kind==='krasny'?114:14);
+      if (!inTransfer && Math.abs(z-edge)>26) continue;
+      let mesh=interchanges.get(id);
+      if(!mesh){mesh=createInterchange(id);interchanges.set(id,mesh);root.add(mesh);}
+      positionInFrame(mesh,'krasny',kind,0);
+    }
+    if(inTransfer) {
+      const other=kind==='krasny'?'sibirskaya':'krasny';
+      const hall=getHall(metroTrip(network,other==='krasny'?network.metro.id:dzerzhinskayaId),other==='krasny'?1:0);
+      positionInFrame(hall,other,kind,metroStationY(other));
+    }
   }
   function passingTunnel(){
     if(tunnel)return tunnel;
@@ -42,46 +93,54 @@ export function createMetroInterior(network:PassengerNetwork) {
     visibleOrigin=visibleRun=undefined;
     if(!root.visible)return;
     for(const hall of halls.values())hall.visible=false;
-    if(!consist){consist=createMetroTrain([network.metro.direction,network.metro.reverseDirection??'Площадь Маркса']);root.add(consist.group);}
+    for(const mesh of interchanges.values())mesh.visible=false;
+    for(const cached of trains.values())cached.group.visible=false;
+    const line=metroTrip(network,p.state.routeId);
+    currentLine=line;
+    const kind=metroStationKind(line.id,p.state.station);
+    consist=lineTrain(line);
     const origin=p.state.metroOrigin??p.metroBerthOrigin??p.state.station;
     consist.direction(origin);
     visibleOrigin=origin;
-    const { headway,dwell,travelSeconds }=network.metro;
+    const { headway,dwell,travelSeconds }=line;
     const clock=p.state.clock;
     visibleRun=metroDepartureRun(clock,headway);
     if (p.scene==='metro') {
-      const run=p.state.zone==='arrived' && lastRidden?.origin===origin
+      const run=p.state.zone==='arrived' && lastRidden?.origin===origin && lastRidden.routeId===line.id
         ? lastRidden.run : metroDepartureRun(clock,headway,p.state.elapsed);
       visibleRun=run;
-      lastRidden={origin,run};
+      lastRidden={routeId:line.id,origin,run};
     } else if (p.state.station!==origin) {
-      visibleRun=lastRidden?.origin===origin ? lastRidden.run : metroDepartureRun(clock,headway,dwell+travelSeconds);
+      visibleRun=lastRidden?.origin===origin&&lastRidden.routeId===line.id ? lastRidden.run : metroDepartureRun(clock,headway,dwell+travelSeconds);
     } else if (!p.doorsOpen && clock%headway>headway-9) visibleRun++;
 
     if(tunnel)tunnel.visible=false;
     const train=consist.group;
-    const track=p.scene==='station'?metroTrackSide(p.state.station,origin):1;
-    train.position.set(0,railFloor,metroTrackZ(0,track));
+    const track=p.scene==='station'?metroBerthSide(line.id,p.state.station,origin):1;
+    train.position.set(0,p.scene==='station'?metroStationY(kind):railFloor,metroTrackZ(0,track));
     train.rotation.y=track===1?0:Math.PI;
     train.visible=true;
     consist.doors(p.doorsOpen?1:0);
     if(p.scene==='station'){
       const departure=p.metroDepartureSeconds===undefined?undefined:{track,at:p.state.clock-p.metroDepartureSeconds};
-      showHall(p.state.station,0,1,p.state.clock,departure);
-      const phase=p.state.clock%network.metro.headway,dwell=network.metro.dwell;
+      showHall(line,p.state.station,0,1,p.state.clock,departure);
+      if(connected&&(kind==='krasny'||kind==='sibirskaya'))showTransfers(kind,p.state.z,p.state.metroTransfer);
+      const phase=p.state.clock%headway;
+      const departureSign=kind==='garina'?-1:1;
       if(p.doorsOpen)train.position.z=metroTrackZ(0,track);
-      else if(p.metroDepartureSeconds!==undefined)train.position.z=metroTrackZ(-1.6*p.metroDepartureSeconds**2,track);
-      else if(phase<dwell+9)train.position.z=metroTrackZ(-1.6*(phase-dwell)**2,track);
-      else if(phase>network.metro.headway-9)train.position.z=metroTrackZ(1.6*(network.metro.headway-phase)**2,track);
+      else if(p.metroDepartureSeconds!==undefined)train.position.z=metroTrackZ(-departureSign*1.6*p.metroDepartureSeconds**2,track);
+      else if(phase<dwell+9)train.position.z=metroTrackZ(-departureSign*1.6*(phase-dwell)**2,track);
+      else if(phase>headway-9)train.position.z=metroTrackZ(1.6*(headway-phase)**2,track);
+      else if(kind==='garina')train.visible=false;
       else{
         // Between outbound services the opposite working enters from the other
         // bore, stands on the far track, then continues beyond this route.
-        const opposite=metroPlatformPhase(p.state.clock,network.metro.headway,-1);
-        const entering=opposite>network.metro.headway-9;
+        const opposite=metroPlatformPhase(p.state.clock,headway,-1);
+        const entering=opposite>headway-9;
         train.visible=entering||opposite<dwell+9;
         if(train.visible){
-          const offset=entering?1.6*(network.metro.headway-opposite)**2:
-            opposite<dwell?0:-1.6*(opposite-dwell)**2;
+          const offset=entering?1.6*(headway-opposite)**2:
+            opposite<dwell?0:-departureSign*1.6*(opposite-dwell)**2;
           train.rotation.y=Math.PI;train.position.z=metroTrackZ(offset,-1);
           visibleOrigin = p.state.station === 0 ? 1 : 0;
           consist.direction(visibleOrigin);
@@ -92,9 +151,10 @@ export function createMetroInterior(network:PassengerNetwork) {
       const destination=origin===0?1:0;
       const length=p.metroJourney?.lengthMeters??1285;
       const distance=p.progress*length,left=length-distance;
-      const departure=p.state.elapsed<0?undefined:{track:metroTrackSide(origin,origin),at:p.state.clock-p.state.elapsed};
-      if(distance<120)showHall(origin,distance,1,p.state.clock,departure);
-      else if(left<120)showHall(destination,-left,metroTrackSide(destination,origin),p.state.clock);
+      const fromTrack=metroBerthSide(line.id,origin,origin);
+      const departure=p.state.elapsed<0?undefined:{track:fromTrack,at:p.state.clock-p.state.elapsed};
+      if(distance<120)showHall(line,origin,distance*fromTrack,fromTrack,p.state.clock,departure,railFloor);
+      else if(left<120)showHall(line,destination,-left,metroBerthSide(line.id,destination,origin),p.state.clock,undefined,railFloor);
       // The public platform remains visible through the actual windows at dwell.
       // While passing into a tunnel, only add the wall beyond the end of the hall.
       const tube=passingTunnel();
@@ -109,17 +169,18 @@ export function createMetroInterior(network:PassengerNetwork) {
     const st=p.state,inside=p.scene==='metro';
     const {x,z}=inside?metroCabinPoint(st.x,st.z,1):st;
     const yaw=inside?st.yaw+metroCabinRotation(1):st.yaw;
-    const portals=network.metro.stops[st.station].portals;
-    const y=offset+(inside?railFloor:stationFloor(st.z,st.x,portals,st.station));
+    const kind=metroStationKind(st.routeId,st.station);
+    const portals=metroTrip(network,st.routeId).stops[st.station].portals;
+    const y=offset+(inside?railFloor:stationFloor(st.z,st.x,portals,st.station,kind,st.metroTransfer));
     const car=L.firstCarZ+Math.round((z-L.firstCarZ)/L.carPitch)*L.carPitch;
     const depth = seatedCameraDepth(seat);
     const pivotX = inside ? x - Math.sin(yaw) * .27 * depth : x;
     const shot = passengerCamera(pivotX,y,z,yaw,orbit,inside?Math.PI:0,(cx,cy,cz)=>{
       if(inside)return Math.abs(cx-L.trackX)<1.17&&Math.abs(cz-car)<L.carLength/2-.20&&cy>y+.18&&cy<y+2.22;
-      if(!stationOpen(cx,cz,portals,st.station))return false;
-      const floor=offset+stationFloor(cz,cx,portals,st.station);
+      if(!stationOpen(cx,cz,portals,st.station,kind,st.metroTransfer))return false;
+      const floor=offset+stationFloor(cz,cx,portals,st.station,kind,st.metroTransfer);
       const flatEnd=Math.abs(cz-(L.hallStart+L.hallEnd)/2)>L.leninVaultLength/2;
-      const headroom=cz<L.hallStart||cz>L.hallEnd?3.39:st.station===0?(flatEnd?5.93:
+      const headroom=st.metroTransfer?2.85:cz<L.hallStart||cz>L.hallEnd?2.96:kind==='garina'?4.05:kind==='sibirskaya'?3.47:st.station===0?(flatEnd?5.93:
         2.14+(L.leninCrown-2.14)*Math.sqrt(1-(cx/8.35)**2)-.65):L.krasnyCeiling-.70;
       return cy>floor+.18&&cy<floor+headroom;
     },st.squatting ? 1.00 : 1.51-depth*.26);
@@ -137,26 +198,33 @@ export function createMetroInterior(network:PassengerNetwork) {
     const [space,key] = person.space.split('/');
     const index = Number(key) as 0|1;
     if (space === 'station') {
-      const hall = halls.get(index);
+      const hall = halls.get(metroStationKind(network.metro.id,index));
       if (!hall?.visible) return;
       const floor = stationFloor(person.z,person.x,network.metro.stops[index].portals,index);
       return { position:hall.localToWorld(new T.Vector3(person.x,floor+.006,person.z)), yaw:person.yaw+hall.rotation.y };
     }
-    if (space !== 'metro' || visibleOrigin !== index || visibleRun!==person.tripRun || !consist?.group.visible) return;
+    if (space !== 'metro' || currentLine!==network.metro || visibleOrigin !== index || visibleRun!==person.tripRun || !consist?.group.visible) return;
     const {x,z} = metroCabinPoint(person.x,person.z,1);
     return {position:consist.group.localToWorld(new T.Vector3(x,person.y??.006,z)),
       yaw:person.yaw+Math.PI+consist.group.rotation.y};
   }
 
-  function survey(index:0|1,open:boolean){
+  function survey(kind:MetroStationKind,open:boolean){
     root.visible=true;
     for(const hall of halls.values())hall.visible=false;
-    showHall(index,0);
-    if(!consist){consist=createMetroTrain([network.metro.direction,network.metro.reverseDirection??'Площадь Маркса']);root.add(consist.group);}
-    consist.group.visible=true;consist.group.position.set(0,railFloor,0);consist.group.rotation.y=0;
+    for(const cached of trains.values())cached.group.visible=false;
+    for(const mesh of interchanges.values())mesh.visible=false;
+    const line=metroTrip(network,kind==='sibirskaya'||kind==='garina'?dzerzhinskayaId:network.metro.id);
+    const index=kind==='lenin'||kind==='sibirskaya'?0:1;
+    showHall(line,index,0);
+    if(connected&&(kind==='krasny'||kind==='sibirskaya'))showTransfers(kind,63,'central');
+    consist=lineTrain(line);
+    const y=metroStationY(kind);
+    const track=metroBerthSide(line.id,index,index);
+    consist.group.visible=true;consist.group.position.set(0,y,metroTrackZ(0,track));consist.group.rotation.y=track===1?0:Math.PI;
     consist.doors(open?1:0);consist.direction(index);
     if(tunnel)tunnel.visible=false;
-    return railFloor;
+    return y;
   }
   return {root,update,view,survey,peoplePose};
 }

@@ -12,8 +12,9 @@ import { canTakeTrafficCar, driverSide } from '../../../packages/simulation/car-
 import { fromTrafficLocal } from '../../../packages/simulation/traffic-car-body';
 import type { PublicTransitNetwork } from '../../../packages/simulation/network-bus-routes';
 import { createCitySession, type DrivingRoad } from '../../../packages/simulation/city-session';
-import { busSeats, createSeating, metroSeats, nearbySeat, stationSeats } from '../../../packages/simulation/seating';
-import { stationOpen, type PassengerNetwork } from '../../../packages/simulation/passenger';
+import { busSeats, createSeating, metroSeats, nearbySeat, metroStationSeats } from '../../../packages/simulation/seating';
+import { metroTrip, stationOpen, type PassengerNetwork } from '../../../packages/simulation/passenger';
+import { dzerzhinskaya, metroStationKind } from '../../../packages/world/metro-dzerzhinskaya';
 import {
   createSnapshot,
   exportSave,
@@ -485,9 +486,12 @@ function seatCandidate(activity: CityActivity) {
       !ground.open(x, z, .22) || obstacles.some(npc =>
         Math.hypot(npc.x - x, npc.z - z) < npc.radius + .30));
   }
-  if (passenger.scene === 'station' && passenger.state.zone === 'platform')
-    return nearbySeat(available(stationSeats[passenger.state.station]), passenger.state, (x, z) =>
-      !stationOpen(x, z, city.network.metro.stops[passenger.state.station].portals, passenger.state.station));
+  if (passenger.scene === 'station' && passenger.state.zone === 'platform') {
+    const {state}=passenger;
+    const kind=metroStationKind(state.routeId,state.station);
+    return nearbySeat(available(metroStationSeats(kind)),state,(x,z)=>
+      !stationOpen(x,z,metroTrip(city.network,state.routeId).stops[state.station].portals,state.station,kind));
+  }
   if (passenger.scene === 'metro') return nearbySeat(available(metroSeats), passenger.state, x => Math.abs(x) > .92);
   if (passenger.scene === 'bus') return nearbySeat(available(busSeats), passenger.state, x => Math.abs(x) > .61);
 }
@@ -1475,7 +1479,7 @@ async function boot() {
       monitor.update('transit', 'records', ++transitLoaded, transitFiles);
       return value;
     });
-    const [network, pocketData, publicTransit, roads, northCorridor] = await monitor.wait(Promise.all([
+    const [baseNetwork, pocketData, publicTransit, roads, northCorridor] = await monitor.wait(Promise.all([
       transitFile(read<PassengerNetwork & { schemaVersion: number }>(new URL(transit.transit, transitUrl))),
       transitFile(read<Square>(new URL(pocketEntry.url, transitUrl))),
       transitFile(read<PublicTransitNetwork>(worldUrl('transit/network.json')).catch(() => undefined)),
@@ -1484,8 +1488,9 @@ async function boot() {
       transitFile(read<NorthCorridor>(worldUrl('transit/north-corridor.json'))),
     ]));
     atlasTransit = publicTransit;
-    if (network.schemaVersion !== 1 || pocketData.schemaVersion !== 1 || roads.schemaVersion !== 1)
+    if (baseNetwork.schemaVersion !== 1 || pocketData.schemaVersion !== 1 || roads.schemaVersion !== 1)
       throw new Error('World activity schema');
+    const network={...baseNetwork,metroLines:[dzerzhinskaya]};
     const starter = (district.manifest as typeof district.manifest & {
       starterCar: { id: string; position: Point; headingDeg: number };
     }).starterCar;
