@@ -36,12 +36,12 @@ export const carStep = 1 / 120;
 export const starterCar = {
   mass: 1260, wheelbase: sedan.wheelbase, track: sedan.track, wheelRadius: sedan.wheelRadius,
   centreHeight: 0.53, yawInertia: 2280, frontWeight: 0.55, maxBrakeForce: 12200,
-  maxSteer: 0.61, steeringFalloff: 0.068, maxSpeed: 56, reverseSpeed: 8.5,
+  maxSteer: 0.61, steeringFalloff: 0.062, maxSpeed: 56, reverseSpeed: 8.5,
 } as const;
 const gravity = 9.81;
 const idleRpm = 850, redline = 6900;
 const gearRatios = [0, 3.5, 2.11, 1.38, 1.04, 0.82];
-const reverseRatio = 3.36, finalDrive = 4.12, efficiency = 0.87;
+const reverseRatio = 3.36, finalDrive = 3.70, efficiency = 0.87;
 const maxTorque = 165;
 const torqueCurve = [[850, 96], [1700, 132], [2900, 153], [4100, 165], [5500, 159], [6500, 140], [6900, 75]]
   .map(([rpm, torque]) => [rpm / redline, torque / maxTorque] as const);
@@ -141,7 +141,7 @@ export function powertrain(state: MovingCar, controls: Controls, telemetry: Driv
 }
 
 const wheelOmegaKeys = ['frontRightOmega', 'frontLeftOmega', 'rearRightOmega', 'rearLeftOmega'] as const;
-const wheelInertia = 1.26;
+const wheelInertia = 1.02;
 
 export function createCarGround(options: Pick<DrivingOptions, 'surfaceAt' | 'elevationAt' | 'isRoad'>) {
   const surfaceAt = options.surfaceAt ?? ((x, z) => options.isRoad && !options.isRoad(x, z) ? 'paving' : 'asphalt');

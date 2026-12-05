@@ -46,7 +46,7 @@ export function createDrivableCar({ color = 0x576d7a }: { color?: number } = {})
   }
   const { wheelRadius, wheelbase, track } = starterCar;
   const shell = sedanShell(starterShell, sedan.bodyHalfWidth, 0.37,
-    [wheelbase / 2, -wheelbase / 2], wheelRadius, sedan.maxCompression, 0.48);
+    [wheelbase / 2, -wheelbase / 2], wheelRadius, sedan.maxCompression, 0.39);
   mesh(shell.paint, paint).name = 'Body shell';
   mesh(shell.wells, grille).name = 'Wheel wells';
   bodyProfile(starterCabin, starterCabinWidth, starterUpperBevel, glass);

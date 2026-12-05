@@ -47,7 +47,7 @@ test('every starter wheel has visible finite mesh geometry before and after the 
         const wheel = frame.wheels[index];
         assert.ok(pivot.visible && pivot.children[0].children.some(object => 'geometry' in object));
         assert.ok(pivot.matrixWorld.elements.every(Number.isFinite));
-        assert.ok(Math.abs(wheel.x) > 0.75 && Math.abs(wheel.z) > 1.10 && wheel.y < -0.08 && wheel.y > -0.55);
+        assert.ok(Math.abs(Math.abs(wheel.x) - car.profile.track / 2) < .001 && Math.abs(wheel.z) > 1.10 && wheel.y < -0.08 && wheel.y > -0.55);
       }
       if (seconds > 0) assert.equal(frame.wheels.filter(wheel => wheel.planted).length, 4);
     }

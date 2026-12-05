@@ -139,7 +139,7 @@ test('the car model takes body and wheel pose from the mechanical state', () => 
   assert.equal(body.rotation.z, frame.telemetry.bodyRoll);
   assert.equal(body.rotation.x, frame.telemetry.bodyPitch);
   assert.equal(front.rotation.y, frame.telemetry.steeringAngle);
-  assert.equal(front.position.y, 0.325 + frame.telemetry.wheelTravel[0]);
+  assert.equal(front.position.y, sedan.wheelRadius + frame.telemetry.wheelTravel[0]);
   assert.ok(front.children[0].rotation.x > 0.05);
   assert.equal(rear.children[0].rotation.x, 0);
 });
@@ -217,7 +217,7 @@ test('asymmetric curb contact has four independent supports and stock saves rest
   const options = { vehicle, isBlocked: () => false,
     elevationAt: (x: number, z: number) => x > 0 && z >= 3.95 ? 0.14 : 0 };
   const car = createDriving(options);
-  assert.ok(car.restore({ ...vehicle, z: 3.95 - 1.29 - 0.12, speed: 0, occupied: true }));
+  assert.ok(car.restore({ ...vehicle, z: 3.95 - sedan.wheelbase / 2 - 0.12, speed: 0, occupied: true }));
   const { groundHeight, wheelTravel, bodyHeave } = car.telemetry();
   assert.ok(groundHeight + wheelTravel[0] > 0.1 && groundHeight + wheelTravel[0] < 0.14);
   assert.ok(wheelTravel.slice(1).every((wheel) => Math.abs(groundHeight + wheel) < 1e-10));
@@ -307,14 +307,14 @@ test('the player and ambient shells have open wheel arches above a compressed ti
     trafficAxles, trafficWheelRadius, sedan.maxCompression, 0.48).paint);
   ambient.updateMatrixWorld();
   const ray = new Raycaster(new Vector3(), new Vector3(-1, 0, 0));
-  for (const [mesh, axles, radius] of [[shell, [1.29, -1.29], sedan.wheelRadius],
+  for (const [mesh, axles, radius] of [[shell, [sedan.wheelbase / 2, -sedan.wheelbase / 2], sedan.wheelRadius],
     [ambient, trafficAxles, trafficWheelRadius]] as const) {
     for (const z of axles) {
       ray.set(new Vector3(1.25, 2 * radius + sedan.maxCompression - 0.02, z), new Vector3(-1, 0, 0));
       const hit = ray.intersectObject(mesh)[0];
       assert.ok(hit && hit.point.x < 0.54, 'body shell leaves the tire a full-depth well');
       ray.set(new Vector3(1.25, 0.56, 0), new Vector3(-1, 0, 0));
-      assert.ok(ray.intersectObject(mesh)[0]?.point.x > 0.8, 'the door sill remains solid');
+      assert.ok(ray.intersectObject(mesh)[0]?.point.x > 0.78, 'the door sill remains solid');
     }
   }
   const point = new Vector3();
@@ -890,4 +890,78 @@ test('published pedestrian links keep stripes on asphalt and hold at their banks
     assert.equal(started, 0.5);
     assert.equal(advanceWalkLink(line, started, 0.5, false), 1);
   }
+});
+import { AnimationClip, AnimationMixer, Box3, Frustum, Group, InstancedMesh, Matrix4 } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createZhiguliFleet, carDriverGeometry, plateNumber } from '../../packages/render/zhiguli.ts';
+
+test('VAZ fleet loads both shipped meshes, seats the civilian, pairs plates and batches 45 cars', async t => {
+  const glb = (file: string) => {
+    const bytes = readFileSync('apps/web/public/' + file + '.glb');
+    return new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+  };
+  const cars = await Promise.all([glb('scenery/cars/vaz-2101'), glb('scenery/cars/vaz-2114')]);
+  const { scene, animations } = await glb('people/civilian');
+  const body = new Group();
+  body.add(scene);
+  const mixer = new AnimationMixer(scene);
+  mixer.clipAction(AnimationClip.findByName(animations, 'Idle')!).play();
+  mixer.update(0);
+  const bounds = new Box3().setFromObject(scene, true);
+  scene.scale.setScalar(1.72 / (bounds.max.y - bounds.min.y));
+  scene.position.y = -bounds.min.y * scene.scale.y;
+  const driver = carDriverGeometry(body, AnimationClip.findByName(animations, 'Sitting')!);
+  assert.ok(driver.userData.gripError.every((n: number) => n < .01));
+  driver.computeBoundingBox();
+  assert.ok(driver.boundingBox!.max.y * .83 + .131 < 1.34);
+  const root = new Group();
+  const texts: string[] = [];
+  const context = { save() {}, restore() {}, translate() {}, fillRect() {}, fillText(s: string) { texts.push(s); } };
+  const canvas = { getContext: () => context };
+  const doc = globalThis.document;
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => canvas } });
+  t.after(() => {
+    if (doc) Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
+    else Reflect.deleteProperty(globalThis, 'document');
+  });
+  const fleet = createZhiguliFleet(root, cars, driver, 45);
+  assert.equal(new Set(Array.from({ length: 45 }, (_, i) => plateNumber(i))).size, 45);
+  assert.equal(texts.filter(s => s === '54').length, 45);
+  const eye = new Vector3();
+  const frustum = new Frustum();
+  frustum.planes.forEach(plane => { plane.constant = 1000; });
+  const batches = root.children.filter((obj): obj is InstancedMesh => obj instanceof InstancedMesh);
+  const visibleCount = (word: string) => batches.filter(m => m.name.includes(word)).reduce((a,m) => a + m.count, 0);
+  for (const distance of [4, 35, 110]) {
+    fleet.begin();
+    for (let i = 0; i < 45; i++) fleet.place(frustum, eye, i, { x: 0, z: distance, yaw: 0, speed: 4 }, i !== 0, false, .015);
+    fleet.end();
+    assert.equal(visibleCount('paint'), 45);
+    assert.equal(visibleCount('wheel'), 180);
+    assert.equal(visibleCount('drivers'), distance === 4 ? 44 : 0);
+    assert.equal((root.getObjectByName('Paired traffic plates 54') as Mesh).geometry.drawRange.count, distance < 70 ? 540 : 0);
+    const visible = batches.filter(m => m.visible);
+    assert.ok(visible.length <= 11);
+    const tris = visible.reduce((a,m) => a + m.geometry.index!.count / 3 * m.count, 0);
+    if (distance === 110) assert.ok(tris < 85000);
+    t.diagnostic(JSON.stringify({ distance, tris, batches: visible.length }));
+    for (const mesh of visible.filter(m => m.name.includes('glass'))) {
+      assert.ok(mesh.material.transparent && mesh.material.opacity < 1 && !mesh.material.depthWrite);
+    }
+  }
+  const front = batches.find(mesh => mesh.name === 'VAZ-2101 wheel LOD0')!;
+  const frame = make().frame();
+  fleet.begin();
+  fleet.place(frustum, eye, 0, { ...frame, telemetry: { ...frame.telemetry, steeringAngle: .36 } }, true, false, .01);
+  fleet.end();
+  const matrix = new Matrix4();
+  front.getMatrixAt(0, matrix);
+  assert.ok(Math.abs(matrix.elements[12] - sedan.track / 2) < .001);
+  assert.ok(Math.abs(matrix.elements[14] - sedan.wheelbase / 2) < .001);
+  assert.ok(Math.abs(matrix.elements[2]) > .3);
+  front.getMatrixAt(2, matrix);
+  assert.ok(Math.abs(matrix.elements[2]) < .001);
+  fleet.begin();
+  fleet.end();
+  assert.ok(batches.every(m => !m.visible));
 });

@@ -11,7 +11,6 @@ import { makeSquarePerimeter } from "../../packages/render/square-perimeter";
 import { leninaStreet } from "../../packages/render/lenina-street";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { createMatureLocomotion, decodeMatureLocomotion } from "../../packages/render/mature-locomotion";
-import { createDrivableCar } from "../../packages/render/drivable-car";
 import { fitSolesToTerrain, soleSamples } from "../../packages/render/sole-support";
 import { makeMonument } from "../../packages/render/landmarks";
 import { JUMP_DURATION, jumpHeight, RUN_SPEED, SPRINT_DURATION, SPRINT_RECOVERY, SPRINT_SPEED, spawnWalker, step,
@@ -270,16 +269,18 @@ test("an airborne sprint cannot cross the NOVAT wall behind the steps", () => {
   assert.ok(!map.walkingOpen(actor.x + 0.01, actor.z, 2), "the wall still blocks the capsule immediately ahead");
 });
 
-test("three cold-start approaches land on the actual parked starter bonnet and its save restores the deck", () => {
+test("three cold-start approaches land on the actual parked starter bonnet and its save restores the deck", async () => {
   const { starterCar } = JSON.parse(readFileSync("apps/web/public/world/p2/manifest.json", "utf8"));
   const network = JSON.parse(readFileSync("apps/web/public/world/p3/transit.json", "utf8")) as PassengerNetwork;
   const district = { world, streetMap: map, update: () => ({ center: "c0_-1" }) } as Parameters<typeof createCitySession>[0];
   const traffic = { trafficStep() {}, trafficObstacles: () => [], reseatTraffic() {} };
   const controls = { throttle: 0, steer: 0, brake: 0 };
-  const carModel = createDrivableCar();
+  const bytes = readFileSync("apps/web/public/scenery/cars/vaz-2101.glb");
+  const { scene } = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), "");
+  const panel = scene.getObjectByName("paint0")!;
   for (const [launch, aim, run] of [
     [[0, 3.17], [0, 1.65], true],
-    [[1.53, 1.84], [0, 1.84], false],
+    [[1.42, 1.49], [0, 1.49], false],
     [[-1.74, 2.45], [0, 1.65], true],
   ] as const) {
     const actor = spawnWalker(map);
@@ -303,17 +304,19 @@ test("three cold-start approaches land on the actual parked starter bonnet and i
     const pace = Math.hypot(actor.velocityX, actor.velocityZ);
     assert.ok(Math.abs(pace - (run ? RUN_SPEED : WALK_SPEED)) < 1e-6);
     for (let i = 0; i < 60 && !actor.vehicleRide; i++) tick({ ...input, jump: i === 0 });
-    assert.equal(actor.vehicleRide?.deck, "bonnet");
+    assert.equal(actor.vehicleRide?.deck, "bonnet", JSON.stringify({ launch, local: toTrafficLocal(car, actor.x, actor.z) }));
     assert.equal(actor.vehicleRide?.vehicleId, starterCar.id);
     const deck = starterDeck(city.activity(actor).car, actor.x, actor.z);
-    assert.equal(actor.vehicleRide?.height, deck?.height);
-    carModel.update(city.activity(actor).car);
-    carModel.root.updateMatrixWorld(true);
+    assert.ok(Math.abs(actor.vehicleRide!.height - deck!.height) < 1e-9);
+    const state = city.activity(actor).car;
+    panel.position.set(state.x, state.telemetry.groundHeight + state.telemetry.bodyHeave, state.z);
+    panel.rotation.set(state.telemetry.bodyPitch, state.yaw, state.telemetry.bodyRoll, "YXZ");
+    panel.updateMatrixWorld(true);
     const ray = new Raycaster(new Vector3(actor.x, 2, actor.z), new Vector3(0, -1, 0));
-    const hit = ray.intersectObject(carModel.root, true)[0];
+    const hit = ray.intersectObject(panel, true)[0];
     assert.ok(hit && Math.abs(hit.point.y - deck!.height) < 0.018, "the sole stands on the rendered panel");
     for (let i = 0; i < 24; i++) tick(still);
-    assert.equal(actor.vehicleRide?.height, deck?.height);
+    assert.ok(Math.abs(actor.vehicleRide!.height - deck!.height) < 1e-9);
     const saved = parseSave(exportSave(createSnapshot({ ...actor, locale: "ru", worldRelease: "p1-test-world",
       driving: city.starterDriving(), passenger: city.passenger() })));
     assert.equal(saved.vehicleDeck, "bonnet");
@@ -323,7 +326,7 @@ test("three cold-start approaches land on the actual parked starter bonnet and i
     assert.ok(prepared);
     const restored = { ...spawnWalker(map), ...saved };
     restarted.restore(prepared, restored, traffic);
-    assert.equal(walkerFeetHeight(restored, map.elevation(restored.x, restored.z)), deck?.height);
+    assert.ok(Math.abs(walkerFeetHeight(restored, map.elevation(restored.x, restored.z)) - deck!.height) < 1e-9);
     assert.equal(restarted.interact(restored, traffic), "none", "E does not enter through the hood");
     if (launch[0] !== 0) continue;
     const center = fromTrafficLocal(car, 0, 0);
@@ -332,7 +335,9 @@ test("three cold-start approaches land on the actual parked starter bonnet and i
     assert.equal(actor.flightBase, deck?.height);
     for (let i = 0; i < 60 && !actor.vehicleRide; i++) tick(roof);
     assert.equal(actor.vehicleRide?.deck, "roof");
-    assert.ok(actor.vehicleRide!.height > 1.53);
+    ray.ray.origin.set(actor.x, 2, actor.z);
+    const roofHit = ray.intersectObject(panel, true)[0];
+    assert.ok(roofHit && Math.abs(roofHit.point.y - actor.vehicleRide!.height) < .025, "the sole stands on the VAZ roof");
   }
 });
 

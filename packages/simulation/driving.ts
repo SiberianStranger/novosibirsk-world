@@ -523,7 +523,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
   const rest = { offsetX: 0, offsetZ: 0, sideX: 0, sideZ: 0, offsetYaw: 0, yawRate: 0, pitch: 0, roll: 0, pitchRate: 0, rollRate: 0 };
   const cars = seeds.map((seed, index) => {
     const pose = seed.path.at(seed.distance);
-    return { ...seed, passing: undefined as Pass | undefined, nextPassAt: 0, steeringSide: seed.steeringSide ?? (index % 4 === 2 ? 'right' : 'left') as SteeringSide, speed: clamp(seed.speed ?? 0, 0, seed.cruise), returnAt: 0, active: true, ...pose, laneYaw: pose.yaw, ...rest };
+    return { ...seed, passing: undefined as Pass | undefined, nextPassAt: 0, steeringSide: seed.steeringSide ?? 'left' as SteeringSide, speed: clamp(seed.speed ?? 0, 0, seed.cruise), returnAt: 0, active: true, ...pose, laneYaw: pose.yaw, ...rest };
   });
   function passPose(path: TrafficPath, station: number, start: number, offset: number) {
     const out = { start, end: start + passApproach, from: 0, to: offset };

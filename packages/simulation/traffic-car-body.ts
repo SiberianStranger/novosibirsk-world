@@ -31,24 +31,39 @@ export const trafficBodyRoof: [number, number][] = [
   [-0.83, 1.395], [-0.62, 1.468], [0.52, 1.468], [0.68, 1.405],
 ];
 
+// Heights sampled from the converted VAZ panels in axle-centred metres.
 export const starterShell: [number, number][] = [
-  [-2.15, 0.42], [-2.14, 0.72], [-1.96, 0.87], [-1.47, 0.9], [-1.16, 0.95],
-  [0.92, 0.95], [1.81, 0.86], [2.12, 0.76], [2.17, 0.48],
+  [-2.22, .38], [-2.18, .78], [-2.1, .825], [-1.5, .90], [.9, .931], [1.6, .866], [1.70, .839], [1.73, .76], [1.79, .42],
 ];
 export const starterCabin: [number, number][] = [
-  [-1.54, 0.95], [-1.08, 1.27], [-0.68, 1.44], [0.39, 1.44], [0.67, 1.33], [1.19, 0.94],
+  [-1.54, .90], [-1.2, 1.28], [-.9, 1.34], [.3, 1.36], [.60, 1.11], [.79, .91],
 ];
 export const starterRoof: [number, number][] = [
-  [-0.91, 1.4], [-0.65, 1.48], [0.4, 1.48], [0.58, 1.41],
+  [-1.19, 1.29], [-.9, 1.36], [-.3, 1.401], [0, 1.396], [.30, 1.374], [.4, 1.31],
 ];
-export const starterCabinWidth = 1.49, starterRoofWidth = 1.43, starterUpperBevel = 0.035;
+export const starterCabinWidth = 1.36, starterRoofWidth = 1.15, starterUpperBevel = 0.035;
+
+export const hatchbackAt = (trafficIndex: number) => trafficIndex % 3 === 0;
+const hatchHood: [number, number][] = [[.91, .943], [1.1, .896], [1.4, .873], [1.5, .85], [1.8, .759], [1.92, .697]];
+const hatchRoof: [number, number][] = [[-.92, 1.388], [-.3, 1.399], [0, 1.394], [.30, 1.37], [.43, 1.30]];
+
+function panelAt(x: number, z: number, hatch: boolean) {
+  if (Math.abs(x) <= .55 && z >= -.86 && z <= (hatch ? .43 : .37)) {
+    const top = topAt(hatch ? hatchRoof : starterRoof, z, z) + (hatch ? 0 : starterUpperBevel);
+    return { deck: 'roof' as const, height: top - x * x * (hatch ? .08 : .14) };
+  }
+  if (Math.abs(x) <= .66 && z >= 1.03 && z <= (hatch ? 1.91 : 1.71)) {
+    const top = topAt(hatch ? hatchHood : starterShell, z, z);
+    return { deck: 'bonnet' as const, height: top - x * x * .036 };
+  }
+  return null;
+}
 
 export type RideCarFrame = TrafficCarFrame | (DrivingFrame & { active: boolean });
 export type VehicleDeck = 'bonnet' | 'roof';
 
 export function trafficBodyScale(index: number): [number, number, number] {
-  const variant = index % 3;
-  return [1 + variant * 0.035, 0.94 + variant * 0.065, 0.88 + variant * 0.095];
+  return hatchbackAt(index) ? [.956, .937, .94] : [.924, .96, .91];
 }
 
 export function toTrafficLocal(pose: DrivePose, x: number, z: number) {
@@ -104,14 +119,9 @@ function starterBodyTop(pose: DrivingFrame, x: number, z: number, radius: number
 
 export function starterDeck(pose: DrivingFrame, x: number, z: number) {
   const p = toTrafficLocal(pose, x, z);
-  if (Math.abs(p.x) <= 0.65 && p.z >= -0.61 && p.z <= 0.36)
-    return { deck: 'roof' as const, height: starterHeight(pose, p.x, 1.48 + starterUpperBevel, p.z) };
-  if (Math.abs(p.x) <= sedan.bodyHalfWidth - 0.04 && p.z >= 1.26 && p.z <= 2.10) {
-    // The boxed center is flush with the profile; the outer fenders are beveled.
-    const height = topAt(starterShell, p.z, p.z) + (Math.abs(p.x) > 0.48 ? sedan.shellBevel : 0);
-    return { deck: 'bonnet' as const, height: starterHeight(pose, p.x, height, p.z) };
-  }
-  return null;
+  const index = /^ambient:(\d+)$/.exec(pose.vehicleId);
+  const panel = panelAt(p.x, p.z, !!index && hatchbackAt(Number(index[1])));
+  return panel && { ...panel, height: starterHeight(pose, p.x, panel.height, p.z) };
 }
 
 export function rideBodyTop(pose: RideCarFrame, index: number, x: number, z: number, radius: number) {
@@ -142,13 +152,8 @@ export function trafficBodyTop(pose: DrivePose & { physical?: CityRigidFrame }, 
 
 export function trafficDeck(pose: DrivePose & { physical?: CityRigidFrame }, index: number, x: number, z: number) {
   const p = toTrafficLocal(pose, x, z);
-  const [sx, sy, sz] = trafficBodyScale(index);
-  const along = p.z / sz;
-  if (Math.abs(p.x) > 0.66 * sx) return null;
-  const height = (y: number) => pose.physical
-    ? physicalHeight(pose.physical.position.y, pose.physical.rotation, p.x, y * sy, p.z) : trafficBodyBase + y * sy;
-  if (along >= -0.60 && along <= 0.50) return { deck: 'roof' as const, height: height(1.468 + trafficRoofBevel) };
-  if (along >= 1.25 && along <= 2.02)
-    return { deck: 'bonnet' as const, height: height(topAt(trafficBodyShell, along, along) + trafficShellBevel) };
-  return null;
+  const panel = panelAt(p.x, p.z, hatchbackAt(index));
+  return panel && { ...panel, height: pose.physical
+    ? physicalHeight(pose.physical.position.y, pose.physical.rotation, p.x, panel.height, p.z)
+    : trafficBodyBase + panel.height };
 }

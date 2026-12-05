@@ -32,7 +32,7 @@ import { createCityPeople } from '../simulation/people-city';
 import { createPeopleRenderer } from './city-people';
 import { createMaturePedestrian } from './mature-pedestrian';
 import { createChaseCamera } from './chase-camera';
-import { createDrivableCar } from './drivable-car';
+import { carDriverGeometry, loadZhiguli } from './zhiguli';
 import { bakeBusDriver, createPassengerScene } from './passenger-scene';
 import { driverDoorReach, planTrafficDriverExit, type presentDriverExit } from '../simulation/car-takeover';
 import { vehicleFootprint, type DrivePose, type DrivingFrame, type DrivingObstacle } from '../simulation/driving';
@@ -655,15 +655,12 @@ export async function createSquare(
   root.add(airframe.root);
   airframe.update(parkedMi2(apronFloor),0);
   const cameraAirspace = cityAirspace(map);
-  const car = createDrivableCar();
-  car.root.name = 'Starter sedan';
-  root.add(car.root);
   const parked = (options.district.manifest as typeof options.district.manifest & {
     starterCar: {position: Point; headingDeg: number}
   }).starterCar;
   const [parkedX, parkedZ] = parked.position;
-  car.root.position.set(parkedX, map.elevation(parkedX, parkedZ), parkedZ);
-  car.root.rotation.y = Math.PI - parked.headingDeg * Math.PI / 180;
+  const starterParking = { x: parkedX, z: parkedZ, groundHeight: map.elevation(parkedX, parkedZ),
+    yaw: Math.PI - parked.headingDeg * Math.PI / 180 };
   const opera = makeOpera(photo(loader, 'opera-sheet-roofs.webp'));
   opera.position.set(operaPlacement.x, operaPlacement.y, operaPlacement.z);
   opera.rotation.y = operaPlacement.yaw;
@@ -753,13 +750,13 @@ export async function createSquare(
   registered = true;
   manager.itemEnd(registration);
   let modelsLoaded = 0;
-  options.onAssets?.('models', modelsLoaded, 4);
+  options.onAssets?.('models', modelsLoaded, 5);
   const model = <T,>(job: Promise<T>) => job.then((value) => {
-    options.onAssets?.('models', ++modelsLoaded, 4);
+    options.onAssets?.('models', ++modelsLoaded, 5);
     return value;
   });
-  const [actor, firPack, busDriver, carDriver] = await Promise.all([
-    model(createMaturePedestrian()), model(preloadFir()), model(createPedestrian(2)), model(createPedestrian(4)), texturesReady,
+  const [actor, firPack, busDriver, carDriver, carAssets] = await Promise.all([
+    model(createMaturePedestrian()), model(preloadFir()), model(createPedestrian(2)), model(createPedestrian(4)), model(loadZhiguli()), texturesReady,
   ]);
   options.signal?.throwIfAborted();
   actor.root.name = 'Player model';
@@ -768,6 +765,7 @@ export async function createSquare(
   const civilian = await loadCivilianModel();
   const drivingPose = T.AnimationClip.findByName(civilian.animations, 'Sitting');
   if (!drivingPose) throw new Error('Civilian Sitting animation is missing.');
+  props.installFleet(carAssets, carDriverGeometry(carDriver.root, drivingPose));
   const seatedDriver = bakeBusDriver(busDriver.root, drivingPose);
   const transport = createPassengerScene(options.network, busDriver.root,
     (dt, speed) => busDriver.update(dt, speed), seatedDriver);
@@ -977,9 +975,6 @@ export async function createSquare(
     frameProfile.record('residentSimulation', residentSimulationAt);
     pocketRoot.visible = !belowStreet && pocket;
     if(activity){
-      const starter = activity.starterCar ?? activity.car;
-      if (starter.physical) car.updateRigid(starter.physical);
-      else car.update(starter, dt);
       const driver = activity.departingDriver;
       carDriver.root.visible = Boolean(driver && !interior && !pocket);
       if (driver) {
@@ -1141,7 +1136,8 @@ export async function createSquare(
       activeCamera.updateMatrixWorld();
       projectionView.multiplyMatrices(activeCamera.projectionMatrix, activeCamera.matrixWorldInverse);
       trafficFrustum.setFromProjectionMatrix(projectionView);
-      props.present(trafficFrustum, activity?.acquiredCars ?? []);
+      props.present(trafficFrustum, activity?.acquiredCars ?? [], activeCamera.position,
+        activity?.starterCar ?? activity?.car ?? starterParking);
     }
     regional?.drawn.clear();
     const profile = frameProfile.current();

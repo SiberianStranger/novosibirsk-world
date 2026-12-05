@@ -1,9 +1,9 @@
 import type { DrivePoint, DrivePose } from './driving';
 
 export const sedan = {
-  wheelbase: 2.58, track: 1.68, wheelRadius: 0.325, tireWidth: 0.23,
+  wheelbase: 2.424, track: 1.40, wheelRadius: 0.292, tireWidth: 0.165,
   maxCompression: 0.14, maxExtension: 0.24, maxStep: 0.235,
-  bodyHalfWidth: 0.92, bodyHalfLength: 2.27, shellBevel: 0.022,
+  bodyHalfWidth: 0.81, bodyHalfLength: 2.22, shellBevel: 0.022,
 } as const;
 
 const halfTrack = sedan.track / 2, halfBase = sedan.wheelbase / 2;
