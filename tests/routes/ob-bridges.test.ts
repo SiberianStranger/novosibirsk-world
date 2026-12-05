@@ -138,6 +138,7 @@ for(const bridge of obRoadBridges)for(const dir of [1,-1]) {
     const gears=new Set<number>();
     let nextUpdate=0,progress=0,best=0,stalled=0,maxLaneError=0,maxSupportError=0,planted=0,steadySamples=0,saved=false;
     let mass=0,peakPropulsion=0;
+      let supportPeak: {progress:number; x:number; y:number; z:number; centre:number; support:number; wheels:boolean[]} | undefined;
     const lane=dir*(bridge.carriageway+(bridge.median??0))/4;
     try {
       for(let tick=0;tick<maxFrames;tick++) {
@@ -159,7 +160,12 @@ for(const bridge of obRoadBridges)for(const dir of [1,-1]) {
         if(car&&tick>90&&tick%12===0) {
           const onBridge=probe.s>=0&&probe.s<=total;
           const surface=onBridge?obBridgeSection(bridge,probe.s).y:map.elevation(pos.x,pos.z);
-          maxSupportError=Math.max(maxSupportError,Math.abs(car.position.y-profile.centerHeight-surface));
+            const supportError=Math.abs(car.position.y-profile.centerHeight-surface);
+            if(supportError>maxSupportError) {
+              maxSupportError=supportError;
+              supportPeak={progress,...car.position,centre:surface,support:map.elevation(pos.x,pos.z),
+                wheels:car.wheels.map(w=>w.planted)};
+            }
           planted+=car.wheels.filter(w=>w.planted).length;
           steadySamples++;
           assert.ok(car.position.y>surface+.19,JSON.stringify({id:bridge.id,dir,progress,pos,surface}));
@@ -207,7 +213,7 @@ for(const bridge of obRoadBridges)for(const dir of [1,-1]) {
       assert.ok(peakPropulsion>0&&gears.has(1)&&[...gears].some(gear=>gear>=2),
         JSON.stringify({id:bridge.id,dir,gears:[...gears],peakPropulsion}));
       assert.ok(planted/Math.max(1,steadySamples*4)>.97,JSON.stringify({id:bridge.id,dir,planted,steadySamples,maxSupportError}));
-      assert.ok(maxSupportError<.45,JSON.stringify({id:bridge.id,dir,maxSupportError}));
+        assert.ok(maxSupportError<.45,JSON.stringify({id:bridge.id,dir,maxSupportError,supportPeak}));
       t.diagnostic(JSON.stringify({id:bridge.id,dir,model:0,mass,gears:[...gears],peakPropulsion,
         travelledM:progress,maxLaneError,maxSupportError,planted,steadySamples,tiles:[...tiles]}));
     } finally { physics.engine.dispose(); }

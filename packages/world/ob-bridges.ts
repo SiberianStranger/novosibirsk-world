@@ -337,12 +337,17 @@ export function obRampHeight(x:number,z:number,height:number) {
     const shared=4.77+(2236.39-z)*.091;
     height+=(shared-height)*t*t*(3-2*t);
   }
-  const main=obBridgeProbe(oktyabrsky,x,z);
+  // Share the last main deck height before easing both divided ramps into
+  // their own vertical profiles beyond the concrete seam.
+  const joinLength=16;
+  const main=obBridgeProbe(oktyabrsky,x,z,joinLength);
   if(!main||main.distance>=oktyabrsky.carriageway/2+6)return height;
   const road=obBridgeSection(oktyabrsky,main.s).y;
   if(Math.abs(road-height)>3.2)return height;
   const t=Math.max(0,Math.min(1,1-(main.distance-oktyabrsky.carriageway/2)/6));
-  const weight=t*t*(3-2*t);
+  const beyond=Math.max(0,-main.s,main.s-obBridgeLength(oktyabrsky));
+  const reach=1-beyond/joinLength;
+  const weight=t*t*(3-2*t)*reach*reach*(3-2*reach);
   return height+weight*(road-height);
 }
 
