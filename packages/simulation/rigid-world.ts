@@ -100,7 +100,9 @@ export type RigidPedestrian = {
   bailoutSeed?: BailoutPose;
   flightPose?: BailoutPose;
   restoredJoints?: HumanJointPose;
-  getUp?: { prone: boolean; tilt: number; height: number };
+  getUp?: { prone: boolean; tilt: number; height: number; anchor: Vector3 };
+  interruptedRise?: number;
+  moveBeforeRise?: boolean;
   escape?: Vector3;
 };
 type Route = { points: readonly { x: number; z: number }[]; speed: number; next: number };
@@ -619,6 +621,8 @@ export class RigidWorld {
     p.lastDirections = undefined;
     p.recoveryFloor = undefined;
     p.getUp = undefined;
+    p.interruptedRise = undefined;
+    p.moveBeforeRise = undefined;
     p.escape = undefined;
     p.bailoutSeed = undefined;
     p.mode = 'standing';
@@ -639,7 +643,8 @@ export class RigidWorld {
     return clear;
   }
 
-  private escapeSpace(p: RigidPedestrian, position: Vector3, ground: number) {
+  private escapeSpace(p: RigidPedestrian, position: Vector3, ground: number, clearance: number) {
+    let nearest: Vector3 | undefined;
     for (const radius of [.46, .76, 1.18, 1.68, 2.2, 2.8]) {
       for (let edge = 0; edge < 12; edge++) {
         const turn = p.yaw + edge * Math.PI / 6;
@@ -648,7 +653,8 @@ export class RigidWorld {
         const floor = this.floor(probe, 2);
         if (!floor) continue;
         const y = probe.y - floor.timeOfImpact;
-        if (Math.abs(y - ground) > .36 || !this.riseClear(p, probe, y, .49)) continue;
+        if (p.moveBeforeRise && radius < .76 || Math.abs(y - ground) > .36 || !this.riseClear(p, probe, y, clearance)) continue;
+        nearest ??= probe;
         const path = subtract({ ...probe, y: Math.max(position.y, y + .23) }, position);
         const hit = this.world.castShape(position, identity, path, new Rapier.Ball(.135), 0, .98, false,
           Rapier.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined,
@@ -656,6 +662,9 @@ export class RigidWorld {
         if (!hit) return probe;
       }
     }
+    // The current pelvis can be against a bumper, which invalidates every straight
+    // sweep. Continue toward a valid destination using contact-driven limb motion.
+    return nearest;
   }
 
   private recover(p: RigidPedestrian) {
@@ -670,19 +679,24 @@ export class RigidWorld {
     const floor = this.floor(position, 1.75);
     const grounded = floor && floor.timeOfImpact < .48;
     const ground = floor && position.y - floor.timeOfImpact;
-    const clear = ground !== undefined && this.riseClear(p, position, ground, .49);
+    const clearance = p.mode === 'rising' ? .49 : .49 + Math.min(3,p.interruptedRise ?? 0) * .075;
+    const clear = ground !== undefined && this.riseClear(p, position, ground, clearance);
     if (p.mode === 'rising' && (!clear || p.contactImpulse > 60)) {
       p.mode = 'falling';
       p.age = p.quiet = 0;
       p.getUp = undefined;
+      p.interruptedRise = (p.interruptedRise ?? 0) + 1;
+      p.moveBeforeRise = true;
     }
     if (p.mode === 'falling') {
       p.quiet = grounded && magnitude(velocity) < .8 ? p.quiet + rigidStep : 0;
       if (ground === undefined || p.age < .72) return;
-      if ((!clear || !grounded && floor.timeOfImpact < 1.6) && p.age > .9 && magnitude(velocity) < 2) {
+      if (p.moveBeforeRise && p.escape && Math.hypot(p.escape.x-position.x,p.escape.z-position.z) < .17 && clear)
+        p.moveBeforeRise = false;
+      if ((!clear || p.moveBeforeRise || !grounded && floor.timeOfImpact < 1.6) && p.age > .9 && magnitude(velocity) < 2) {
         const still = magnitude(velocity) < .12;
-        if ((!p.escape || still) && Math.round(p.age / rigidStep) % 28 === 0)
-          p.escape = this.escapeSpace(p, position, ground) ?? p.escape;
+        if ((!p.escape || still && !p.moveBeforeRise) && Math.round(p.age / rigidStep) % 28 === 0)
+          p.escape = this.escapeSpace(p, position, ground, clearance) ?? p.escape;
         if (p.escape) {
           const pull = subtract(p.escape, position);
           const planar = Math.hypot(pull.x, pull.z);
@@ -695,12 +709,13 @@ export class RigidWorld {
         }
         return;
       }
-      if (!grounded || p.quiet < .18) return;
+      if (!grounded || p.moveBeforeRise || p.quiet < .18) return;
       p.escape = undefined;
       const facing = rotate(pelvis.rotation(), forward), long = rotate(pelvis.rotation(), up);
       const prone = facing.y < 0;
       p.yaw = Math.atan2(prone ? -long.x : long.x, prone ? -long.z : long.z);
-      p.getUp = { prone, tilt: Math.atan2(-facing.y, Math.hypot(facing.x,facing.z)), height: floor.timeOfImpact };
+      p.getUp = { prone, tilt: Math.atan2(-facing.y, Math.hypot(facing.x,facing.z)), height: floor.timeOfImpact,
+        anchor: position };
       p.mode = 'rising';
       p.age = 0;
     }
@@ -719,10 +734,12 @@ export class RigidWorld {
     pelvis.applyTorqueImpulse({ x: motor(delta.x, spin.x), y: motor(delta.y, spin.y), z: motor(delta.z, spin.z) }, true);
     const error = ground + target.height - position.y;
     const lift = clamp(gravity * .78 + error * 99 - velocity.y * 17, 0, 36);
+    const anchor = p.interruptedRise ? rise.anchor : position;
+    const brace = (distance: number, speed: number) => clamp(distance * 850 - speed * 235, -245, 245);
     for (const body of [pelvis, rig.bodies.get('torso')!]) {
-      body.applyImpulse({ x: -velocity.x * 235 * rigidStep,
+      body.applyImpulse({ x: brace(anchor.x - position.x, velocity.x) * rigidStep,
         y: pedestrianMass * rigidStep * lift * (body === pelvis ? .65 : .35),
-        z: -velocity.z * 235 * rigidStep }, true);
+        z: brace(anchor.z - position.z, velocity.z) * rigidStep }, true);
     }
     if (p.age < getUpDuration || Math.abs(error) > .07 || magnitude(velocity) > .65 ||
         rotate(q, up).y < .95 || !this.riseClear(p, position, ground)) return;
