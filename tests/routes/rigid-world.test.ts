@@ -404,6 +404,50 @@ test('nearby NPC impacts promote at most four known street identities and releas
     t.diagnostic(JSON.stringify({ peak, fallen, recovered }));
   } finally { city.engine.dispose(); }
 });
+
+test('articulated road release retains bounded anchors at four wall-impact speeds', t => {
+  const results = [];
+  for (const kmh of [30,80,120,200]) {
+    const world = testRoad();
+    try {
+      world.addGround({ center:{ x:0,y:1.7,z:4.8 },size:{ x:10,y:3.4,z:.36 } });
+      const person = world.addPedestrian(`wall/${kmh}`, { x:0,y:.65,z:0,yaw:0 });
+      person.mode = 'falling';
+      person.bailoutSeed = { source:'road', side:-1, age:.28 };
+      person.body.setLinvel({ x:0,y:-.4,z:kmh / 3.6 },true);
+      let peakDrift = 0, maxForward = 0, peakImpact = 0, peakOvershoot = 0, worst = '';
+      let excursion = 0, longestExcursion = 0;
+      for (let tick=0;tick<720;tick++) {
+        world.step();
+        const { z } = person.body.translation();
+        maxForward = Math.max(maxForward,z);
+        peakImpact = Math.max(peakImpact,person.contactImpulse);
+        if (!person.ragdoll) continue;
+        let frameOvershoot = 0;
+        for (const joint of humanJointMeasurements(person.ragdoll)) {
+          peakDrift = Math.max(peakDrift,joint.drift);
+          joint.angles.forEach((value,axis) => {
+            assert.ok(Number.isFinite(value));
+            const overshoot = Math.max(joint.limits[axis][0] - value,value - joint.limits[axis][1]);
+            frameOvershoot = Math.max(frameOvershoot,overshoot);
+            if (overshoot > peakOvershoot) {
+              peakOvershoot = overshoot;
+              worst = `${joint.name}/${axis}:${person.mode}:${tick}`;
+            }
+          });
+        }
+        excursion = frameOvershoot > .24 ? excursion + 1 : 0;
+        longestExcursion = Math.max(longestExcursion,excursion);
+      }
+      const result = { kmh, maxForward, peakImpact, peakDrift, peakOvershoot, longestExcursion, worst, mode: person.mode };
+      t.diagnostic(JSON.stringify(result));
+      results.push(result);
+    } finally { world.dispose(); }
+  }
+  assert.deepEqual(results.filter(({peakImpact,maxForward,peakDrift,peakOvershoot,longestExcursion,mode}) =>
+    !(peakImpact > 150 && maxForward < 4.64 && maxForward > 2.5 && peakDrift < .065 && peakOvershoot < .70 &&
+      longestExcursion <= 36 && mode === 'standing')),[]);
+});
 test('native vehicle contacts respond to speed, direction and a moving recipient', t => {
   for (const kmh of [20,50,75]) for (const angle of [45,90]) for (const moving of [false,true]) {
     const world = testRoad();
