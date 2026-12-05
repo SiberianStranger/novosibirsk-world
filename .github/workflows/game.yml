@@ -352,7 +352,9 @@ jobs:
             if ($source.path -cne '.github/workflows/game.yml' -or $source.head_sha -cne $commit -or
                 $source.head_repository.full_name -cne $env:GITHUB_REPOSITORY -or
                 $source.event -notin @('push', 'workflow_dispatch')) { throw 'Unexpected artifact source.' }
-            $jobs = (gh api "$api/jobs" | ConvertFrom-Json).jobs
+            $jobPages = gh api --paginate --slurp "$api/jobs?per_page=100" | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { throw 'Could not list the selected run jobs.' }
+            $jobs = $jobPages.jobs
             $required = @('Web build', 'Map and unit tests', 'Drive both complete GIS circuits',
                 'Browser scenario (walking)', 'Browser scenario (p2)', 'Browser scenario (p3)',
                 'Browser scenario (metro)', 'Browser scenario (survey)', 'Browser scenario (loading)', 'Browser scenario (region)',
