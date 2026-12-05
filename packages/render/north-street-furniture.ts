@@ -34,7 +34,7 @@ function sample(points:Point[],step:number,visit:(x:number,z:number,dx:number,dz
   }
 }
 
-export function northStreetFurniture(data:NorthCorridor){
+export function northStreetFurniture(data:NorthCorridor,hasAuthoredLanePaint:(osmWayId:string)=>boolean=()=>false){
   const bins=new Map<string,Part[]>();
   function add(kind:Piece,a:V3,b:V3,w:number,d=w){
     const key=Math.floor((a[0]+b[0])/(2*cell))+','+Math.floor((a[2]+b[2])/(2*cell));
@@ -49,7 +49,7 @@ export function northStreetFurniture(data:NorthCorridor){
     const rid=(r.osmId??r.id).match(/\d+/)?.[0]??'';
     roadsByShape.set(rid,r);
     const lanes=Math.min(8,Number.parseInt(r.tags?.lanes??r.lanes??'0',10));
-    if(lanes>=2){
+    if(lanes>=2 && !hasAuthoredLanePaint('way/'+rid)){
       sample(r.points,9,(x,z,dx,dz)=>{
         for(let i=1;i<lanes;i++){
           const offset=r.width*(i/lanes-.5);

@@ -8,7 +8,8 @@ import { initRigidPhysics, RigidWorld, rigidVehicleFrame } from '../../packages/
 import type { Point } from '../../packages/world/area';
 import { roadFaces } from '../../packages/world/regional-road';
 import type { RegionalTile, RegionWay } from '../../packages/world/regional-tile';
-import { stationCourtDimensions, stationCourtHeight, stationWorld, stationLocal } from '../../packages/world/station-corridor';
+import { northStreetFurniture } from '../../packages/render/north-street-furniture';
+import { stationCourtDimensions, stationCourtHeight, stationWorld, stationLocal, vokzalRoadLanes } from '../../packages/world/station-corridor';
 
 await initRigidPhysics();
 const base = new URL('https://game.test/world/p2/manifest.json');
@@ -30,6 +31,18 @@ test('a regional lane mesh leaves the legacy corridor to its authored paint', ()
   roadFaces(tile,way,()=>clipped++,(x,z)=>map.legacyCovered(x,z));
   assert.ok(overlapping>0);
   assert.equal(clipped,0);
+});
+
+test('the northern furniture layer retains lamps and hands corridor lane paint to the station renderer',()=>{
+  const way=district.world.roads.find(w=>w.id==='way/132903876')!;
+  const data={roads:[{...way,id:'segment/8',osmId:way.id,tags:{lanes:'8',lit:'yes'}}],points:[],utilities:[]};
+  const baseline=northStreetFurniture(data);
+  const shared=northStreetFurniture(data,id=>vokzalRoadLanes.has(id));
+  for(const layer of [baseline,shared]) layer.update(-494,-348,()=>.052);
+  assert.ok(baseline.group.getObjectByName('paint'));
+  assert.equal(shared.group.getObjectByName('paint'),undefined);
+  assert.ok(shared.group.getObjectByName('pole'));
+  assert.ok(shared.group.getObjectByName('lamp'));
 });
 
 test('native courtyard support matches the model from four positions across each tread and ramp', t=>{
