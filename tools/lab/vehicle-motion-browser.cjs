@@ -50,10 +50,10 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
   const opening = { ...base, locale: 'en', cameraDistance: 5.3, cameraPitch: -.17, velocityX: 0, velocityZ: 0 };
   // The ordinary save places each previously owned car in an open mapped
   // parking area. E still has to validate the door and perform the transfer.
-  const ids = ['starter-car', 'ambient:0', 'ambient:3'];
+  const ids = ['starter-car', 'ambient:1', 'ambient:2'];
   for (const [index, model] of ['2101', '2114', '21099'].entries()) {
     const id = ids[index];
-    const car = { ...base.driving, vehicleId: id, steeringSide: 'left', occupied: false, speed: 0, rigid: undefined };
+    const car = { ...base.driving, vehicleId: id, model: index, steeringSide: 'left', occupied: false, speed: 0, rigid: undefined };
     const parkedCars = index ? [{ ...base.driving, z: base.driving.z - 16, occupied: false, speed: 0, rigid: undefined }] : [];
     const near = away(car, 1.62, .28);
     await importFile(await writeSave('approach-' + model, { ...opening, ...near, yaw: car.yaw,
@@ -63,6 +63,7 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
     await key('KeyE', 'e', 69);
     const controls = state => state.driving.occupied && state.driving.vehicleId === id;
     const errors = await cockpit('VAZ ' + model, controls);
+    assert.equal(errors.model, index, `the rendered VAZ-${model} must use the expected model index`);
     await orbit(model + '-left-window', car.yaw - 2.47);
     await orbit(model + '-right-window', car.yaw + 2.47);
     await holdKey('KeyW', 'w', 87, () => observe(model + ' moves under ordinary throttle', s =>
