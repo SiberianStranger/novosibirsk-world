@@ -29,6 +29,8 @@ From the repository root, run `npm ci` and then `npm run dev`. Run `npm run buil
 
 The candidate introduces individually calibrated VAZ-2101, VAZ-2114 and VAZ-21099 handling. The player keeps the same character when driving or flying. At a stopped overturned car, use **P** to help return it to its wheels. Route 13 runs in both directions with the January 2022 stop order, open-door boarding, on-board seating and portable saves. [Vehicle calibration](docs/research/vehicle-dynamics-057.md) · [Route 13 evidence](docs/research/novosibirsk-trams-2022.md) · [Candidate checks](ROADMAP.md#acceptance-for-057).
 
+Walk the lower right-bank promenade to the river terminal, use the stairs to the upper paths, or drive the Oktyabrsky, Dimitrovsky and Bugrinsky bridges. The Ob crossings have separate road and shore supports. Look for the covered metro bridge beside the Oktyabrsky crossing. [Waterfront](docs/research/waterfront-057.md) · [Bridge profiles](docs/research/ob-bridges.md).
+
 ## 0.5.6
 
 Version 0.5.6 extends the detailed route from Lenin Square to Novosibirsk-Glavny and adds the walkable station forecourt. The street fleet uses VAZ-2101, VAZ-2114 and a reconstructed VAZ-21099. The updated Mi-2 has an independent orbit camera, rooftop exits and airborne exits. [Station corridor](docs/research/station-corridor-056.md) · [Metro stations](docs/research/metro-stations.md) · [Car models and attribution](docs/research/zhiguli.md) · [Verification](ROADMAP.md#acceptance-for-056).

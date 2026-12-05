@@ -9,6 +9,7 @@ Integration candidate.
 - Model period trams and the full January 2022 route 13. Add rail joints and suspension response, numbered stops, contact wires, open-door passenger access, seats, line sound and ride saves.
 - Add Mi-2 angular inertia, transparent glazing and a cockpit for the player. Animate a gradual airborne release before native ragdoll and recovery.
 - Refine road and water ownership at the city boundary and retain distant terrain and building volume across all camera bearings. Reconstruct the Oktyabrsky, Dimitrovsky, Bugrinsky and metro bridges from height-aware profiles.
+- Rebuild the lower promenade and upper paths with walkable stairs, railings, period waterfront landmarks and paving. Reconstruct the co-operative's projecting façades and the streets around the Opera theatre, with one owner for the overlapping building frontage.
 
 The [candidate acceptance table](ROADMAP.md#acceptance-for-057) tracks runtime verification and limits.
 
