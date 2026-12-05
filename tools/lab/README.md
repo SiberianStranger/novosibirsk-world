@@ -47,6 +47,7 @@ Run these commands from the repository root after installing dependencies. Each 
 
 ```text
 node tools/lab/traffic-lab.mjs --native --network --site=plaza --seconds=480 --seed=0 --scenario=normal --assert-flow --output=local/qa/traffic/plaza.json
+node tools/lab/traffic-lab.mjs --native --network --site=gosbank --seconds=400 --seed=41 --scenario=dense --assert-gosbank --output=local/qa/traffic/gosbank.json
 node tools/lab/traffic-lab.mjs --native --network --site=chapel --seconds=480 --seed=17 --scenario=dense --assert-flow --output=local/qa/traffic/chapel.json
 node tools/lab/traffic-lab.mjs --native --site=plaza --seconds=240 --seed=31 --scenario=obstruction --assert-flow --output=local/qa/traffic/release.json
 ```
@@ -54,6 +55,8 @@ node tools/lab/traffic-lab.mjs --native --site=plaza --seconds=240 --seed=31 --s
 With `--native`, the Rapier simulation runs around the selected site and the normal route solver runs outside it. Omitting the flag runs the simpler route solver everywhere. Use `--network` to add the mapped public OSM bus network and report which sections dispatched around the observation site. Seed 0 uses the published initial roster. Other seeds perturb initial stations deterministically. The dense scenario puts two additional cars on each of the six ambient paths and one additional bus on each of the six base services. The obstruction scenario puts a player car in a junction and drives it away after 90 simulated seconds.
 
 Progress prints every 30 simulated seconds. The JSON contains each vehicle's route progress and latest stopped reason, sampled stops lasting at least 32 seconds, wait-for cycles lasting at least 12 seconds, and vehicles still stopped at the end for at least 64 seconds. The obstruction report identifies the vehicles directly queued behind the player and records which subsequently cleared the junction. The flow assertion also rejects active pose jumps and circulation changes inside the map. Explicit `--output` writes the report even when the assertion fails. Use `--trace=FILE` to record a JSON Lines sample every simulated second with vehicle positions and the full set of current wait-for edges.
+
+The Gosbank scenario samples bus outlines every simulation step. Its local assertion checks prolonged waits within 118 m, meaningful bus overlap, progress on at least three buses, and circulation violations. The report retains all distant wait cycles and stopped vehicles. Run `node tools/lab/ci-browser.cjs docs/play gosbank-buses` after building to observe live delivery near the bank with the regular crowd and physics. [Gosbank measurements](../../docs/research/center-traffic.md#gosbank-bus-approaches)
 
 ### Curb and lane maneuver regressions
 

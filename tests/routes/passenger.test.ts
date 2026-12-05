@@ -892,6 +892,62 @@ test('dispatch waits for complete bus corners to clear, then releases both servi
   assert.ok(second.active && second.pose.z > 24);
 });
 
+test('two native buses resume along Krasny Prospekt after a late rear contact', async t => {
+  const base = new URL('file:///siberian-kino/world/');
+  const { world, streetMap } = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+    fetch: async input => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
+  });
+  const route = makeScheduledBusRoutes(world.roads, world.playableCells).find(item => item.relation === 1694926)!;
+  let station = 0, closest = Infinity;
+  for (let d = 0; d < route.path.length; d += 2) {
+    const pose = route.path.at(d), gap = Math.hypot(pose.x - 34, pose.z + 105);
+    if (gap < closest) { closest = gap; station = d; }
+  }
+  assert.ok(closest < 12);
+  const path = { length: 84, at: (d: number) => route.path.at(station - 29 + d), crossings: [] };
+  await initRigidPhysics();
+  const physics = new CityRigidPhysics(streetMap, (x, z) => streetMap.legacyCovered(x, z), undefined, () => 'asphalt');
+  const fleet = createScheduledBusTraffic([{ ...route, path, stations: [], initial: [28, 10] }],
+    (x, z, r) => !streetMap.ambientDrivingOpen(x, z, r), physics);
+  const dt = 1 / 60, focus = path.at(38);
+  const tick = () => {
+    physics.begin(focus);
+    fleet.step(dt, [], focus, () => true);
+    physics.step(dt);
+    fleet.syncPhysical();
+    return fleet.frames();
+  };
+  try {
+    tick();
+    const before = tick();
+    assert.ok(before.every(bus => bus.active && bus.physical), JSON.stringify(before.map(({ active, pose }) => ({ active, pose }))));
+    const follower = physics.engine.vehicles.find(body => body.id === 'scheduled/1')!;
+    const yaw = before[1].pose.yaw;
+    // Begin with a real gap and let the vehicles meet through the native solver.
+    follower.body.setLinvel({ x: 20 * Math.sin(yaw), y: 0, z: 20 * Math.cos(yaw) }, true);
+    let contact = 0;
+    const prior = before.map(bus => bus.pose);
+    for (let i = 0; i < 7 / dt; i++) {
+      for (const [slot, bus] of tick().entries()) {
+        assert.ok(bus.active && bus.physical);
+        assert.ok(Math.hypot(bus.pose.x - prior[slot].x, bus.pose.z - prior[slot].z) < .45);
+        prior[slot] = bus.pose;
+        contact = Math.max(contact, bus.physical.impact);
+      }
+    }
+    const after = fleet.frames();
+    const travel = after.map((bus, slot) => Math.hypot(bus.pose.x - before[slot].pose.x, bus.pose.z - before[slot].pose.z));
+    const separation = Math.hypot(after[0].pose.x - after[1].pose.x, after[0].pose.z - after[1].pose.z);
+    assert.ok(contact > .4, `the intact native bodies exchanged a collision impulse (${contact})`);
+    assert.ok(travel.every(distance => distance > 24));
+    assert.ok(after.every(bus => bus.speed > 2));
+    assert.ok(separation > urbanBus.length);
+    t.diagnostic(JSON.stringify({ contact, travel, separation }));
+  } finally {
+    physics.engine.dispose();
+  }
+});
+
 test('a scheduled bus and the player car exchange contact forces in both directions', () => {
   const path: TrafficPath = {
     length: 200, at: (z) => ({ x: 0, z, yaw: 0 }), crossings: [{ distance: 40, stop: 30, phase: 1 }],
