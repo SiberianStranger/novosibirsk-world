@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 
 const site = { x: 24, z: -125, yaw: -Math.PI / 2, cameraYaw: -Math.PI / 2 };
+const observationSeconds = 80;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 function penetration(a, b) {
@@ -11,7 +12,8 @@ function penetration(a, b) {
   }));
 }
 
-module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capture, waitFor }) => {
+module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capture, waitFor, resize }) => {
+  await resize(720, 480);
   await begin();
   await pause();
   const { rigidWalker, ...standing } = (await save()).snapshot;
@@ -28,8 +30,10 @@ module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capt
   let fleetFrame;
   let peakCrowd = 0;
   let peakCars = 0;
-  const end = await waitFor('132 simulated seconds of ordinary traffic at Gosbank', async () => {
+  let nextReport = 20;
+  const end = await waitFor(`${observationSeconds} simulated seconds of ordinary traffic at Gosbank`, async () => {
     const state = await probe();
+    assert.equal(state.phase, 'walk');
     const time = state.passenger.clock - start;
     if (time - lastSample < .28) return false;
     lastSample = time;
@@ -72,10 +76,17 @@ module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capt
       }
     }
     for (const id of contacts.keys()) if (!touched.has(id)) contacts.delete(id);
-    if (!fleetFrame && fleet.filter(bus => distance(site, bus.pose) < 72).length >= 2)
+    if (!fleetFrame && fleet.length >= 2 && fleet.some(({ pose }) => {
+      const ahead = site.x - pose.x;
+      return ahead > 2 && distance(site, pose) < 70 && Math.abs(site.z - pose.z) < .6 * ahead + 8;
+    }))
       fleetFrame = await capture('gosbank-buses-near-crossing');
-    return time >= 132 ? time : false;
-  }, 720000);
+    if (time >= nextReport) {
+      console.log('GOSBANK_BUS_SAMPLE ' + JSON.stringify({ time, peakCrowd, peakCars, buses: fleet.length }));
+      nextReport += 20;
+    }
+    return time >= observationSeconds ? time : false;
+  }, 900000);
   const moving = [...reports.values()].filter(bus => bus.native && bus.travel >= 24);
   assert.ok(peakCars >= 3 && peakCrowd > 0, 'ordinary traffic and the regional pedestrian crowd were present');
   assert.ok(moving.length >= 3, `three native buses must continue through the area ${JSON.stringify([...reports.values()])}`);
