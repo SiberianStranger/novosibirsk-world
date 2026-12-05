@@ -2,7 +2,7 @@
 
 ## 0.5.7 — Calibrated vehicles, route 13 and Ob crossings
 
-Integration candidate.
+Published December 5, 2026 (Moscow time). [Play in the browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows ZIP and checksum](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.7) · [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47523393941) · [Public Pages hashes](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47526477160) · [Anonymous Windows and native dialogs](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47526360585).
 
 - Calibrate the three VAZ models separately and reshape the hood, grille, lights, doors and glazing in all three detail levels. Vary ambient vehicle models and paint. Use the player's character in the driver's seat and a civilian in ambient traffic.
 - Offer boarding only when the stopped car and its door can admit the player. Allow manual recovery of a stopped overturned car in ordinary play. Adjust lane and bus clearance reservations around the central approaches.
@@ -11,7 +11,7 @@ Integration candidate.
 - Refine road and water ownership at the city boundary and retain distant terrain and building volume across all camera bearings. Reconstruct the Oktyabrsky, Dimitrovsky, Bugrinsky and metro bridges from height-aware profiles.
 - Rebuild the lower promenade and upper paths with walkable stairs, railings, period waterfront landmarks and paving. Reconstruct the co-operative's projecting façades and the streets around the Opera theatre, with one owner for the overlapping building frontage.
 
-The [candidate acceptance table](ROADMAP.md#acceptance-for-057) tracks runtime verification and limits.
+The [release acceptance table](ROADMAP.md#acceptance-for-057) records runtime verification and limits.
 
 ## 0.5.6 — Railway station, metro interchange and Mi-2 handling
 

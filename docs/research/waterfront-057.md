@@ -19,6 +19,8 @@ Sections 1–1 and 2–2 of the municipal project record representative elevatio
 
 The surface renderer and Rapier share a 2 m grid and diagonal. Treads sit on the mapped stair axes. Close retaining edges and rails use the same profile where they support pedestrian interaction. The coarse park outline preserves the open wet boundary in the game data. Old dry materials are clipped beneath the terrain. New tile textures paint the road, garden and walk divisions along the published geometries.
 
+The compiled playable geometry excludes two footbridge ways built after February 2022. Way `1168584225` serves the Obskaya 46/2 complex and `1169018575` joins the river walk to Bolshevistskaya 35. The shared exclusion covers the map, scenery and walk support. The neighboring path `92905245` was already mapped in 2011 and remains available. [2022 Obskaya opening report](https://nsknews.info/news/uchastok-naberezhnoy-s-letyashchim-mostom-otkryli-v-novosibirske) · [May 2022 city announcement](https://novo-sibirsk.ru/news/319830/) · [History of the earlier path](https://www.openstreetmap.org/way/92905245/history).
+
 ## Buildings and period evidence
 
 | Model | OSM outline | Source-backed features |

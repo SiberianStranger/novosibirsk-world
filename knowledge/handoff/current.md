@@ -1,8 +1,10 @@
 # Release handoff
 
-## Integration in progress for 0.5.7
+## Published 0.5.7
 
-The 0.5.7 worktree starts from published 0.5.6. The new source joins individually calibrated vehicles, the mature player's cabin poses, Mi-2 handling and airborne release, historical route 13, separate terrain and bridge supports, and the next central and waterfront detail passes. Use the [0.5.7 acceptance table](../../ROADMAP.md#acceptance-for-057) to track the work until exact integrated verification.
+Source tag `v0.5.7` resolves to `34dcb6dd29beb4d468b9e83b605f2d90bbf1d2c4`. The tagged source passed 280 unit tests, 32 browser scenarios, both full city loops and the Kamen approach. Players can drive the three VAZ models, recover a stopped overturned car with P, ride both directions of historical route 13, walk the lower waterfront and drive the three Ob bridges. The integrated bridge check used the production VAZ-2101 through all six routes and restored saved motion on each deck. The 26-frame aerial comparison found fewer large road luminance changes and more consistently recognizable water samples. Some views submit more geometry. SwiftShader mean CPU cost improved in six sampled scenes while the square and memorial had longer median presentation intervals. [Game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47523393941) · [Performance comparison](../../docs/research/aerial-surfaces-057.md#integrated-release-comparison) · [Acceptance and limits](../../ROADMAP.md#acceptance-for-057).
+
+The Windows archive and Pages use the same 4,483 files from the checked game artifact. Anonymous HTTPS verified all 180,458,396 published web bytes. The Windows verifier downloaded the complete ZIP, matched its SHA-256, launched offline and used the native save and open dialogs to confirm the Tatarsk checkpoint, English UI, position and heading in a second export. [Browser game](https://siberianstranger.github.io/novosibirsk-world/play/) · [Windows release](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.7) · [Release ledger](../releases.md).
 
 ## Published 0.5.6
 

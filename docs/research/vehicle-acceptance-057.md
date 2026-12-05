@@ -2,7 +2,7 @@
 
 The comparison baseline is published source `v0.5.6` at `870d0a5` with the release documentation at `3a64c80`. Three visible models share a 1,260 kg front-wheel-drive profile and a 165 N·m peak torque in that source. The low-speed steering limit, road-speed limit and Ackermann conversion operate on the shared chassis. The published fleet test checks the shipped meshes, closed far-LOD panels, mounted wheels, seated civilian, plates and batch sizes. A successful run establishes those properties under its fixture. [Baseline profile](../../packages/simulation/car-physics.ts) · [Native vehicle solver](../../packages/simulation/rigid-world.ts) · [Shipped geometry and counts](zhiguli.md) · [0.5.6 source checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47490165184)
 
-Use three statuses in reports. **Baseline** identifies an observation with its revision and fixture. **Rerun** identifies an existing command to execute on the next candidate. **Planned** identifies an acceptance case that still needs an executable fixture or measurement. The matrix below specifies planned coverage. Attach candidate results after execution.
+Use the revision and fixture to identify each observation. **Baseline** identifies the published comparison. **Verified** identifies a completed check against the named revision. **Rerun** identifies an executable check for a later revision. Label broader cases in the matrix by their measured coverage. [Integrated game checks for `34dcb6d`](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47523393941)
 
 ## Reference profiles
 
@@ -18,7 +18,19 @@ Use the manufacturer brake-distance limit only with the cited model, load, speed
 
 ## Production-physics matrix
 
-Run each row for all three trims through the regular vehicle controller on the shipped Rapier world. Start each case from a recorded settled pose or the declared approach state. Run the same input sequence at the fixed simulation rate and compare repeat runs before comparing renders at different frame rates. Include a low-grip negative control and retain failed samples. Scale units in the report explicitly. Use speed magnitude for completion gates and record signed speed when assessing reverse or recoil.
+The [executable calibration suite](../../tests/routes/vaz-calibration.test.ts) runs three cases per trim with the production gearbox, tyre forces and 120 Hz Rapier. The acceleration fixture uses a defined 150 kg load, braking starts at the specified speed and gross mass, and the grip yard uses calibrated constant surface values. Use the same input schedule and settled pose for each revision. Record speed magnitude at completion and signed speed for reverse and recoil.
+
+### Measured 0.5.7 coverage
+
+| Model | Loaded 0–100 km/h | Outer front wheel radius, left / right | 80–0 dry / loose | 100–0 dry |
+| --- | ---: | ---: | ---: | ---: |
+| 2101 | 18.48 s | 5.623 / 5.623 m | 37.95 / 45.12 m | 58.87 m |
+| 2114 | 13.13 s | 5.224 / 5.224 m | 37.39 / 42.79 m | 58.08 m |
+| 21099 | 14.82 s | 5.224 / 5.224 m | 37.83 / 42.80 m | 58.76 m |
+
+The [dynamics report](vehicle-dynamics-057.md) records loading, source choices, axle drive, powertrain, impact measurements and the limits of the Samara target figures. The `b7de8e8` checks included in `34dcb6d` fit both full-lock directions and require left/right radii within 0.10 m. The dry 80 km/h gate is 38 m for the 2101 and 21099, with a 40 m fitted ceiling for the 2114. Long and short handbrake pulses require a four-wheel recovery and a reduction in lateral velocity and rear slip. The rolling check then requires the car to accelerate again. A separate banked case alternates control on three grip values. The isolated six-impact tests compare momentum, energy and separation using the actual occupied masses. [Exact calibration log](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47523393941/job/145684455105) · [Focused hosted run](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47522589289)
+
+### Calibration and regression coverage
 
 | Case | Input and comparison | Required observations |
 | --- | --- | --- |
@@ -33,7 +45,13 @@ Run each row for all three trims through the regular vehicle controller on the s
 
 ## Ordinary controls, images and traffic
 
-| Case to complete | Evidence and failure condition |
+The integrated `vaz-righting` browser scenario presses ordinary E on the rolled starter, advances the simulation and checks the P hint and unoccupied side pose. Ordinary P then rights the original body to four planted tyres. The same scenario presses D at approximately 100 km/h on Krasny Prospekt and checks measured front-wheel angles, zero rear steering and heading response. The paired native tests right both side poses. [Ordinary-input checks](../../tools/lab/vaz-righting-browser.cjs) · [Native righting](../../tests/routes/rigid-world.test.ts)
+
+The `vehicle-motion` scenario uses E to enter three distinct saved VAZ models and the Mi-2, checks player rig contacts and records both side views. The `car-takeover-natural` scenario separately approaches a stopped traffic car, takes it and drives it in normal play. The [isolated asset run](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47507588591) supplies 150 WebGL inspection frames and paired panel and silhouette metrics. The integrated mixed-distance fleet fixture counts 282,904 triangles for 45 cars and 292,772 for 51 cars, with 40 mesh batches before plates. These counts describe the named input positions. [Avatar replay](../../tools/lab/vehicle-motion-browser.cjs) · [Fleet measurement and visual commands](zhiguli.md#repeatable-acceptance)
+
+The City Hall dense replay and the normal Gosbank replay have separate gates. The 350 s City Hall replay removed the reproduced chapel wait cycle in its observation setup. The 380 s Gosbank run cleared the local 118 m observation area. Its network trace retained an off-camera chapel wait. The 120 s local sample near Gosbank measured 3.66 moving cars within 150 m, compared with 2.50 before the roster change. These observations define the site, interval and fleet under test. [Traffic measurements and commands](vehicle-dynamics-057.md#parking-and-central-traffic)
+
+| Case | Evidence and failure condition |
 | --- | --- |
 | Access and righting | From an ordinary walking save, approach a stationary VAZ on each side and on its roof, including the curb-side pose in owner image 01. Test upright, moving, occupied and obstructed doors as controls. Check the availability prompt and what E actually does from the same pose. Use the ordinary righting input, then observe the same rigid body clear its obstacles, settle on four wheels, and admit entry only from a reachable state. Preserve the pose and identity through a save round trip. |
 | Player and NPC drivers | Board the starter and take each model from ambient traffic using ordinary controls. Compare the player's face, clothing, arms and pose from the two side views and through the front glass. Follow the same actor through entry, steering, exit and restoration, with one rendered driver at each occupied seat. Compare an adjacent stock NPC driver under the same lighting. Check the steering wheel and passenger compartment for hands, feet and body interference. |
@@ -44,16 +62,23 @@ Run each row for all three trims through the regular vehicle controller on the s
 
 ## Existing commands to rerun
 
-Run from the selected source revision after `npm ci`. The unit entry point includes `vehicle-dynamics`, `rigid-world`, `car-takeover`, `driving` and `passenger` tests. The first suite includes the planar controller. The native cases exercise Rapier. The normal-browser harness uses the web artifact supplied as its first argument. Below, `docs/play` is the published baseline in the 0.5.6 checkout. Supply the actual staged candidate artifact when checking a later revision.
+Run from the chosen source revision after `npm ci`. The unit entry point includes the native `vaz-calibration`, `rigid-world`, `car-takeover`, `driving` and `passenger` checks and the legacy `vehicle-dynamics` cases. `npm run build` stages the local web artifact used below. Substitute the exact checked CI artifact when validating a release. Use the isolated geometry tools from the chosen revision with the conditions in the [model report](zhiguli.md#repeatable-acceptance).
 
 ```powershell
 npm test
+node tools/lab/vaz-panels.mjs
+node tools/lab/vaz-inspection.mjs
+npm run build
 node tools/lab/ci-browser.cjs docs/play city-physics
 node tools/lab/ci-browser.cjs docs/play car-takeover
 node tools/lab/ci-browser.cjs docs/play car-takeover-natural
+node tools/lab/ci-browser.cjs docs/play vehicle-motion
+node tools/lab/ci-browser.cjs docs/play vaz-righting
+node tools/lab/ci-browser.cjs docs/play city-hall-traffic
 node tools/lab/ci-browser.cjs docs/play gosbank-buses
-node tools/lab/traffic-lab.mjs --native --network --site=gosbank --seconds=400 --seed=41 --scenario=dense --assert-gosbank --output=local/qa/traffic/gosbank.json --trace=local/qa/traffic/gosbank.ndjson
-node tools/lab/traffic-lab.mjs --native --network --site=chapel --seconds=480 --seed=17 --scenario=dense --assert-flow --output=local/qa/traffic/chapel.json --trace=local/qa/traffic/chapel.ndjson
+node tools/lab/traffic-lab.mjs --native --network --site=city-hall --seconds=350 --seed=17 --scenario=dense --assert-flow --output=local/qa/traffic/city-hall.json --trace=local/qa/traffic/city-hall.ndjson
+node tools/lab/traffic-lab.mjs --native --network --site=gosbank --seconds=380 --scenario=normal --assert-gosbank --output=local/qa/traffic/gosbank.json --trace=local/qa/traffic/gosbank.ndjson
+node tools/lab/traffic-lab.mjs --native --network --site=chapel --seconds=400 --scenario=normal --assert-flow --output=local/qa/traffic/chapel.json --trace=local/qa/traffic/chapel.ndjson
 ```
 
 The [lab guide](../../tools/lab/README.md#traffic-simulation-lab) includes the plaza, obstruction and GIS circuit procedures. The Gosbank wait gate is local to a 118 m observation radius. The trace retains out-of-radius queues, including chapel failures. The GIS circuits require ordered cells, the route error limit and an absolute finish speed of at most 0.32 m/s. [Published traffic observations](center-traffic.md#gosbank-bus-approaches) · [Workflow scenarios and built artifact](../../.github/workflows/game.yml)

@@ -32,6 +32,8 @@ The `vaz-righting` browser scenario imports a parked side-roll snapshot at the A
 
 The road-speed part of that scenario starts the 2101 at 99.72 km/h on a mapped northbound avenue lane and presses D. At 98.61 km/h the chassis had changed heading by 2.30° and the two front road wheels were turned by 1.25° and 1.27°. The test also checks zero rear-wheel steering and the absence of collision during the measurement. [Ordinary steering and rollover frames](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47513861721/artifacts/15930182437)
 
+The completed calibration measures both directions at full steering lock. Left and right round to the same radius for each model. The 2101 and 21099 must stop within the 38 m handbook limit in the specified full-load 80 km/h test. The release test checks rear and lateral slip after the handbrake is released, four planted tyres, and positive acceleration under a subsequent throttle input. In the side-roll browser fixture, pressing E with diagnostics off leaves the driver outside and the body on its side while the P prompt remains available. [Extended calibration and ordinary input checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47522589289)
+
 ## Parking and central traffic
 
 The square roster adds six cars in clear initial gaps. The six new indices leave saved ambient vehicle identities intact. The first four profiles are placed on the Krasny Prospekt approaches. The other two share a westbound entry, so one starts on its exit side. The 51 cars include 21 classics, 15 hatchbacks and 15 saloons. Eight cars fill existing marked bays beside the Academy median. Each body's four corners are checked against the parking polygon, median, street and pedestrian paths. The existing starter space remains available.
@@ -50,3 +52,22 @@ npm run build
 node tools/lab/ci-browser.cjs docs/play city-hall-traffic
 node tools/lab/ci-browser.cjs docs/play vaz-righting
 ```
+
+## Traffic forecast cost after integration
+
+The integrated browser profile recorded that `roadTraffic` rose from 8.26 to 14.98 ms per game tick at the memorial and from 6.02 to 9.06 ms during the drive. A regional view with zero nearby native bodies also rose from 4.70 to 7.89 ms. A separate profile attempt stopped before the candidate recorded title frames. [Completed browser comparison](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47517670460) · [Incomplete profile run](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47518591671)
+
+The driver now reads obstacle coordinates once during its own synchronous forecast and compares the same three body discs at each half-metre sample. The live contact accessors remain in use for chassis movement, actual contact and clearance between drivers. The forecast keeps the original candidate order, turning geometry, stopping distance and lane reservations.
+
+The local Node comparison ran four separate processes in candidate–baseline–baseline–candidate order on `7dcbda3` and `4f59d38`. Each observed 1,110 traffic calls after a five-second warm-up in 42 simulated seconds at Gosbank. Each call advanced two scheduling quanta. Average times were 16.86 and 19.08 ms on the baseline and 8.93 and 8.05 ms with the patch. The exact final observation JSON matched in all four runs with SHA-256 `29e16996a52923a5db9af02549a730c65684b65d67f9cfbdd4dfe97f38a7e0bc`. This measurement covers the road scheduling call on the development machine. [Isolated traffic and calibration verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47522589289) · [Paired Chromium profiling job](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47522589216)
+
+Both builds also ran the same browser route on one hosted Chromium runner with SwiftShader. The before and after native vehicle counts matched for each row. Frame CPU time includes other application phases in addition to road traffic. [Paired browser data](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47522589216)
+
+| Browser window | Road time per game tick, before | Road time per game tick, after | Frame CPU p95, before | Frame CPU p95, after |
+| --- | ---: | ---: | ---: | ---: |
+| Square | 5.49 ms | 3.04 ms | 167.0 ms | 145.5 ms |
+| Memorial | 13.67 ms | 3.69 ms | 216.7 ms | 153.9 ms |
+| Driving | 8.51 ms | 3.30 ms | 141.5 ms | 130.8 ms |
+| Regional seam | 7.91 ms | 2.47 ms | 110.4 ms | 67.3 ms |
+
+The optimized build passed 279 tests, the paired traffic audits, ordinary E/P/D input and the City Hall browser observation. The 350-second dense route exercised 63 moving car slots with zero recorded gridlocks, wait-for cycles or circulation violations. [Isolated game verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47522589289)

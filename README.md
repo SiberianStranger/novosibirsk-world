@@ -1,6 +1,6 @@
 # Novosibirsk 1:1 — Siberian Kino
 
-[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Download 0.5.6 for Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/download/v0.5.6/Siberian-Kino-v0.5.6-windows-x64.zip)
+[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Download 0.5.7 for Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/download/v0.5.7/Siberian-Kino-v0.5.7-windows-x64.zip)
 
 Siberian Kino is a third-person 1:1 game set in Novosibirsk Oblast. Start beside the monument on Lenin Square and explore the detailed original city centre. Beyond it, 43,443 independently addressed terrain tiles cover the oblast, the Ob Reservoir shore and the mapped approach to Kamen-na-Obi. The regional roads and buildings use OpenStreetMap geometry with general-purpose facades and Copernicus relief.
 
@@ -16,6 +16,7 @@ Drive to Tolmachevo Airport or Akademgorodok, ride the modeled bus routes, or ta
 | F | Sit on an available seat or stand up |
 | Mouse wheel | Adjust camera distance or map zoom |
 | E | Board, exit, or take over a stopped car at the driver’s door |
+| P | Right a stopped overturned car when the prompt appears |
 | M | Open the map |
 | Esc | Pause, download a save, or restore a save from a file |
 
@@ -25,9 +26,9 @@ Version 0.5.4 extends the detailed city north from Lenin Square through Kalinina
 
 From the repository root, run `npm ci` and then `npm run dev`. Run `npm run build` to write the browser build to `docs/play`. Run `npm test` to check saves, walking, driving, and passenger states.
 
-## 0.5.7 candidate
+## 0.5.7
 
-The candidate introduces individually calibrated VAZ-2101, VAZ-2114 and VAZ-21099 handling. The player keeps the same character when driving or flying. At a stopped overturned car, use **P** to help return it to its wheels. Route 13 runs in both directions with the January 2022 stop order, open-door boarding, on-board seating and portable saves. [Vehicle calibration](docs/research/vehicle-dynamics-057.md) · [Route 13 evidence](docs/research/novosibirsk-trams-2022.md) · [Candidate checks](ROADMAP.md#acceptance-for-057).
+The VAZ-2101, VAZ-2114 and VAZ-21099 have individually calibrated handling and revised bodywork at all three detail levels. The player keeps the same character when driving or flying. Route 13 runs in both directions with the January 2022 stop order, open-door boarding, on-board seating and portable saves. [Vehicle calibration](docs/research/vehicle-dynamics-057.md) · [Route 13 evidence](docs/research/novosibirsk-trams-2022.md) · [Release checks](ROADMAP.md#acceptance-for-057).
 
 Walk the lower right-bank promenade to the river terminal, use the stairs to the upper paths, or drive the Oktyabrsky, Dimitrovsky and Bugrinsky bridges. The Ob crossings have separate road and shore supports. Look for the covered metro bridge beside the Oktyabrsky crossing. [Waterfront](docs/research/waterfront-057.md) · [Bridge profiles](docs/research/ob-bridges.md).
 

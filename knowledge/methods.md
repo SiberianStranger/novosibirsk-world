@@ -23,6 +23,7 @@ Start with the [release handoff](handoff/current.md), the [current workstream an
 | Mi-2 control, cockpit and bailout | [Aircraft simulator tests](../tests/routes/aircraft.test.ts), [regular browser harness](../tools/lab/ci-browser.cjs), [acceptance sequence](#flight-and-moving-scene-proof) | Match speed, mass, position, input and initial aircraft state. Measure bank/yaw transient response. Inspect independent camera, roof exit clearance, cockpit and pilot geometry, moving limbs through the ragdoll transition, landing and actor recovery. |
 | Bridge decks and waterfront | [Regional support and bridge baseline](../docs/research/regional-streaming.md#ground-buildings-and-bridges), [terrain reference](../docs/research/region-elevation.md), [acceptance sequence](#flight-and-moving-scene-proof) | Check road and walk continuity, both travel directions, support at each level and rail alignment at the original scale. Compare visual deck, physical deck and underpass at the same world position and height. |
 | Continuous station access | [Railway court and street model](../docs/research/station-corridor-056.md) and [metro surveys](../docs/research/metro-stations.md) | Trace each passage from street to platform and out again. Use native contact at the shared ground and opening boundaries and replay the route with ordinary input. Record modeled estimates separately from mapped anchors. |
+| Historical tram service | [January route 13 evidence](../docs/research/novosibirsk-trams-2022.md), [circuit and stop tests](../tests/routes/tram.test.ts), [ordinary passenger replay](../tools/lab/tram-13-browser.cjs) | Distinguish complete fixed-step service, terrain and platform checks, and the ordinary boarding, seating, travel and exit segments. Compare rail, overhead geometry, bogies and seats at the same location. Keep inferred return platforms marked. |
 | Local asset catalogue and comments | [Library pipeline](../docs/research/local-asset-library.md) and [viewer instructions](../tools/viewer/assets/README.md) | Validate hashes and metadata in the generated library. Preview derivatives and restore an exported comment backup by stable asset ID. Keep original downloads and their catalogue outside release artifacts. |
 | Map and panorama images | [Paired-layer survey](../tools/geo/satellite-survey.md), [panorama preview and archive](../tools/geo/panorama-archive.md) | Measure the post-collapse renderer and camera, clip map pixels, retain credits and archive coordinates and source. Verify pause, resume and PNG persistence in the native apps. Controlled replay passed in 0.5.6. Live Yandex returned HTTP 429 to the owned Chrome profiles. |
 
@@ -30,19 +31,30 @@ Start with the [release handoff](handoff/current.md), the [current workstream an
 
 **Baseline.** The 0.5.6 publication checked `aircraft`, `surfaces` and `streaming-survey` on exact source `870d0a5`. Earlier paired surfaces at `9cf8fc3` quantify luma discontinuities at 80, 380 and 650 m on road points, with eight moving frames per leg. They characterize SwiftShader and the sampled roads. The published roof sequence checks actor position and camera clearance after exit. It took two fixes to cover both the under-roof camera and the camera inside the cabin. [Published candidate results](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47490165184) · [Paired road measurements](../docs/research/street-surfaces-056.md)
 
-**Rerun.** Use the same camera path, checkpoints and input schedule for each source artifact. The existing browser scenarios below run on the local published HTML in the 0.5.6 checkout. Use the actual staged web artifact for a candidate. With `NSK_BROWSER_CAPTURES` set, save each revision to its own directory, then pass the paired capture directories to the metric tool. [Lab setup](../tools/lab/README.md)
+**Verified on `34dcb6d`.** The integrated `aerial-surfaces` artifact contains 26 distinct frames, eight bearings at each Ob camera, eight moving square frames and the two sides of the flight tile crossing. Across 12 paired water-facing views, water colour was classified at 2,616 of 2,641 matched positions, compared with 2,350 in the published baseline. The 67 m square pass retained 433 large luma changes of 1,736 road samples, compared with 485. Median submitted triangles for that pass rose from 838,477 to 1,116,865. The measurements retain camera path differences, markings and moving objects. Peak residency in this scenario was six detail tiles and four overview pages. [Exact browser artifacts](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47523393941) · [Independent surface study](../docs/research/aerial-surfaces-057.md)
+
+The integrated `vehicle-motion` artifact captures the same player through both cockpit windows in all three VAZs and the Mi-2. It records three release poses followed by a native ragdoll frame and standing recovery. Roof landing, exit, portable restore and flight response remain separate `aircraft` cases. The bridge unit suite drives the 1,033 kg occupied VAZ-2101 through the production city session along each complete span from both banks with midspan save restoration. The exact six-drive run recorded 18,852 planted wheel observations and all four forward gears. `ob-bridges` adds ordinary browser inputs at the three seams and verifies browser save and restore. [Mi-2 and cockpit](../docs/research/mi2.md) · [Full road crossings](../docs/research/ob-bridges.md#verification-commands) · [Exact browser artifacts](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47523393941)
+
+**Rerun.** Use the same camera path, checkpoints and input schedule for each artifact. Below, `docs/play` refers to the staged local game built from the checkout. Use the actual verified web artifact for a release. With `NSK_BROWSER_CAPTURES` set, save each revision to its own directory, then pass the paired directories to the corresponding metric tool. [Lab setup](../tools/lab/README.md)
 
 ```powershell
+npm run build
 node tools/lab/ci-browser.cjs docs/play aircraft
+node tools/lab/ci-browser.cjs docs/play vehicle-motion
 node tools/lab/ci-browser.cjs docs/play streaming-survey
 node tools/lab/ci-browser.cjs docs/play surfaces
+node tools/lab/ci-browser.cjs docs/play aerial-surfaces
+node tools/lab/ci-browser.cjs docs/play ob-bridges
+node tools/lab/ci-browser.cjs docs/play waterfront
 node tools/lab/ci-browser.cjs docs/play facade-walk
-python tools/lab/surface-motion-metrics.py path/to/published-056 path/to/candidate
+node tools/lab/ci-browser.cjs docs/play tram-13
+node tools/lab/ci-browser.cjs docs/play tram-13-views
+python tools/lab/aerial-surface-metrics.py path/to/published-056 path/to/candidate
 ```
 
-The metric tool's `--check` option encodes the earlier pavement improvement gate, including a 60% reduction in large luma changes. Use it with the documented 0.5.5 comparison pair. For a 0.5.7 rerun, review the new raw counts, shared sample points and frame sequences on their own terms.
+Run `surface-motion-metrics.py` on the older 80/380/650 m roadway format. Its `--check` option encodes the earlier pavement improvement gate, including a 60% reduction in large luma changes. Use `aerial-surface-metrics.py` and the underlying frame sequences for the 0.5.7 water and 67 m street comparison.
 
-**Planned.** Extend the observations below on the candidate. Preserve normal input when reproducing the defect. Use fixed cameras and probes to isolate it, then return to ordinary walking, driving or flying for the acceptance run.
+**Repeatable coverage.** Preserve normal input when reproducing the defect. Use fixed cameras and probes to isolate it, then return to ordinary walking, driving or flying for acceptance. Treat the measured scenarios as bounded samples and label any added locations in their own reports.
 
 | Case | What to capture and measure |
 | --- | --- |
@@ -52,3 +64,9 @@ The metric tool's `--check` option encodes the earlier pavement improvement gate
 | Movement along facades and bridges | Match near front and oblique views to period references. Reproduce moving seams and pier/rail alignments under the same lighting and camera path. Drive each rebuilt road bridge from both banks, check the approach and midspan save, and probe nearby water and lower passages separately from deck height. Walk the continuous bank route under bridges and between terraces. |
 
 Keep the capture metadata, results and resource figures with the exact source, model and data revisions. Private photos, camera comparison images and downloaded research stay in the local workspace.
+
+## Paired performance profile
+
+The complete `34dcb6d` paired workflow uses `870d0a5` as the baseline and SwiftShader on a shared hosted runner. Mean game JavaScript time fell from 101.29 to 88.57 ms while driving, 92.61 to 69.99 ms on the bus, and 108.04 to 93.27 ms at the memorial. Median full frame intervals were 716.6 to 716.7 ms, 666.7 to 666.7 ms and 683.3 to 733.4 ms respectively. Record both timings and submitted geometry. These results characterize the hosted software renderer. Frame times on the target integrated GPU remain open. [Exact paired run](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47523394030)
+
+The earlier obstacle-forecast comparison at `11c78e8` measured road-traffic JavaScript time per game tick at 8.51 to 3.30 ms while driving and 8.43 to 2.38 ms on the bus. The integrated implementation samples obstacle coordinates once per forecast. Use version-matched routes, unit checks and individual stage timings when evaluating such changes. [Focused optimization profile](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47522589216) · [Focused game checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47522589289)
