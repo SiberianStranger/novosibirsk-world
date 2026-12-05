@@ -5,6 +5,7 @@ import type { Point } from './area';
 export const tramGauge = 1.520;
 export const tramWireHeight = 5.80;
 export const tramRailRise = .052;
+export const tramRailHalfWidth = .032;
 export const tramRoute = '13';
 export const tramMapDate = evidence.referenceDate;
 
@@ -158,8 +159,12 @@ export function tramPoint(pose: {x: number; z: number; yaw: number}, x: number, 
 }
 
 export function tramRailHead(height: (x: number, z: number) => number, pose: { x: number; z: number; yaw: number }) {
-  const left = tramPoint(pose, -tramGauge / 2, 0), right = tramPoint(pose, tramGauge / 2, 0);
-  return Math.max(height(pose.x, pose.z), height(...left), height(...right)) + tramRailRise;
+  let top = height(pose.x, pose.z);
+  for (const rail of [-tramGauge / 2, tramGauge / 2]) {
+    for (const edge of [-tramRailHalfWidth, 0, tramRailHalfWidth])
+      top = Math.max(top, height(...tramPoint(pose, rail + edge, 0)));
+  }
+  return top + tramRailRise;
 }
 
 export function tramDestination(s: number, locale: 'ru' | 'en' = 'ru') {

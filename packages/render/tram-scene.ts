@@ -4,13 +4,14 @@ import { passengerCamera, type PassengerOrbit } from './passenger-camera';
 import { tramSeatBack, tramSeatTop } from './tram-seat';
 import { tramBoarding, tramModels, tramOccupiedSeats, tramRouteForCar, tramSeats,
   type TramFrame, type TramRideFrame } from '../simulation/tram';
-import { tramGauge, tramPoint, tramRailHead, tramLocal, tramPhysicalEdges,
+import { tramGauge, tramPoint, tramRailHead, tramRailHalfWidth, tramLocal, tramPhysicalEdges,
   tramServiceRoutes, tramWireHeight } from '../world/tram-track';
 import type { StreetMap } from '../world/area';
 import { ktm5PantographAnchor, type Ktm5Asset } from './ktm5';
 
 const matte = (color: number) => new T.MeshStandardMaterial({ color, roughness: .85 });
 const rail = new T.MeshStandardMaterial({ color: 0x73716d, roughness: .53, metalness: .45 });
+rail.name = 'Tram rail steel';
 const wire = new T.MeshBasicMaterial({ color: 0x383a33 });
 const sleeper = matte(0x554d43);
 const support = matte(0x79766d);
@@ -63,8 +64,9 @@ class Parts {
     this.add(mat, new T.CylinderGeometry(radius, radius, length, segments).applyMatrix4(matrix));
   }
   railHead(a: TrackPose, ay: number, b: TrackPose, by: number, lateral: number) {
-    const [a0, a1] = [lateral - .032, lateral + .032].map(offset => tramPoint(a, offset, 0));
-    const [b0, b1] = [lateral - .032, lateral + .032].map(offset => tramPoint(b, offset, 0));
+    const edges = [lateral - tramRailHalfWidth, lateral + tramRailHalfWidth];
+    const [a0, a1] = edges.map(offset => tramPoint(a, offset, 0));
+    const [b0, b1] = edges.map(offset => tramPoint(b, offset, 0));
     const top = [a0, a1, b0, b1].map(([x, z], i) => [x, i < 2 ? ay : by, z]);
     const bottom = top.map(([x, y, z]) => [x, y - .056, z]);
     const vertices = [...top, ...bottom];

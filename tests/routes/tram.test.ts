@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { Box3, Mesh, Vector3 } from 'three';
+import { Box3, Group, Mesh, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { prepareKtm5 } from '../../packages/render/ktm5';
+import { createTramScene } from '../../packages/render/tram-scene';
 import { createTrams, readTramRide, tramBoarding, tramConsist, tramModels, tramTraction } from '../../packages/simulation/tram';
 import { route13OwnsTrack, tramDistanceAhead, tramLength, tramPhysicalEdges, tramPoint, tramRailHead, tramSample,
   tramServiceRoutes, tramStops, tramTurn, tramTrackPoints } from '../../packages/world/tram-track';
@@ -235,4 +236,48 @@ test('the historical route has resident terrain on both sides of the district bo
   assert.deepEqual(uncovered, []);
   assert.ok(inDistrict>0 && inRegion>0);
   assert.deepEqual(inaccessible, []);
+});
+
+test('the rendered rail crown clears the roadway across real district and regional terrain', async t => {
+  const base = new URL('https://tram-regression.test/world/');
+  const fetchWorld: typeof fetch = async input => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    return new Response(await readFile('apps/web/public' + url.pathname));
+  };
+  const district = await loadStreamedSquare(new URL('p2/manifest.json', base), { fetch: fetchWorld });
+  const manifest = await (await fetchWorld(new URL('region/manifest.json', base))).json() as RegionalManifest;
+  const map = district.streetMap;
+  const region = new RegionalWorld(manifest, new URL('region/manifest.json', base), map, fetchWorld);
+  map.regional = region;
+  const ktm = { body: new Group(), leaves: [], trucks: [], pantograph: new Group(), pantographHeight: 1 };
+  const scene = createTramScene(map, new Group(), new Group(), ktm);
+  const cases = [
+    ['district at Opera', opera],
+    ['district seam', { x: 1788, z: 2130 }],
+    ['western suburb', tramServiceRoutes.get('2')!.sample(3500)],
+    ['western river-plain network', tramServiceRoutes.get('18')!.sample(3600)],
+    ['northeastern parallel tracks', tramServiceRoutes.get('11')!.sample(4400)],
+  ] as const;
+  for (const [label, focus] of cases) {
+    await region.prepare([focus]);
+    scene.update(focus, [], 0);
+    let crowns = 0, lowest = Infinity;
+    scene.root.traverse(item => {
+      if (!(item instanceof Mesh) || !item.parent?.visible || Array.isArray(item.material) ||
+          item.material.name !== 'Tram rail steel') return;
+      const positions = item.geometry.getAttribute('position');
+      // Each rail section puts the two top triangles before the two sides.
+      for (let k = 0; k < positions.count; k += 18) for (let j = 0; j < 6; ++j) {
+        const x = positions.getX(k + j), y = positions.getY(k + j), z = positions.getZ(k + j);
+        if (Math.hypot(x - focus.x, z - focus.z) > 480 || !map.covered(x, z)) continue;
+        const roadFace = !map.legacyCovered(x, z) && map.ground(x, z) === 'asphalt' ? .019 : 0;
+        lowest = Math.min(lowest, y - map.elevation(x, z) - roadFace);
+        ++crowns;
+      }
+    });
+    t.diagnostic(JSON.stringify({ label, crowns, minimumClearanceM: lowest }));
+    assert.ok(crowns > 18, label);
+    assert.ok(lowest >= .012, `${label}: rendered rail head clears the road`);
+  }
+  region.releasePins();
 });

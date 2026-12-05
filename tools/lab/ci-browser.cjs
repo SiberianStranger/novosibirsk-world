@@ -14,7 +14,7 @@ const scenario = requestedScenario === 'aerial-surfaces' ? 'surfaces' : requeste
 const aerialSurface = requestedScenario === 'aerial-surfaces' || scenario === 'surfaces' && process.env.NSK_SURFACE_057 === '1';
 if (scenario === 'profile') require('./local-admission.cjs')('browser-smoke');
 const profileHardware = scenario === 'profile' && process.env.NSK_PROFILE_GL === 'hardware';
-assert.ok(['aircraft', 'vehicle-motion', 'surfaces', 'walking', 'motion', 'diagnostics', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'metro-extension', 'tram-13', 'tram-13-views', 'survey', 'streaming-survey', 'architecture-survey', 'facade-walk', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'gosbank-buses', 'city-hall-traffic', 'vaz-righting', 'profile', 'station-corridor', 'north-corridor', 'ob-bridges', 'waterfront'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['aircraft', 'vehicle-motion', 'surfaces', 'walking', 'motion', 'diagnostics', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'metro-extension', 'tram-13', 'tram-13-views', 'tram-network', 'survey', 'streaming-survey', 'architecture-survey', 'facade-walk', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'gosbank-buses', 'city-hall-traffic', 'vaz-righting', 'profile', 'station-corridor', 'north-corridor', 'ob-bridges', 'waterfront'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -234,10 +234,17 @@ async function main() {
     }
 
     async function ready() {
-      const timeout = process.env.NSK_CHARACTER_ONLY === '1' ? 150000 : 60000;
+      const timeout = Number(process.env.NSK_TITLE_TIMEOUT_MS) || (process.env.NSK_CHARACTER_ONLY === '1' ? 150000 : 60000);
       await waitFor('game title', () => evaluate(`document.querySelector('#start')?.disabled === false &&
         document.querySelector('#load')?.checkVisibility() && !document.body.classList.contains('paused') &&
-        !document.querySelector('#status')?.textContent`, timeout), timeout);
+        !document.querySelector('#status')?.textContent`, timeout), timeout).catch(async error => {
+        const title = await evaluate(`({
+          status: document.querySelector('#status')?.textContent,
+          loading: document.querySelector('#loading-screen')?.innerText,
+          startDisabled: document.querySelector('#start')?.disabled,
+        })`, 10000).catch(() => null);
+        throw new Error(`${error.message}: ${JSON.stringify(title)}`, { cause: error });
+      });
     }
     async function begin() {
       await mouse('start');
@@ -610,6 +617,7 @@ async function main() {
       else if (scenario === 'oblast') await checkOblast(session,memory);
       else if (scenario === 'metro-extension') await require('./metro-extension-browser.cjs')({...session,waitFor});
       else if (scenario === 'tram-13') await require('./tram-13-browser.cjs')({...session,waitFor});
+      else if (scenario === 'tram-network') await require('./tram-network-browser.cjs')({...session,waitFor});
       else if (scenario === 'tram-13-views') await require('./tram-views-browser.cjs')({...session,waitFor});
       else await checkMetro(session);
       for (const required of scenario === 'p2'

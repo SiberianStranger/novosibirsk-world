@@ -46,7 +46,9 @@ module.exports = async function checkTramViews({begin,pause,save,writeSave,impor
   await pause();
   const {rigidWalker,vehicleDeck,tramRide,...street}=(await save()).snapshot;
   const evidence=[];
-  for (const [index,fixture] of views.entries()) {
+  const selected = process.env.NSK_TRAM_VIEW ? views.filter(view => view.name === process.env.NSK_TRAM_VIEW) : views;
+  assert.ok(selected.length, 'Unknown tram exterior view');
+  for (const [index,fixture] of selected.entries()) {
     if (index) { await reset(); await begin(); await pause(); }
     await importFile(await writeSave(fixture.name,{
       ...street,x:fixture.x,z:fixture.z,yaw:fixture.yaw,cameraYaw:fixture.yaw,cameraPitch:.16,
@@ -67,6 +69,6 @@ module.exports = async function checkTramViews({begin,pause,save,writeSave,impor
     const frame=await capture('tram-'+fixture.name);
     evidence.push({name:fixture.name,id:car.id,yaw:fixture.yaw,bounds,sha256:frame.sha256});
   }
-  assert.equal(new Set(evidence.map(item=>item.sha256)).size,4);
+  assert.equal(new Set(evidence.map(item=>item.sha256)).size,selected.length);
   console.log('TRAM_EXTERIORS '+JSON.stringify(evidence));
 };
