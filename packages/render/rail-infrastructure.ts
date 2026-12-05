@@ -13,6 +13,7 @@ const steel = new T.MeshStandardMaterial({ color: 0x676b61, metalness: .23, roug
 const copper = new T.MeshStandardMaterial({ color: 0x493d34, roughness: .74 });
 const whitePaint = new T.MeshStandardMaterial({ color: 0xe9e1d2 });
 const redPaint = new T.MeshStandardMaterial({ color: 0xb63831 });
+const bridgeSteel = new T.MeshStandardMaterial({ color: 0xb6bfc1, roughness: .69, metalness: .22 });
 const unitBox = new T.BoxGeometry(1, 1, 1);
 const unitTube = new T.CylinderGeometry(1, 1, 1, 5);
 const matrix = new T.Matrix4(), rotation = new T.Quaternion(), origin = new T.Vector3(), scale = new T.Vector3();
@@ -317,9 +318,61 @@ function barrier() {
   return { object, pivot };
 }
 
+function makeKomsomolskyBridge(infra: RailInfrastructure) {
+  const group = new T.Group();
+  const outward = infra.ways.get(26703606), inward = infra.ways.get(100705117);
+  if (!outward || !inward) return group;
+  const lattice: T.Matrix4[] = [], supports: T.Matrix4[] = [];
+  const section = (t: number): RailSample => {
+    const a = infra.sample(outward.id, outward.length * t)!;
+    const b = infra.sample(inward.id, inward.length * (1 - t))!;
+    return { ...a, x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, y: (a.y + b.y) / 2 };
+  };
+  const spanEnds = Array.from({ length: 8 }, (_, i) => .155 + .829 * i / 7);
+  for (const t of [.022, .053, .087, .12, ...spanEnds]) {
+    const p = section(t), angle = Math.atan2(-p.dx, -p.dz);
+    supports.push(boxMatrix(p.x, p.y - 7, p.z, 10.6, 12.9, 4.6, angle),
+      boxMatrix(p.x, p.y - 1.28, p.z, 13.7, 1.45, 5.9, angle),
+      boxMatrix(p.x, p.y - 13.3, p.z, 13.4, 2.2, 7.1, angle));
+  }
+  const beam = (a: XYZ, b: XYZ, width: number) => lattice.push(tubeMatrix(a, b, width));
+  const bays = 11;
+  for (let i = 1; i < spanEnds.length; i++) {
+    const samples = Array.from({ length: bays + 1 }, (_, j) => section(spanEnds[i - 1] + (spanEnds[i] - spanEnds[i - 1]) * j / bays));
+    const node = (j: number, side: number, upper: boolean) => {
+      const t = j / bays;
+      // Polygonal chord with a short horizontal crown in the dated side view.
+      const chord = 6.68 + 4.22 * Math.min(1, t * 3.55, (1 - t) * 3.55);
+      return cross(samples[j], side, upper ? chord : -.55);
+    };
+    for (let j = 0; j < bays; j++) {
+      for (const side of [-6, 0, 6]) {
+        beam(node(j, side, false), node(j + 1, side, false), .24);
+        beam(node(j, side, true), node(j + 1, side, true), .23);
+        beam(node(j, side, false), node(j, side, true), .19);
+        beam(node(j, side, false), node(j + 1, side, true), .12);
+        beam(node(j, side, true), node(j + 1, side, false), .10);
+        if (j === bays - 1) beam(node(j + 1, side, false), node(j + 1, side, true), .19);
+      }
+      for (const side of [-6, 0]) {
+        beam(node(j, side, true), node(j, side + 6, true), .17);
+        beam(node(j, side, true), node(j + 1, side + 6, true), .098);
+        beam(node(j, side, false), node(j, side + 6, false), .21);
+      }
+    }
+  }
+  instances(group, lattice, unitTube, bridgeSteel);
+  instances(group, supports, unitBox, concrete);
+  group.name = 'Komsomolsky railway bridge';
+  return group;
+}
+
 export function makeRailInfrastructure(infra: RailInfrastructure,
   ownsTrack: (wayId: number, x: number, z: number) => boolean = () => true) {
   const root = new T.Group();
+  const komsomolsky = makeKomsomolskyBridge(infra);
+  komsomolsky.visible = false;
+  root.add(komsomolsky);
   const tiles = new Map<string, ReturnType<typeof geometry> & { near: boolean }>();
   const gates = new Map<number, { object: T.Group; pivot: T.Group }[]>();
   const gateCrossings = [...infra.crossings.values()].filter(crossing => crossing.kind === 'level_crossing'
@@ -371,6 +424,7 @@ export function makeRailInfrastructure(infra: RailInfrastructure,
       }
       const ground = infra.terrainElevationAt(x, z);
       const altitude = Math.max(0, Number.isFinite(ground) ? y - ground : y);
+      komsomolsky.visible = Math.hypot(x - 4380, z - 7399) < 1300 + Math.min(1300, altitude * 4);
       const anchor = `${Math.floor(x / 64)},${Math.floor(z / 64)},${Math.floor(altitude / 45)}`;
       if (anchor === previous && revision === previousRevision) return;
       if (revision !== previousRevision) {
@@ -415,6 +469,8 @@ export function makeRailInfrastructure(infra: RailInfrastructure,
       tiles.clear();
       for (const pair of gates.values()) for (const item of pair) root.remove(item.object);
       gates.clear();
+      komsomolsky.traverse(node => { if (node instanceof T.InstancedMesh) node.dispose(); });
+      root.remove(komsomolsky);
       previous = '';
     },
   };

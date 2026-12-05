@@ -168,3 +168,20 @@ test('station and bridge vicinity allocate local native Three meshes with bounde
   renderer.dispose();
   assert.deepEqual(renderer.stats(), { tiles: 0, near: 0, gates: 0 });
 });
+
+test('Komsomolsky bridge uses both January tracks and a bounded instanced structure', () => {
+  const renderer = makeRailInfrastructure(infra);
+  assert.equal(infra.ways.get(26703606)?.structure, 'bridge');
+  assert.equal(infra.ways.get(100705117)?.structure, 'bridge');
+  const bridge = renderer.root.getObjectByName('Komsomolsky railway bridge')!;
+  assert.equal(bridge.visible, false);
+  renderer.update(4900, 20, 7340);
+  assert.equal(bridge.visible, true);
+  assert.equal(bridge.children.length, 2);
+  assert.ok(bridge.children.every(child => child instanceof InstancedMesh));
+  assert.equal((bridge.children[1] as InstancedMesh).count, 36);
+  assert.ok((bridge.children[0] as InstancedMesh).count < 1700);
+  renderer.update(-1653, 3, -719);
+  assert.equal(bridge.visible, false);
+  renderer.dispose();
+});
