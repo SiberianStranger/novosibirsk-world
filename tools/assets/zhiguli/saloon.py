@@ -68,10 +68,6 @@ def saloon(parts):
             nose = np.clip((z-1.27)/.71, 0, 1)
             y += nose * np.clip((y-.53)/.13, 0, 1) * .055
             z -= nose * .023
-            if node == 251:
-                # Keep the straight, shallow bonnet crown of the early Samara.
-                outer = y >= .65
-                y[outer] = (.945 - .178 * (z[outer] - .88) - .026 * x[outer]**2)
             out[group].append((v, faces, color))
 
     # Rear glazing and C-pillars. Rings use Y-up, +Z forward.
@@ -109,6 +105,13 @@ def saloon(parts):
         box('brake', 'red', (side*.535, .636, -2.147), (.318, .15, .021))
         box('trim', 'amber', (side*.73, .636, -2.147), (.078, .15, .021))
         box('trim', 'light', (side*.403, .643, -2.161), (.056, .107, .011))
+        # The square early indicators sit forward of the rounded hatch fender.
+        # Bridge this corner down to the lens instead of exposing its black backing.
+        band('paint','white',[
+            [(side*.617,.755,1.79),(side*.711,.736,1.77),(side*.759,.685,1.745)],
+            [(side*.61,.737,1.907),(side*.697,.734,1.91),(side*.764,.67,1.84)],
+            [(side*.609,.717,1.964),(side*.704,.719,1.967),(side*.765,.693,1.94)],
+        ])
         box('trim', 'amber', (side*.756, .641, 1.9), (.025, .124, .13))
         box('trim', 'black', (side*.77, .614, 1.814), (.026, .104, .128))
         box('trim', 'black', (side*.801, .553, -.018), (.018, .032, 1.747))
