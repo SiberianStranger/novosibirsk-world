@@ -1,4 +1,5 @@
 import * as T from 'three';
+import polygonClipping from 'polygon-clipping';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cabinPivot, mi2, type AircraftState } from '../simulation/aircraft';
 
@@ -14,7 +15,7 @@ const hull: Station[] = [
   [3.04,.94,.59,1.75],[3.19,.886,.62,1.61],[3.35,.804,.67,1.58],
   [3.53,.66,.75,1.54],[3.67,.43,.86,1.46],[3.74,.20,.99,1.34],[3.75,.015,1.12,1.24],
 ];
-const paint = 0x276593, cream = 0xe5e9e6, blue = 0xabb9c2, glass = 0x2a4659,
+const paint = 0x276593, cream = 0xe5e9e6, blue = 0xabb9c2, glass = 0x96bed1,
   frame = 0x222e37, metal = 0x788489, rubber = 0x262b31, red = 0xb74638;
 const vec = (x:number,y:number,z:number) => new T.Vector3(x,y,z);
 /** The on-foot camera tests the cabin and projecting parts along its boom from the player. */
@@ -55,6 +56,10 @@ function builder() {
     const g=new T.BufferGeometry().setFromPoints([a,b,d,b,c,d]);
     g.computeVertexNormals(); geometry(g,col);
   }
+  function triangle(a:T.Vector3,b:T.Vector3,c:T.Vector3,col:number) {
+    const g=new T.BufferGeometry().setFromPoints([a,b,c]);
+    g.computeVertexNormals();geometry(g,col);
+  }
   function box(x:number,y:number,z:number,w:number,h:number,l:number,col:number,turn=0) {
     geometry(new T.BoxGeometry(w,h,l),col,new T.Matrix4().makeRotationY(turn).setPosition(x,y,z));
   }
@@ -75,13 +80,146 @@ function builder() {
     geometry.computeBoundingSphere();
     const m=new T.Mesh(geometry,mat);m.name=name;return m;
   }
-  return { geometry,box,quad,rod,loft,mesh };
+  return { geometry,box,quad,triangle,rod,loft,mesh };
+}
+
+type ChartPoint=[number,number];
+type ChartMap=(u:number,v:number)=>ChartPoint;
+type Builder=ReturnType<typeof builder>;
+
+// Use a common (longitudinal station, section angle) chart for the hull,
+// rubber seals and glass. Each aperture is subtracted from the actual skin.
+function cabinSkin(body:Builder,panes:Builder) {
+  const sideWindow=(z0:number,z1:number,t0:number,t1:number,taper=0):ChartMap=>(u,v)=>{
+    const corner=.105*(1-Math.sqrt(Math.max(0,1-Math.max(0,Math.abs(2*v-1)*3-2)**2)));
+    return [T.MathUtils.lerp(z0+corner,z1-corner-taper*v,u),T.MathUtils.lerp(t0,t1,v)];
+  };
+  const windscreen:ChartMap=(u,v)=>{
+    const side=2.61-.44*v, height=T.MathUtils.lerp(1.57,2.43,v)+.055*u;
+    let min=0,max=Math.PI/2;
+    for(let k=0;k<12;k++){
+      const mid=(min+max)/2;
+      if(point(hull,side,mid).y<height)min=mid;else max=mid;
+    }
+    const t=T.MathUtils.lerp(max,1.561,u);
+    let lo=2.13,hi=3.28;
+    for(let k=0;k<13;k++){
+      const mid=(lo+hi)/2;
+      if(point(hull,mid,t).y>height)lo=mid;else hi=mid;
+    }
+    return [hi,t];
+  };
+  const openings=[sideWindow(-2.10,-.97,.04,.66),sideWindow(-.80,-.08,.04,.72),
+    sideWindow(.11,.86,.04,.73),sideWindow(1.05,2.50,-.045,.82,.48),
+    windscreen,sideWindow(2.95,3.645,-.55,.37,.035)];
+  const skin=(q:ChartPoint,side:number,offset=0)=>point(hull,q[0],side>0?q[1]:Math.PI-q[1],offset);
+  const holes=openings.map(map=>{
+    const contour:ChartPoint[]=[],inner:ChartPoint[]=[];
+    const cols=map===windscreen?20:10,rows=12;
+    const inset=(u:number,v:number)=>map(.045+.91*u,.055+.89*v);
+    for(let edge=0;edge<4;edge++){
+      const count=edge%2?rows:cols;
+      for(let i=0;i<count;i++){
+        const f=i/count,u=[f,1,1-f,0][edge],v=[0,f,1,1-f][edge];
+        contour.push(map(u,v));inner.push(inset(u,v));
+      }
+    }
+    for(const side of [-1,1]){
+      for(let i=0;i<contour.length;i++){
+        const j=(i+1)%contour.length;
+        body.quad(skin(contour[i],side),skin(contour[j],side),skin(inner[j],side,.008),skin(inner[i],side,.008),frame);
+      }
+      for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
+        const q=(x:number,y:number)=>skin(inset(x/cols,y/rows),side,.008);
+        panes.quad(q(i,j),q(i+1,j),q(i+1,j+1),q(i,j+1),glass);
+      }
+    }
+    const z=contour.map(p=>p[0]),t=contour.map(p=>p[1]);
+    return {contour,minZ:Math.min(...z),maxZ:Math.max(...z),minT:Math.min(...t),maxT:Math.max(...t)};
+  });
+  for(let i=1;i<hull.length;i++)for(let j=-10;j<10;j++){
+    const a=j*Math.PI/20,b=(j+1)*Math.PI/20,z1=hull[i-1][0],z2=hull[i][0];
+    const col=Math.sin((a+b)/2)<-.45?blue:paint;
+    const cuts=holes.filter(h=>h.maxZ>z1&&h.minZ<z2&&h.maxT>a&&h.minT<b);
+    const corners:ChartPoint[]=[[z1,a],[z1,b],[z2,b],[z2,a]];
+    if(!cuts.length){
+      for(const side of [-1,1]){
+        const [p,q,r,s]=corners.map(c=>skin(c,side));
+        body.quad(p,q,r,s,col);
+      }
+      continue;
+    }
+    const clipped=polygonClipping.difference([corners],...cuts.map(h=>[h.contour]));
+    for(const piece of clipped){
+      const rings=piece.map(r=>r.map(([z,t])=>new T.Vector2(z,t)));
+      const faces=T.ShapeUtils.triangulateShape(rings[0],rings.slice(1));
+      for(const side of [-1,1]){
+        const p=rings.flat().map(v=>skin([v.x,v.y],side));
+        for(const [x,y,z] of faces)body.triangle(p[x],p[y],p[z],col);
+      }
+    }
+  }
+}
+
+// Local metres, +Z forward, +X to the seated pilot's left. The live
+// character and the control geometry share the same contact points.
+function cabinInterior(body:Builder) {
+  const pilotSeat={
+    hip:vec(.5,1.12,1.55),rightHand:vec(.34,1.42,1.98),leftHand:vec(.83,1.27,1.79),
+    rightFoot:vec(.34,.73,2.18),leftFoot:vec(.66,.73,2.18),
+  };
+  const fabric=0x786e59,vinyl=0x433e35,deck=0x454f54,instruments=0x243036;
+  body.box(0,.655,.04,1.65,.065,4.62,deck);
+  body.box(0,.69,2.42,1.47,.05,.43,deck);
+  body.box(0,1.26,-2.23,1.46,1.06,.055,deck);
+  for(const side of [-1,1]){
+    const x=.5*side;
+    const seat=(z:number)=>{
+      body.box(x,.825,z,.38,.28,.37,deck);
+      body.box(x,.985,z,.49,.11,.45,fabric);
+      body.box(x,1.295,z-.238,.48,.59,.095,vinyl);
+      body.box(x,1.32,z-.188,.435,.51,.05,fabric);
+      body.box(x,1.655,z-.235,.305,.17,.09,vinyl);
+      for(const dx of [-.16,.16])body.rod(vec(x+dx,.705,z-.23),vec(x+dx,.93,z+.19),.021,.021,metal);
+    };
+    seat(pilotSeat.hip.z);
+    seat(.17);seat(-.97);
+    // Short pedals just ahead of the pilot, braced from the floor.
+    for(const foot of [pilotSeat.leftFoot,pilotSeat.rightFoot]){
+      const px=side*foot.x;
+      body.rod(vec(px,.7,foot.z+.11),vec(px,foot.y,foot.z),.021,.02,metal);
+      body.box(px,foot.y-.018,foot.z,.136,.036,.091,rubber);
+    }
+    const grip=pilotSeat.rightHand.clone();grip.x*=side;
+    body.rod(vec(grip.x,.7,1.96),vec(grip.x,1.2,2.02),.022,.019,metal);
+    body.rod(vec(grip.x,1.2,2.02),grip,.024,.027,rubber);
+    body.box(grip.x,grip.y+.023,grip.z,.061,.042,.062,frame);
+    body.box(grip.x,grip.y+.048,grip.z,.022,.011,.022,red);
+    const lever=pilotSeat.leftHand.clone();lever.x*=side;
+    body.rod(vec(lever.x,.89,1.32),lever,.025,.023,metal);
+    body.rod(lever.clone().add(vec(0,-.065,-.085)),lever.clone().add(vec(0,.017,.022)),.027,.027,rubber);
+    // Cylindrical bezels, recessed dark faces and individual pale pointers.
+    body.box(x,1.33,2.423,.70,.39,.153,instruments);
+    body.box(x,1.548,2.415,.73,.05,.195,rubber);
+    for(let i=0;i<4;i++)for(let j=0;j<2;j++){
+      const cx=x+(i-1.5)*.157,cy=1.255+j*.155;
+      body.rod(vec(cx,cy,2.349),vec(cx,cy,2.334),.066,.066,metal,14);
+      body.rod(vec(cx,cy,2.334),vec(cx,cy,2.326),.057,.057,rubber,14);
+      const phase=1.84*i+.75*j;
+      body.rod(vec(cx,cy,2.324),vec(cx+Math.sin(phase)*.046,cy+Math.cos(phase)*.046,2.324),.005,.003,cream,5);
+    }
+  }
+  body.box(0,1.04,2.13,.21,.69,.68,deck);
+  for(let i=0;i<5;i++)body.box(0,1.394,1.91+i*.102,.144,.018,.058,i===1?red:instruments);
+  return pilotSeat;
 }
 
 export function makeMi2() {
   const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.69,metalness:.13,side:T.DoubleSide});
   const root=new T.Group();root.name='Mi-2 utility helicopter';
-  const body=builder();body.loft(hull,paint,40);
+  const body=builder(),panes=builder();
+  cabinSkin(body,panes);
+  const pilotSeat=cabinInterior(body);
   function panel(side:number,z1:number,z2:number,low:number,high:number,col:number,offset:number) {
     const edge=(z:number,t:number)=>point(hull,z,side>0?t:Math.PI-t,offset);
     const cuts=[z1,...hull.map(st=>st[0]).filter(z=>z>z1&&z<z2),z2];
@@ -95,52 +233,8 @@ export function makeMi2() {
   body.loft([[-2.03,.08,2.38,2.43],[-1.75,.50,2.35,2.69],[-1.37,.73,2.42,2.99],
     [-.95,.86,2.44,3.21],[-.41,.94,2.44,3.36],[.43,.97,2.46,3.44],[1.11,.94,2.46,3.43],
     [1.55,.85,2.48,3.39],[1.81,.70,2.5,3.23],[1.96,.42,2.51,2.95],[2.0,.045,2.58,2.65]],paint,28);
-  // Rounded corners follow each loft station instead of intersecting the skin.
-  function window(side:number,z0:number,z1:number,t0:number,t1:number,taper=0) {
-    for(const [inset,offset,col] of [[0,.024,frame],[.043,.034,glass]]) {
-      const p=(u:number,v:number)=>{
-        const corner=.12*(1-Math.sqrt(Math.max(0,1-Math.max(0,Math.abs(2*v-1)*3-2)**2)));
-        const z=T.MathUtils.lerp(z0+inset+corner,z1-inset-corner-taper*v,u);
-        const t=T.MathUtils.lerp(t0+inset,t1-inset,v);
-        return point(hull,z,side>0?t:Math.PI-t,offset);
-      };
-      for(let i=0;i<8;i++)for(let j=0;j<12;j++)
-        body.quad(p(i/8,j/12),p((i+1)/8,j/12),p((i+1)/8,(j+1)/12),p(i/8,(j+1)/12),col);
-    }
-  }
   for(const side of [-1,1]){
-    panel(side,-2.85,3.55,-.4,-.245,cream,.014);
-    window(side,-2.10,-.97,.04,.66);
-    window(side,-.80,-.08,.04,.72);
-    window(side,.11,.86,.04,.73);
-    window(side,1.05,2.50,-.045,.82,.48);
-    // Split windscreen follows the sloping brow. A painted shelf separates
-    // the windscreen from the two low cheek panes on the round nose.
-    for(const [trim,offset,col] of [[0,.03,frame],[.042,.043,glass]]) {
-      const screen=(u:number,v:number)=>{
-        // Follow the exact superellipse up to the centre mullion. At each
-        // lateral angle solve for the nose station at the desired height.
-        const zSide=2.61-.44*v+trim;
-        const height=T.MathUtils.lerp(1.57+trim,2.43-trim,v)+.055*u;
-        let minAngle=0,maxAngle=Math.PI/2;
-        for(let k=0;k<12;k++){
-          const mid=(minAngle+maxAngle)/2;
-          if(point(hull,zSide,mid).y<height)minAngle=mid;else maxAngle=mid;
-        }
-        const t=T.MathUtils.lerp(maxAngle,1.561-trim*.45,u);
-        let lo=2.13,hi=3.28;
-        for(let k=0;k<13;k++){
-          const mid=(lo+hi)/2;
-          if(point(hull,mid,t).y>height)lo=mid;else hi=mid;
-        }
-        const z=hi;
-        const q=point(hull,z,side>0?t:Math.PI-t,offset);
-        return q;
-      };
-      for(let i=0;i<20;i++)for(let j=0;j<9;j++)
-        body.quad(screen(i/20,j/9),screen((i+1)/20,j/9),screen((i+1)/20,(j+1)/9),screen(i/20,(j+1)/9),col);
-    }
-    window(side,2.95,3.645,-.55,.37,.035);
+    panel(side,-2.85,2.94,-.4,-.245,cream,.014);
     body.rod(vec(side*.61,1.55,3.13),vec(side*.26,1.83,3.039),.013,.012,metal,8);
     body.rod(vec(side*.10,1.789,3.080),vec(side*.69,1.82,2.973),.016,.014,frame,8);
     body.rod(vec(side*.32,.744,3.42),vec(side*.32,.706,3.50),.086,.079,frame,16);
@@ -214,7 +308,11 @@ export function makeMi2() {
     aft.box(0,sign*1.24,0,.035,.2,.18,red);
   }
   const tail=aft.mesh('Mi-2 two-blade tail rotor',mat);tail.position.set(-.30,3.49,-8.03);
-  root.add(shell,rotor,tail);
+  const glazing=new T.MeshStandardMaterial({vertexColors:true,transparent:true,opacity:.29,
+    depthWrite:false,roughness:.23,metalness:.07,side:T.DoubleSide});
+  glazing.forceSinglePass=true;
+  const windows=panes.mesh('Mi-2 transparent cabin glazing',glazing);
+  root.add(shell,rotor,tail,windows);
   const update=(s:AircraftState,dt:number)=>{
     root.rotation.set(s.pitch,s.yaw,s.roll,'YXZ');
     root.position.set(0,-cabinPivot,0).applyQuaternion(root.quaternion);
@@ -222,5 +320,5 @@ export function makeMi2() {
     rotor.rotation.y=(rotor.rotation.y+dt*s.rpm*25.5)%(Math.PI*2);
     tail.rotation.x=(tail.rotation.x+dt*s.rpm*113.5)%(Math.PI*2);
   };
-  return {root,update};
+  return {root,update,pilotSeat};
 }
