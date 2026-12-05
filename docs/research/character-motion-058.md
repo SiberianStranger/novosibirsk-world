@@ -1,0 +1,47 @@
+# Character motion and impact recovery
+
+The 0.5.7 report showed a character folded at the side of one car with a second car approaching. The previous recovery could discard the ragdoll after a timeout and enable a tilted walking capsule before checking the occupied space. It also supplied bone directions to the renderer, which left each segment's axial rotation undetermined.
+
+## Joint coordinates
+
+The local anatomical frame uses X for pitch, Y for twist, and Z for lateral spread. The hip, shoulder, neck and spine use three limited Rapier revolute joints at one anchor. Their two internal bodies have inertia and no colliders. Thirteen visible segments carry aligned capsule or foot colliders. The complete rig weighs 78 kg including its internal bodies. The solver suppresses contacts between directly connected skin segments. The remaining segments retain mutual contacts and collide with the street and vehicles.
+
+| Joint | Pitch | Twist | Lateral spread |
+| --- | ---: | ---: | ---: |
+| Lower back | −24° to 43° | ±22° | ±21° |
+| Neck | −36° to 45° | ±53° | ±28° |
+| Shoulder | −142° to 43° | −42° to 48° | −16° to 115° |
+| Elbow | −144° to 2° | Locked | Locked |
+| Hip | −118° to 18° | −29° to 34° | −18° to 41° |
+| Knee | −2° to 138° | Locked | Locked |
+| Ankle | −29° to 42° | Locked | Locked |
+
+Angles are relative to the rig's neutral pose. The right shoulder and hip mirror the lateral and twist axes. The CDC study's male 20–44 group measured mean elbow flexion of 144.6° and knee flexion of 137.7°. Its mean hip flexion and extension were 130.4° and 17.4°. Gill et al. measured active shoulder motion in 2,404 adults. Mean flexion across the population groups was approximately 157–162°, abduction 148–152°, and external rotation 55–61°. The limits above approximate a clothed body with one upper-arm segment, a rigid foot and a reduced spine. Coupled ranges, forearm pronation, shoulder blade motion, and the other torso limits are game-model approximations. [CDC reference values](https://archive.cdc.gov/www_cdc_gov/ncbddd/jointrom/index_1704899060.html) · [Gill et al., 2020](https://link.springer.com/article/10.1186/s12891-020-03665-9)
+
+## Motion and state ownership
+
+| Stage | Physics | Pose provider |
+| --- | --- | --- |
+| Gait and seat | Upright player capsule or vehicle | Existing clips and seat fit |
+| Release | Capsule and inherited velocity | Door-side pose layered over the last fitted seat pose |
+| Freefall | Capsule, gravity, bounded drag and lateral acceleration | Filtered pitch and bank from movement input |
+| Impact | Articulated body with CCD and per-joint limits | Full world-space rotation of each anatomical segment |
+| Confined recovery | Articulated body and a reachable floor probe | Alternating limb support and a bounded pull toward a clear point |
+| Ground recovery | Articulated body with motor targets | Prone or supine brace, tuck and extension |
+| Standing | Capsule re-enabled at clear support | Locomotion mixer resumes |
+
+The player gets the same anatomical pose at the initial physical step that the renderer used immediately before contact. Native cockpit exit starts at the release point supplied by the vehicle, including its linear velocity at that point. The release clock clamps at the end of the initial animation while the body orientation remains steerable through the rest of the fall from an aircraft.
+
+To extend the system, add a pose provider that returns relative pitch, twist and spread targets. The same limits clamp procedural pose inputs and use native limits during dynamics. Update the movement phase in the simulation and pass full world orientations through the existing skinned-pose adapter. The civilian and mature models retain their own neutral bind axes and visual proportions.
+
+Recovery searches fixed support beneath or beside the articulated body. It checks a wider footprint for the load-bearing limbs before it starts. A new blocker can interrupt the raise. The final swap checks the smaller standing capsule again. A shallow ramp or a moving car ahead of a confined body can delay the maneuver. The recovery motor supplies forces and torques in the same world as cars, the ground and walls.
+
+An optional portable walker payload stores 12 finite, near-unit joint rotations with the existing body position, orientation and velocity. Restoring a downed body constructs the exact parent anchors from those rotations and rechecks support before rising. The reconstruction uses the saved pelvis velocity field for the whole body. Individual limb velocities and contact solver state are transient. Older saves still load without a joint payload.
+
+Up to four nearby street NPCs enter the same world when the predicted vehicle corridor overlaps them. A physical contact event triggers the fall. The walking route and transit plan keep their existing IDs and pause while the native body owns their pose. Once physical control releases, the route resumes from the current world position. Distant and scheduled vehicle-occupant characters use the existing procedural simulation.
+
+## Verification
+
+At 120 Hz the standard sedan hit recovered in 2.52 s. Peak temporary overshoot was 0.132 rad at the shoulder and anchor drift was 18.4 mm. It exercised at least 0.429 rad knee and 2.669 rad elbow bend. The two-sedan squeeze recovered in 7.88 s, kept the capsule disabled for the 264 samples inside the central gap and moved the pelvis at most 12.4 mm per fixed step horizontally. A mirrored air input test produced opposite lateral and fore-aft acceleration. The road release retained more than 53 m/s of a 55.5 m/s seed after one simulated second in air. The NPC test admitted four of eight candidates, recovered the struck person under the same ID and removed its native body. The save round trip recreated the pelvis position and each link direction from JSON.
+
+Run the source tests with `npm test`. The normal-client `aircraft` and `vehicle-motion` scenarios are driven by keyboard. The latter records the cockpit release, native impact, poses during the rise and return to gait when `NSK_BROWSER_CAPTURES` is configured. Note which build, browser and input sequence produced any captured evidence.

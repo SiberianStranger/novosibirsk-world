@@ -56,11 +56,16 @@ module.exports = async function checkAircraft({probe,begin,key,holdKey,pause,sav
   const moving=await probe();
   await key('KeyE','e',69);
   await until('exit into free fall','!window.nskProbe().aircraft.occupied && window.nskProbe().pedestrianPhysics?.foot.y>40');
-  await until('native ragdoll in the camera view',`(() => {
+  await hold('KeyD','d',68,'the player banks independently while falling',`(() => {
     const p=window.nskProbe(), body=p.pedestrianPhysics;
-    return body?.mode==='falling' && body.foot.y>15 && Math.abs(p.cameraPosition[1]-body.foot.y)<7;
+    return body?.mode==='standing' && body.bailoutSeed?.bank>.22 && p.playerPresentation?.fall?.staged;
   })()`);
-  await capture('04-bailout');
+  await capture('04-controlled-freefall');
+  await until('contact transfers the controlled pose into native ragdoll',`(() => {
+    const p=window.nskProbe(), body=p.pedestrianPhysics;
+    return body?.mode==='falling' && body.orientations?.torso && Math.abs(p.cameraPosition[1]-body.foot.y)<7;
+  })()`);
+  await capture('04-physical-impact');
   await until('standing after impact','window.nskProbe().pedestrianPhysics?.mode==="standing" && window.nskProbe().pedestrianPhysics.grounded');
   const after=await record('recovered');
   assert.ok(after.aircraft.y<moving.aircraft.y-5 && !after.aircraft.running);
