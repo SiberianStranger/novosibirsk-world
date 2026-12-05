@@ -94,10 +94,11 @@ function guides(wall: WallStrip, building: Building, profile: Profile, portal: b
   return openings;
 }
 
-function facade(body: StationMesh, glass: StationMesh, detail: StationMesh, p: FaceProject,
+function facade(body: StationMesh, glass: StationMesh, detail: StationMesh, distant: StationMesh, p: FaceProject,
   wall: WallStrip, b: Building, profile: Profile, portal: boolean) {
   const start=wall.start*wall.length,end=wall.end*wall.length;
   const openings=guides(wall,b,profile,portal);
+  wallRect(distant,p,start,wall.low,end,wall.top,0,profile.wall);
   const courses=[...new Set([wall.low,wall.top,...openings.flatMap(slot=>[slot.bottom,slot.top])])].sort((a,b)=>a-b);
   for(let i=1;i<courses.length;i++){
     const low=courses[i-1], high=courses[i];
@@ -121,6 +122,7 @@ function facade(body: StationMesh, glass: StationMesh, detail: StationMesh, p: F
     const colors=hotel||tower?blueGlass:neutralGlass;
     const key=Math.abs((bay*13+row*7+Math.round(wall.a[0])))%colors.length;
     const middle=slot.entry?doorFrame:colors[key];
+    wallRect(distant,p,left,bottom,right,top,.085,middle);
     wallRect(glass,p,left,bottom,right,top,-depth-.002,middle);
     if(!tower&&(key===2||key===4)&&!slot.entry){
       wallRect(glass,p,left+.10,bottom+.12,m-.08,top-.09,-depth+.008,curtainGlass[key%curtainGlass.length]);
@@ -161,6 +163,7 @@ function facade(body: StationMesh, glass: StationMesh, detail: StationMesh, p: F
     if(!tower&&!slot.entry)detail.box(p,m,bottom-.025,.025,width+.14,.065,.14,profile.trim);
     if(profile.kind==='apartment'&&row>0&&bay%4===1&&wall.low<.5){
       const depth=.91, edge=bottom-.20;
+      distant.box(p,m,edge+.27,.40,width+.26,.78,.82,row%3===0?0xa6a19b:0x8d9184);
       glass.box(p,m,edge-.065,depth/2,width+.28,.14,depth,profile.trim);
       glass.box(p,m,edge+.39,depth-.04,width+.28,.78,.08,row%3===0?0xa6a19b:0x8d9184);
       detail.box(p,m,edge+.81,depth-.04,width+.31,.055,.09,iron);
@@ -170,7 +173,10 @@ function facade(body: StationMesh, glass: StationMesh, detail: StationMesh, p: F
   const height=b.height-b.baseHeight;
   const coursesY=hotel?[4.28,5.28,height-3.38,height-.33]:clinic?[3.04,3.25,height-.19]:tower?[height-.3]:[.56,height-.27];
   for(const y of coursesY){
-    if(y>wall.low+.15&&y<wall.top-.11)body.box(p,(start+end)/2,y,.032,end-start,.13,hotel?.30:.19,profile.trim);
+    if(y>wall.low+.15&&y<wall.top-.11){
+      body.box(p,(start+end)/2,y,.032,end-start,.13,hotel?.30:.19,profile.trim);
+      wallRect(distant,p,start,y-.065,end,y+.065,.096,profile.trim);
+    }
   }
 }
 
@@ -182,7 +188,7 @@ function roof(mesh: StationMesh, rings: Point[][], y: number, tint: number) {
   }
 }
 
-function entry(detail: StationMesh, decor: StationMesh, p: FaceProject, wall: WallStrip, height: number,
+function entry(detail: StationMesh, decor: StationMesh, distant: StationMesh, p: FaceProject, wall: WallStrip, height: number,
   profile: Profile) {
   const span=wall.length, bay=Math.max(1,Math.round(span/profile.width));
   const mid=(Math.floor(bay/2)+.5)*span/bay;
@@ -190,9 +196,11 @@ function entry(detail: StationMesh, decor: StationMesh, p: FaceProject, wall: Wa
   if(mid<wall.start*span+.7||mid>wall.end*span-.7)return;
   const width=Math.min(hotel?10.6:5.4,(wall.end-wall.start)*span*.84);
   if(hotel){
+    distant.box(p,mid,4.70,1.51,width,.52,3.14,0xb89c87);
     detail.box(p,mid,4.83,1.51,width,.39,3.13,0xa5877b);
     detail.box(p,mid,4.58,1.51,width-.14,.12,3.15,0xd8cbb6);
     for(const side of [-1,1]){
+      distant.box(p,mid+side*(width/2-.5),2.28,2.67,.82,4.55,.67,0xa5998a);
       detail.box(p,mid+side*(width/2-.5),2.26,2.67,.77,4.53,.64,0xb4a394);
       detail.box(p,mid+side*(width/2-.5),.21,2.67,.96,.41,.83,0x99897e);
     }
@@ -209,6 +217,7 @@ function entry(detail: StationMesh, decor: StationMesh, p: FaceProject, wall: Wa
       detail.box(p,x,4.29,2.67,.94,.39,.78,0xc1a699);
     }
   }else if(isClinic){
+    distant.box(p,mid,2.89,.47,width,.19,1.02,profile.trim);
     detail.box(p,mid,2.89,.47,width,.19,1.02,profile.trim);
     for(const side of [-1,1]){
       detail.box(p,mid+side*width*.34,.48,.93,.045,.93,.045,iron);
@@ -237,25 +246,42 @@ export function makeOperaFrontages(world: Square, loader: T.TextureLoader) {
   return profiles.flatMap(profile=>{
     const group=buildings.filter(b=>profile.ids.includes(b.id));
     if(!group.length)return [];
-    const body=new StationMesh(),glass=new StationMesh(),detail=new StationMesh(),sign=new StationMesh();
+    const body=new StationMesh(),glass=new StationMesh(),detail=new StationMesh(),sign=new StationMesh(),distant=new StationMesh();
     const selected=walls.filter(w=>profile.ids.includes(buildings[w.index].id));
     const portal=profile.label===undefined?undefined:closestFace(selected,buildings,profile.aim,profile.ids[0]);
     for(const w of selected){
       const b=buildings[w.index], project=view(w,b);
-      facade(body,glass,detail,project,w,b,profile,w===portal);
-      if(w===portal)entry(detail,sign,project,w,b.height,profile);
+      facade(body,glass,detail,distant,project,w,b,profile,w===portal);
+      if(w===portal)entry(detail,sign,distant,project,w,b.height,profile);
     }
-    for(const r of roofs.filter(r=>profile.ids.includes(buildings[r.index].id)))roof(body,r.rings,r.height,roofGray);
+    for(const r of roofs.filter(r=>profile.ids.includes(buildings[r.index].id))){
+      roof(body,r.rings,r.height,roofGray);
+      roof(distant,r.rings,r.height,roofGray);
+    }
     const mass=new T.Group(), near=new T.Group();
     mass.name='Opera perimeter · '+profile.name;
     near.name=mass.name+' close details';
     mass.add(body.finish(mass.name+' masonry',profile.kind==='brick'?brick:plaster),glass.finish(mass.name+' sash and projections'));
-    near.add(detail.finish(near.name));
+    const close=detail.finish(near.name);
+    if(close.geometry.index!.count)near.add(close);
+    else close.geometry.dispose();
     if(portal){
       const label=sign.finish(mass.name+' period sign',atlas);
       label.material.alphaTest=.25;label.material.alphaToCoverage=true;
       mass.add(label);
     }
-    return [{id:group[0].id, ids:group.map(b=>b.id), mass, detail:near}];
+    const far=distant.finish(mass.name+' distant frontage');
+    const center=new T.Box3().setFromObject(mass).getCenter(new T.Vector3());
+    const lodging=new T.Group();
+    lodging.add(mass,near);
+    lodging.position.copy(center).negate();
+    far.position.copy(lodging.position);
+    const lod=new T.LOD();
+    lod.position.copy(center);
+    const size=new T.Box3().setFromObject(mass).getSize(new T.Vector3());
+    lod.addLevel(lodging,0);
+    lod.addLevel(far,Math.max(128,Math.max(size.x,size.z)*.66),.10);
+    far.visible=false;
+    return [{id:group[0].id, ids:group.map(b=>b.id), mass, detail:near, far, lod}];
   });
 }
