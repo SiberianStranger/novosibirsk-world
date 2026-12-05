@@ -130,6 +130,12 @@ export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastr
     if (train && car && layout) return { train, car, layout };
   }
 
+  function approach(person: RailXYZ, points: RailXYZ[]) {
+    if (span(person,points[0]) < .04) points[0] = person;
+    else points.unshift(person);
+    return points;
+  }
+
   function reach(person: RailXYZ, yaw: number, velocity?: { x: number; z: number }) {
     if (rider) return;
     const support = infra.platformAt(person.x, person.z);
@@ -147,8 +153,12 @@ export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastr
         }
         const points = atDoor(train, car, door, local.z);
         if (!points || (local.x - door.x) * door.side < .16 || span(local, points[0]) > .40) continue;
-        points[0] = local;
-        return { train, car, door, points, yaw };
+        if (span(local,points[0]) >= .04) {
+          const middle = railWorld(car,{ x: (local.x + points[0].x) / 2, y: (local.y + points[0].y) / 2, z: local.z });
+          const deck = infra.platformAt(middle.x,middle.z);
+          if (!deck || deck.platform.id !== support.platform.id || !open(middle.x,middle.z,deck.y)) continue;
+        }
+        return { train, car, door, points: approach(local,points), yaw };
       }
     }
   }
@@ -254,8 +264,11 @@ export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastr
       const points = door && atDoor(train, car, door, transition.points[0].z);
       if (!points || saved.seat || transition.elapsed > duration(transition.points) ||
           transition.points.some(p => Math.abs(p.z - door.z) > door.width / 2 - footRadius)) return false;
-      const check = transition.alighting ? points.reverse() : points;
-      return check.length === transition.points.length && check.every((p, i) => span(p, transition.points[i]) < (i === 0 ? .41 : .015));
+      const start = transition.points[0];
+      const startOK = transition.alighting ? span(start,points.at(-1)!) < .26 : span(start,points[0]) <= .40;
+      const check = transition.alighting ? points.reverse() : approach(start,points);
+      return startOK && check.length === transition.points.length &&
+        check.every((p, i) => i === 0 || span(p,transition.points[i]) < .015);
     }
     if (!saved.seat) return railInteriorOpen(layout, saved.x, saved.z);
     return !saved.squatting && !railOccupiedSeatIds(car.model).includes(saved.seat) &&
