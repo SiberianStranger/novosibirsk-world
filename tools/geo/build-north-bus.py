@@ -52,7 +52,7 @@ class StopSnap:
     cost: float
 
 
-def road_graph(conn):
+def road_graph(conn, bounds=(62050000, 62700000, 609870000, 611030000), roads=ROADS):
     points = {}
     exits = defaultdict(list)
     entries = defaultdict(list)
@@ -60,10 +60,10 @@ def road_graph(conn):
         SELECT o.id,o.tags FROM object o WHERE o.type='w'
           AND json_type(o.tags,'$.highway')='text' AND EXISTS (
             SELECT 1 FROM way_node w JOIN node n ON w.node_id=n.id
-            WHERE w.way_id=o.id AND n.easting_cm BETWEEN 62050000 AND 62700000
-              AND n.northing_cm BETWEEN 609870000 AND 611030000)
+            WHERE w.way_id=o.id AND n.easting_cm BETWEEN ? AND ?
+              AND n.northing_cm BETWEEN ? AND ?)
         ORDER BY o.id
-    """)
+    """, bounds)
     for identifier, encoded in rows:
         tags = json.loads(encoded)
         highway = tags.get("highway")
@@ -71,7 +71,7 @@ def road_graph(conn):
         if highway not in DRIVABLE or access in {"no", "private"}:
             continue
         name = tags.get("name", "")
-        named_route = any(road in name.casefold() for road in ROADS)
+        named_route = any(road in name.casefold() for road in roads)
         penalty = 1 if named_route else 3 if highway.endswith("_link") else 12 if highway == "service" else 7
         oneway = tags.get("oneway:bus", tags.get("oneway:psv", tags.get("oneway")))
         if oneway is None and tags.get("junction") in {"roundabout", "circular"}:
@@ -193,10 +193,13 @@ def connections(start, finishes, graph):
     return results
 
 
-def build_route(direction, order, stops, graph):
-    options = [snaps(stops[f"node/{node}"]["position"], graph, PLATFORM_WAYS.get((direction, node)),
-                     right_side_only=node == TYULENINA or (direction == "outbound" and node == 914732474))
-               for node in order]
+def build_route(direction, order, stops, graph, *, platform_ways=PLATFORM_WAYS,
+                right_side=(TYULENINA, 914732474), ref="34"):
+    order = [f"node/{node}" if isinstance(node, int) else node for node in order]
+    options = [snaps(stops[key]["position"], graph, platform_ways.get((direction, int(key.split("/")[-1]))),
+                     right_side_only=int(key.split("/")[-1]) in right_side and
+                     (int(key.split("/")[-1]) == TYULENINA or direction == "outbound"))
+               for key in order]
     if any(not row for row in options):
         raise ValueError(f"No road stop candidates for {direction}")
     scores = {i: snap.cost for i, snap in enumerate(options[0])}
@@ -210,7 +213,7 @@ def build_route(direction, order, stops, graph):
                     next_scores[index] = total
                     traces_here[index] = (prior, edges)
         if not next_scores:
-            raise ValueError(f"Disconnected route 34 at {direction} stop {len(traces) + 2}")
+            raise ValueError(f"Disconnected route {ref} at {direction} stop {len(traces) + 2}")
         scores = next_scores
         traces.append(traces_here)
     index = min(scores, key=scores.get)
@@ -232,9 +235,9 @@ def build_route(direction, order, stops, graph):
                             "streetNames": list(dict.fromkeys(edge.name for edge in leg if edge.name)),
                             "lengthM": round(length, 2), "lastPathIndex": len(path) + len(geometry) - 1})
         path.extend(geometry)
-    keys = [f"node/{node}" for node in order]
+    keys = order
     return {
-        "id": f"nsk-registry/54AV34-0116/{direction}", "mode": "bus", "ref": "34",
+        "id": f"nsk-registry/54AV{ref.upper()}-0116/{direction}", "mode": "bus", "ref": ref,
         "from": stops[keys[0]]["name"], "to": stops[keys[-1]]["name"],
         "partial": False, "availability": "modelled",
         "stopIds": keys, "roadStopPositions": [stop.position for stop in chosen], "path": path,
