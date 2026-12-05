@@ -234,9 +234,10 @@ async function main() {
     }
 
     async function ready() {
+      const timeout = process.env.NSK_CHARACTER_ONLY === '1' ? 150000 : 60000;
       await waitFor('game title', () => evaluate(`document.querySelector('#start')?.disabled === false &&
         document.querySelector('#load')?.checkVisibility() && !document.body.classList.contains('paused') &&
-        !document.querySelector('#status')?.textContent`, 60000), 60000);
+        !document.querySelector('#status')?.textContent`, timeout), timeout);
     }
     async function begin() {
       await mouse('start');

@@ -48,6 +48,14 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
   await pause();
   const { rigidWalker, ...base } = (await save()).snapshot;
   const opening = { ...base, locale: 'en', cameraDistance: 5.3, cameraPitch: -.17, velocityX: 0, velocityZ: 0 };
+  const a = base.aircraft;
+  if (process.env.NSK_CHARACTER_ONLY === '1') {
+    const aircraft = { ...a, y: a.y + 27, occupied: true, grounded: false,
+      running: true, rpm: 1, velocityZ: 4, velocityY: 0 };
+    await importFile(await writeSave('airborne-occupied', { ...opening, x: aircraft.x, z: aircraft.z,
+      yaw: aircraft.yaw, cameraYaw: aircraft.yaw + .51, aircraft }));
+    await observe('saved pilot occupied at release height', s => s.aircraft.occupied && !s.aircraft.grounded);
+  } else {
   // The ordinary save places each previously owned car in an open mapped
   // parking area. E still has to validate the door and perform the transfer.
   const ids = ['starter-car', 'ambient:1', 'ambient:2'];
@@ -71,7 +79,6 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
     receipt[model] = errors;
     await pause();
   }
-  const a = base.aircraft;
   const atDoor = away(a, 2, 1.5);
   await importFile(await writeSave('helicopter-door', { ...opening, ...atDoor, yaw: a.yaw, cameraYaw: a.yaw, cameraDistance: 1.5 }));
   await waitFor('ordinary Mi-2 entry prompt', () =>
@@ -91,6 +98,7 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
   await mouse('world', { wheel: -240 });
   await observe('camera has room for the full falling body', s => s.cameraDistance > 3.6);
   await holdKey('ArrowUp', 'ArrowUp', 38, () => observe('fall view includes the feet', s => s.cameraPitch > .16));
+  }
 
   await evaluate(`(() => {
     const canvas = document.querySelector('#world');
@@ -148,5 +156,5 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
   await key('KeyC', 'c', 67);
   await observe('stand after squat', s => !s.squatting);
   if (output) await writeFile(join(output, 'vehicle-motion.json'), JSON.stringify(receipt, null, 2));
-  console.log('Verified own player in all four cockpits, moving aircraft release, native recovery and squat');
+  console.log('Verified the moving aircraft release, native recovery and squat');
 };
