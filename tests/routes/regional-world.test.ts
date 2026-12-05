@@ -707,6 +707,43 @@ test('both regional road detail levels cover the legal carriageway across Berdsk
   t.diagnostic(JSON.stringify({samples,originalMissing}));
 });
 
+test('the P2 road layer restores both source carriageways to the Bolshevistskaya regional portals',async t=>{
+  const {map,region}=create();
+  const driving=createDrivingGround(map,old.runtimeRoads??[]);
+  const directions=[
+    {ids:[50728060,521700738,59719092,124186698,1026513328,386120158],portal:[1792,2752.48],peer:377269901},
+    {ids:[1026513330,1026513329,386887146,377932341,39622547,1026503379,23336050],portal:[1792,2735.44],peer:1026513330},
+  ];
+  let probes=0;
+  for(const [i,{ids,portal:[x,z],peer}] of directions.entries()){
+    const ways=ids.map(osm=>{
+      const way=map.data.roads.find(way=>way.id==='way/'+osm);
+      assert.ok(way,`Missing P2 way/${osm}`);
+      return way;
+    });
+    for(const [index,way] of ways.entries()){
+      assert.equal(way.width,10.5);
+      assert.equal(way.oneway,'yes');
+      if(index)assert.deepEqual(ways[index-1].points.at(-1),way.points[0]);
+      for(let j=1;j<way.points.length;j++){
+        const [a,b]=[way.points[j-1],way.points[j]], dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
+        for(const k of [-4.8,0,4.8]){
+          const u=(a[0]+b[0])/2-dz*k/length,v=(a[1]+b[1])/2+dx*k/length;
+          assert.equal(driving.surfaceAt(u,v),'asphalt',JSON.stringify({u,v,way:way.id}));
+          probes++;
+        }
+      }
+    }
+    assert.deepEqual(i===0?ways.at(-1)!.points.at(-1):ways[0].points[0],[x,z]);
+    await region.prepare([{x,z}]);
+    const receiving=region.tileAt(x,z)!;
+    const regional=receiving.data.roads.find(way=>way.id.startsWith(`way/${peer}@`));
+    assert.ok(regional);
+    assert.deepEqual(i===0?regional.points[0]:regional.points.at(-1),[x,z]);
+  }
+  t.diagnostic(JSON.stringify({probes}));
+});
+
 for(const route of berdskCrossings) test('normal sedan passes under Berdsk footbridge '+route.bridge,async t=>{
   await initRigidPhysics();
   const {region,map}=create(),{a,b}=route;

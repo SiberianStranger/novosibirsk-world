@@ -1,6 +1,7 @@
 import { segmentDistance, StreetMap, type Point, type Square, type Way } from './area';
 import { historicBridgeExcluded } from './ob-bridges';
 import { stationBuildingEnvelope } from './station-corridor';
+import bolshevistskaya from '../../data/catalogs/bolshevistskaya-legacy-roads.json';
 
 const layers = ['buildings', 'surfaces', 'roads', 'paths', 'points'] as const;
 export type FeatureLayer = typeof layers[number];
@@ -333,6 +334,13 @@ export async function loadStreamedSquare(manifestUrl: URL, options: LoaderOption
   // Check the archived source counts above, then give the scene and physics the same playable ways.
   const historicalWay = (way: Way) => !historicBridgeExcluded(way.id);
   world.roads = world.roads.filter(historicalWay);
+  // The base region crop removes road centerlines inside the P2 cell union.
+  // These source OSM carriageways were also absent from the delivered P2 roads.
+  const deliveredRoads = new Set(world.roads.map(way => way.id));
+  for (const road of bolshevistskaya.roads) {
+    if (!deliveredRoads.has(road.id))
+      world.roads.push({ ...road, points: road.points as Point[] });
+  }
   world.paths = world.paths.filter(historicalWay);
   const owner = (layer: FeatureLayer, id: string, position: Point) => {
     const candidates = memberships.get(layer + ':' + id);
