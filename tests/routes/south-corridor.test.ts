@@ -143,7 +143,7 @@ test('native route 8 stages on the restored historic Tsvetnoy approach', async (
       distance, speed: 6, dwell: 0, nextStop }, false);
     focus = resumePose;
     let served = false;
-    for (let step = 0; step < 3000; step++) {
+    for (let step = 0; step < 10_000; step++) {
       native.begin(focus);
       fleet.step(1 / 60, [], focus, undefined, seated);
       native.step(1 / 60);
@@ -154,8 +154,8 @@ test('native route 8 stages on the restored historic Tsvetnoy approach', async (
         assert.equal(frame.physical?.wheels.filter(wheel => wheel.planted).length, 4);
         served = true;
       }
-      if (served && fleet.inspect()[0].distance > 4245) return;
+      if (served && fleet.inspect()[0].distance > 5000) return;
     }
-    assert.fail('The native bus could not serve and depart the Thermal Physics stop');
+    assert.fail('The native bus could not serve Thermal Physics and clear the Lavrentyev junction');
   } finally { native.engine.dispose(); }
 });

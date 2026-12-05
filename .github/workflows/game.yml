@@ -118,6 +118,25 @@ jobs:
           npx --no-install esbuild tools/lab/akadem-road-native.ts --bundle --platform=node --format=esm --external:rapier-rigid --outfile=local/qa/akadem-road-native.mjs
           node local/qa/akadem-road-native.mjs ${{ matrix.direction }} ${{ matrix.model }}
 
+  south-bus:
+    name: Native route 8 to Novosibirsk-Glavny
+    if: github.event_name != 'workflow_dispatch' || inputs.web_run_id == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: |
+          npx --no-install esbuild tools/lab/south-bus-native.ts --bundle --platform=node --format=esm --external:rapier-rigid --outfile=local/qa/south-bus-native.mjs
+          node local/qa/south-bus-native.mjs
+
   traffic:
     if: github.event_name == 'push' && github.ref_name == 'work/055-integration'
     name: Native Kalinina traffic (${{ matrix.scenario }})
@@ -348,8 +367,8 @@ jobs:
 
   windows:
     name: Windows portable
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.repository == 'SiberianStranger/novosibirsk-world' && ((needs.web.result == 'success' && needs.unit.result == 'success' && needs.browser.result == 'success' && needs.circuits.result == 'success' && needs.akadem.result == 'success') || (needs.web.result == 'skipped' && inputs.web_run_id != '')) }}
-    needs: [web, unit, browser, circuits, akadem]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.repository == 'SiberianStranger/novosibirsk-world' && ((needs.web.result == 'success' && needs.unit.result == 'success' && needs.browser.result == 'success' && needs.circuits.result == 'success' && needs.akadem.result == 'success' && needs['south-bus'].result == 'success') || (needs.web.result == 'skipped' && inputs.web_run_id != '')) }}
+    needs: [web, unit, browser, circuits, akadem, south-bus]
     runs-on: windows-2025
     timeout-minutes: 25
     permissions:
@@ -392,7 +411,7 @@ jobs:
             $jobPages = gh api --paginate --slurp "$api/jobs?per_page=100" | ConvertFrom-Json
             if ($LASTEXITCODE -ne 0) { throw 'Could not list the selected run jobs.' }
             $jobs = $jobPages.jobs
-            $required = @('Web build', 'Map and unit tests', 'Drive both complete GIS circuits',
+            $required = @('Web build', 'Map and unit tests', 'Drive both complete GIS circuits', 'Native route 8 to Novosibirsk-Glavny',
                 'Browser scenario (walking)', 'Browser scenario (p2)', 'Browser scenario (p3)',
                 'Browser scenario (metro)', 'Browser scenario (survey)', 'Browser scenario (loading)', 'Browser scenario (region)',
                 'Browser scenario (oblast)', 'Browser scenario (city-physics)', 'Browser scenario (car-takeover)',

@@ -101,7 +101,10 @@ export class RegionalTile {
     }
     this.filterBuiltUpGround();
     if (this.id === 'r5_10') this.gradeTsvetnoyApproach();
-    if (this.id === 'r5_9') this.gradeLavrentyevCrest();
+    if (this.id === 'r5_9') {
+      this.gradeLavrentyevCrest();
+      this.gradeLavrentyevJunction();
+    }
     const margin=this.spacing*3+4;
     if(obRoadBridges.some(bridge=>{
       const b=obBridgeBounds(bridge);
@@ -147,6 +150,31 @@ export class RegionalTile {
       const blend=weight*weight*(3-2*weight),i=iz*this.nodes+ix;
       const grade=(low+high)/2+slope*along;
       this.heights[i]+=(grade-this.heights[i])*blend;
+    }
+  }
+
+  private gradeLavrentyevJunction() {
+    // The public DSM includes the roadside crowns. The carriageway shares
+    // a fitted surface through the mapped at-grade junction and its turn.
+    const start: Point = [11968,18866], turn: Point = [11702,18557], finish: Point = [11439,18548];
+    const h0 = gridHeight(this.groundGrid,...start), h1 = gridHeight(this.groundGrid,...finish);
+    const legs = [[start,turn],[turn,finish]] as const;
+    const lengths = legs.map(([a,b])=>Math.hypot(b[0]-a[0],b[1]-a[1]));
+    const total = lengths[0]+lengths[1], {minX,minZ} = this.data.bounds;
+    for (let row=1; row<this.nodes-1; row++) for (let col=1; col<this.nodes-1; col++) {
+      const x=minX+col*this.spacing,z=minZ+row*this.spacing;
+      let nearest=Infinity,along=0;
+      for (const [index,[a,b]] of legs.entries()) {
+        const dx=b[0]-a[0],dz=b[1]-a[1],length=lengths[index];
+        const t=clamp(((x-a[0])*dx+(z-a[1])*dz)/(length*length),0,1);
+        const gap=Math.hypot(x-a[0]-dx*t,z-a[1]-dz*t);
+        if (gap>=nearest) continue;
+        nearest=gap;
+        along=(index?lengths[0]:0)+t*length;
+      }
+      const weight=Math.min(clamp((92-nearest)/53,0,1),clamp(along/100,0,1),clamp((total-along)/120,0,1));
+      const index=row*this.nodes+col,grade=h0+(h1-h0)*along/total;
+      this.heights[index]+=(grade-this.heights[index])*weight*weight*(3-2*weight);
     }
   }
 

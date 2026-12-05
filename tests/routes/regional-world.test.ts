@@ -808,6 +808,7 @@ test('Staroye footbridge does not build a pier on the neighboring carriageway at
 });
 
 const roadOverpassChecks=[
+  {name:'Pervomaysky upper interchange',x:7118,z:5520,upper:['848013798','48169182','48169183'],lower:['93057742','35861283']},
   {name:'Inya',x:7661,z:6047,upper:['49901892','35861289','146358649'],lower:['491762732','491762738']},
   {name:'Bugrinsky side',x:4544,z:4384,upper:['306390266','615622487','306821434'],lower:['1027256014','59719878']},
 ];

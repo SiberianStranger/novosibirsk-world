@@ -103,7 +103,8 @@ function riverRamp(id:ObBridgeId,name:string,width:number,line:Node[]):BaseBridg
 // Bolshevistskaya through lanes stay on the terrain underneath these profiles.
 definitions.push(
   riverRamp('rechnoi-north-on','Северный спуск: въезд',8.3,[
-    [797.02,2084.51,.055],[833.01,2093.59,.055],[892.03,2106.56,1.25],[1001.3,2132.3,5.1],
+    // Keep the lower carriageway and the ramp level across their mapped merge.
+    [797.02,2084.51,.055],[833.01,2093.59,.055],[861.60,2099.87,.055],[892.03,2106.56,1.25],[1001.3,2132.3,5.1],
     [1058.96,2145.36,8.4],[1082.14,2156.11,10.7],[1112.3,2177.83,14.7],
     [1118.9,2184.82,15.75],[1125.19,2205.72,17.48],[1118.99,2218.05,18.34],
   ]),

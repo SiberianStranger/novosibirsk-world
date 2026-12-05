@@ -2,6 +2,8 @@ import { segmentDistance, type Point } from './area';
 import type { RegionWay } from './regional-tile';
 
 const crossings = [
+  { approaches:['way/848013798','way/48169182','way/48169183'],
+    carriageways:['way/93057742','way/35861283'] },
   { approaches:['way/49901892','way/35861289','way/146358649'],
     carriageways:['way/491762732','way/491762738'] },
   { approaches:['way/306390266','way/615622487','way/306821434'],
