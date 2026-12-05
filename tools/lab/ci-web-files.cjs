@@ -79,6 +79,7 @@ const publicFiles = [
   'scenery/trade-house-facade.webp',
   'scenery/tree-1.png',
   'scenery/tree-2.png',
+  'scenery/waterfront-paving.webp',
   'vegetation/NOTICE.txt',
   'vegetation/fir-atlas.png',
   'vegetation/fir.glb',
