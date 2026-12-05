@@ -31,6 +31,7 @@ const publicFiles = [
   'scenery/centre/coop-avenue.jpg',
   'scenery/centre/coop-lettering.png',
   'scenery/centre/coop-plaster.jpg',
+  'scenery/centre/coop-store-glazing.jpg',
   'scenery/centre/opera-lettering.png',
   'scenery/centre/coop-square.jpg',
   'scenery/centre/hall-ashlar.jpg',

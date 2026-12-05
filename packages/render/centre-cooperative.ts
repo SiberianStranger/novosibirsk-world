@@ -5,7 +5,7 @@ import { StoneFacade, type FacadeOpening, type FacadeRect } from './centre-stone
 type Pair = readonly [number, number];
 type Facet = readonly [file: string, width: number, height: number];
 
-const curtain = new T.MeshStandardMaterial({name:'Co-operative shop glazing',color:0x354a4b,roughness:.34});
+const curtain = new T.MeshStandardMaterial({name:'Co-operative entrance glazing',color:0x354a4b,roughness:.34});
 const bronze = new T.MeshStandardMaterial({name:'Co-operative dark entrance framing',color:0x494744,roughness:.62});
 const balcony = new T.MeshStandardMaterial({name:'Co-operative balcony slab',color:0x8e908b,roughness:.87});
 const guard = new T.MeshStandardMaterial({name:'Co-operative open steel balcony railing',color:0x555c5b,roughness:.65});
@@ -121,6 +121,8 @@ export function cooperativeElevation(w: CentreWork, f: CentreFace, onAvenue: boo
   const layout=onAvenue?avenue:square;
   const texture=w.centre(layout.source), stone=w.centre('coop-plaster');
   if(stone.map)stone.map.wrapS=stone.map.wrapT=T.RepeatWrapping;
+  const glazingArt=w.centre('coop-store-glazing');
+  glazingArt.roughness=.40;
   const [width,height]=layout.size, [first,last]=layout.center;
   const [ot,ob]=layout.orielY;
   const glazing=onAvenue?layout.shops:layout.shops.filter((_,i)=>i!==1&&i!==8);
@@ -132,7 +134,7 @@ export function cooperativeElevation(w: CentreWork, f: CentreFace, onAvenue: boo
   }
   const levels: FacadeOpening[]=[...tallSashes,...wingSashes,
     ...layout.oriels.map(([a,b]): FacadeOpening=>({bounds:[a,ot,b,ob],void:true})),
-    ...glazing.map(([a,b]): FacadeOpening=>({bounds:[a,271,b,height-11],material:curtain})),
+    ...glazing.map(([a,b]): FacadeOpening=>({bounds:[a,271,b,height-11],material:bronze,door:true})),
     ...layout.doors.map(([a,b]): FacadeOpening=>({bounds:[a,272,b,height-2],door:true,material:bronze})),
   ];
   const overall=new StoneFacade(w,f,stone,texture,layout.size,[0,width],.225);
@@ -143,11 +145,24 @@ export function cooperativeElevation(w: CentreWork, f: CentreFace, onAvenue: boo
     office.belt(t+4,t+7,.09);
   }
   for(const [a,b] of layout.piers){
-    overall.pier(a,b,70,layout.cap-.5,.45);
+    overall.pier(a,b,70,layout.cap-.5,.54);
   }
   overall.belt(layout.cap,layout.cap+6,.12);
   overall.belt(height-8,height,.085);
   for(const bounds of layout.oriels)facetedWindowBay(w,overall,bounds,layout.orielY,layout.facets);
+  // The transparent signs are mounted in front of a full sash with transoms,
+  // separate lower glazing and a sloping stone sill.
+  const store=new StoneFacade(w,f,stone,glazingArt,layout.size,[0,width],.225);
+  for(const [n,[a,b]] of glazing.entries()){
+    const [start,end]=[overall.u(a),overall.u(b)], u=(start+end)/2, span=end-start;
+    const top=overall.y(271),bottom=overall.y(height-11),y=(top+bottom)/2,h=top-bottom;
+    const sx=(n%4)*width*.25;
+    store.patch([a+1,273,b-1,height-12],[sx+width*.012,3,sx+width*.238,height-3],.038);
+    for(const edge of [start+.035,end-.035])box(w,f,w.m.frame,edge,y,.079,.059,h,.084);
+    for(const localY of [bottom,top,top-h*.29])box(w,f,w.m.frame,u,localY,.079,span,.048,.087);
+    if(span>1.25)box(w,f,w.m.frame,u,y-h*.14,.079,.043,h*.72,.067);
+    w.mass.box(balcony,f.at(u,bottom-.055,.24),[span+.11,.11,.52],f.yaw);
+  }
   for(const [a,b] of layout.doors){
     const u=(overall.u(a)+overall.u(b))/2, doorWidth=overall.u(b)-overall.u(a);
     const heightTop=overall.y(272), bottom=overall.y(height-2);
@@ -162,7 +177,7 @@ export function cooperativeElevation(w: CentreWork, f: CentreFace, onAvenue: boo
     for(const [a,b] of [[25,187],[968,1128]]) wingBalcony(w,f,(overall.u(a)+overall.u(b))/2,overall.y(168),overall.u(b)-overall.u(a));
     lettering(w,overall,1,[505,19,654,32],.248);
     lettering(w,overall,2,[477,36,684,48],.247);
-    lettering(w,overall,3,[97,275,125,294],.236);
+    for(const [a,b] of [[35,63],[97,125],[149,178]])lettering(w,overall,3,[a,275,b,294],.236);
     lettering(w,overall,4,[412,270,460,291],.236);
     lettering(w,overall,4,[487,270,533,291],.236);
     overall.block([633,270,678,291],.23,.259,new T.MeshStandardMaterial({color:0x99312b}),true);
