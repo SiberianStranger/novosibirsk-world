@@ -18,7 +18,8 @@ import { sedanShell } from '../../packages/render/sedan-shell.ts';
 import { locateSignalPoles, makeStreetProps } from '../../packages/render/street-props.ts';
 import { centralAvenuePavement } from '../../packages/render/roadscape.ts';
 import { leninaStreet } from '../../packages/render/lenina-street.ts';
-import { vazModelAt, trafficAxles, trafficBodyShell, trafficShellHalfWidth, trafficWheelRadius } from '../../packages/simulation/traffic-car-body.ts';
+import { vazProfiles, vazModelAt } from '../../packages/simulation/vaz-profiles.ts';
+import { trafficAxles, trafficBodyShell, trafficShellHalfWidth, trafficWheelRadius } from '../../packages/simulation/traffic-car-body.ts';
 import { insideRing, roadLookup, StreetMap, type Square } from '../../packages/world/area.ts';
 import { landmarkLocal, memorialDaisNosing, memorialPlacement, operaPlacement, operaTreads, streetLevels } from '../../packages/world/street-levels.ts';
 import { loadStreamedSquare } from '../../packages/world/streamed-square.ts';
@@ -963,9 +964,9 @@ test('VAZ fleet loads all three shipped meshes, seats the civilian, pairs plates
     if (doc) Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
     else Reflect.deleteProperty(globalThis, 'document');
   });
-  const fleet = createZhiguliFleet(root, cars, driver, 45);
+  const fleet = createZhiguliFleet(root, cars, driver, 52);
   assert.equal(new Set(Array.from({ length: 45 }, (_, i) => plateNumber(i))).size, 45);
-  assert.equal(texts.filter(s => s === '54').length, 45);
+  assert.equal(texts.filter(s => s === '54').length, 52);
   const eye = new Vector3();
   const frustum = new Frustum();
   frustum.planes.forEach(plane => { plane.constant = 1000; });
@@ -990,6 +991,22 @@ test('VAZ fleet loads all three shipped meshes, seats the civilian, pairs plates
       assert.ok(mesh.material.transparent && mesh.material.opacity < 1 && !mesh.material.depthWrite);
     }
   }
+  for (const count of [45, 51]) {
+    const distribution = [0,0,0];
+    fleet.begin();
+    for (let id=1; id<=count; id++) {
+      const z = id <= 5 ? 10 : id <= 19 ? 46 : 86;
+      fleet.place(frustum, eye, id, { x: 0, z, yaw: 0 }, true, false, .016);
+      distribution[vazModelAt(id-1)]++;
+    }
+    fleet.end();
+    assert.deepEqual(distribution, count === 45 ? [18,14,13] : [21,15,15]);
+    assert.equal(visibleCount('wheel'), count*4);
+    assert.equal(visibleCount('drivers'), 5);
+    const visible = batches.filter(m => m.visible);
+    const triangles = visible.reduce((n,m) => n+m.geometry.index!.count/3*m.count,0);
+    t.diagnostic(JSON.stringify({ count, distribution, triangles, batches: visible.length }));
+  }
   const front = batches.find(mesh => mesh.name === 'VAZ-2101 wheel LOD0')!;
   const frame = make().frame();
   fleet.begin();
@@ -1003,11 +1020,31 @@ test('VAZ fleet loads all three shipped meshes, seats the civilian, pairs plates
   assert.ok(matrix.elements.every((x,i) => Math.abs(x - cockpit.carrier.elements[i]) < 1e-5));
   assert.ok(cockpit.leftHand.x > cockpit.rightHand.x && cockpit.hip.z < cockpit.leftHand.z);
   front.getMatrixAt(0, matrix);
-  assert.ok(Math.abs(matrix.elements[12] - sedan.track / 2) < .001);
+  assert.ok(Math.abs(matrix.elements[12] - vazProfiles[0].wheels[0].x) < .001);
   assert.ok(Math.abs(matrix.elements[14] - sedan.wheelbase / 2) < .001);
   assert.ok(Math.abs(matrix.elements[2]) > .3);
   front.getMatrixAt(2, matrix);
   assert.ok(Math.abs(matrix.elements[2]) < .001);
+  for (const model of [0,1,2] as const) {
+    const profile = vazProfiles[model];
+    const claimed = { ...frame, vehicleId: 'ambient:1', occupied: true, model,
+      telemetry: { ...frame.telemetry, bodyPitch: .156, bodyRoll: -.19, bodyHeave: .06 } };
+    fleet.begin();
+    fleet.place(frustum, eye, 2, claimed, true, false, .01);
+    fleet.end();
+    const anchored = carCockpit(claimed);
+    assert.equal(anchored.model, model);
+    assert.equal(visibleCount('drivers'),0);
+    const body = batches.find(m => m.visible && m.name.includes(' paint '))!;
+    body.getMatrixAt(0, matrix);
+    assert.ok(matrix.elements.every((x,i) => Math.abs(x - anchored.carrier.elements[i]) < 1e-5));
+    for (let i=0; i<4; i++) {
+      front.getMatrixAt(i,matrix);
+      const local = new Vector3().setFromMatrixPosition(matrix).applyMatrix4(anchored.carrier.clone().invert());
+      assert.ok(Math.abs(local.x - profile.wheels[i].x) < .001);
+      assert.ok(Math.abs(local.z - profile.wheels[i].z) < .001);
+    }
+  }
   fleet.begin();
   fleet.end();
   assert.ok(batches.every(m => !m.visible));
