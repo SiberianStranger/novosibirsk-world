@@ -247,6 +247,8 @@ export class RailInfrastructure {
 
   setBridgeProfile(profile: RailBridge) { this.bridgeAt = profile; }
 
+  terrainElevationAt(x: number, z: number) { return this.groundAt(x, z); }
+
   sample(wayId: number, distance: number): RailSample | undefined {
     const way = this.ways.get(wayId);
     if (!way?.length || !Number.isFinite(distance)) return;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { test } from 'node:test';
-import { Mesh, Vector3, InstancedMesh } from 'three';
+import { BufferGeometry, DoubleSide, Float32BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, Raycaster, Vector3, InstancedMesh } from 'three';
 import Rapier from 'rapier-rigid';
 import { RailInfrastructure, type RailNetworkData } from '../../packages/world/rail-infrastructure';
 import { makeRailInfrastructure } from '../../packages/render/rail-infrastructure';
@@ -10,6 +10,7 @@ import { CityPhysicalTerrain } from '../../packages/simulation/city-physical-ter
 import { initRigidPhysics, RigidWorld } from '../../packages/simulation/rigid-world';
 import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
+import { railEarthwork } from '../../packages/world/rail-earthwork';
 
 const network = JSON.parse(gunzipSync(readFileSync('apps/web/public/world/rail-058/network.json.gz')).toString()) as RailNetworkData;
 const infra = new RailInfrastructure(network, () => NaN);
@@ -106,6 +107,43 @@ test('overlapping levels and dedicated bridge height stay separate', () => {
   assert.ok(Math.abs(railway.sample(20, 10)!.y - 2.32) < .00001);
   assert.equal(railway.sample(30, 10)!.y, 9);
   assert.equal(railway.junctions.size, 0);
+});
+
+test('terrain earthwork mesh exposes both rail heads and preserves a marked level crossing', () => {
+  const railway = new RailInfrastructure({ schemaVersion: 1, epoch: network.epoch,
+    nodes: { 1: [3, 12.4], 2: [46, 15.5], 3: [91, 19] },
+    ways: [[10, 1520, 'none', null, 'ground', 0, [1, 2, 3]]],
+    platforms: [], stations: [], switches: [], crossings: [[2, 'level_crossing', 'yes']],
+    profiles: { 10: [0, 0, 9000, 0] },
+  }, () => 5);
+  const terrain = { nodes: 4, spacing: 32, heights: new Float32Array(16).fill(5), data: { bounds: { minX: 0, minZ: 0 } } };
+  const cut = railEarthwork(terrain, railway);
+  const { vertices, indices } = cut.triangles(() => false);
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3));
+  geometry.setIndex(Array.from(indices));
+  const mesh = new Mesh(geometry, new MeshBasicMaterial({ side: DoubleSide }));
+  const probe = (x: number, z: number) => new Raycaster(new Vector3(x, 20, z), new Vector3(0, -1, 0)).intersectObject(mesh)[0]?.point.y;
+  assert.ok(cut.affectedCells > 0 && cut.affectedCells < 9);
+  assert.equal(cut.groundAt(46, 15.5), 5);
+  assert.ok(Math.abs(probe(46, 15.5)! - 5) < 1e-6);
+  for (const s of [11, 18, 25, 72, 78]) {
+    const p = railway.sample(10, s)!;
+    for (const offset of [-.76, .76]) {
+      const y = probe(p.x - offset * p.dz, p.z + offset * p.dx);
+      assert.ok(y !== undefined && p.y - y > .22, `${s}/${offset}: ${p.y} vs ${y}`);
+    }
+  }
+  assert.equal(probe(46, 65), 5);
+  const render = makeRailInfrastructure(railway);
+  render.update(18, 7, 14);
+  const ties = render.root.getObjectByName('Railway sleepers') as InstancedMesh;
+  const transform = new Matrix4();
+  ties.getMatrixAt(2, transform);
+  const sleeperAxis = new Vector3().setFromMatrixColumn(transform, 0).normalize();
+  const track = railway.sample(10, 1.2)!;
+  assert.ok(Math.abs(sleeperAxis.dot(new Vector3(track.dx, 0, track.dz))) < 1e-6);
+  render.dispose();
 });
 
 test('station and bridge vicinity allocate local native Three meshes with bounded instancing', () => {

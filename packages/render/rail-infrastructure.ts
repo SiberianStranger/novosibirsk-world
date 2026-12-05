@@ -159,7 +159,8 @@ function geometry(infra: RailInfrastructure, key: string, near: boolean, ownsTra
       const spacing = way.gauge < 1 ? .68 : .60;
       for (let i = Math.ceil(span.from / spacing - 1e-6); i * spacing < span.to - 1e-6; i++) {
         const p = sample(i * spacing);
-        if (ownsTrack(way.id, p.x, p.z)) ties.push(boxMatrix(p.x, p.y - .16, p.z, way.gauge + .9, .13, .23, Math.atan2(-p.dz, p.dx)));
+        if (ownsTrack(way.id, p.x, p.z)) ties.push(boxMatrix(p.x, p.y - .16, p.z, way.gauge + .9, .13, .23,
+          Math.atan2(-p.dx, -p.dz)));
       }
     }
     if (way.electric !== 'contact') continue;
@@ -279,7 +280,8 @@ function geometry(infra: RailInfrastructure, key: string, near: boolean, ownsTra
   wall.addTo(group, concrete);
   deck.addTo(group, platformAsphalt);
   border.addTo(group, platformEdge);
-  instances(group, ties, unitBox, sleeper);
+  const sleepers = instances(group, ties, unitBox, sleeper);
+  if (sleepers) sleepers.name = 'Railway sleepers';
   instances(group, poles, unitTube, steel);
   instances(group, wire, unitTube, copper);
   instances(group, shelters, unitBox, steel);
@@ -367,7 +369,9 @@ export function makeRailInfrastructure(infra: RailInfrastructure,
         for (const tile of tiles.values()) tile.updateSwitches();
         previousSwitchRevision = infra.switchRevision;
       }
-      const anchor = `${Math.floor(x / 64)},${Math.floor(z / 64)},${Math.floor(Math.max(0, y) / 45)}`;
+      const ground = infra.terrainElevationAt(x, z);
+      const altitude = Math.max(0, Number.isFinite(ground) ? y - ground : y);
+      const anchor = `${Math.floor(x / 64)},${Math.floor(z / 64)},${Math.floor(altitude / 45)}`;
       if (anchor === previous && revision === previousRevision) return;
       if (revision !== previousRevision) {
         for (const tile of tiles.values()) dispose(tile.group);
@@ -376,7 +380,7 @@ export function makeRailInfrastructure(infra: RailInfrastructure,
       previous = anchor;
       previousRevision = revision;
       const step = railTileSize;
-      const radius = Math.min(1760, 590 + Math.max(0, y) * 2);
+      const radius = Math.min(1760, 590 + altitude * 2);
       const wanted = new Map<string, boolean>();
       const detail: { key: string; distance: number }[] = [];
       for (let tx = Math.floor((x - radius) / step); tx <= Math.floor((x + radius) / step); tx++) {
@@ -388,7 +392,7 @@ export function makeRailInfrastructure(infra: RailInfrastructure,
           const distance = Math.hypot(ox, oz);
           if (distance > radius) continue;
           wanted.set(key, false);
-          if (y <= 130 && distance <= 170) detail.push({ key, distance: Math.hypot((tx + .5) * step - x, (tz + .5) * step - z) });
+          if (altitude <= 130 && distance <= 170) detail.push({ key, distance: Math.hypot((tx + .5) * step - x, (tz + .5) * step - z) });
         }
       }
       for (const tile of detail.sort((a, b) => a.distance - b.distance).slice(0, 2)) wanted.set(tile.key, true);

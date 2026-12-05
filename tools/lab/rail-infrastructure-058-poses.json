@@ -1,0 +1,13 @@
+{
+  "width": 1120,
+  "height": 700,
+  "poses": [
+    {"id":"rail-glavny-platforms","x":-1608,"z":-785,"height":19,"heading":153,"pitch":-15,"hfov":88,"grounded":true},
+    {"id":"rail-central-ob-truss","x":93,"z":2260,"height":59,"heading":331,"pitch":-16,"hfov":78,"grounded":true},
+    {"id":"rail-central-ob-east-throat","x":256,"z":1680,"height":17,"heading":242,"pitch":-14,"hfov":86,"grounded":true},
+    {"id":"rail-prigorodny-prostor-platform","x":-9553,"z":5386,"height":6,"heading":62,"pitch":-6,"hfov":75,"grounded":true},
+    {"id":"rail-tolmachevo-controlled-crossing","x":-7466,"z":4211,"height":5,"heading":49,"pitch":-4,"hfov":79,"grounded":true},
+    {"id":"rail-seyatel-platform","x":10635,"z":17590,"height":9,"heading":299,"pitch":-7,"hfov":84,"grounded":true},
+    {"id":"rail-berdsk-yard","x":13336,"z":29225,"height":19,"heading":286,"pitch":-14,"hfov":82,"grounded":true}
+  ]
+}
