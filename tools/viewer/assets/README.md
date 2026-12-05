@@ -17,7 +17,7 @@ The asset pipeline writes `catalogue.json` in the library root. The viewer reads
 - `assets[].files` records immutable originals with names, hashes, sizes, paths, and archive member inventories where available.
 - `assets[].variants` contains model formats, paths, metrics, bounds, and levels of detail. Variant paths, optional `mtlPath` and `previewPath`, and external texture or buffer paths recorded in variant `resources` or asset `dependencies` must be relative to the library root and use forward slashes.
 - The preview decodes GLB/glTF, FBX, OBJ, STL and PLY. It supports WebGL 2, local Draco, Meshopt and Basis decoders, and material maps that the corresponding loader can resolve. Files in formats such as Blend and archived-only sources need a converted preview.
-- The texture tab displays browser image formats, TIFF, TGA, and decoded material maps with their pixel dimensions. Source-specific or GPU-compressed formats that cannot be drawn directly still appear in the file inventory.
+- The texture tab displays prepared image variants, source images, and decoded material maps with their pixel dimensions. The viewer supports ordinary browser formats, TIFF, and TGA. Source-specific or GPU-compressed formats that cannot be drawn directly still appear in the file inventory.
 - The orbit preview scales the display around the selected geometry. Inspection fields show recorded dimensions, or measured model coordinates when bounds are absent. Changing the display camera or turning on wireframe has no impact on asset files.
 
 ## Comments and backups
