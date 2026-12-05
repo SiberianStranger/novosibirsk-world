@@ -191,9 +191,9 @@ test('physical rays distinguish a deck over water from the much lower water and 
     assert.ok(!adjacent||adjacent.timeOfImpact>17);
     const below=cast(x,p.y-9,z);
     assert.ok(!below||below.timeOfImpact>8);
-    const outward=new Rapier.Ray({x:p.x-origin.x,y:p.y+.70-origin.y,z:p.z-origin.z},{x:p.nx,y:0,z:p.nz});
+    const outward=new Rapier.Ray({x:x-origin.x,y:p.y+.70-origin.y,z:z-origin.z},{x:p.nx,y:0,z:p.nz});
     const rail=physics.engine.world.castRay(outward,25,true);
-    assert.ok(rail && rail.timeOfImpact>13 && rail.timeOfImpact<brug.width/2+.1,
+    assert.ok(rail&&Math.abs(rail.timeOfImpact-(brug.width/2-.14-6))<.12,
       'the outer railing blocks horizontal movement above the sidewalk');
   } finally { physics.engine.dispose(); }
 });
