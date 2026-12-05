@@ -2,7 +2,7 @@ import type {Point,Surface} from './area';
 
 export const academyParkingId='way/25657567';
 export const academyIslandWidth=1.32, academyIslandTop=.16;
-export function academyParking(surfaces:readonly Surface[]){
+export function academyParking(surfaces:readonly { id?: Surface['id']; rings: Surface['rings'] }[]){
   const ring=surfaces.find(s=>s.id===academyParkingId)?.rings[0];
   if(!ring)return;
   // Use the actual short end edges, including the earlier P1 clipped end.

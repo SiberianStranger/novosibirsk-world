@@ -81,10 +81,6 @@ function diagnosticSettings() {
     viewportWidth: innerWidth, viewportHeight: innerHeight, pixelRatio: devicePixelRatio };
 }
 
-function rightingAction() {
-  return (city as typeof city & { rightOverturnedCar?: (walker: Walker) => boolean } | undefined)?.rightOverturnedCar;
-}
-
 function clearUnlimitedSprint() {
   if (!unlimitedSprint) return;
   unlimitedSprint = false;
@@ -250,9 +246,7 @@ function renderUi() {
   label('save-debug', locale === 'ru' ? 'Сохранить отладочные данные' : 'Save debug data');
   show('debug-controls', diagnosticsEnabled);
   const sprintHint = locale === 'ru' ? 'R — включить или выключить бесконечный спринт.' : 'R toggles unlimited sprint.';
-  const rightHint = locale === 'ru' ? ' P — поставить рядом стоящую перевёрнутую машину на колёса.'
-    : ' P pushes a nearby overturned car back toward its wheels.';
-  label('debug-controls', sprintHint + (rightingAction() ? rightHint : ''));
+  label('debug-controls', sprintHint);
   $<HTMLInputElement>('diagnostics-setting').checked = diagnosticsEnabled;
   show('diagnostics', diagnosticsEnabled && phase === 'walk' && !overlay);
   label('load', l.load);
@@ -548,10 +542,12 @@ function refreshMovement() {
   const carAction = passenger.scene === 'street' ? city.carAction(actor, view) : undefined;
   const streetBusBoarding = passenger.scene === 'street' && passenger.action === 'board';
   const boardAir = !driving.occupied && passenger.scene === 'street' && city.aircraftNear(actor);
+  const rightCar = carAction === 'right' && !air.occupied && !boardAir && !driving.occupied &&
+    (passenger.action === 'none' || streetBusBoarding);
   const action = air.occupied ? (air.grounded ? fl.exit : '') : boardAir ? fl.enter : driving.occupied ? (passenger.action === 'exit-bus' ? labels['exit-bus'] : l.exitCar)
     : passenger.action !== 'none' && !streetBusBoarding ? labels[passenger.action]
     : carAction === 'handover' ? l.waitCarDriver : carAction === 'takeover' ? l.takeCar
-    : carAction === 'enter' ? l.enterCar : '';
+    : carAction === 'enter' ? l.enterCar : rightCar ? (locale === 'ru' ? 'Поставить машину на колёса' : 'Right the car') : '';
   const waiting = passenger.action === 'wait' ? `${action} ${passenger.waitSeconds} ${l.second}` : action;
   const readyToInteract = !!action && passenger.action !== 'wait' && carAction !== 'handover';
   const seatLabel = seating.hint ? (locale === 'ru' ? 'Встать' : 'Stand up') :
@@ -562,7 +558,7 @@ function refreshMovement() {
   label('seat-action', seatLabel);
   const regularActionAvailable = !seating.occupied || passenger.action === 'request-stop';
   show('interact-hint', !!action && regularActionAvailable);
-  label('interact-hint', readyToInteract && !coarse ? 'E  ' + action : waiting);
+  label('interact-hint', readyToInteract && !coarse ? (rightCar ? 'P  ' : 'E  ') + action : waiting);
   show('interact', readyToInteract && regularActionAvailable);
   label('interact', action);
   const journey = !driving.occupied && journeyHud(passenger, city.network, locale, [actor.x, actor.z]);
@@ -1001,11 +997,11 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.target instanceof HTMLInputElement) return;
-  if (diagnosticsEnabled && phase === 'walk' && !overlay && e.code === 'KeyP' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+  if (phase === 'walk' && !overlay && e.code === 'KeyP' && !e.altKey && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
     if (!e.repeat) {
-      const accepted = rightingAction()?.(actor) ?? false;
-      sessionLog.event('debug-action', { action: 'right-car', accepted });
+      const accepted = !seating.occupied && city.rightOverturnedCar(actor);
+      if (diagnosticsEnabled) sessionLog.event('debug-action', { action: 'right-car', accepted });
       if (accepted) feedback(locale === 'ru' ? 'Машина подтолкнута.' : 'Car pushed.');
     }
     return;

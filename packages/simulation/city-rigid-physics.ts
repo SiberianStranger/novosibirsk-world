@@ -5,11 +5,12 @@ import type { DriveInput, DrivePose } from './driving';
 import type { RigidCheckpoint } from './rigid-checkpoint';
 import { JUMP_APEX, walkerFeetHeight, walkerVerticalSpeed, type Walker } from './walk';
 import { ragdollDirections } from './human-ragdoll';
-import { RigidWorld, rigidBus, rigidSedan, pedestrianHalfHeight, rigidVehicleFrame, rotate, zeroDrive,
+import { RigidWorld, rigidBus, rigidSedan, rigidVazProfiles, pedestrianHalfHeight, rigidVehicleFrame, rotate, zeroDrive,
   type RigidPedestrian, type RigidVehicle, type Vector3 } from './rigid-world';
+import type { VazModel } from './vaz-profiles';
 
 type TerrainOptions = ConstructorParameters<typeof CityPhysicalTerrain>;
-type Registration = DrivePose & { speed: number; sideways?: number; yawRate?: number; rigid?: RigidCheckpoint };
+type Registration = DrivePose & { speed: number; sideways?: number; yawRate?: number; rigid?: RigidCheckpoint; model?: VazModel; occupied?: boolean };
 type TrafficGoal = { x: number; z: number; speed: number };
 type StreetFurnitureBox = {
   x: number; z: number; width: number; depth: number; yaw: number; bottom: number; top: number;
@@ -135,16 +136,26 @@ export class CityRigidPhysics {
     return this.engine.clearVehicleExit(car,point(landing),point(door));
   }
 
-  rightOverturnedCar(point: {x:number;z:number}) {
+  private rightingTarget(point: {x:number;z:number}) {
     const person=this.person;
-    if (!person || person.mode!=='standing' || !person.grounded) return false;
+    if (!person || person.mode!=='standing' || !person.grounded) return;
     const position=person.body.translation(), worldPosition=this.absolute(position);
-    if (Math.hypot(worldPosition.x-point.x,worldPosition.z-point.z)>.65) return false;
-    const candidates=[...this.vehicles.values()].filter(c=>c.profile.driveFront &&
+    if (Math.hypot(worldPosition.x-point.x,worldPosition.z-point.z)>.65) return;
+    const candidates=[...this.vehicles.values()].filter(c=>c.profile.kind==='car' &&
       Math.hypot(c.body.translation().x-position.x,c.body.translation().z-position.z)<4.4);
     candidates.sort((a,b)=>Math.hypot(a.body.translation().x-position.x,a.body.translation().z-position.z)-
       Math.hypot(b.body.translation().x-position.x,b.body.translation().z-position.z));
-    return candidates.some(c=>this.engine.pushOverturnedCar(c,position));
+    const car = candidates.find(candidate => this.engine.canPushOverturnedCar(candidate, position));
+    return car && { car, position };
+  }
+
+  canRightOverturnedCar(point: { x: number; z: number }) {
+    return !!this.rightingTarget(point);
+  }
+
+  rightOverturnedCar(point: { x: number; z: number }) {
+    const target = this.rightingTarget(point);
+    return target ? this.engine.pushOverturnedCar(target.car, target.position) : false;
   }
 
   hibernateParked(id: string) {
@@ -161,7 +172,7 @@ export class CityRigidPhysics {
     const current = this.vehicles.get(id);
     if (current) return current;
     if (!this.map.covered(value.x, value.z)) return undefined;
-    const profile = kind === 'bus' ? rigidBus : rigidSedan;
+    const profile = kind === 'bus' ? rigidBus : value.model === undefined ? rigidSedan : rigidVazProfiles[value.model];
     const ground = this.map.elevation(value.x, value.z);
     let y = value.rigid ? value.rigid.y - profile.centerHeight : ground;
     // A legacy checkpoint can contain a stationary, upright chassis buried below the city road.
@@ -195,6 +206,7 @@ export class CityRigidPhysics {
     this.present.add(id);
     const car = this.ready(id, state, kind);
     if (car) {
+      this.engine.setVehicleDriver(car, state.occupied ?? id.startsWith('ambient/'));
       car.input = input;
       car.propulsion = force;
       car.autonomous = autonomous;
@@ -209,7 +221,9 @@ export class CityRigidPhysics {
     this.present.add(id);
     const car = this.ready(id, state, kind);
     if (!car) return;
+    this.engine.setVehicleDriver(car, state.occupied ?? id.startsWith('ambient/'));
     car.autonomous=true;
+    car.propulsion = undefined;
     const pose = this.absolute(car.body.translation()), forward = rotate(car.body.rotation(), vector(0, 0, 1));
     const yaw = Math.atan2(forward.x, forward.z), dx = goal.x - pose.x, dz = goal.z - pose.z;
     const direction = Math.atan2(dx, dz) - yaw;

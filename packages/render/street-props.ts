@@ -13,6 +13,8 @@ import { confirmedCrossings, walkLine } from '../world/pedestrian-crossings';
 import { leninaStreet } from './lenina-street';
 import { centralAvenuePavement } from './roadscape';
 import { nearbyFeatures } from './nearby-features';
+import { academyParking, academyParkingId, academyIslandWidth } from '../world/academy-parking';
+import { vazModelAt, vazProfiles } from '../simulation/vaz-profiles';
 
 type Point = [number, number];
 type World = {
@@ -110,7 +112,7 @@ function parkedCars(world: World, isClear: ReturnType<typeof streetClearance>): 
   const poses: Pose[] = [];
   for (const surface of world.surfaces ?? []) {
     if (surface.kind !== 'parking' || surface.rings.length !== 1 ||
-        surface.id?.split(':')[0] === 'way/1568918132') continue;
+        surface.id?.split(':')[0] === 'way/1568918132' || surface.id === academyParkingId) continue;
     const ring = surface.rings[0];
     if (ring.length < 4) continue;
     const [x, z] = ring.slice(0, -1).reduce<Point>((sum, p) => [sum[0] + p[0], sum[1] + p[1]], [0, 0])
@@ -137,15 +139,46 @@ function parkedCars(world: World, isClear: ReturnType<typeof streetClearance>): 
   return poses.sort((a, b) => distance(a) - distance(b)).slice(0, 4);
 }
 
+function academyCars(world: World, firstSlot: number, isClear: ReturnType<typeof streetClearance>,
+  blocked?: (x: number, z: number, r: number) => boolean) {
+  const surfaces = world.surfaces ?? [];
+  const academy = academyParking(surfaces);
+  const ring = surfaces.find(surface => surface.id === academyParkingId)?.rings[0];
+  if (!academy || !ring) return [];
+  const outside = academy.halfWidth - .28, inside = academyIslandWidth / 2 + .20;
+  const angle = 75 * Math.PI / 180, advance = (outside - inside) / Math.tan(angle);
+  const bays: (Pose & { model: ReturnType<typeof vazModelAt> })[] = [];
+  for (let bay = 3; bay <= 42 && bays.length < 8; bay += 3) for (const side of [-1, 1]) {
+    const station = academy.start + 4 + (bay + .5) * 2.65;
+    if (station > academy.end - 8) break;
+    const yaw = academy.yaw + side * angle, sin = Math.sin(yaw), cos = Math.cos(yaw);
+    const model = vazModelAt(firstSlot + bays.length), p = vazProfiles[model];
+    const mid = (academy.halfWidth + academyIslandWidth / 2) / 2 + (p.rear - p.front) * Math.sin(angle) / 2;
+    for (const inset of [0, -.05, .05]) {
+      const [x, z] = academy.at(station + side * advance / 2, side * (mid + inset));
+      const fits = [-p.rear, p.front].every(along => [-p.width / 2, p.width / 2].every(offset => {
+        const px = x + sin * along + cos * offset, pz = z + cos * along - sin * offset;
+        return insideRing(px, pz, ring) && !academy.onIsland(px, pz) && isClear([px, pz], .12) && !blocked?.(px, pz, .10);
+      }));
+      if (!fits || bays.some(pose => Math.hypot(pose.x - x, pose.z - z) < 5)) continue;
+      bays.push({ x, z, yaw, model });
+      break;
+    }
+  }
+  return bays;
+}
+
 export function createStreetTraffic(world: World, terrainBlocked?: (x: number, z: number, radius: number) => boolean,
   physics?: CityRigidPhysics, isClear = streetClearance(world), takeoverFixture?: DrivePose) {
   const { seeds, signals } = makeCityTraffic(world.roads, world.paths, world.playableCells);
   if (takeoverFixture) {
     const fixture: TrafficSeed = { path: { length: 1, at: () => takeoverFixture, crossings: [] },
       distance: 0, cruise: 0, steeringSide: 'right' };
-    seeds.push(fixture);
+    seeds.push({ ...fixture, model: vazModelAt(seeds.length) });
   }
-  const parked = [...parkedCars(world, isClear), ...leninaStreet(world.roads).cars];
+  const parked = [...parkedCars(world, isClear), ...leninaStreet(world.roads).cars]
+    .map((pose, index) => ({ ...pose, model: vazModelAt(seeds.length + index) }));
+  parked.push(...academyCars(world, seeds.length + parked.length, isClear, terrainBlocked));
   return { seeds, signals, parked, simulation: createJunctionTraffic(seeds, parked, terrainBlocked, physics) };
 }
 

@@ -16,6 +16,7 @@ import { auditCirculation } from './traffic-continuity';
 import { RegionalWorld, type RegionalManifest } from '../../packages/world/regional-world';
 import type { Way } from '../../packages/world/area';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
+import { vazModelAt } from '../../packages/simulation/vaz-profiles';
 
 const args = new Map(process.argv.slice(2).map(arg => {
   const split = arg.indexOf('=');
@@ -29,8 +30,8 @@ const allowed = ['--seconds', '--seed', '--native', '--scenario', '--output', '-
 if (!Number.isSafeInteger(seconds) || seconds <= 0 || !Number.isSafeInteger(seed) || seed < 0 ||
   !['normal', 'dense', 'obstruction', 'west-merge-replay', 'south-fork-replay'].includes(scenario) ||
   [...args.keys()].some(key => !allowed.includes(key)) ||
-  !['plaza', 'gosbank', 'chapel', 'spawn', 'kalinina'].includes(args.get('--site') ?? 'plaza')) {
-  throw new Error('Use --seconds=N --seed=N --scenario=normal|dense|obstruction|west-merge-replay|south-fork-replay --site=plaza|gosbank|chapel|spawn|kalinina [--native] [--network] [--assert-flow] [--assert-gosbank] [--output=FILE] [--trace=FILE]');
+  !['plaza', 'gosbank', 'city-hall', 'chapel', 'spawn', 'kalinina'].includes(args.get('--site') ?? 'plaza')) {
+  throw new Error('Use --seconds=N --seed=N --scenario=normal|dense|obstruction|west-merge-replay|south-fork-replay --site=plaza|gosbank|city-hall|chapel|spawn|kalinina [--native] [--network] [--assert-flow] [--assert-gosbank] [--output=FILE] [--trace=FILE]');
 }
 const ringReplay = scenario === 'west-merge-replay' ? { car: 408, speed: 6, carX: -642, carZ: -3390,
   bus: 2265, busX: -621, busZ: -3393 }
@@ -51,6 +52,7 @@ if (args.has('--assert-gosbank') && (!native || site !== 'gosbank' || !args.has(
 const [spawnX, spawnZ] = world.spawn.position;
 const center = site === 'kalinina' ? { x: -631, z: -3341, yaw: 0 } : site === 'spawn' ? { x: spawnX, z: spawnZ, yaw: 0 }
   : site === 'chapel' ? { x: 94, z: 212, yaw: 0 } : site === 'gosbank' ? { x: 24, z: -125, yaw: -Math.PI / 2 }
+    : site === 'city-hall' ? { x: 48, z: 20, yaw: Math.PI / 2 }
     : { x: 4, z: -210, yaw: 0 };
 const north = site === 'kalinina' ? JSON.parse(readFileSync(worldRoot + 'transit/north-corridor.json', 'utf8')) as
   { roads: Way[]; paths: Way[] } : undefined;
@@ -64,14 +66,14 @@ if (region) {
 const ground = createDrivingGround(streetMap, []);
 if (native) await initRigidPhysics();
 const physics = native ? new CityRigidPhysics(streetMap, (x, z) => streetMap.legacyCovered(x, z), region, ground.surfaceAt) : undefined;
-const { seeds, parked } = createStreetTraffic(world);
+const blocked = (x: number, z: number, radius: number) => !streetMap.ambientDrivingOpen(x, z, radius);
+const { seeds, parked } = createStreetTraffic(world, blocked);
 let random = seed >>> 0;
 const uniform = () => {
   random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
   return random / 2 ** 32;
 };
 if (seed) for (const car of seeds) car.distance = Math.max(0, Math.min(car.path.length, car.distance + 12 * (uniform() - .5)));
-const blocked = (x: number, z: number, radius: number) => !streetMap.ambientDrivingOpen(x, z, radius);
 const catalog: PublicTransitNetwork | undefined = args.has('--network')
   ? JSON.parse(readFileSync('apps/web/public/world/transit/network.json', 'utf8')) : undefined;
 const routes = makeScheduledBusRoutes(world.roads, world.playableCells,
@@ -84,7 +86,7 @@ if (scenario === 'dense') {
       .sort((a, b) => a - b);
     const gaps = stations.slice(1).map((d, i) => ({ size: d - stations[i], center: (d + stations[i]) / 2 }))
       .sort((a, b) => b.size - a.size);
-    for (const { center } of gaps.slice(0, 2)) seeds.push({ path, distance: center, cruise: 11 });
+    for (const { center } of gaps.slice(0, 2)) seeds.push({ path, distance: center, cruise: 11, model: vazModelAt(seeds.length) });
   }
   for (const route of routes) route.initial.push(route.path.length * (.42 + .11 * uniform()));
 }
@@ -150,6 +152,8 @@ function observeBusContacts(time: number) {
 const observations = new Map<string, { pose: DrivePose; anchor: number; since: number; distance: number; inactive: number;
   active: boolean; wait?: TrafficWait; routeDistance: number; speed: number }>();
 const localBusTravel = new Map<string, number>();
+const localCarSlots = new Set<number>();
+let movingCarSeconds = 0, peakMovingCars = 0;
 const pendingCycles = new Map<string, { since: number; last: number }>();
 const cycles: { members: string[]; since: number; until: number }[] = [];
 // Kalinina verification covers the ring and its approaches. The authored
@@ -282,7 +286,7 @@ for (let tick = 0; tick < seconds / dt; tick++) {
   physics?.step(dt);
   cars.syncPhysical();
   buses.syncPhysical();
-  if (site === 'gosbank') observeBusContacts(time + dt);
+  if (site === 'gosbank' || site === 'city-hall') observeBusContacts(time + dt);
   if ((tick + 1) % Math.round(1 / dt) !== 0) continue;
   const elapsed = Math.round(time + dt);
   const carStatuses = cars.inspect(), busStatuses = buses.inspect();
@@ -290,7 +294,16 @@ for (let tick = 0; tick < seconds / dt; tick++) {
     replayProgress.car = Math.max(replayProgress.car, carStatuses[0].distance);
     replayProgress.bus = Math.max(replayProgress.bus, busStatuses[0].distance);
   }
-  cars.states().forEach((state, index) => observe(carStatuses[index], state, state.active, elapsed));
+  let movingCars = 0;
+  cars.states().forEach((state, index) => {
+    if (state.active && state.speed > 1 && Math.hypot(state.x - center.x, state.z - center.z) < 150) {
+      localCarSlots.add(index);
+      movingCars++;
+    }
+    observe(carStatuses[index], state, state.active, elapsed);
+  });
+  movingCarSeconds += movingCars;
+  peakMovingCars = Math.max(peakMovingCars, movingCars);
   const busFrames = buses.frames();
   peakExtra = Math.max(peakExtra, busFrames.filter((state, index) => state.active && busSlots[index].dispatch).length);
   busFrames.forEach((state, index) => {
@@ -321,7 +334,11 @@ const gosbank = site === 'gosbank' ? {
   overlap: busContacts.filter(contact => contact.depth > .45 || contact.last - contact.first > .5),
 } : undefined;
 const result = { scenario, site, center, seed, native, seconds, busContacts, gosbank,
-  replayProgress: ringReplay ? replayProgress : undefined, fleet: { cars: carRoster.length, baseBuses: ringReplay ? 1 : routes.reduce((sum, route) => sum + route.initial.length, 0),
+  replayProgress: ringReplay ? replayProgress : undefined, fleet: { cars: carRoster.length, parked: parked.length,
+  carModels: [0, 1, 2].map(model => carRoster.filter(car => car.model === model).length),
+  localCarTraffic: { radius: 150, peakMovingCars, meanMovingCars: movingCarSeconds / seconds, uniqueMovingCars: localCarSlots.size,
+    uniqueMovingModels: [0, 1, 2].map(model => [...localCarSlots].filter(slot => carRoster[slot].model === model).length) },
+  baseBuses: ringReplay ? 1 : routes.reduce((sum, route) => sum + route.initial.length, 0),
   stopsServed: Object.fromEntries(stopsServed),
   network: catalog ? { sections: extra.length, signalSections: extra.filter(route => route.path.crossings.length).length,
     eligible: eligible.map(route => ({ route: route.routeNumber, relation: route.relation, signalGates: route.path.crossings.length,

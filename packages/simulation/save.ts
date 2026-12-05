@@ -1,6 +1,7 @@
 import { mi2, type AircraftState } from './aircraft';
 import { CAMERA_DISTANCE, jumpLimit, SPRINT_DURATION, SPRINT_RECOVERY, SPRINT_SPEED, type Walker } from "./walk";
 import { readDrivingDynamics, starterCar } from "./car-physics";
+import { isVazModel } from "./vaz-profiles";
 import type { DrivingSnapshot } from "./driving";
 import type { PassengerSnapshot } from "./passenger";
 import { readBusDriveState } from "./bus-driving";
@@ -127,9 +128,10 @@ function drivingSnapshot(value: unknown): DrivingSnapshot | null {
   const rigid = record.rigid === undefined ? undefined : readRigidCheckpoint(record.rigid);
   if (record.rigid !== undefined && !rigid) throw new SaveError("data", "Invalid rigid-body state.");
   if (record.dynamics !== undefined && !dynamics) throw new SaveError("data", "Invalid vehicle dynamics.");
-  const { steeringSide } = record;
+  const { steeringSide, model } = record;
   if (steeringSide !== undefined && steeringSide !== 'left' && steeringSide !== 'right')
     throw new SaveError("data", "Invalid steering side.");
+  if (model !== undefined && !isVazModel(model)) throw new SaveError("data", "Invalid car model.");
   const speed = inRange(record.speed, dynamics ? -starterCar.maxSpeed : -4.2, dynamics ? starterCar.maxSpeed : 15, "driving.speed");
   if (!record.occupied && (speed !== 0 || (dynamics && (dynamics.lateralSpeed !== 0 || dynamics.yawRate !== 0))))
     throw new SaveError("data", "Invalid parked vehicle motion.");
@@ -140,6 +142,7 @@ function drivingSnapshot(value: unknown): DrivingSnapshot | null {
     yaw: boundedNumber(record.yaw, Math.PI, "driving.yaw"),
     speed,
     occupied: record.occupied,
+    ...(model === undefined ? {} : { model }),
     ...(steeringSide ? { steeringSide } : {}),
     ...(dynamics ? { dynamics } : {}),
     ...(rigid ? { rigid } : {}),
