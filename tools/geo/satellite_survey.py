@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import base64
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -237,15 +237,18 @@ class Frame:
     def yandex_url(self):
         return self.yandex_url_for("satellite")
 
-    def yandex_url_for(self, layer):
-        lon, lat = self.center
-        return "https://yandex.ru/maps/?" + urlencode({
+    def yandex_url_for(self, layer, center=None):
+        lon, lat = center or self.center
+        path = "sputnik/" if layer == "satellite" else ""
+        return "https://yandex.ru/maps/65/novosibirsk/" + path + "?" + urlencode({
             "l": {"satellite": "sat", "map": "map"}[layer], "ll": f"{lon:.9f},{lat:.9f}", "z": str(ZOOM),
         })
 
-    def yandex_identity(self, layer):
+    def yandex_identity(self, layer, *, cropped=False):
         # Keep existing satellite checkpoints readable.
         prefix = {"satellite": "yandex", "map": "yandex-map"}[layer]
+        if cropped:
+            prefix += "-crop"
         return f"{prefix}:{self.token}"
 
 
@@ -369,14 +372,15 @@ class SurveyArchive:
         row = self.db.execute("SELECT metadata FROM frames WHERE identity = ?", (identity,)).fetchone()
         return json.loads(row[0]) if row else None
 
-    def yandex_coverage(self, plan):
+    def yandex_coverage(self, plan, *, cropped=False):
+        first, second = ("yandex-crop:", "yandex-map-crop:") if cropped else ("yandex:", "yandex-map:")
         identities = {identity for identity, in self.db.execute(
-            "SELECT identity FROM frames WHERE identity LIKE 'yandex:%' OR identity LIKE 'yandex-map:%'"
+            "SELECT identity FROM frames WHERE identity LIKE ? OR identity LIKE ?", (first + "%", second + "%")
         )}
         done = dict.fromkeys(YANDEX_LAYERS, 0)
         for frame in plan:
             for layer in done:
-                done[layer] += frame.yandex_identity(layer) in identities
+                done[layer] += frame.yandex_identity(layer, cropped=cropped) in identities
         return done
 
     def usage(self):
@@ -571,18 +575,144 @@ class DevTools:
     def close(self):
         self.connection.close()
 
+    def evaluate(self, expression):
+        result = self.request("Runtime.evaluate", expression=expression, returnByValue=True)
+        if "exceptionDetails" in result:
+            raise ValueError("Chrome не смог прочитать область съёмки.")
+        return result.get("result", {}).get("value")
 
+    def screenshot(self, maximum=MAX_FRAME):
+        encoded = self.request("Page.captureScreenshot", format="png", fromSurface=True,
+                               captureBeyondViewport=False)["data"]
+        if len(encoded) > (maximum * 4 + 2) // 3 + 4:
+            raise ValueError("PNG превышает допустимый размер кадра.")
+        return base64.b64decode(encoded, validate=True)
+
+
+class ProviderUnavailable(ValueError):
+    """The live provider rejected the page request or requires interaction."""
+
+
+PAGE_STATUS = """(() => {
+  const nav = performance.getEntriesByType('navigation')[0];
+  const text = document.body?.innerText.trim().slice(0, 180).toLowerCase() || '';
+  return {http: nav?.responseStatus || null, limited: text === 'limited',
+    challenge: location.pathname.includes('captcha') ||
+      !!document.querySelector('form[action*="captcha"], input[name="rep"]')};
+})()"""
+
+
+def check_provider(status):
+    http = status.get("http")
+    if status.get("challenge"):
+        raise ProviderUnavailable("Яндекс запросил проверку доступа. Съёмка приостановлена.")
+    if status.get("limited") or http in (401, 403, 429, 451):
+        details = ", ".join(filter(None, (
+            "limited" if status.get("limited") else None, f"HTTP {http}" if http else None)))
+        raise ProviderUnavailable(f"Яндекс ограничил доступ к кадру ({details}).")
+
+
+MAP_PREPARE = """(() => {
+  if (!['yandex.ru','www.yandex.ru','yandex.com','www.yandex.com'].includes(location.hostname)
+      || !location.pathname.startsWith('/maps')) return false;
+  const toggle = document.querySelector('.sidebar-toggle-button');
+  const sidebar = document.querySelector('.sidebar-view._shown');
+  if (toggle && sidebar && toggle.getBoundingClientRect().width &&
+      !toggle.dataset.surveyCollapsed) {
+    toggle.dataset.surveyCollapsed = 'true';
+    toggle.click();
+    return true;
+  }
+  if (!document.getElementById('survey-map-capture')) {
+    const style = document.createElement('style');
+    style.id = 'survey-map-capture';
+    style.textContent = `
+      .search-form-view__wrapper, .sidebar-toggle-button, .map-controls,
+      .map-controls-view, .top-right-menu, .map-copyrights__scale-line {
+        visibility: hidden !important;
+      }`;
+    document.head.append(style);
+  }
+  return false;
+})()"""
+
+
+# Catalog and logo selectors come from saved Yandex pages. Read the renderer
+# rectangle before the outer map container, whose insets change with the sidebar.
 MAP_STATE = """(() => {
   const u = new URL(location.href);
   if (!['yandex.ru','www.yandex.ru','yandex.com','www.yandex.com'].includes(u.hostname)
       || !u.pathname.startsWith('/maps')) return null;
-  const map = document.querySelector('.map-container__map') || document.querySelector('ymaps[class$="-map"]') ||
-    document.querySelector('.map-container');
-  const r = map?.getBoundingClientRect();
+  const map = document.querySelector('.map-container ymaps[class$="--map"], .map-container ymaps[class$="-map"]')
+    || document.querySelector('.map-container__map') || document.querySelector('.map-container');
+  const rect = node => {
+    const r = node.getBoundingClientRect();
+    return [r.x, r.y, r.width, r.height];
+  };
+  const sidebar = document.querySelector('.sidebar-view._shown');
+  const credits = [...document.querySelectorAll('.map-copyrights-block-view:not(._type_links), ' +
+      '.map-copyrights__logo-layout, .copyrights-block-view__copyrights-text, .copyrights__logo-layout')]
+    .filter(node => getComputedStyle(node).visibility === 'visible' && node.offsetWidth && node.offsetHeight)
+    .map(node => ({rect:rect(node), text:node.innerText.trim()}));
   return { url:u.href, center:u.searchParams.get('ll'), zoom:u.searchParams.get('z'), layer:u.searchParams.get('l'),
-    rect:r && [r.x,r.y,r.width,r.height], viewport:[innerWidth,innerHeight],
-    ready: document.readyState !== 'loading' && map?.getAttribute('aria-busy') !== 'true' };
+    rect:map && rect(map), viewport:[innerWidth,innerHeight], credits,
+    opaque_sidebar:sidebar ? rect(sidebar) : null,
+    ready: document.readyState !== 'loading' && map?.getAttribute('aria-busy') !== 'true' &&
+      !!map?.querySelector('canvas, img') };
 })()"""
+
+
+class FrameOutsideMap(ValueError):
+    def __init__(self, camera):
+        super().__init__("Запланированный участок выходит за видимую область карты.")
+        self.camera = camera
+
+
+def css_intersection(rect, viewport):
+    x, y, width, height = rect
+    left, top = max(x, 0), max(y, 0)
+    return left, top, max(left, min(x + width, viewport[0])), max(top, min(y + height, viewport[1]))
+
+
+def viewport_image(body, viewport, crop, credits):
+    """Retain the captured view and the visible source marks beneath it."""
+    from PIL import Image, ImageStat
+
+    original_image(body)
+    with Image.open(io.BytesIO(body)) as raw:
+        scale_x, scale_y = raw.width / viewport[0], raw.height / viewport[1]
+
+        def pixels(rect):
+            return tuple(round(value * scale) for value, scale in zip(
+                rect, (scale_x, scale_y, scale_x, scale_y)))
+
+        window = pixels(crop)
+        picture = raw.crop(window).convert("RGB")
+        sample = picture.convert("L")
+        sample.thumbnail((64, 64))
+        if ImageStat.Stat(sample).stddev[0] < 3:
+            raise ValueError("В видимой области пока нет изображения.")
+        marks = {}
+        for credit in credits:
+            box = pixels(css_intersection(credit["rect"], viewport))
+            if box[2] > box[0] and box[3] > box[1]:
+                marks[box] = credit["text"]
+        if not marks:
+            raise ValueError("Подпись источника ещё не появилась в кадре.")
+        strips = [(raw.crop(box).convert("RGB"), text) for box, text in marks.items()]
+        width = max(picture.width, *(strip.width for strip, _ in strips))
+        image = Image.new("RGB", (width, picture.height + sum(strip.height for strip, _ in strips)), "white")
+        image.paste(picture, (0, 0))
+        offset = picture.height
+        for strip, _ in strips:
+            image.paste(strip, (0, offset))
+            offset += strip.height
+        encoded = io.BytesIO()
+        image.save(encoded, "PNG")
+    result = encoded.getvalue()
+    original_image(result)
+    measured = [value / scale for value, scale in zip(window, (scale_x, scale_y, scale_x, scale_y))]
+    return result, (picture.width, picture.height), measured, list(filter(None, marks.values()))
 
 
 def yandex_view_layer(view):
@@ -610,6 +740,7 @@ class SurveyChrome:
         self.profile = None
         self.process = None
         self.page = None
+        self.session = None
 
     def local_url(self, target_id=None):
         if not self.profile:
@@ -626,8 +757,12 @@ class SurveyChrome:
             raise ValueError("Chrome вернул неверный адрес подключения.")
         return f"ws://127.0.0.1:{port}" + (browser if target_id is None else "/devtools/page/" + target_id)
 
-    def launch(self, frame, stop, layer="satellite"):
-        self.launch_url(frame.yandex_url_for(layer), stop, min(frame.width + 245, 1920), min(frame.height + 150, 1080))
+    def launch(self, frame, stop, layer="satellite", center=None):
+        self.launch_url(frame.yandex_url_for(layer, center), stop, frame.width + 460, frame.height + 100, headless=True)
+
+    def page_tools(self):
+        url = self.local_url(self.page)
+        return nullcontext(self.session) if self.session else closing(DevTools(url))
 
     def launch_url(self, url, stop, width, height, *, headless=False):
         if os.name != "nt":
@@ -668,15 +803,24 @@ class SurveyChrome:
             targets = browser.request("Target.getTargets").get("targetInfos", [])
             current = next((item["targetId"] for item in targets if item["type"] == "page"
                             and (item["targetId"] == self.page or item["url"] == "about:blank")), None)
-            if current:
-                with closing(DevTools(self.local_url(current))) as page:
-                    response = page.request("Page.navigate", url=url)
-                    if error := response.get("errorText"):
-                        raise ValueError(f"Chrome не открыл указанный адрес ({error}).")
+            if not current:
+                current = browser.request("Target.createTarget", url="about:blank", background=headless)["targetId"]
+            if self.session and self.page != current:
+                self.session.close()
+                self.session = None
+            self.page = current
+            if not self.session:
+                self.session = DevTools(self.local_url(current))
+            # The viewport override belongs to this DevTools session. Closing
+            # the connection after navigation restores the smaller native window.
+            if headless:
+                self.session.request("Emulation.setDeviceMetricsOverride", width=width, height=height,
+                                     deviceScaleFactor=1, mobile=False)
+            response = self.session.request("Page.navigate", url=url)
+            if error := response.get("errorText"):
+                raise ValueError(f"Chrome не открыл указанный адрес ({error}).")
+            if not headless:
                 browser.request("Target.activateTarget", targetId=current)
-                self.page = current
-            else:
-                self.page = browser.request("Target.createTarget", url=url, background=False)["targetId"]
 
     def cancel_startup(self):
         if self.process and self.process.poll() is None:
@@ -688,58 +832,58 @@ class SurveyChrome:
     def capture(self, frame, layer="satellite"):
         if not self.page:
             raise ValueError("Сначала откройте этот кадр в Chrome.")
-        with closing(DevTools(self.local_url(self.page))) as page:
-            def read_map():
-                return page.request("Runtime.evaluate", expression=MAP_STATE, returnByValue=True).get("result", {}).get("value")
-            view = read_map()
+        with self.page_tools() as page:
+            check_provider(page.evaluate(PAGE_STATUS))
+            if page.evaluate(MAP_PREPARE):
+                raise ValueError("Карта перестраивается после сворачивания панели.")
+            view = page.evaluate(MAP_STATE)
             if not view or not view.get("ready") or not view.get("rect") or not view.get("center"):
-                raise ValueError("Вернитесь на вкладку карты в Chrome и дождитесь её загрузки.")
+                raise ValueError("Карта пока загружается.")
             if float(view["zoom"] or 0) != ZOOM or yandex_view_layer(view) != layer:
-                raise ValueError(f"В Яндекс Картах выберите слой «{YANDEX_LAYERS[layer]}» и сохраните масштаб {ZOOM}.")
-            center = list(map(float, view["center"].split(",")))
-            x, y = forward(*center)
-            target_x, target_y = forward(*frame.center)
-            if math.hypot(x - target_x, y - target_y) > 2:
-                raise ValueError("Центр карты сместился. Откройте кадр заново.")
+                raise ValueError(f"Яндекс не открыл слой «{YANDEX_LAYERS[layer]}» в масштабе {ZOOM}.")
+            camera = list(map(float, view["center"].split(",")))
+            x, y = forward(*camera)
             ox, oy, width, height = view["rect"]
-            viewport_w, viewport_h = view["viewport"]
-            if not (0 <= ox <= viewport_w - width + 1 and 0 <= oy <= viewport_h - height + 1
-                    and width >= frame.width and height >= frame.height):
-                raise ValueError(
-                    f"Карта занимает {width:.0f} × {height:.0f} пикс., план требует {frame.width} × {frame.height}. "
-                    "Разверните окно Chrome или уменьшите размер кадра в настройках."
-                )
-            screenshot = page.request("Page.captureScreenshot", format="png", fromSurface=True, captureBeyondViewport=False)["data"]
-            if read_map() != view:
-                raise ValueError("Карта изменилась во время съёмки. Дождитесь загрузки и повторите.")
-        if len(screenshot) > (MAX_FRAME * 4 + 2) // 3 + 4:
-            raise ValueError("The captured PNG is larger than the archive's per-frame limit.")
-        body = base64.b64decode(screenshot, validate=True)
-        (actual_w, actual_h), _ = original_image(body)
-        scale_x, scale_y = actual_w / viewport_w, actual_h / viewport_h
-        box = (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
+            anchor_x, anchor_y = ox + width / 2, oy + height / 2
+            crop = tuple(value + anchor - center for value, anchor, center in zip(
+                frame.pixel_bounds, (anchor_x, anchor_y, anchor_x, anchor_y), (x, y, x, y)))
+            visible = css_intersection(view["rect"], view["viewport"])
+            if sidebar := view.get("opaque_sidebar"):
+                visible = (max(visible[0], sidebar[0] + sidebar[2]), *visible[1:])
+            if crop[0] < visible[0] or crop[1] < visible[1] or crop[2] > visible[2] or crop[3] > visible[3]:
+                raise FrameOutsideMap(camera)
+            screenshot = page.screenshot()
+            if page.evaluate(MAP_STATE) != view:
+                raise ValueError("Карта изменилась во время съёмки.")
+        body, (pw, ph), crop, credits = viewport_image(screenshot, view["viewport"], crop, view["credits"])
+        box = tuple(value - anchor + center for value, anchor, center in zip(
+            crop, (anchor_x, anchor_y, anchor_x, anchor_y), (x, y, x, y)))
         west, south, east, north = projected_bounds(box)
-        map_window = [round(ox * scale_x), round(oy * scale_y), round(width * scale_x), round(height * scale_y)]
-        px, py, pw, ph = map_window
         step_x, step_y = (east - west) / pw, (north - south) / ph
+        center = inverse((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
         metadata = {**frame_metadata(box), "provider": "Yandex Maps",
-                    "source_url": view.get("url") or frame.yandex_url_for(layer),
+                    "source_url": view["url"],
                     "capture_layer": layer, "position_id": frame.token,
                     "center_lonlat": center, "planned_center_lonlat": frame.center,
+                    "camera_center_lonlat": camera,
                     "planned_bbox": projected_bounds(frame.pixel_bounds),
                     "captured_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                    "map_window_px": map_window,
-                    "map_window_css_px": [ox, oy, width, height],
-                    "viewport_css_px": [viewport_w, viewport_h],
-                    "gdal_geotransform": [west - px * step_x, step_x, 0, north + py * step_y, 0, -step_y],
+                    "map_window_px": [0, 0, pw, ph],
+                    "map_window_css_px": view["rect"],
+                    "crop_in_browser_css_px": crop,
+                    "viewport_css_px": view["viewport"],
+                    "gdal_geotransform": [west, step_x, 0, north, 0, -step_y],
                     "approx_ground_m_per_css_px": PIXEL * math.cos(math.radians(center[1])) /
                     math.sqrt(1 - ECCENTRICITY ** 2 * math.sin(math.radians(center[1])) ** 2),
-                    "camera_basis": "approximate: published center and rendered north-up map element extent",
-                    "attribution": "As shown in the unmodified screenshot; Yandex Maps and its imagery providers",
-                    "usage": "Local personal reference"}
+                    "camera_basis": "approximate: post-layout URL center, map renderer rectangle, and integer pixel crop",
+                    "attribution": "Yandex Maps and visible imagery providers",
+                    "attribution_text": credits, "usage": "Local reference"}
         return body, metadata
 
     def close(self):
+        if self.session:
+            self.session.close()
+            self.session = None
         if self.process and self.process.poll() is None:
             try:
                 with closing(DevTools(self.local_url())) as browser:
@@ -757,38 +901,38 @@ class SurveyChrome:
         self.profile, self.process, self.page = None, None, None
 
 
-class LicensedChrome:
-    def __init__(self, browser, basis, layer="satellite"):
-        if not basis.strip():
-            raise ValueError("Enter the attribution and authorization reference for the browser collection.")
-        self.browser, self.basis, self.layer = browser, basis.strip(), layer
-
-    def identity(self, frame):
-        return frame.yandex_identity(self.layer)
-
-    def capture(self, frame, stop):
-        from PIL import Image, ImageStat
-
-        self.browser.launch(frame, stop, self.layer)
-        if stop.wait(3):
-            return None
+    def ready_capture(self, frame, layer, stop, on_retry):
+        center = None
         last_error = "Кадр карты не успел загрузиться."
-        deadline = time.monotonic() + 18
-        while not stop.is_set() and time.monotonic() < deadline:
+        for attempt in range(2):
+            if stop.is_set():
+                return None
+            if attempt:
+                on_retry(last_error)
             try:
-                body, metadata = self.browser.capture(frame, self.layer)
-                x, y, width, height = metadata["map_window_px"]
-                with Image.open(io.BytesIO(body)) as image:
-                    map_image = image.crop((x, y, x + width, y + height)).convert("L")
-                    map_image.thumbnail((64, 64))
-                    if ImageStat.Stat(map_image).stddev[0] < 3:
-                        raise ValueError("В кадре пока нет изображения карты.")
-                metadata["usage"] = "Authorized browser collection"
-                metadata["authorization_reference"] = self.basis
-                return body, metadata
-            except ValueError as error:
-                last_error = str(error)
-            stop.wait(1.5)
+                self.launch(frame, stop, layer, center)
+            except (OSError, ValueError):
+                if stop.is_set():
+                    return None
+                raise
+            if stop.wait(1.0):
+                return None
+            deadline = time.monotonic() + 12
+            while not stop.is_set() and time.monotonic() < deadline:
+                try:
+                    return self.capture(frame, layer)
+                except ProviderUnavailable:
+                    raise
+                except FrameOutsideMap as error:
+                    target = forward(*frame.center)
+                    camera = forward(*error.camera)
+                    requested = forward(*(center or frame.center))
+                    center = inverse(*(aim + want - got for aim, want, got in zip(requested, target, camera)))
+                    last_error = str(error)
+                    break
+                except (ValueError, OSError) as error:
+                    last_error = str(error)
+                stop.wait(0.8)
         if not stop.is_set():
             raise ValueError(last_error)
         return None
@@ -894,6 +1038,30 @@ def survey_batch(provider, archive, plan, limit, stop, report):
         if saved < limit:
             stop.wait(1.25)
     return saved
+
+
+def survey_yandex_batch(browser, archive, plan, stop, progress, retry):
+    """Save both layers to a single resumable zone archive."""
+    archive.ensure_writable()
+    completed = archive.yandex_coverage(plan, cropped=True)
+    progress(completed.copy(), None)
+    for frame in plan:
+        for layer in YANDEX_LAYERS:
+            if stop.is_set():
+                return completed
+            identity = frame.yandex_identity(layer, cropped=True)
+            if archive.recorded(identity):
+                continue
+            if archive.usage() >= archive.limit:
+                raise ValueError("Общий лимит зоны достигнут.")
+            result = browser.ready_capture(frame, layer, stop, lambda message: retry(layer, message))
+            if result is None or stop.is_set():
+                return completed
+            _, path = archive.store(identity, *result)
+            completed[layer] += 1
+            progress(completed.copy(), (path, archive.recorded(identity)))
+            stop.wait(1.25)
+    return completed
 
 
 def main():

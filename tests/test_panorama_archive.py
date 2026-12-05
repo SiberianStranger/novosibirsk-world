@@ -98,25 +98,48 @@ class PanoramaTests(unittest.TestCase):
         self.assertTrue(any("уже в архиве" in message for message in messages))
         return rows
 
-    def test_encoded_yandex_url_archives_metadata_and_deduplicates(self):
+    def test_encoded_yandex_url_saves_an_image_and_deduplicates_in_browser_mode(self):
         source = ("yandex.ru/maps/geo/novosibirsk/53118058/?l=stv%2Csta&ll=82.921%2C55.031"
                   "&panorama%5Bpoint%5D=82.920766%2C55.030078"
                   "&panorama%5Bdirection%5D=174.89%2C-12.55&panorama%5Bspan%5D=114.69%2C60"
                   "&panorama%5Bid%5D=1568306895_680774900_23_1660453433")
         output = archive.ROOT / "local"
         output.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=output) as scratch, patch.object(archive, "Viewer") as viewer:
+        row = archive.yandex_link_record(archive.yandex_reference(archive.browser_address(source)))
+        row.update(kind="panorama-viewport", id="yandex-viewport:point-1")
+        with Image.new("RGB", (320, 240), "teal") as png, io.BytesIO() as stream:
+            png.save(stream, "PNG")
+            body = stream.getvalue()
+        with (tempfile.TemporaryDirectory(dir=output) as scratch,
+              patch.object(archive, "load_yandex_preview", return_value=(row, body)) as preview):
             destination = Path(scratch)
             params = (archive.MODES["browser"], source, destination, archive.Area(55.0301, 82.9208, 1500),
                       8, 5, threading.Event(), lambda _: None)
             for _ in range(2):
-                self.assertEqual(archive.archive_job(*params), "Только метаданные")
-            viewer.assert_not_called()
+                self.assertEqual(archive.archive_job(*params), "Готово")
+            self.assertEqual(preview.call_count, 2)
             record = json.loads((destination / "manifest.jsonl").read_text(encoding="utf-8"))
             self.assertEqual([record["lon"], record["lat"]], [82.920766, 55.030078])
             self.assertEqual(record["direction_deg"], [174.89, -12.55])
             self.assertEqual(record["field_of_view_deg"], [114.69, 60])
             self.assertEqual(parse_qs(urlsplit(record["source_url"]).query)["l"], ["stv,sta"])
+            self.assertEqual(record["kind"], "panorama-viewport")
+            self.assertEqual((destination / record["image"]).read_bytes(), body)
+
+    def test_limited_yandex_creates_no_metadata_only_row(self):
+        source = "https://yandex.ru/maps/-/StubTest"
+        output = archive.ROOT / "local"
+        output.mkdir(exist_ok=True)
+        with (tempfile.TemporaryDirectory(dir=output) as scratch,
+              patch.object(archive, "load_yandex_preview",
+                           side_effect=archive.ProviderUnavailable("Яндекс (limited, HTTP 429)"))):
+            destination = Path(scratch)
+            messages = []
+            state = archive.archive_job(archive.MODES["browser"], source, destination,
+                                        archive.Area(55.03, 82.92, 100), 8, 5, threading.Event(), messages.append)
+            self.assertEqual(state, "Источник недоступен")
+            self.assertTrue(any("HTTP 429" in message for message in messages))
+            self.assertEqual((destination / "manifest.jsonl").read_bytes(), b"")
             self.assertEqual(list((destination / "images").iterdir()), [])
 
     def test_exact_yandex_fullscreen_link_preserves_panorama_id_and_camera(self):
@@ -134,41 +157,46 @@ class PanoramaTests(unittest.TestCase):
         self.assertEqual(record["direction_deg"], [95.228987, 15.191386])
         self.assertEqual(record["field_of_view_deg"], [102.941614, 49.845532])
 
-    def test_yandex_viewport_keeps_attribution_and_original_png(self):
+    def test_yandex_viewport_crops_player_and_retains_attribution(self):
         source = ("https://yandex.ru/maps/geo/novosibirsk/53118058/?l=stv%2Csta"
                   "&panorama%5Bpoint%5D=82.920766%2C55.030078&panorama%5Bdirection%5D=174.89%2C-12.55")
-        view = {"url": source, "ready": True, "viewport": [800, 500], "bounds": [0, 0, 800, 380]}
+        view = {"url": source, "ready": True, "viewport": [800, 500], "bounds": [0, 0, 800, 380],
+                "credits": [{"rect": [660, 450, 112, 34], "text": "Yandex"}]}
+        status = {"limited": False, "http": 200}
         buffer = io.BytesIO()
         with Image.new("RGB", (800, 500), "darkgreen") as png:
             painter = ImageDraw.Draw(png)
-            painter.rectangle((0, 380, 800, 500), fill="white")
+            painter.rectangle((160, 80, 340, 280), fill="lightblue")
+            painter.rectangle((0, 380, 800, 500), fill="magenta")
+            painter.rectangle((660, 450, 771, 483), fill="white")
             painter.text((680, 460), "Yandex", fill="black")
             png.save(buffer, "PNG")
         original = buffer.getvalue()
 
-        def reply(method, **_parameters):
-            if method == "Runtime.evaluate":
-                return {"result": {"value": view.copy()}}
-            self.assertEqual(method, "Page.captureScreenshot")
-            self.assertFalse(_parameters["captureBeyondViewport"])
-            return {"data": archive.base64.b64encode(original).decode()}
-
         browser = archive.SurveyChrome()
         browser.page = "fixture"
-        with patch.object(browser, "local_url", return_value="fixture"), patch.object(archive, "DevTools") as tools:
-            tools.return_value.request.side_effect = reply
+        with patch.object(browser, "page_tools") as tools:
+            values = {archive.PANORAMA_STATE: view, archive.PAGE_STATUS: status, archive.PANORAMA_PREPARE: None}
+            page = tools.return_value.__enter__.return_value
+            page.evaluate.side_effect = values.__getitem__
+            page.screenshot.return_value = original
             row, image = archive.capture_yandex_viewport(browser)
             target_with_id = source + "&panorama%5Bid%5D=1_2_3"
             with self.assertRaisesRegex(ValueError, "другая панорама"):
                 archive.capture_yandex_viewport(browser, target_with_id)
-            view.update(limited=True, bounds=None)
+            status.update(limited=True, http=429)
             with self.assertRaisesRegex(ValueError, "limited"):
                 archive.capture_yandex_viewport(browser)
-        self.assertEqual(image, original)
+        with Image.open(io.BytesIO(image)) as rendered, Image.open(io.BytesIO(original)) as raw:
+            self.assertEqual(rendered.size, (800, 414))
+            self.assertNotIn((255, 0, 255), set(rendered.getdata()))
+            self.assertEqual(rendered.crop((0, 380, 112, 414)).tobytes(),
+                             raw.crop((660, 450, 772, 484)).tobytes())
         self.assertEqual(row["kind"], "panorama-viewport")
         self.assertEqual(row["projection"], "perspective")
         self.assertEqual(row["viewport"], [800, 500])
         self.assertEqual(row["view_bounds_css_px"], [0, 0, 800, 380])
+        self.assertEqual(row["attribution_text"], ["Yandex"])
         self.assertIn("captured_at", row)
         with tempfile.TemporaryDirectory(dir=archive.ROOT / "local") as scratch:
             output = Path(scratch)
@@ -176,8 +204,8 @@ class PanoramaTests(unittest.TestCase):
             second = archive.save_yandex_viewport(output, 8, row, image, threading.Event())
             self.assertEqual(second, "already archived")
             record = json.loads((output / "manifest.jsonl").read_text(encoding="utf-8"))
-            self.assertEqual((output / record["image"]).read_bytes(), original)
-            self.assertEqual((record["width"], record["height"]), (800, 500))
+            self.assertEqual((output / record["image"]).read_bytes(), image)
+            self.assertEqual((record["width"], record["height"]), (800, 414))
 
     def test_durable_route(self):
         (archive.ROOT / "local").mkdir(exist_ok=True)

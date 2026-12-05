@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 from collections import deque
-from contextlib import closing
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -32,9 +32,15 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 if __package__:
-    from .satellite_survey import DevTools, SurveyChrome
+    from .satellite_survey import (
+        PAGE_STATUS, ProviderUnavailable, SurveyChrome, check_provider,
+        css_intersection, viewport_image,
+    )
 else:
-    from satellite_survey import DevTools, SurveyChrome
+    from satellite_survey import (
+        PAGE_STATUS, ProviderUnavailable, SurveyChrome, check_provider,
+        css_intersection, viewport_image,
+    )
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -104,7 +110,7 @@ def readable_url(value):
 
 def browser_address(value):
     value = value.strip()
-    if value.startswith(("yandex.ru/", "www.yandex.ru/")):
+    if value.startswith(("yandex.ru/", "www.yandex.ru/", "yandex.com/", "www.yandex.com/")):
         value = "https://" + value
     parts = urlsplit(value)
     if (parts.scheme not in ("https", "http") or not parts.hostname or parts.username or parts.password
@@ -115,18 +121,19 @@ def browser_address(value):
 
 def yandex_reference(value):
     url = urlsplit(value)
-    if url.hostname not in ("yandex.ru", "www.yandex.ru") or not url.path.startswith("/maps/"):
+    if url.hostname not in ("yandex.ru", "www.yandex.ru", "yandex.com", "www.yandex.com") or not url.path.startswith("/maps/"):
         return None
     query = parse_qs(url.query)
     fields = ("id", "point", "direction", "span", "full")
     panorama = {key: query[f"panorama[{key}]"][0] for key in fields if f"panorama[{key}]" in query}
-    if not ({"id", "point"} & panorama.keys()):
+    shared_point = re.fullmatch(r"/maps/-/[A-Za-z0-9_-]{4,80}/?", url.path)
+    if not ({"id", "point"} & panorama.keys()) and not shared_point:
         raise ValueError("Откройте конкретную панораму на Яндекс Картах и скопируйте её адрес.")
     public_keys = {"l", "ll", "z", *(f"panorama[{key}]" for key in fields)}
     public_query = url.query
     if query.keys() - public_keys:
         public_query = urlencode([(key, val) for key, val in parse_qsl(url.query) if key in public_keys])
-    source = urlunsplit(("https", "yandex.ru", url.path, public_query, ""))
+    source = urlunsplit(("https", url.hostname, url.path, public_query, ""))
     return source, panorama
 
 
@@ -150,63 +157,98 @@ def yandex_link_record(reference):
             "direction_deg": direction, "field_of_view_deg": span, "source_url": source}
 
 
+PANORAMA_PREPARE = """(() => {
+    if (!document.querySelector('.panorama-player-view') || document.getElementById('survey-pano-capture')) return;
+    const style = document.createElement('style');
+    style.id = 'survey-pano-capture';
+    style.textContent = `
+      .panorama-player-view__top-block, .panorama-player-view__top-controls,
+      .panorama-player-view__controls, .panorama-player-view__right-controls,
+      .panorama-player-view__route-back-control, .search-form-view__wrapper,
+      .sidebar-toggle-button, .map-controls, .map-controls-view {
+        visibility: hidden !important;
+      }`;
+    document.head.append(style);
+})()"""
+
+
 PANORAMA_STATE = """(() => {
-    const viewport = [innerWidth, innerHeight];
-    const selectors = 'canvas, [class*="panorama-player"], [class*="panorama-view"]';
-    const visible = [...document.querySelectorAll(selectors)].map(node => {
+    const rect = node => {
+        if (getComputedStyle(node).visibility !== 'visible') return null;
         const r = node.getBoundingClientRect();
-        const style = getComputedStyle(node);
-        return style.visibility === 'visible' && style.display !== 'none' &&
-               r.width >= innerWidth / 2 && r.height >= innerHeight / 3 ?
-               [r.x, r.y, r.width, r.height] : null;
-    }).filter(Boolean);
-    const limited = !visible.length && document.body?.textContent.trim().toLowerCase() === 'limited';
-    return {url: location.href, viewport, bounds: visible[0] || null, limited,
+        return r.width && r.height ? [r.x, r.y, r.width, r.height] : null;
+    };
+    const scene = [...document.querySelectorAll(
+        '.panorama-player-view .panorama-player canvas, .panorama-player-view__player-container canvas')]
+        .map(rect).find(r => r && r[2] >= 320 && r[3] >= 240);
+    const credits = [...document.querySelectorAll('.panorama-player-view__logo, ' +
+        '.map-copyrights._type_copyrights-only .map-copyrights-block-view')]
+        .map(node => ({rect:rect(node), text:node.innerText.trim()})).filter(mark => mark.rect);
+    return {url: location.href, viewport:[innerWidth,innerHeight], bounds:scene || null, credits,
             ready: document.readyState !== 'loading'};
 })()"""
 
 
 def capture_yandex_viewport(browser, requested_url=None):
-    from PIL import Image, ImageStat
-
     if not browser.page:
-        raise ValueError("Сначала откройте панораму в Chrome из приложения.")
-    with closing(DevTools(browser.local_url(browser.page))) as page:
-        def state():
-            return page.request("Runtime.evaluate", expression=PANORAMA_STATE, returnByValue=True)["result"]["value"]
-
-        view = state()
-        if view.get("limited"):
-            raise ValueError("Яндекс ограничил доступ к панораме в этом окне Chrome (limited).")
+        raise ValueError("Панорама ещё не открылась.")
+    with browser.page_tools() as page:
+        check_provider(page.evaluate(PAGE_STATUS))
+        page.evaluate(PANORAMA_PREPARE)
+        view = page.evaluate(PANORAMA_STATE)
         reference = yandex_reference(view["url"])
         if not reference or not view["ready"] or not view["bounds"]:
-            raise ValueError("Дождитесь отображения панорамы в отдельном Chrome и повторите проверку кадра.")
+            raise ValueError("Область панорамы пока не загрузилась. Проверьте, что ссылка открывает точку съёмки.")
         row = yandex_link_record(reference)
         if requested_url:
-            expected_id = yandex_reference(requested_url)[1].get("id")
+            expected = yandex_reference(requested_url)[1]
+            expected_id = expected.get("id")
             if expected_id and row["provider_pano_id"] != expected_id:
                 raise ValueError("Открылась другая панорама. Проверьте адрес в Chrome.")
+            if not expected_id and "point" in expected:
+                lon, lat = pair(expected["point"].split(",")) or (None, None)
+                if lon is None or abs(lon - row["lon"]) > .0001 or abs(lat - row["lat"]) > .0001:
+                    raise ValueError("Открылась панорама в другой точке. Проверьте адрес.")
             row["requested_source_url"] = requested_url
-        image = page.request("Page.captureScreenshot", format="png", fromSurface=True,
-                             captureBeyondViewport=False)["data"]
-        if state() != view:
+        image = page.screenshot(MAX_IMAGE_BYTES)
+        if page.evaluate(PANORAMA_STATE) != view:
             raise ValueError("Панорама изменилась во время съёмки. Повторите проверку кадра.")
-    if len(image) > (MAX_IMAGE_BYTES * 4 + 2) // 3 + 4:
-        raise ValueError("PNG превышает лимит одного файла.")
-    image = base64.b64decode(image, validate=True)
+    from PIL import Image
+
+    crop = css_intersection(view["bounds"], view["viewport"])
+    image, (view_width, view_height), measured, credits = viewport_image(
+        image, view["viewport"], crop, view["credits"])
     with Image.open(io.BytesIO(image)) as png:
         width, height = png.size
-        sample = png.convert("L")
-        sample.thumbnail((64, 64))
-        if ImageStat.Stat(sample).stddev[0] < 3:
-            raise ValueError("Кадр пуст. Дождитесь загрузки панорамы в Chrome.")
     row.update(
         id="yandex-viewport:" + hashlib.sha256(image).hexdigest() + ":" + row["id"].removeprefix("link-yandex:"),
         kind="panorama-viewport", projection="perspective", width=width, height=height,
-        viewport=view["viewport"], view_bounds_css_px=view["bounds"], author="Yandex Maps and visible providers",
+        viewport=view["viewport"], view_bounds_css_px=measured, view_window_px=[0, 0, view_width, view_height],
+        author="Yandex Maps and visible providers", attribution_text=credits,
         captured_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
     )
     return row, image
+
+
+def load_yandex_preview(url, stop, report):
+    with closing(SurveyChrome("panorama-viewport", "panorama-archive")) as browser:
+        report("Загружаю панораму Яндекса…")
+        try:
+            browser.launch_url(url, stop, 1100, 720, headless=True)
+        except (OSError, ValueError):
+            stop_if_requested(stop)
+            raise
+        deadline = time.monotonic() + 20
+        last_error = "Панорама не загрузилась за 20 секунд."
+        while not stop.wait(0.8) and time.monotonic() < deadline:
+            try:
+                return capture_yandex_viewport(browser, url)
+            except ProviderUnavailable:
+                raise
+            except (OSError, ValueError) as error:
+                last_error = str(error)
+        stop_if_requested(stop)
+        raise ValueError(last_error)
 
 
 def save_yandex_viewport(output, maximum_mib, row, image, stop):
@@ -216,6 +258,19 @@ def save_yandex_viewport(output, maximum_mib, row, image, stop):
         result = archive.save(row, lambda: io.BytesIO(image), stop)
         archive.export()
     return result
+
+
+@contextmanager
+def panorama_log(output):
+    output.mkdir(parents=True, exist_ok=True)
+    logger = logging.Logger("panorama-archive", logging.INFO)
+    handler = RotatingFileHandler(output / "archive.log", maxBytes=MIB, backupCount=2, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+    logger.addHandler(handler)
+    try:
+        yield logger
+    finally:
+        handler.close()
 
 
 def image_suffix(header):
@@ -703,8 +758,22 @@ def archive_job(mode, source, output, area, maximum_mib, limit, stop, progress):
                 report(f"{state} · {archive.total_bytes() / MIB:.2f} МиБ изображений в архиве")
                 return state
             if reference:
-                jobs = ((yandex_link_record(reference), None),)
-            elif mode == MODES["capture"]:
+                try:
+                    row, image = load_yandex_preview(reference[0], stop, report)
+                    archive.save(row, lambda: io.BytesIO(image), stop)
+                except Paused:
+                    state = "Приостановлено"
+                except ProviderUnavailable as error:
+                    state = "Источник недоступен"
+                    report(str(error))
+                except ArchiveLimit as error:
+                    state = f"Лимит · {error}"
+                else:
+                    state = "Готово"
+                archive.export()
+                report(f"{state} · {archive.total_bytes() / MIB:.2f} МиБ изображений в архиве")
+                return state
+            if mode == MODES["capture"]:
                 results = inspect_capture(source)
                 report(f"Записей в HTML · {len(results)}. Сохраняются координаты и ссылка.")
                 jobs = ((row, None) for row in results)
@@ -749,8 +818,8 @@ def archive_job(mode, source, output, area, maximum_mib, limit, stop, progress):
         handler.close()
 
 
-MODES = {"browser": "Съёмка в Chrome", "commons": "Wikimedia Commons",
-         "capture": "Яндекс · HTML и ссылки", "local": "Импорт по списку"}
+MODES = {"browser": "Панорама по ссылке", "commons": "Wikimedia Commons",
+         "capture": "Сведения из HTML", "local": "Импорт по списку"}
 
 
 def default_capture():
@@ -779,13 +848,10 @@ def graphical_app():
     output = tk.StringVar(value=str(DEFAULT_OUTPUT))
     lat, lon = tk.StringVar(value="55.0301"), tk.StringVar(value="82.9208")
     radius, budget, limit = tk.StringVar(value="1500"), tk.StringVar(value="512"), tk.StringVar(value="5")
-    status = tk.StringVar(value="Укажите адрес источника с разрешением на сохранение кадров.")
+    status = tk.StringVar()
     events = queue.SimpleQueue()
     stop = threading.Event()
     worker = None
-    login = None
-    panorama_chrome = SurveyChrome("panorama-viewport", "panorama-archive")
-    opened_panorama = None
     closing_window = False
 
     def browse_file():
@@ -800,7 +866,7 @@ def graphical_app():
     def choose_mode(_event=None):
         nonlocal browser_url
         current = selected.get()
-        if path.get().strip().startswith(("https://", "http://", "yandex.ru/", "www.yandex.ru/")):
+        if path.get().strip().startswith(("https://", "http://", "yandex.", "www.yandex.")):
             browser_url = path.get()
         source_entry.configure(state="normal" if current != MODES["commons"] else "disabled")
         source_button.configure(
@@ -808,12 +874,16 @@ def graphical_app():
             command=paste_address if current == MODES["browser"] else browse_file,
             state="disabled" if current == MODES["commons"] else "normal",
         )
-        login_button.configure(state="normal" if current == MODES["browser"] else "disabled")
+        start_button.configure(text="Показать кадр" if current == MODES["browser"] else "Начать")
+        if current == MODES["browser"]:
+            geometry.grid_remove()
+        else:
+            geometry.grid()
         path.set(browser_url if current == MODES["browser"] else str(capture) if current == MODES["capture"] and capture else "")
         status.set({
-            MODES["browser"]: "Вставьте адрес панорамы Яндекса или страницы для съёмки.",
+            MODES["browser"]: "Вставьте ссылку на открытую панораму Яндекса и нажмите «Показать кадр».",
             MODES["commons"]: "Файлы с открытой лицензией в заданном радиусе.",
-            MODES["capture"]: "Из HTML сохраняются координаты и ссылка. Снимки доступны в окне Яндекс Карт.",
+            MODES["capture"]: "Из HTML сохраняются координаты и ссылки. Для снимка выберите «Панорама по ссылке».",
             MODES["local"]: "Выберите список файлов с данными об авторах и лицензиях.",
         }[current])
 
@@ -847,9 +917,9 @@ def graphical_app():
             status.set(str(error))
         else:
             status.set(
-                "Откройте панораму в Chrome. Когда кадр загрузится, нажмите «Начать / продолжить» для предпросмотра."
-                if reference else "Адрес вставлен. Откройте его в Chrome или начните съёмку."
+                "Нажмите «Показать кадр»." if reference else "Нажмите «Начать съёмку»."
             )
+            start_button.configure(text="Показать кадр" if reference else "Начать съёмку")
 
     def paste_shortcut(event):
         # Windows virtual key 86 is the physical V key across keyboard layouts.
@@ -885,7 +955,6 @@ def graphical_app():
     )):
         ttk.Label(geometry, text=label).grid(row=0, column=column, sticky="w", padx=(0, 13))
         ttk.Entry(geometry, width=width, textvariable=variable).grid(row=1, column=column, sticky="w", padx=(0, 13))
-    ttk.Label(frame, text="Для продолжения выберите ту же папку. Готовые кадры пропускаются.").grid(row=5, columnspan=3, sticky="w")
     bar = ttk.Progressbar(frame, mode="determinate", maximum=100)
     bar.grid(row=7, columnspan=3, sticky="ew", pady=(12, 4))
     ttk.Label(frame, textvariable=status, wraplength=690).grid(row=8, columnspan=3, sticky="w", pady=(0, 8))
@@ -895,25 +964,35 @@ def graphical_app():
     scrollbar.grid(row=11, column=2, sticky="ns")
     log.configure(yscrollcommand=scrollbar.set)
 
-    def run_task(task, initial="Запуск…"):
+    def run_task(task, initial="Запуск…", logged_output=None):
         nonlocal worker
+        if worker is not None:
+            return
         stop.clear()
         start_button.configure(state="disabled")
-        login_button.configure(state="disabled")
         pause_button.configure(state="normal")
+        source_mode.configure(state="disabled")
         status.set(initial)
         bar.configure(value=0)
 
-        def report(message):
-            events.put(("message", message))
-
         def run():
             try:
-                task(report)
-            except Paused:
-                report("Приостановлено.")
-            except (ArchiveLimit, ValueError, OSError, KeyError, TypeError, sqlite3.Error) as error:
-                report(f"Ошибка · {error}")
+                with (panorama_log(logged_output) if logged_output else nullcontext()) as logger:
+                    def report(message):
+                        if logger:
+                            logger.info(message)
+                        events.put(("message", message))
+
+                    try:
+                        task(report)
+                    except Paused:
+                        report("Съёмка на паузе.")
+                    except ProviderUnavailable as error:
+                        report(f"{error} Кадр не сохранён.")
+                    except (ArchiveLimit, ValueError, OSError, KeyError, TypeError, sqlite3.Error) as error:
+                        report(f"Ошибка. {error}")
+            except OSError as error:
+                events.put(("message", f"Не удалось открыть папку архива. {error}"))
             finally:
                 events.put(("done", None))
 
@@ -940,7 +1019,7 @@ def graphical_app():
                 result = save_yandex_viewport(directory, maximum_mib, row, body, stop)
                 report("Кадр уже в архиве." if result == "already archived" else "Кадр панорамы сохранён.")
             preview.destroy()
-            run_task(store, "Сохраняю кадр…")
+            run_task(store, "Сохраняю кадр…", directory)
 
         ttk.Button(preview, text="Сохранить кадр", command=save).pack(pady=10)
         preview.grab_set()
@@ -948,6 +1027,8 @@ def graphical_app():
     def launch():
         try:
             maximum_mib = int(budget.get())
+            if not 1 <= maximum_mib <= 102_400:
+                raise ValueError("Укажите лимит от 1 до 102 400 МиБ.")
             mode = selected.get()
             if not output.get().strip():
                 raise ValueError("Выберите папку архива.")
@@ -956,20 +1037,13 @@ def graphical_app():
             if mode == MODES["browser"]:
                 source = browser_address(path.get())
                 if reference := yandex_reference(source):
-                    if (opened_panorama != reference[0] or not panorama_chrome.page
-                            or panorama_chrome.process.poll() is not None):
-                        open_viewer()
-                        return
-
-                    def capture_frame(_report):
-                        row, image = capture_yandex_viewport(panorama_chrome, reference[0])
+                    def capture_frame(report):
+                        row, image = load_yandex_preview(reference[0], stop, report)
                         stop_if_requested(stop)
                         events.put(("preview", (directory, maximum_mib, row, image)))
 
-                    run_task(capture_frame, "Проверяю кадр панорамы…")
+                    run_task(capture_frame, "Открываю панораму…", directory)
                     return
-                if login and login.poll() is None:
-                    raise ValueError("Перед съёмкой закройте отдельное окно Chrome.")
             elif mode != MODES["commons"]:
                 source = Path(path.get()).expanduser()
                 if not source.is_file():
@@ -998,22 +1072,20 @@ def graphical_app():
             shutdown()
 
     def shutdown():
-        try:
-            panorama_chrome.close()
-        except (ValueError, OSError) as error:
-            messagebox.showerror("Архив панорам", str(error), parent=window)
-            return
+        window.after_cancel(poll_event)
         window.destroy()
 
     def read_events():
+        nonlocal worker, poll_event
         while not events.empty():
             event, text = events.get()
             if event == "done":
+                worker = None
                 if closing_window:
                     shutdown()
                     return
                 start_button.configure(state="normal")
-                login_button.configure(state="normal" if selected.get() == MODES["browser"] else "disabled")
+                source_mode.configure(state="readonly")
                 pause_button.configure(state="disabled")
                 continue
             if event == "preview":
@@ -1035,7 +1107,7 @@ def graphical_app():
                 log.delete("1.0", "100.0")
             log.see("end")
             log.configure(state="disabled")
-        window.after(120, read_events)
+        poll_event = window.after(120, read_events)
 
     def open_archive():
         directory = Path(output.get()).expanduser().resolve()
@@ -1045,54 +1117,17 @@ def graphical_app():
             else:
                 webbrowser.open(directory.as_uri())
 
-    def open_viewer(reference=False):
-        nonlocal login
-        try:
-            if (worker and worker.is_alive()) or (login and login.poll() is None):
-                raise ValueError("Сначала завершите текущую работу Chrome.")
-            address = path.get().strip() if selected.get() == MODES["browser"] else ""
-            yandex = yandex_reference(browser_address(address)) if address else None
-            if yandex:
-                def open_panorama(report):
-                    nonlocal opened_panorama
-                    panorama_chrome.launch_url(yandex[0], stop, 1100, 800)
-                    opened_panorama = yandex[0]
-                    report("Дождитесь панорамы в Chrome и нажмите «Начать / продолжить», чтобы проверить кадр.")
-                run_task(open_panorama, "Открываю панораму в отдельном Chrome…")
-                return
-            if reference:
-                found = inspect_capture(capture) if capture else []
-                url = found[0]["source_url"] if found else "https://yandex.ru/maps/65/novosibirsk/?l=stv"
-            else:
-                url = browser_address(address)
-            command = browser_command(url, "reference" if reference else "setup")
-            login = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8")
-            def login_status():
-                if login.poll() is None:
-                    window.after(600, login_status)
-                    return
-                error = login.stderr.read().strip()
-                login.stderr.close()
-                status.set(error or ("Окно просмотра закрыто." if reference else "Окно входа закрыто. Можно начать съёмку."))
-            window.after(600, login_status)
-            status.set("Открываю отдельное окно Chrome…")
-        except (ValueError, OSError) as error:
-            messagebox.showerror("Архив панорам", str(error), parent=window)
-
     controls = ttk.Frame(frame)
     controls.grid(row=12, columnspan=3, sticky="w", pady=(10, 0))
-    start_button = ttk.Button(controls, text="Начать / продолжить", command=launch)
-    pause_button = ttk.Button(controls, text="Остановить", command=request_pause, state="disabled")
-    login_button = ttk.Button(controls, text="Открыть в Chrome", command=open_viewer)
+    start_button = ttk.Button(controls, text="Показать кадр", command=launch)
+    pause_button = ttk.Button(controls, text="Пауза", command=request_pause, state="disabled")
     start_button.pack(side="left", padx=(0, 8))
     pause_button.pack(side="left", padx=(0, 8))
-    login_button.pack(side="left", padx=(0, 8))
-    ttk.Button(controls, text="Яндекс Карты", command=lambda: open_viewer(True)).pack(side="left", padx=(0, 8))
     ttk.Button(controls, text="Папка архива", command=open_archive).pack(side="left")
     choose_mode()
     source_entry.focus_set()
     window.protocol("WM_DELETE_WINDOW", close_window)
-    window.after(120, read_events)
+    poll_event = window.after(120, read_events)
     window.mainloop()
 
 

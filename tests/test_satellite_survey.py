@@ -8,11 +8,12 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 from threading import Event
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -146,43 +147,64 @@ class SatelliteSurveyTests(unittest.TestCase):
         self.assertEqual(metadata["coordinate_crs"], "EPSG:4326")
         self.assertNotIn("TIME", json.dumps(metadata))
 
-    def test_only_the_requested_satellite_view_is_captured(self):
-        frame = next(iter(sample_plan()))
+    def test_crop_uses_camera_after_sidebar_collapse_and_keeps_credit_pixels(self):
+        planned = (82.918228, 55.030743)
+        x, y = survey.forward(*planned)
+        frame = SimpleNamespace(center=planned, token="bank",
+                                pixel_bounds=(x - 440, y - 250, x + 440, y + 250))
         chrome = survey.SurveyChrome()
         chrome.page = "fixture"
-        png = fixture_png(640, 480)
-        center = ",".join(map(str, frame.center))
+        center = "82.918510,55.030743"
         state = {"center": center, "layer": None, "zoom": "20", "ready": True,
                  "url": f"https://yandex.ru/maps/65/novosibirsk/sputnik/?ll={center}&z=20",
-                 "rect": [40, 8, 600, 472], "viewport": [640, 480]}
+                 "rect": [16, 8, 1324, 592], "viewport": [1340, 600],
+                 "credits": [{"rect": [1100, 574, 220, 25], "text": "© Яндекс Правообладатели"}]}
+        with Image.new("RGB", (1340, 600), "#98adc4") as screenshot, io.BytesIO() as png:
+            draw = ImageDraw.Draw(screenshot)
+            draw.rectangle((0, 0, 1340, 35), fill="magenta")  # Search bar outside the crop
+            draw.rectangle((0, 0, 15, 600), fill="magenta")   # Sidebar outside the renderer
+            draw.rectangle((440, 70, 1010, 565), fill="#354c35")
+            draw.rectangle((1100, 574, 1319, 598), fill="white")
+            draw.text((1104, 578), "Yandex", fill="black")
+            screenshot.save(png, "PNG")
+            image = png.getvalue()
 
-        class FixtureDevTools:
+        class FixtureDevTools(survey.DevTools):
             def __init__(self, _url):
                 pass
 
-            def request(self, name, **_params):
+            def request(self, name, **params):
                 if name == "Runtime.evaluate":
-                    return {"result": {"value": state.copy()}}
+                    value = {survey.MAP_STATE: state.copy(), survey.PAGE_STATUS: {}, survey.MAP_PREPARE: False}
+                    return {"result": {"value": value[params["expression"]]}}
                 if name != "Page.captureScreenshot":
                     raise RuntimeError(name)
-                return {"data": base64.b64encode(png).decode()}
+                return {"data": base64.b64encode(image).decode()}
 
             def close(self):
                 pass
 
         with patch.object(chrome, "local_url", return_value="fixture"), patch.object(survey, "DevTools", FixtureDevTools):
             body, metadata = chrome.capture(frame)
-            self.assertEqual(body, png)
-            self.assertEqual(metadata["map_window_px"], [40, 8, 600, 472])
+            self.assertEqual(metadata["map_window_px"], [0, 0, 880, 500])
+            self.assertEqual(metadata["camera_center_lonlat"], [82.918510, 55.030743])
+            self.assertLess(abs(metadata["center_lonlat"][0] - planned[0]), .000001)
+            self.assertAlmostEqual(metadata["crop_in_browser_css_px"][0], 28, delta=1)
+            self.assertEqual(metadata["attribution_text"], ["© Яндекс Правообладатели"])
+            with Image.open(io.BytesIO(body)) as crop, Image.open(io.BytesIO(image)) as raw:
+                self.assertEqual(crop.size, (880, 525))
+                self.assertNotIn((255, 0, 255), set(crop.getdata()))
+                self.assertEqual(crop.crop((0, 500, 220, 525)).tobytes(),
+                                 raw.crop((1100, 574, 1320, 599)).tobytes())
             self.assertEqual(metadata["provider"], "Yandex Maps")
             self.assertEqual(metadata["capture_layer"], "satellite")
             self.assertEqual(metadata["source_url"], state["url"])
             left, step_x, _, top, _, step_y = metadata["gdal_geotransform"]
             west, south, east, north = metadata["bbox"]
-            self.assertAlmostEqual(left + 40 * step_x, west)
-            self.assertAlmostEqual(left + 640 * step_x, east)
-            self.assertAlmostEqual(top + 8 * step_y, north)
-            self.assertAlmostEqual(top + 480 * step_y, south)
+            self.assertAlmostEqual(left, west)
+            self.assertAlmostEqual(left + 880 * step_x, east)
+            self.assertAlmostEqual(top, north)
+            self.assertAlmostEqual(top + 500 * step_y, south)
             with self.assertRaisesRegex(ValueError, "Карта"):
                 chrome.capture(frame, "map")
             state["url"] = f"https://yandex.ru/maps/65/novosibirsk/?ll={center}&z=20"
@@ -193,6 +215,55 @@ class SatelliteSurveyTests(unittest.TestCase):
             state["layer"] = "sat,skl"
             with self.assertRaisesRegex(ValueError, "Спутник"):
                 chrome.capture(frame)
+            state["layer"] = None
+            state["url"] = f"https://yandex.ru/maps/65/novosibirsk/sputnik/?ll={center}&z=20"
+            state["opaque_sidebar"] = [0, 0, 420, 600]
+            with self.assertRaises(survey.FrameOutsideMap):
+                chrome.capture(frame)
+
+    def test_default_batch_reopens_archive_and_resumes_missing_layer_only(self):
+        target = ROOT / "local/screenshots"
+        target.mkdir(parents=True, exist_ok=True)
+        plan = sample_plan()
+        stop = Event()
+        attempts = []
+        delays = []
+
+        class FixtureChrome:
+            def ready_capture(self, frame, layer, _stop, retry):
+                attempts.append((frame.token, layer))
+                if len(attempts) == 2:
+                    retry("Карта загружается.")
+                return fixture_png(frame.width, frame.height), {
+                    **survey.frame_metadata(frame.pixel_bounds),
+                    "position_id": frame.token, "capture_layer": layer, "attribution": "Fixture",
+                }
+
+        def pause_at_first_photo(counts, saved):
+            if saved:
+                self.assertEqual(counts, {"satellite": 1, "map": 0})
+                stop.set()
+
+        with TemporaryDirectory(prefix="survey-paired-test-", dir=target) as temporary:
+            path = Path(temporary)
+            browser = FixtureChrome()
+            with patch.object(stop, "wait", side_effect=lambda _delay: stop.is_set()):
+                with closing(survey.SurveyArchive(path)) as archive:
+                    result = survey.survey_yandex_batch(browser, archive, plan, stop, pause_at_first_photo, None)
+                    self.assertEqual(result, {"satellite": 1, "map": 0})
+                stop.clear()
+                with closing(survey.SurveyArchive(path)) as archive:
+                    result = survey.survey_yandex_batch(browser, archive, plan, stop, lambda *_: None,
+                                                        lambda *args: delays.append(args))
+                    self.assertEqual(result, dict.fromkeys(survey.YANDEX_LAYERS, plan.count))
+                    self.assertEqual(archive.limit, 10_000_000_000)
+                    self.assertEqual(archive.yandex_coverage(plan, cropped=True), result)
+                    rows = json.loads(archive.export().read_bytes())["features"]
+                    self.assertEqual(len(rows), 2 * plan.count)
+                    self.assertEqual({row["properties"]["capture_layer"] for row in rows}, set(result))
+            self.assertEqual(attempts[:2], [(next(iter(plan)).token, "satellite"), (next(iter(plan)).token, "map")])
+            self.assertEqual(len(attempts), len(set(attempts)))
+            self.assertEqual(delays, [("map", "Карта загружается.")])
 
     def test_both_layers_resume_after_expanding_the_same_zone(self):
         original = survey.box_polygon("82.9199,55.0290,82.9208,55.0300")
