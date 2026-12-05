@@ -1,3 +1,4 @@
+import type { StreetLamp } from './weather/night-lights';
 import * as T from 'three';
 import { insideSurface, polyBounds, segmentDistance, type Building, type Point, type Surface, type Way } from '../world/area';
 import { route13OwnsTrack } from '../world/tram-track';
@@ -230,13 +231,17 @@ export function northStreetFurniture(data:NorthCorridor,hasAuthoredLanePaint:(os
     pine:new T.CylinderGeometry(.025,.50,1,7),fence:new T.BoxGeometry(1,1,1),rail:new T.BoxGeometry(1,1,1)};
   const color={paint:0xe1ddd0,pole:0x707373,cable:0x383c3c,lamp:0xe2dbc4,trunk:0x796954,foliage:0x688259,pine:0x465d3f,fence:0x5a6160,rail:0x75675b};
   const materials=new Map(Object.entries(color).map(([key,c])=>[key,new T.MeshStandardMaterial({color:c,roughness:.9})]));
+  const lampMaterial=materials.get('lamp')!;
+  lampMaterial.emissive.setHex(0xffba74);
+  lampMaterial.emissiveIntensity=0;
+  const lightPositions: StreetLamp[]=[];
   const meshes=new Map<Piece,T.InstancedMesh>();
   const ground=new Map<string,number>();
   let last='',count=0;
-  function update(x:number,z:number,height:(x:number,z:number)=>number,terrainRevision=0){
+  function update(x:number,z:number,height:(x:number,z:number)=>number,terrainRevision=0) {
     const cx=Math.floor(x/cell),cz=Math.floor(z/cell),key=cx+','+cz+','+terrainRevision;
     if(last===key)return;
-    last=key;count=0; ground.clear();
+    last=key;count=0; ground.clear(); lightPositions.length=0;
     const nearby=new Map<Piece,Part[]>();
     for(let ix=cx-2;ix<=cx+2;ix++)for(let iz=cz-2;iz<=cz+2;iz++){
       for(const part of bins.get(ix+','+iz)??[]){
@@ -267,6 +272,7 @@ export function northStreetFurniture(data:NorthCorridor,hasAuthoredLanePaint:(os
         direction.set(b[0]-a[0],by-ay,b[2]-a[2]);
         const length=direction.length();
         position.set((a[0]+b[0])/2,(ay+by)/2,(a[2]+b[2])/2);
+        if(kind==='lamp')lightPositions.push({position:[position.x,position.y-(Math.abs(by-ay)<.1?d:length)/2-.07,position.z]});
         if(kind==='paint'||kind==='lamp'&&Math.abs(by-ay)<.1){
           rotation.setFromAxisAngle(axisY,Math.atan2(direction.x,direction.z));
           scale.set(w,d,length);
@@ -278,6 +284,7 @@ export function northStreetFurniture(data:NorthCorridor,hasAuthoredLanePaint:(os
       });
       mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();count+=list.length;
     }
+    return lightPositions;
   }
-  return {group,update,stats:()=>({instances:count,draws:[...meshes.values()].filter(m=>m.visible).length})};
+  return {group,update,lampMaterial,stats:()=>({instances:count,draws:[...meshes.values()].filter(m=>m.visible).length})};
 }

@@ -31,7 +31,8 @@ const maxSlots = environmentQuality.high.spots;
 
 export function createNightLights(scene: T.Scene) {
   const street: Source[] = [];
-  let tick = 0, refreshes = 0, active = 0;
+  let streamed: Source[] = [];
+  let tick = 0, refreshes = 0, active = 0, shadowed = 0;
   const lamps = Array.from({ length: maxSlots }, (_, index) => {
     const light = new T.SpotLight(streetColor, 0, 35, .92, .76, 2);
     light.name = 'Pooled local light ' + (index + 1);
@@ -46,9 +47,18 @@ export function createNightLights(scene: T.Scene) {
     return { light, source: undefined as Source | undefined, fade: 0, next: 0 };
   });
 
-  function addLamp(lamp: StreetLamp) {
+  function streetSource(lamp: StreetLamp, id: string): Source {
     const [x, y, z] = lamp.position, [tx, ty, tz] = lamp.aim ?? [x, y - 9, z];
-    street.push({ id: 'lamp/' + street.length, x, y, z, tx, ty, tz, vehicle: false, focus: false });
+    return { id, x, y, z, tx, ty, tz, vehicle: false, focus: false };
+  }
+  function addLamp(lamp: StreetLamp) {
+    street.push(streetSource(lamp, 'lamp/' + street.length));
+  }
+  function setStreamedLamps(lamps: readonly StreetLamp[]) {
+    streamed = lamps.map(lamp => {
+      const [x, ,z] = lamp.position;
+      return streetSource(lamp, 'streamed-lamp/' + Math.round(x * 4) + '/' + Math.round(z * 4));
+    });
   }
 
   const haloPositions = new Float32Array(96 * 3), haloTypes = new Float32Array(96);
@@ -121,7 +131,7 @@ export function createNightLights(scene: T.Scene) {
         scores.splice(index, 0, score);
         selected.length = scores.length = Math.min(scores.length, tier.spots);
       }
-      for (const lamp of street) {
+      for (const collection of [street, streamed]) for (const lamp of collection) {
         consider(lamp);
         if (Math.hypot(lamp.x - camera.x, lamp.y - camera.y, lamp.z - camera.z) < 155)
           addHalo(lamp.x, lamp.y, lamp.z, false);
@@ -152,12 +162,12 @@ export function createNightLights(scene: T.Scene) {
     haloes.visible = visibleHalos > 0;
     haloGeometry.setDrawRange(0, visibleHalos);
     if (haloes.visible) haloPosition.needsUpdate = haloType.needsUpdate = true;
-    active = 0;
+    active = shadowed = 0;
     for (const [index, slot] of lamps.entries()) {
       const light = slot.light;
       const next = selected[index];
       const shadow = index < tier.spotMaps;
-      const inTier = index < tier.spots;
+      const inTier = index < tier.spots && strength > .003;
       light.visible = inTier;
       light.castShadow = shadow;
       if (slot.source?.id !== next?.id) {
@@ -174,6 +184,7 @@ export function createNightLights(scene: T.Scene) {
       light.intensity = inTier && source ? strength * slot.fade * (source.vehicle ? 760 : 560) : 0;
       if (!source || light.intensity < .01) continue;
       active++;
+      if (shadow) shadowed++;
       light.position.set(source.x, source.y, source.z);
       light.target.position.set(source.tx, source.ty, source.tz);
       light.color.copy(source.vehicle ? headlightColor : streetColor);
@@ -190,6 +201,6 @@ export function createNightLights(scene: T.Scene) {
     return dirty;
   }
 
-  return { addLamp, update, lights: lamps.map(slot => slot.light),
-    stats: () => ({ lamps: street.length, active, shadowUpdates: refreshes, visibleHalos }) };
+  return { addLamp, setStreamedLamps, update, lights: lamps.map(slot => slot.light),
+    stats: () => ({ lamps: street.length + streamed.length, active, shadowed, shadowUpdates: refreshes, visibleHalos }) };
 }

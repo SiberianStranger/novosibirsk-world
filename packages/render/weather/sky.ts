@@ -101,11 +101,13 @@ export function createWeatherSky(scene: T.Scene) {
         vec2 silverOffset = normalize(sunVector.xz + vec2(.0001)) * 180.0;
         float silver = max(0.0, cloud - cloudDensity(point + silverOffset, cloudCover));
         float wispy = cloudDensity(point * 0.49 + vec2(1473.0, -591.0), cloudCover * .84) * .31;
-        float visibility = smoothstep(.012, .11, up);
+        float visibility = smoothstep(.012, .095, up);
         vec3 cloudColor = mix(cloudLight, cloudDark, smoothstep(.32, 1.0, cloud));
         cloudColor += twilight * dusk * (0.27 + 0.52 * glow + silver * 0.95);
-        cloudColor += sunColor * silver * (0.14 + glow * .56) * (1.0 - night) * (1.0 - rain);
+        cloudColor += sunColor * silver * (0.11 + glow * .37) * (1.0 - night) * (1.0 - rain);
         sky = mix(sky, cloudLight, wispy * visibility);
+        float broken = cloudDensity(point * 2.15 + vec2(-148.0, 1265.0), .79);
+        cloudColor = mix(cloudColor, cloudDark, broken * cloud * .18);
         sky = mix(sky, cloudColor, cloud * visibility * .96);
         gl_FragColor = vec4(max(vec3(0.0), sky), 1.0);
         #include <colorspace_fragment>
