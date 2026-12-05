@@ -1131,6 +1131,17 @@ export async function createSquare(
         triangles: renderer.info.render.triangles, tiles: regional?.drawn.size ?? 0 };
     }
   }
+  if(new URLSearchParams(location.search).get('lab')==='1') Object.defineProperty(window,'nskStationAudit',{value:(points:[number,number][])=>{
+    const ray=new T.Raycaster(), rect=canvas.getBoundingClientRect();
+    const visible=(object:T.Object3D):boolean=>object.visible&&(!object.parent||visible(object.parent));
+    return points.map(([x,y])=>{
+      ray.setFromCamera(new T.Vector2((x-rect.left)*2/rect.width-1,1-(y-rect.top)*2/rect.height),camera);
+      return {pixel:[x,y],faces:ray.intersectObjects(scene.children,true).filter(hit=>visible(hit.object)&&hit.point.y<.25)
+        .slice(0,8).map(hit=>({name:hit.object.name,parents:[hit.object.parent?.name,hit.object.parent?.parent?.name],
+          point:hit.point.toArray(),color:(hit.object as T.Mesh<T.BufferGeometry,T.MeshLambertMaterial>).material?.color?.getHex(),
+          map:(hit.object as T.Mesh<T.BufferGeometry,T.MeshLambertMaterial>).material?.map?.uuid}))};
+    });
+  }});
   return {
     get streetSeats() { return streetSeats; },
     stopShelters: () => shelters.placements,
