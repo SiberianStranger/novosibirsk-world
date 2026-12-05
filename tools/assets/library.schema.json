@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Siberian Kino local asset catalogue",
+  "type": "object",
+  "required": ["schemaVersion", "generatedAt", "assets"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "generatedAt": {"type": "string", "format": "date-time"},
+    "inventory": {"type": "object"},
+    "assets": {"type": "array", "items": {"$ref": "#/$defs/asset"}}
+  },
+  "$defs": {
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^:\\\\]+$"
+    },
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "vector": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+    "count": {"type": "integer", "minimum": 0},
+    "file": {
+      "type": "object",
+      "required": ["name", "path", "sha256", "bytes", "role"],
+      "properties": {
+        "name": {"type": "string"},
+        "path": {"$ref": "#/$defs/relativePath"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "bytes": {"$ref": "#/$defs/count"},
+        "role": {"type": "string"},
+        "members": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "variant": {
+      "type": "object",
+      "required": ["id", "label", "format", "path", "bytes"],
+      "properties": {
+        "id": {"type": "string"},
+        "label": {"type": "string"},
+        "format": {"type": "string"},
+        "path": {"$ref": "#/$defs/relativePath"},
+        "bytes": {"$ref": "#/$defs/count"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "triangles": {"anyOf": [{"$ref": "#/$defs/count"}, {"type": "null"}]},
+        "renderedTriangles": {"$ref": "#/$defs/count"},
+        "vertices": {"anyOf": [{"$ref": "#/$defs/count"}, {"type": "null"}]},
+        "renderedVertices": {"$ref": "#/$defs/count"},
+        "materials": {"anyOf": [{"$ref": "#/$defs/count"}, {"type": "null"}]},
+        "textures": {"anyOf": [{"$ref": "#/$defs/count"}, {"type": "null"}]},
+        "textureMetrics": {"type": "array", "items": {"type": "object"}},
+        "bounds": {
+          "type": "object",
+          "required": ["min", "max"],
+          "properties": {"min": {"$ref": "#/$defs/vector"}, "max": {"$ref": "#/$defs/vector"}}
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": ["url", "downloadUrl", "author", "license", "verified", "evidence"],
+      "properties": {
+        "url": {"type": ["string", "null"]},
+        "downloadUrl": {"type": ["string", "null"]},
+        "author": {"type": ["string", "null"]},
+        "license": {"type": "string"},
+        "licenseUrl": {"type": ["string", "null"]},
+        "credit": {"type": ["string", "null"]},
+        "creditRequired": {"type": ["boolean", "null"]},
+        "verified": {"type": "boolean"},
+        "verification": {"type": "string"},
+        "distribution": {"type": "string"},
+        "evidence": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "asset": {
+      "type": "object",
+      "required": ["id", "title", "kind", "status", "description", "confidence", "tags",
+                   "aliases", "files", "dependencies", "source", "variants", "notes"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "title": {"type": "string"},
+        "kind": {"enum": ["model", "texture", "archive", "missing"]},
+        "status": {"enum": ["original", "normalized", "optimized", "missing", "failed", "unsupported"]},
+        "description": {"type": "string"},
+        "confidence": {"enum": ["low", "medium", "high"]},
+        "tags": {"type": "array", "items": {"type": "string"}},
+        "aliases": {"type": "array", "items": {"type": "string"}},
+        "files": {"type": "array", "items": {"$ref": "#/$defs/file"}},
+        "dependencies": {"type": "array", "items": {"type": "object"}},
+        "source": {"$ref": "#/$defs/source"},
+        "variants": {"type": "array", "items": {"$ref": "#/$defs/variant"}},
+        "notes": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}
