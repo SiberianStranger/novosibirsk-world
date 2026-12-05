@@ -1,0 +1,41 @@
+name: Street surface motion
+
+on:
+  push:
+    branches: [work/056-surfaces]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [published-055, candidate]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - if: matrix.version == 'candidate'
+        run: npm ci
+      - if: matrix.version == 'candidate'
+        run: npm run build
+      - name: Replay flight and foot sequences
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/surfaces/${{ matrix.version }}
+        run: node tools/lab/ci-browser.cjs docs/play surfaces
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: surfaces-${{ matrix.version }}-${{ github.sha }}
+          path: ${{ runner.temp }}/surfaces
+          if-no-files-found: error
+          retention-days: 7
