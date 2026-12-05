@@ -60,3 +60,14 @@ The integrated browser profile recorded that `roadTraffic` rose from 8.26 to 14.
 The driver now reads obstacle coordinates once during its own synchronous forecast and compares the same three body discs at each half-metre sample. The live contact accessors remain in use for chassis movement, actual contact and clearance between drivers. The forecast keeps the original candidate order, turning geometry, stopping distance and lane reservations.
 
 The local Node comparison ran four separate processes in candidate–baseline–baseline–candidate order on `7dcbda3` and `4f59d38`. Each observed 1,110 traffic calls after a five-second warm-up in 42 simulated seconds at Gosbank. Each call advanced two scheduling quanta. Average times were 16.86 and 19.08 ms on the baseline and 8.93 and 8.05 ms with the patch. The exact final observation JSON matched in all four runs with SHA-256 `29e16996a52923a5db9af02549a730c65684b65d67f9cfbdd4dfe97f38a7e0bc`. This measurement covers the road scheduling call on the development machine. [Isolated traffic and calibration verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47522589289) · [Paired Chromium profiling job](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47522589216)
+
+Both builds also ran the same browser route on one hosted Chromium runner with SwiftShader. The before and after native vehicle counts matched for each row. Frame CPU time includes other application phases in addition to road traffic. [Paired browser data](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47522589216)
+
+| Browser window | Road time per game tick, before | Road time per game tick, after | Frame CPU p95, before | Frame CPU p95, after |
+| --- | ---: | ---: | ---: | ---: |
+| Square | 5.49 ms | 3.04 ms | 167.0 ms | 145.5 ms |
+| Memorial | 13.67 ms | 3.69 ms | 216.7 ms | 153.9 ms |
+| Driving | 8.51 ms | 3.30 ms | 141.5 ms | 130.8 ms |
+| Regional seam | 7.91 ms | 2.47 ms | 110.4 ms | 67.3 ms |
+
+The optimized build passed 279 tests, the paired traffic audits, ordinary E/P/D input and the City Hall browser observation. The 350-second dense route exercised 63 moving car slots with zero recorded gridlocks, wait-for cycles or circulation violations. [Isolated game verification](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47522589289)
