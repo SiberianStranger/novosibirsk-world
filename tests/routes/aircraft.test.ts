@@ -11,7 +11,7 @@ import { createSnapshot, parseSave } from '../../packages/simulation/save';
 import { spawnWalker } from '../../packages/simulation/walk';
 import { makeMi2, parkedMi2CameraOpen } from '../../packages/render/mi2';
 import { createChaseCamera } from '../../packages/render/chase-camera';
-import { Box3 } from 'three';
+import { Box3, Vector3, Raycaster, Mesh, MeshStandardMaterial } from 'three';
 
 const map = new StreetMap(JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8')) as Square);
 const space = cityAirspace(map);
@@ -45,10 +45,10 @@ test('Mi-2 clears the Opera footprint and flies a return circuit on its own dyna
   const [x,z]=opera.rings[0][0];
   assert.ok(space.blocked(x,z,2,1) && !space.blocked(x,z,200,1));
 });
-test('aircraft component geometry uses the documented rotor diameter and three draw calls', () => {
+test('aircraft component geometry uses the documented rotor diameter and one extra batch for transparent panes', () => {
   const model=makeMi2();
   const [shell,rotor,tail]=model.root.children;
-  assert.equal(model.root.children.length,3);
+  assert.equal(model.root.children.length,4);
   assert.ok(Math.abs(new Box3().setFromObject(shell).max.z-new Box3().setFromObject(shell).min.z-mi2.length)<.001);
   const attr=(rotor as import('three').Mesh).geometry.getAttribute('position');
   let radius=0;
@@ -300,4 +300,27 @@ test('a loaded mid-bank checkpoint preserves cyclic lag, rates and trajectory',(
   const legacy={...s};
   for(const k of ['rollRate','pitchRate','yawRate','heldCyclic','lateralCyclic'] as const)delete legacy[k];
   assert.deepEqual(parseSave(JSON.stringify({...snapshot,aircraft:legacy})).aircraft,legacy);
+});
+
+
+test('sight lines through both cockpit doors and the windscreen meet actual transparent apertures',()=>{
+  const {root,pilotSeat}=makeMi2();
+  root.updateMatrixWorld(true);
+  const shell=root.children[0],windows=root.children[3] as Mesh;
+  const material=windows.material as MeshStandardMaterial;
+  assert.ok(material.transparent && !material.depthWrite && material.opacity>.1 && material.opacity<.45);
+  const eyes=pilotSeat.hip.clone().add(new Vector3(0,.7,.04));
+  for(const eye of [eyes,new Vector3(-.5,eyes.y,eyes.z)]) {
+    for(const dir of [new Vector3(Math.sign(eye.x),0,0),new Vector3(0,0,1),new Vector3(Math.sign(eye.x)*.29,.1,1)]){
+      const ray=new Raycaster(eye,dir.normalize(),0,4);
+      const glass=ray.intersectObject(windows)[0];
+      assert.ok(glass,JSON.stringify({eye,dir}));
+      const obstruction=ray.intersectObject(shell)[0];
+      assert.ok(!obstruction || obstruction.distance>glass.distance+.005,JSON.stringify({eye,dir,point:obstruction?.point}));
+    }
+  }
+  const emptyWindow=new Raycaster(new Vector3(-3,1.97,.5),new Vector3(1,0,0),0,6);
+  assert.ok(emptyWindow.intersectObject(windows).length>=2);
+  assert.equal(emptyWindow.intersectObject(shell).length,0);
+  assert.ok((shell as Mesh).geometry.getAttribute('position').count<70000);
 });
