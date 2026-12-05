@@ -8,8 +8,8 @@ const trips = [
 ];
 
 const aircraftViews={
-  railway:{x:435,z:1770,y:168,yaw:-.96,pitch:.40,tile:'r-1_1'},
-  approaches:{x:774,z:2720,y:193,yaw:.72,pitch:.40,tile:'r0_1'},
+  railway:{x:435,z:1770,y:168,yaw:-.96,pitch:.40,tiles:['r-1_1','r0_1']},
+  approaches:{x:774,z:2720,y:193,yaw:.72,pitch:.40,tiles:['r0_1']},
 };
 
 module.exports=async function checkObBridges({ probe,begin,key,holdKey,pause,save,writeSave,importFile,capture,waitFor }) {
@@ -21,7 +21,7 @@ module.exports=async function checkObBridges({ probe,begin,key,holdKey,pause,sav
   if(aerial){
     const target=aircraftViews[aerial];
     assert.ok(target,'unknown bridge aerial pose');
-    const {x,z,y,yaw,pitch,tile}=target;
+    const {x,z,y,yaw,pitch,tiles}=target;
     const aircraft={...opening.aircraft,x,z,y,yaw,rpm:1,running:true,occupied:true,grounded:false,
       velocityX:0,velocityY:0,velocityZ:0,pitch:0,roll:0};
     await importFile(await writeSave('ob-airborne-'+aerial,{
@@ -29,7 +29,7 @@ module.exports=async function checkObBridges({ probe,begin,key,holdKey,pause,sav
     }));
     await waitFor('regional banks and bridge geometry are visible in ordinary flight',async()=>{
       const state=await probe();
-      return state.aircraft.occupied&&state.aircraft.y>95&&state.drawnRegionalTiles.includes(tile)&&
+      return state.aircraft.occupied&&state.aircraft.y>95&&tiles.every(tile=>state.drawnRegionalTiles.includes(tile))&&
         state.regional.overview.resident.length>0;
     },95000);
     await capture('ob-flight-'+aerial);
