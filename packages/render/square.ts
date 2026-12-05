@@ -16,7 +16,8 @@ import { makeStationArchitecture } from './station-architecture';
 import { makeStationStreet } from './station-street';
 import { stationGrain } from './station-mesh';
 import { hasStationCorridor, stationCourtCut, vokzalRoadLanes } from '../world/station-corridor';
-import { streetGroundColors, withGroundGrain, type StreetGroundTextures } from './street-ground-material';
+import { streetGroundColors, streetWaterColor, withFilteredRoadPaint, withGroundGrain,
+  type StreetGroundTextures } from './street-ground-material';
 import { frontagePaving, wayCover } from './street-cover';
 import { avenueInfill, groundRectangle, intersects, legacyWaterY, roadJointRing, roadStripRing } from './surface-partition';
 import type { RegionalWorld } from '../world/regional-world';
@@ -304,12 +305,12 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
     soil = new Batch(withGroundGrain(mat(streetGroundColors.soil),asphalt));
   const yard = new Batch(mat(0xf0ede4, paving)),
     frontage = new Batch(mat(0xe0dbd0, paving)),
-    river = new Batch(mat(0x527a91)),
+    river = new Batch(new T.MeshBasicMaterial({color:streetWaterColor,side:T.DoubleSide})),
     parked = new Batch(mat(0xa6a6a1, asphalt)),
     street = new Batch(mat(0xbbbcb9, asphalt)),
     curb = new Batch(mat(0xcfc6ad)),
     walk = new Batch(mat(0xf0ede4, paving)),
-    paint = new Batch(mat(0xd8d4c0));
+    paint = new Batch(withFilteredRoadPaint(mat(0xd8d4c0),.13));
   if (world.buildings.some(b => b.id === OPERA_ID)) {
     const {x,z,yaw,width,depth} = operaApron;
     const corners: Point[] = [[-1,-1],[-1,1],[1,1],[1,-1]].map(([i,j]) => [
