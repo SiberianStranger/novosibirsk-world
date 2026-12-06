@@ -210,9 +210,10 @@ function admittedDoors(train: Train, car: Car, stop: RailStop) {
     const ds = stop.s + car.offset + car.facing * door.z;
     if (door.side * car.facing !== stop.side || ds < stop.from || ds > stop.to) return false;
     if (!route.boardingPlatform) return true;
-    if (!stop.platformId || route.boardingPlatform(ds,stop.side) !== stop.platformId) return false;
+    if (!stop.platformId) return false;
+    if (!route.platformSupport) return route.boardingPlatform(ds,stop.side) === stop.platformId;
     const aperture = Math.max(0,door.width / 2 - .27);
-    return !route.platformSupport || [0,-aperture,aperture].some(offset =>
+    return [0,-aperture,aperture].some(offset =>
       railDoorPath({ ...pose, model:car.model },door,door.z+offset,stop.platformId!,route.platformSupport!));
   }).map(door => door.id);
   train.berths.set(key,allowed);

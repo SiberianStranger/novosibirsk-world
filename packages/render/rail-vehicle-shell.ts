@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { RailStockSpec } from '../world/rail-stock';
+import { ed4mGangway, type RailStockSpec } from '../world/rail-stock';
 
 export interface ShellBatch {
   box(mat: THREE.Material, x: number, y: number, z: number, w: number, h: number, d: number): void;
@@ -192,10 +192,14 @@ export function buildReferenceRailVehicle(spec: RailStockSpec, batch: () => Shel
       round(fittings, black, 0,highLamp,z+.093*sign,loco ? .211 : .135,.10,'z',16);
       lens(fittings, whiteLamp, 0, highLamp, .146, loco ? .158 : .083);
     } else {
-      body.box(roof, 0, (top + floor) / 2, z, width, top-floor,.11);
-      body.box(black, 0, floor+1.04,z+sign*.14,1.58,2.08,.28);
-      body.box(metal,0,floor+1.04,z+sign*.30,.81,1.91,.051);
-      body.box(tint,0,floor+1.49,z+sign*.342,.52,.55,.022);
+      const opening = ed4mGangway.width, height = ed4mGangway.height;
+      for (const side of [-1,1]) {
+        body.box(roof,side*(width+opening)/4,(top+floor)/2,z,(width-opening)/2,top-floor,.11);
+        body.box(black,side*(opening+.11)/2,floor+height/2,z+sign*.035,.11,height,.10);
+      }
+      body.box(roof,0,(top+floor+height)/2,z,opening,top-floor-height,.11);
+      body.box(black,0,floor+height+.04,z+sign*.035,opening+.22,.08,.10);
+      body.box(metal,0,floor-.028,z,opening,.055,.23);
     }
   }
   for (const z of [-5.4,-2.3,2.3,5.4]) {

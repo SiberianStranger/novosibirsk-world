@@ -1,4 +1,4 @@
-import { railStock, type RailStockDoor, type RailStockId, type RailStockInterior, type RailStockSeat } from '../world/rail-stock';
+import { ed4mGangway, railGangwayEnd, railStock, type RailStockDoor, type RailStockId, type RailStockInterior, type RailStockSeat } from '../world/rail-stock';
 import type { RailInfrastructure } from '../world/rail-infrastructure';
 import type { RailCarFrame, RailPose, RailServiceSnapshot, RailTrainFrame, RailXYZ } from './rail-service';
 
@@ -24,6 +24,7 @@ export interface RailRider {
   squatting: boolean;
   seat?: string;
   transition?: DoorTransition;
+  gangway?: { carId: string; progress: number };
 }
 
 export interface RailPassengerSave {
@@ -63,6 +64,32 @@ function railLocal(car: RailPose, p: RailXYZ): RailXYZ {
   const r = rotate(p.x - car.x, p.y - car.y, p.z - car.z, 'y', -car.yaw);
   const t = rotate(r.x, r.y, r.z, 'x', car.pitch);
   return rotate(t.x, t.y, t.z, 'z', -car.roll);
+}
+
+export function railGangwayBetween(a: RailCarFrame, b: RailCarFrame) {
+  const endAt = (car: RailCarFrame, other: RailCarFrame) => {
+    const end = (Math.sin(car.yaw)*(other.x-car.x) + Math.cos(car.yaw)*(other.z-car.z) > 0 ? 1 : -1) as -1 | 1;
+    if (!railGangwayEnd(car.model,end)) return;
+    const spec = railStock[car.model], z = end * spec.bodyLengthM / 2;
+    const y = spec.interior!.floorY;
+    return { car,end,z,y,edge:railWorld(car,{x:0,y,z}) };
+  };
+  const from=endAt(a,b), to=endAt(b,a);
+  if (!from || !to || span(from.edge,to.edge) > 1.45 || Math.abs(from.edge.y-to.edge.y)>.32) return;
+  return { from,to };
+}
+
+function connectedGangway(train: RailTrainFrame, car: RailCarFrame, target: string) {
+  const index=train.cars.indexOf(car);
+  const next=[train.cars[index-1],train.cars[index+1]].find(other=>other?.id===target);
+  return next && railGangwayBetween(car,next);
+}
+
+function gangwayPosition(rider: RailRider, link: NonNullable<ReturnType<typeof railGangwayBetween>>) {
+  const start=railWorld(link.from.car,{x:rider.x,y:link.from.y,z:rider.z});
+  const end=railWorld(link.to.car,{x:0,y:link.to.y,z:link.to.z-link.to.end*ed4mGangway.setback});
+  const t=rider.gangway!.progress;
+  return { length:span(start,end), point:{ x:start.x+(end.x-start.x)*t,y:start.y+(end.y-start.y)*t,z:start.z+(end.z-start.z)*t } };
 }
 
 export function railInteriorOpen(interior: RailStockInterior, x: number, z: number, radius = footRadius) {
@@ -108,6 +135,9 @@ export function railDoorPath(car: RailPose & Pick<RailCarFrame,'model'>, door: R
   if (Math.abs(z - door.z) > door.width / 2 - footRadius) return;
   const layout = railStock[car.model].interior;
   if (!layout) return;
+  const underBody=railWorld(car,{x:door.x-.12*door.side,y:door.y,z});
+  const overlap=infra.platformAt(underBody.x,underBody.z);
+  if (overlap?.platform.id===platformId && overlap.y>underBody.y-.30) return;
   for (let offset = .26; offset <= .86; offset += .10) {
     const outer = railWorld(car,{ x:door.x + offset * door.side,y:door.y,z });
     const support = infra.platformAt(outer.x,outer.z);
@@ -190,7 +220,7 @@ export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastr
 
   function alight() {
     const frame = current();
-    if (!rider || rider.seat || rider.transition || !frame) return false;
+    if (!rider || rider.seat || rider.transition || rider.gangway || !frame) return false;
     const { car, train, layout } = frame;
     const allowed = exit(rider, car, train, layout);
     if (!allowed || !service.holdDoor(train.id, car.id, allowed.door.id)) return false;
@@ -205,6 +235,18 @@ export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastr
     const frame = current();
     if (!rider || !frame) return { speed: 0 };
     const { car, train, layout } = frame;
+    if (rider.gangway) {
+      const link=connectedGangway(train,car,rider.gangway.carId);
+      if (!link) return { speed:0 };
+      const speed=1.30, { length }=gangwayPosition(rider,link);
+      rider.gangway.progress += speed*dt / Math.max(.25,length);
+      if (rider.gangway.progress < 1) return { speed };
+      const yawDelta=theta(car.yaw-link.to.car.yaw);
+      Object.assign(rider,{carId:link.to.car.id,x:0,z:link.to.z-link.to.end*ed4mGangway.setback,
+        yaw:link.to.end===1 ? Math.PI : 0});
+      delete rider.gangway;
+      return { speed,yawDelta };
+    }
     const moving = rider.transition;
     if (moving) {
       service.holdDoor(train.id, car.id, moving.doorId);
@@ -230,6 +272,17 @@ export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastr
     const dx = -motion.side * speed * dt, dz = motion.forward * speed * dt;
     if (Math.hypot(dx, dz) > .001) rider.yaw = Math.atan2(dx, dz);
     const x = rider.x, z = rider.z;
+    if (Math.abs(x) < ed4mGangway.width / 2 - footRadius && Math.abs(dz) > .001 &&
+        Math.abs(z) >= railStock[car.model].bodyLengthM / 2 - ed4mGangway.setback - .018) {
+      const index=train.cars.indexOf(car);
+      for (const other of [train.cars[index-1],train.cars[index+1]]) {
+        const link=other && railGangwayBetween(car,other);
+        if (!link || link.from.end !== Math.sign(dz) || z*dz <= 0) continue;
+        rider.gangway={ carId:other.id,progress:0 };
+        rider.yaw=dz>0 ? 0 : Math.PI;
+        return { speed:0 };
+      }
+    }
     const toward = exit(rider, car, train, layout);
     if (toward && dx * toward.door.side > .0005 && (x - toward.points.at(-1)!.x) * toward.door.side >= -.04 && alight())
       return { speed: 0 };
@@ -240,7 +293,7 @@ export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastr
 
   function seat() {
     const frame = current();
-    if (!rider || !frame || rider.transition) return false;
+    if (!rider || !frame || rider.transition || rider.gangway) return false;
     const { layout, car } = frame;
     const selected = rider.seat ? layout.seats.find(place => place.id === rider!.seat) : reachableSeat(rider,car,layout);
     if (!selected) return false;
@@ -258,8 +311,10 @@ export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastr
     const frame = current();
     if (!rider || !frame) return;
     const { layout, car, train } = frame;
-    const local = rider.transition ? transitPoint(rider.transition) : { x: rider.x, y: layout.floorY, z: rider.z };
-    return { rider, train, car, local, world: railWorld(car, local), canExit: Boolean(exit(rider, car, train, layout)) };
+    const link = rider.gangway && connectedGangway(train,car,rider.gangway.carId);
+    const local = link ? railLocal(car,gangwayPosition(rider,link).point)
+      : rider.transition ? transitPoint(rider.transition) : { x:rider.x,y:layout.floorY,z:rider.z };
+    return { rider, train, car, local, world: railWorld(car, local), canExit: !rider.gangway && Boolean(exit(rider, car, train, layout)) };
   }
 
   function validate(saved: RailRider, lookup: RailAccess['frame']) {
@@ -267,6 +322,11 @@ export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastr
     if (!frame) return false;
     const { car, train, layout } = frame;
     if (car.onwardExitUnavailable && !Object.values(car.doors).some(value => value > .9)) return false;
+    if (saved.gangway) {
+      const link=connectedGangway(train,car,saved.gangway.carId);
+      return Boolean(link && !saved.seat && !saved.transition && Math.abs(saved.x)<ed4mGangway.width/2-footRadius &&
+        Math.abs(saved.z-(link.from.z-link.from.end*ed4mGangway.setback))<.08);
+    }
     if (saved.transition) {
       const transition = saved.transition;
       const door = layout.doors.find(item => item.id === transition.doorId);
@@ -286,7 +346,7 @@ export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastr
 
   function canSit() {
     const frame = current();
-    return !!(rider && !rider.transition && frame && (rider.seat || reachableSeat(rider,frame.car,frame.layout)));
+    return !!(rider && !rider.transition && !rider.gangway && frame && (rider.seat || reachableSeat(rider,frame.car,frame.layout)));
   }
 
   return { reach, board, alight, walk, seat, canSit, presentation, validate,

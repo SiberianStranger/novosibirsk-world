@@ -1,8 +1,7 @@
-import { Euler, Group, Quaternion, Vector3 } from 'three';
-import type { Object3D } from 'three';
-import { railStock, type RailStockId } from '../world/rail-stock';
+import { Euler, ExtrudeGeometry, Group, InstancedMesh, MeshStandardMaterial, Object3D, Path, Quaternion, Shape, Vector3 } from 'three';
+import { ed4mGangway, railStock, type RailStockId } from '../world/rail-stock';
 import type { RailTrainFrame } from '../simulation/rail-service';
-import { railOccupiedSeatIds, type RailRideFrame } from '../simulation/rail-boarding';
+import { railGangwayBetween, railOccupiedSeatIds, type RailRideFrame } from '../simulation/rail-boarding';
 import { passengerCamera, type PassengerOrbit } from './passenger-camera';
 import { createRailStockFactory, type RenderedRailCar } from './rail-stock';
 
@@ -12,6 +11,8 @@ export function railPassengerView(ride: RailRideFrame, orbit: PassengerOrbit) {
   const body = new Quaternion().setFromEuler(new Euler(-car.pitch, car.yaw, car.roll, 'YXZ'));
   const origin = new Vector3(car.x, car.y, car.z);
   const clear = (x: number, y: number, z: number) => {
+    if (rider.gangway) return Math.abs(x) < ed4mGangway.width/2-.09 &&
+      Math.abs(z-local.z)<.48 && y<layout.floorY+ed4mGangway.height-.09;
     if (Math.abs(z) > spec.bodyLengthM / 2 - .17 || y > layout.ceilingY - .09) return false;
     if (rider.transition) {
       const door = layout.doors.find(item => item.id === rider.transition!.doorId)!;
@@ -31,6 +32,18 @@ export function createRailTrainScene(assetUrl: (relative: string) => string, civ
   const root = new Group();
   root.name = 'Regional railway services';
   const models = createRailStockFactory(assetUrl);
+  const ring = new Shape(), opening = new Path();
+  const half=ed4mGangway.width/2, height=ed4mGangway.height;
+  ring.moveTo(-half-.10,-.12); ring.lineTo(half+.10,-.12); ring.lineTo(half+.10,height+.10); ring.lineTo(-half-.10,height+.10); ring.closePath();
+  opening.moveTo(-half,0); opening.lineTo(-half,height); opening.lineTo(half,height); opening.lineTo(half,0); opening.closePath();
+  ring.holes.push(opening);
+  const rubber = new ExtrudeGeometry(ring,{ depth:1,bevelEnabled:false });
+  const gangways = new InstancedMesh(rubber,new MeshStandardMaterial({color:0x454c4e,roughness:.91}),24);
+  gangways.name='ED4M covered gangways';
+  gangways.frustumCulled=false;
+  gangways.count=0;
+  root.add(gangways);
+  const part=new Object3D(), forward=new Vector3(0,0,1), separation=new Vector3();
   type Entry = { car: RenderedRailCar; people: Group; model: RailStockId };
   const entries = new Map<string, Entry>(), pending = new Set<string>();
   const idle = new Map<RailStockId, Entry[]>();
@@ -77,6 +90,24 @@ export function createRailTrainScene(assetUrl: (relative: string) => string, civ
       .sort((a,b) => Number(b.occupied) - Number(a.occupied) || a.distance - b.distance)
       .slice(0, 24);
     wanted = new Set(cars.map(({ car }) => car.id));
+    let connectors=0;
+    for (const train of trains) for (let n=1;n<train.cars.length && connectors<24;n++) {
+      const a=train.cars[n-1], b=train.cars[n];
+      if (!wanted.has(a.id) || !wanted.has(b.id)) continue;
+      const link=railGangwayBetween(a,b);
+      if (!link) continue;
+      const {from,to}=link;
+      separation.set(to.edge.x-from.edge.x,to.edge.y-from.edge.y,to.edge.z-from.edge.z);
+      const length=separation.length();
+      if (length<.03) continue;
+      part.quaternion.setFromUnitVectors(forward,separation.normalize());
+      part.position.set(from.edge.x,from.edge.y,from.edge.z).addScaledVector(separation,-.09);
+      part.scale.set(1,1,length+.18);
+      part.updateMatrix();
+      gangways.setMatrixAt(connectors++,part.matrix);
+    }
+    gangways.count=connectors;
+    gangways.instanceMatrix.needsUpdate=true;
     for (const [id, entry] of entries) if (!wanted.has(id)) {
       entries.delete(id);
       root.remove(entry.car.root,entry.people);

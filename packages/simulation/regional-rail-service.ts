@@ -76,6 +76,7 @@ function routeFromRecord(infra: RailInfrastructure, record: RouteRecord): RailRo
 
   const supplementalPlatform = new Map([
     ['Пригородный Простор','way/1068704339'],
+    ['Лебедёвка','way/279402024'],
     ['Черепаново','relation/3017765'],
   ]);
 

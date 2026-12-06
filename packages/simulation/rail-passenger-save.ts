@@ -43,5 +43,10 @@ export function readRailPassengerSave(input: unknown): RailPassengerSave | undef
     }
     rider.transition = { doorId: t.doorId, alighting: t.alighting, elapsed: t.elapsed, points };
   }
+  if (saved.gangway !== undefined) {
+    const link=object(saved.gangway);
+    if (!link || !id(link.carId) || link.carId===carId || !number(link.progress,0,1) || seat || rider.transition) return;
+    rider.gangway={carId:link.carId,progress:link.progress};
+  }
   return { service, rider };
 }

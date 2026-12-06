@@ -479,6 +479,7 @@ export function createCitySession(
       traffic.reseatTraffic(trafficExclusions(actor));
     } else {
       const riding = rail?.presentation();
+      if (result.yawDelta !== undefined) actor.cameraYaw = angle(actor.cameraYaw + result.yawDelta);
       if (riding) Object.assign(actor, { x: riding.world.x, z: riding.world.z,
         yaw: angle(riding.car.yaw + riding.rider.yaw), squatting: riding.rider.squatting });
     }

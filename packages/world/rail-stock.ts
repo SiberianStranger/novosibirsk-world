@@ -58,6 +58,11 @@ export interface RailStockSpec {
 }
 
 export const standardRailGaugeM = 1.52;
+export const ed4mGangway = { width:.90, height:2.02, setback:.28 } as const;
+
+export function railGangwayEnd(model: RailStockId, end: -1 | 1) {
+  return model === 'ed4m-head' ? end === -1 : model === 'ed4m-motor' || model === 'ed4m-trailer';
+}
 
 function doors(front: number, rear: number, x: number, y: number, headY: number, width: number, steps: readonly RailDoorStep[]): RailStockDoor[] {
   return ([-1, 1] as const).flatMap((side) => {
@@ -75,6 +80,7 @@ function ed4mInterior(head: boolean): RailStockInterior {
   const front = head ? 6.86 : 9.05;
   const rear = -9.05;
   const frontSeat = head ? 5.24 : 7.12;
+  const end = (head ? 21.55 : 21.5) / 2, gangway = ed4mGangway.width / 2;
   const rows = head ? 14 : 20;
   const seats: RailStockSeat[] = [];
   for (let row = 0; row < rows; row++) {
@@ -97,6 +103,8 @@ function ed4mInterior(head: boolean): RailStockInterior {
       { minX: -.40, maxX: .40, minZ: rear - .35, maxZ: front + .35 },
       { minX: -1.651, maxX: 1.651, minZ: rear - .67, maxZ: rear + .67 },
       { minX: -1.651, maxX: 1.651, minZ: front - .67, maxZ: front + .67 },
+      { minX:-gangway,maxX:gangway,minZ:-end,maxZ:rear+.28 },
+      ...(!head ? [{ minX:-gangway,maxX:gangway,minZ:front-.28,maxZ:end }] : []),
     ],
     doors: doors(front, rear, 1.761, floorY, 3.41, 1.25, [
       { x: 1.99, y: .47 }, { x: 1.75, y: .76 }, { x: 1.51, y: 1.08 }, { x: 1.26, y: floorY },

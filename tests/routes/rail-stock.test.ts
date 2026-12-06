@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as THREE from 'three';
 import { createRailStockFactory, type RailStockFrame } from '../../packages/render/rail-stock';
-import { railStock, standardRailGaugeM } from '../../packages/world/rail-stock';
+import { railGangwayEnd, railStock, standardRailGaugeM } from '../../packages/world/rail-stock';
 
 if (!globalThis.ProgressEvent) {
   Object.defineProperty(globalThis, 'ProgressEvent', {
@@ -114,6 +114,14 @@ test('ED4M and EP2K render as wire-independent vehicles with traversable EMU doo
       const overStep = new THREE.Raycaster(new THREE.Vector3(step.x, 1.52, door.z), new THREE.Vector3(0, -1, 0), 0, 1.9);
       const tread = overStep.intersectObject(car.root, true)[0];
       assert.ok(tread && Math.abs(tread.point.y - step.y) < .04, `${id} ${door.id} tread at ${step.x}`);
+    }
+    for (const end of [-1,1] as const) {
+      const sign = new THREE.Vector3(0,0,-end), z = end*(model.bodyLengthM/2+.2);
+      const cut = (x:number,y:number) => new THREE.Raycaster(new THREE.Vector3(x,y,z),sign,0,.65).intersectObject(car.root,true);
+      if (railGangwayEnd(id,end)) {
+        for (const x of [-.27,0,.27]) for (const y of [1.52,2.40,3.12]) assert.equal(cut(x,y).length,0,`${id} gangway interior`);
+        assert.ok(cut(.67,2.4).length>0, `${id} gangway jamb`);
+      } else assert.ok(cut(0,2.7).length>0, `${id} driver end stays closed`);
     }
     car.update({ ...frame, body: origin });
     car.root.updateMatrixWorld(true);

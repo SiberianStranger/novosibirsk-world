@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { createRailBoarding, railWorld } from '../../packages/simulation/rail-boarding';
+import { createRailBoarding, railGangwayBetween, railWorld } from '../../packages/simulation/rail-boarding';
 import { readRailPassengerSave } from '../../packages/simulation/rail-passenger-save';
 import { createRegionalRailService, historicalRailRoutes } from '../../packages/simulation/regional-rail-service';
 import { attachCityRailBridge } from '../../packages/world/city-rail-infrastructure';
@@ -12,6 +12,45 @@ import { railStock } from '../../packages/world/rail-stock';
 const path = process.env.NSK_RAIL_TEST_NETWORK || 'apps/web/public/world/rail-058/network.json.gz';
 const input = JSON.parse(gunzipSync(readFileSync(path)).toString('utf8'));
 const neutral = { side: 0, forward: 0 };
+
+test('a moving ED4M passenger walks the coupled vestibules and can restore between cars', () => {
+  const infra=attachCityRailBridge(new RailInfrastructure(input,()=>NaN));
+  let service=createRegionalRailService(infra), rider=createRailBoarding(service,infra,()=>true);
+  for(let i=0;i<120;i++) service.tick(.5);
+  const frame=service.frame('city-emu')!;
+  assert.ok(frame.speed>2);
+  const [a,b,c]=frame.cars;
+  const link=railGangwayBetween(a,b)!;
+  assert.ok(link);
+  assert.equal(railGangwayBetween(a,c),undefined,'a nonadjacent car is beyond the physical gangway');
+  const state={ runId:frame.id,carId:a.id,x:0,z:link.from.z-link.from.end*.32,yaw:Math.PI,squatting:false };
+  assert.ok(rider.validate(state,service.frame));
+  rider.restore(state);
+  let imported=false, previous=rider.presentation()!.world;
+  for(let tick=0;tick<200 && rider.rider()?.carId!==b.id;tick++) {
+    service.tick(1/120);
+    const after=rider.walk(1/120,{side:0,forward:link.from.end});
+    const ride=rider.presentation()!;
+    assert.ok(Math.hypot(ride.world.x-previous.x,ride.world.y-previous.y,ride.world.z-previous.z)<.22);
+    previous=ride.world;
+    if(!imported && (ride.rider.gangway?.progress??0)>.3) {
+      const checkpoint=readRailPassengerSave(JSON.parse(JSON.stringify({service:service.snapshot(),rider:rider.snapshot()})))!;
+      assert.ok(checkpoint.rider?.gangway);
+      const reload=createRegionalRailService(infra);
+      assert.ok(reload.restore(checkpoint.service));
+      const counterpart=createRailBoarding(reload,infra,()=>true);
+      assert.ok(counterpart.validate(checkpoint.rider,reload.frame));
+      assert.equal(counterpart.validate({...checkpoint.rider,gangway:{carId:c.id,progress:.4}},reload.frame),false);
+      counterpart.restore(checkpoint.rider);
+      assert.deepEqual(counterpart.presentation()?.world,ride.world);
+      service=reload; rider=counterpart; imported=true;
+    }
+    if(ride.rider.carId===b.id) assert.equal(typeof after.yawDelta,'number');
+  }
+  assert.ok(imported);
+  assert.equal(rider.rider()?.carId,b.id);
+  assert.equal(rider.rider()?.gangway,undefined);
+});
 
 test('city carriage seven connects the mapped Glavny and Zhilmassiv platforms', () => {
   const infra = attachCityRailBridge(new RailInfrastructure(input, () => NaN));
