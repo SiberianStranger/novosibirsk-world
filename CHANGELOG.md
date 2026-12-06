@@ -2,7 +2,7 @@
 
 ## 0.5.8 — Railway services, weather and the Akademgorodok corridor
 
-Development candidate. The public browser and Windows editions remain at 0.5.7 until the 0.5.8 acceptance runs finish.
+Intermediate browser preview, December 6, 2026. Source 10bd397. Character recovery remains intermittent and the extended ordinary-browser rail exit and metro cases are still under verification. [Browser preview](https://siberianstranger.github.io/novosibirsk-world/play/) · [Hosted checks](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47630383389).
 
 - Lay period railway tracks, electrification, platforms and crossings. Run reconstructed ED4M commuter trains and regional segments of long-distance trains. Board, take a seat, save aboard and alight at an open platform-side door.
 - Run ten historical tram routes with a 21-car roster. Use the licensed KTM-5 body, separate bogies and opening doors. Draw rail heads above shared terrain and road surfaces.

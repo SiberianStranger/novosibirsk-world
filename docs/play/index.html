@@ -146,8 +146,9 @@
         window.setTimeout(failed, 60000);
       })();
     </script>
-    <script type="module" crossorigin src="./assets/index-BQ9R7FgR.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-qzBz8aSm.css">
+    <script type="module" crossorigin src="./assets/index-CBBBxJxB.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/tram-network-BZzmjEuz.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-C-QtX0dV.css">
   </head>
   <body>
     <section id="loading-screen" aria-labelledby="loading-title">
@@ -202,16 +203,14 @@
     <canvas id="world" aria-label="Трёхмерная игровая сцена" tabindex="0"></canvas>
     <div class="vignette" aria-hidden="true"></div>
     <header id="topbar">
-      <div class="wordmark"><i aria-hidden="true"></i> NSK <span>1:1</span></div>
-      <div class="topbar-controls">
-        <div id="current-location" hidden>
-          <small id="district"></small>
-          <strong id="location-name"></strong>
-        </div>
-        <div class="tools">
-          <button id="lang" title="Русский / English">English</button><button id="sound"></button
-          ><button id="pause" hidden></button>
-        </div>
+      <div class="tools">
+        <button id="pause" type="button" hidden></button>
+        <div class="wordmark"><i aria-hidden="true"></i> NSK <span>1:1</span></div>
+        <button id="turbo" type="button" aria-pressed="false" hidden></button>
+      </div>
+      <div id="current-location" hidden>
+        <small id="district"></small>
+        <strong id="location-name"></strong>
       </div>
     </header>
     <main id="sheet" hidden>
@@ -230,6 +229,10 @@
         </div>
         <p id="status" role="status" aria-live="polite"></p>
         <div id="game-settings" hidden>
+          <div class="tools">
+            <button id="lang" type="button" title="Русский / English">English</button>
+            <button id="sound" type="button"></button>
+          </div>
           <div id="sound-settings" class="sound-settings">
             <label for="sound-volume" id="sound-volume-label"></label>
             <input id="sound-volume" type="range" min="0" max="100" step="1" value="100" />
@@ -241,6 +244,33 @@
             <input id="map-transparency" type="range" min="0" max="80" step="5" value="25" />
             <output id="map-transparency-value" for="map-transparency"></output>
           </div>
+          <details id="environment-details">
+            <summary id="environment-label"></summary>
+            <div class="environment-settings">
+            <label for="daylight-minute" id="daylight-label"></label>
+            <div class="environment-time">
+              <input id="daylight-minute" type="range" min="0" max="1439" step="1" value="720" />
+              <output id="daylight-value" for="daylight-minute">12:00</output>
+            </div>
+            <label for="weather-mode" id="weather-label"></label>
+            <select id="weather-mode">
+              <option value="clear"></option>
+              <option value="cloudy"></option>
+              <option value="rain"></option>
+              <option value="fog"></option>
+            </select>
+            <label for="weather-quality" id="weather-quality-label"></label>
+            <select id="weather-quality">
+              <option value="low"></option>
+              <option value="medium"></option>
+              <option value="high"></option>
+            </select>
+            <label class="environment-clock">
+              <input id="daylight-running" type="checkbox" checked />
+              <span id="daylight-running-label"></span>
+            </label>
+            </div>
+          </details>
           <label class="diagnostics-option">
             <input id="diagnostics-setting" type="checkbox" />
             <span id="diagnostics-label"></span>

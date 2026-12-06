@@ -1,0 +1,79 @@
+name: Package the approved 0.5.8 preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  portable:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      SOURCE_SHA: 10bd3971b1e328ddc53dfc86d408f76e364c9b98
+      WEB_RUN_ID: '47630383389'
+      RELEASE_TAG: v0.5.8
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 10bd3971b1e328ddc53dfc86d408f76e364c9b98
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Validate preview approval inputs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:WEB_RUN_ID" | ConvertFrom-Json
+          if ($run.head_sha -cne $env:SOURCE_SHA -or $run.path -cne '.github/workflows/game.yml' -or
+              $run.head_repository.full_name -cne $env:GITHUB_REPOSITORY) { throw 'Unexpected web build source' }
+          $jobs = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:WEB_RUN_ID/jobs?per_page=100" | ConvertFrom-Json
+          foreach ($name in @('Web build', 'Windows candidate and native saves', 'Browser scenario (walking)', 'Browser scenario (p2)', 'Browser scenario (settings-058)', 'Browser scenario (tram-network)', 'Browser scenario (rail-passenger-south)')) {
+            if (-not ($jobs.jobs | Where-Object { $_.name -ceq $name -and $_.conclusion -ceq 'success' })) {
+              throw "Required preview check missing: $name"
+            }
+          }
+          $waived = @('Browser scenario (city-physics)', 'Browser scenario (people-metro)', 'Browser scenario (metro)', 'Browser scenario (rail-passenger-city)', 'Browser scenario (tram-13)')
+          $reported = $jobs.jobs | Where-Object { $_.conclusion -in @('failure','cancelled','timed_out') }
+          foreach ($job in $reported) {
+            if ($job.name -cnotin $waived) { throw "Unexpected failed source check: $($job.name)" }
+            Write-Host "Documented preview waiver: $($job.name) ($($job.conclusion))"
+          }
+          $tag = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$env:RELEASE_TAG" | ConvertFrom-Json
+          $release = gh release view $env:RELEASE_TAG --json isDraft,isPrerelease | ConvertFrom-Json
+          if ($tag.object.sha -cne $env:SOURCE_SHA -or -not $release.isDraft -or -not $release.isPrerelease) {
+            throw 'Expected the source tag and an approved draft preview'
+          }
+      - uses: actions/download-artifact@v7
+        with:
+          name: web-10bd3971b1e328ddc53dfc86d408f76e364c9b98
+          path: ${{ runner.temp }}/tested-web
+          run-id: '47630383389'
+          github-token: ${{ github.token }}
+      - name: Verify, package and test the exact offline client
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:GITHUB_SHA = $env:SOURCE_SHA
+          $release = Join-Path $env:RUNNER_TEMP 'tested-web'
+          $manifest = Join-Path $release 'web-manifest.json'
+          $play = Join-Path $release 'play'
+          node tools/lab/ci-web-files.cjs verify $play $manifest
+          ./apps/desktop/Build-Portable.ps1 -WebDist $play -Version $env:RELEASE_TAG
+          $zip = "local/desktop/Siberian-Kino-$env:RELEASE_TAG-windows-x64.zip"
+          $payload = Join-Path $env:RUNNER_TEMP 'portable-payload'
+          New-Item -ItemType Directory -Path $payload | Out-Null
+          tar.exe -xf $zip -C $payload 'Siberian Kino/content'
+          node tools/lab/ci-web-files.cjs verify (Join-Path $payload 'Siberian Kino/content') $manifest
+          ./tools/lab/ci-desktop.ps1 -Archive $zip
+          gh release upload $env:RELEASE_TAG $zip "$zip.sha256"
