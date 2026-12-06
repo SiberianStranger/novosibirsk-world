@@ -31,7 +31,7 @@ The regional scene draws bus-stop signs from the published southern platform poi
 
 | Number | Reconstructed endpoints | Distance on projected centreline | Ordered stops |
 | --- | --- | --- | --- |
-| 8 | Novosibirsk-Glavny and Tsvetnoy Proyezd | 31.30 / 31.29 km | 24 / 23 |
+| 8 | Novosibirsk-Glavny and Tsvetnoy Proyezd | 31.30 / 31.29 km | 24 / 22 |
 | 38 | UM-3 and Tsvetnoy Proyezd | 27.13 / 26.63 km | 34 / 32 |
 | 52 | IKEM and Tsvetnoy Proyezd | 14.64 / 13.35 km | 19 / 16 |
 | 52k | Tsvetnoy Proyezd and Ekvatornaya | 17.35 / 19.01 km | 16 / 17 |
@@ -52,4 +52,4 @@ Rebuild the static data with `tools/geo/build-south-buses.py --archive SOUTH_OSM
 
 The complete native replay boarded at Tsvetnoy and opened the doors at Novosibirsk-Glavny after 31,288.46 m and 5,079.47 simulated seconds. Doors opened at 18 of 23 timetable positions in the isolated run. Berths unavailable to the route controller can be passed; simultaneous terminal queues and service at every intermediate curb remain open checks. The replay is in `tools/lab/south-bus-native.ts`, and `tools/lab/south-corridor-poses.json` holds the camera plan.
 
-The 5.3 km native reproduction measured residual rolling at Poliklinika, the Institute of Hydrodynamics and Prospekt Stroiteley after entering dwell. All three mapped berths have valid swept road envelopes. Applying the native parking brake during dwell held the body at zero speed and allowed the unchanged door checks to open at all three. Morskoy Prospekt still uses one January platform shared by both route directions, on the opposite side from the inbound vehicle. The first Rechnoy Vokzal entry is a January `stop_exit_only` road node. The following entry is a separate `platform_exit_only` feature and has a working modeled berth. The unconfirmed platforms remain visible in route data. [January route relation](https://www.openstreetmap.org/relation/1694926/history)
+The 5.3 km native reproduction measured residual rolling at Poliklinika, the Institute of Hydrodynamics and Prospekt Stroiteley after entering dwell. All three mapped berths have valid swept road envelopes. Applying the native parking brake during dwell held the body at zero speed and allowed the unchanged door checks to open at all three. The January route 8 relation reuses the opposite Morskoy Prospekt platform. The modeled inbound service uses the same-name January route 52 platform, 94 m further along the same road. The native bus opened the doors there at zero speed. The historical Rechnoy Vokzal road node and its separate exit platform now describe one passenger stop, retaining both source IDs in provenance. The reconstructed inbound service has 22 passenger stops. [January route 8](https://www.openstreetmap.org/relation/1694926/history) · [January route 52](https://www.openstreetmap.org/relation/1695112/history)

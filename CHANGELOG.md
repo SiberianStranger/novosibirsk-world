@@ -11,6 +11,7 @@ Development candidate. The public browser and Windows editions remain at 0.5.7 u
 - Apply gradual Mi-2 cyclic and lift response. Add joint-limited falls, directional air control, supported rises and nearby NPC knockdowns.
 - Reconstruct measured station and co-operative façades, northern landmarks, the Ob rail bridges, and approaches near Rechnoy Vokzal. Restore physical portals for Krasny Prospekt and repair regional road seams.
 - Add sunlight, local night lighting, cloud shadow, rain, fog, wheel dust and exhaust. Move language, sound and weather into settings. Keep one visible label per named road at its selected world position.
+- Hold scheduled buses on sloping platforms and reserve the full initial merge space. Use the dated same-name inbound platform at Morskoy Prospekt and retain the paired road and platform records at Rechnoy Vokzal. [Route data and measurements](docs/research/south-corridor-058.md)
 
 The [acceptance table](ROADMAP.md#acceptance-for-058) records the remaining client checks and the scope of each measurement.
 

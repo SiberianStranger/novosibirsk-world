@@ -26,6 +26,9 @@ HISTORICAL = {
     "8": (1694925, 1694926),
     "52": (1695111, 1695112),
 }
+INBOUND_MORSKOY = "south-2022/node/582920641"
+INBOUND_MORSKOY_MAPPED = "south-2022/node/582920678"
+RECHNOY_ROAD_POSITION = "south-2022/node/1382891878"
 
 
 def load_archive(path):
@@ -157,9 +160,20 @@ def main():
         else:
             geometry = splice(short, city, range(len(short) - 95, len(short)), range(len(city) - 205, len(city) - 55))
             river = next(i for i, (key, _) in enumerate(city_stops) if key == "node/1382891879")
-            visits = [*history_stops[:-1], *city_stops[river:]]
-        result.append(make_route("8", direction, geometry, visits, stops,
-                                 [f"OSM 2022-01-31 relation/{eight}", "Municipal report 2021-01-12", "Mapped central extension from published city transit"]))
+            # The relation reuses the outbound side at Morskoy. The dated
+            # route 52 platform lies on the inbound curb of the same road.
+            inbound = [(INBOUND_MORSKOY, stops[INBOUND_MORSKOY]["position"]) if key == INBOUND_MORSKOY_MAPPED else (key, point)
+                       for key, point in history_stops[:-1] if key != RECHNOY_ROAD_POSITION]
+            visits = [*inbound, *city_stops[river:]]
+        route_eight = make_route("8", direction, geometry, visits, stops,
+                                 [f"OSM 2022-01-31 relation/{eight}", "Municipal report 2021-01-12", "Mapped central extension from published city transit"])
+        if index:
+            route_eight["provenance"]["platformSubstitutions"] = [{"mapped": INBOUND_MORSKOY_MAPPED, "served": INBOUND_MORSKOY,
+                "evidence": "OSM 2022-01-31 relation/1695112 platform on the inbound curb"}]
+            rechnoy_platform = next(key for key in route_eight["stopIds"] if key.endswith("node/1382891879"))
+            route_eight["provenance"]["pairedRoadStops"] = [{"road": RECHNOY_ROAD_POSITION, "platform": rechnoy_platform,
+                "evidence": "OSM 2022-01-31 relation/1694926 stop_exit_only and platform_exit_only"}]
+        result.append(route_eight)
         rec = routes[(13751842, 13751855)[index]]
         district = [tuple(v) for v in rec["path"]]
         district_stops = list(zip(rec["stopIds"], rec["roadStopPositions"]))

@@ -71,6 +71,8 @@ try {
   }
   assert.ok(seat && completed,'The physical route 8 bus must arrive at its Glavny terminal and open the doors');
   assert.equal(region.metrics.failures,0);
+  assert.deepEqual([...arrivals], route.stations.map((_, index) => index),
+    'Native route 8 must open the doors at every modeled passenger stop');
   console.log('SOUTH_ROUTE_8 '+JSON.stringify({distanceM:fleet.inspect()[0].distance,scheduledTerminalM:terminal,
     seconds:tick*simulationStep,openedStops:[...arrivals],knownStops:route.stations.length}));
 } finally {
