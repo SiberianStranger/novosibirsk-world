@@ -2691,6 +2691,10 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   const arrived = await waitFor('outside Krasny Prospekt exit 6', async () => {
     const p = await probe();
     return p.passenger.zone === 'street' && p.grid.center === 'c-1_-5' && separation(p, { x: exitX, z: exitZ }) < 2.5 && p;
+  }).catch(async error => {
+    const p = await probe();
+    throw new Error(error.message + ' ' + JSON.stringify({ x: p.x, z: p.z, center: p.grid.center,
+      expected: { x: exitX, z: exitZ }, passenger: p.passenger, feet: p.walkingFeet }), { cause: error });
   });
   await walk('KeyW', 'w', 87, 'walk on the exit 6 exterior sidewalk', async () =>
     separation(await probe(), arrived) > 1.1);

@@ -72,10 +72,14 @@ module.exports = async function checkRailPassenger({ begin, pause, save, writeSa
 
   // Route movement through the ordinary camera-relative WASD controls.
   async function toward(x, z) {
+    let last;
     for (let i = 0; i < 38; ++i) {
       const state = await probe(), { rider } = state.railRide;
       const dx = x-rider.x, dz = z-rider.z, distance = Math.hypot(dx,dz);
-      if (distance < .11) return;
+      // One slow frame can consume .2 simulated seconds (31 cm of walking).
+      // The aisle and door allow this clearance on both sides of the target.
+      if (distance < .18) return;
+      last = { x: rider.x, z: rider.z, yaw: state.cameraYaw, distance };
       const s = Math.sin(state.cameraYaw), c = Math.cos(state.cameraYaw);
       const forward = dx*s + dz*c, left = dx*c - dz*s;
       const index = Math.abs(forward) >= Math.abs(left) ? (forward > 0 ? 0 : 1) : left > 0 ? 2 : 3;
@@ -84,7 +88,7 @@ module.exports = async function checkRailPassenger({ begin, pause, save, writeSa
         return Math.hypot(p.x-rider.x,p.z-rider.z) >= Math.min(.17,distance*.32);
       }, 15_000));
     }
-    assert.fail('Could not walk to the aisle target');
+    assert.fail('Could not walk to the aisle target ' + JSON.stringify({ x, z, last }));
   }
 
   const lobby = boarded.railRide.rider;

@@ -74,11 +74,14 @@ module.exports=async function checkObBridges({ probe,begin,key,holdKey,pause,sav
     const moving=await save();
     assert.ok(moving.snapshot.driving.rigid);
     await importFile(moving.filename);
+    const restored=(await probe()).restoredDriving;
+    assert.deepEqual(restored.rigid,moving.snapshot.driving.rigid);
+    assert.equal(restored.x,moving.snapshot.driving.x);
+    assert.equal(restored.z,moving.snapshot.driving.z);
     const resumed=await waitFor(id+' restored on the same physical deck',async()=>{
       const p=await probe();
       return p.physicalDrive?.wheels?.every(w=>w.planted)&&p.driving.occupied&&p;
     },50000);
-    assert.ok(Math.hypot(resumed.driving.x-moving.snapshot.x,resumed.driving.z-moving.snapshot.z)<2.4);
     assert.ok(Math.abs(resumed.physicalDrive.position.y-moving.snapshot.driving.rigid.y)<.36);
     console.log('OB_BRIDGE_SEAM '+JSON.stringify({id,start:entry.physicalDrive.position,end:resumed.physicalDrive.position,
       calls:resumed.calls,triangles:resumed.triangles,tile:resumed.grid.center}));
