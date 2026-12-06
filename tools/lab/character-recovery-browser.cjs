@@ -89,16 +89,30 @@ module.exports = async ({ probe, begin, pause, save, writeSave, importFile, key,
       }
       await capture('04-npc-articulated-impact');
       const id = hit.frame.id;
-      await holdKey('Space',' ',32,() => waitFor('the player brakes after the NPC impact',async () => {
+      const stopped = await holdKey('Space',' ',32,() => waitFor('the player brakes after the NPC impact',async () => {
+        const frame = (await probe()).physicalDrive;
+        return frame && Math.abs(frame.speed)<.8 && frame.position;
+      },45000));
+      await holdKey('KeyS','s',83,() => waitFor('the player reverses clear of the NPC route',async () => {
+        const frame = (await probe()).physicalDrive;
+        return frame && frame.speed < -.35 && gap(frame.position,stopped)>4;
+      },50000));
+      await holdKey('Space',' ',32,() => waitFor('the player stops outside the NPC route',async () => {
         const frame = (await probe()).physicalDrive;
         return frame && Math.abs(frame.speed)<.8;
-      },45000));
+      },35000));
       await key('KeyE','e',69);
       const rising = await waitFor('same NPC physically rises',async () => {
         const state = await probe();
         const frame = state.streetCharacterTrace.find(item => item.id === id && item.fall?.recovering);
         return frame && {frame,tick:state.tick};
-      },75000);
+      },75000).catch(async failure => {
+        const state = await probe();
+        console.log('NPC_RESUME_FAILURE '+JSON.stringify({id,person:state.peopleTrace.find(p=>p.id===id),
+          frame:state.streetCharacterTrace.find(p=>p.id===id),car:state.driving,hit:hit.tick}));
+        await capture('npc-resume-failure');
+        throw failure;
+      });
       await capture('05-npc-active-rise');
       const resumed = await waitFor('same NPC resumes its street identity',async () => {
         const state = await probe(), person = state.peopleTrace.find(item => item.id === id);
