@@ -694,10 +694,20 @@ export class RigidWorld {
           const pull = subtract(p.escape, position);
           const planar = Math.hypot(pull.x, pull.z);
           if (planar > .08) {
+            const wedged = !clear && p.quiet > .65;
             const force = { x: 685 * pull.x / planar - velocity.x * 490,
               y: 198, z: 685 * pull.z / planar - velocity.z * 490 };
             pelvis.applyImpulse(scale(force, rigidStep * .63), true);
             rig.bodies.get('torso')!.applyImpulse(scale(force, rigidStep * .37), true);
+            if (wedged) {
+              // Free limbs caught against a wheel or bumper before attempting to stand.
+              for (const name of ['armL', 'armR', 'thighL', 'thighR'] as const) {
+                const limb = rig.bodies.get(name)!;
+                const motion = limb.linvel();
+                limb.applyImpulse({ x: (245 * pull.x / planar - 82 * motion.x) * rigidStep,
+                  y: 0, z: (245 * pull.z / planar - 82 * motion.z) * rigidStep }, true);
+              }
+            }
           }
         }
         return;

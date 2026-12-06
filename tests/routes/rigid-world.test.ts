@@ -4,6 +4,7 @@ import { StreetMap } from '../../packages/world/area';
 import { landmarkWorld, memorialPlacement, memorialPedestals, memorialApron, memorialDais } from '../../packages/world/street-levels';
 import { createCitySession } from '../../packages/simulation/city-session';
 import { spawnWalker } from '../../packages/simulation/walk';
+import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save';
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -809,6 +810,45 @@ function cityFixture(start?: {position:number[];headingDeg:number}, streamed?: A
   }
   return {actor,physics,game,traffic,tick,enter,map};
 }
+
+test('a pedestrian gets up after a rolling starter comes to rest across them', async t => {
+  const base = new URL('file:///siberian-kino/world/');
+  const district = await loadStreamedSquare(new URL('p2/manifest.json', base), {
+    fetch: async input => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
+  });
+  const { actor, physics, game, traffic, tick } = cityFixture(undefined, district);
+  try {
+    Object.assign(actor, { x: 29, z: -48, yaw: Math.PI, cameraYaw: Math.PI / 2, cameraPitch: .29 });
+    const driving = { ...game.starterDriving(), x: 29, z: -53.2, yaw: 0, speed: 0, occupied: false, rigid: {
+      y: .54, steering: 0, orientation: { x: 0, y: 0, z: 0, w: 1 },
+      velocity: { x: 0, y: 0, z: 11 }, angularVelocity: { x: 0, y: 0, z: 0 },
+    } };
+    const save = parseSave(exportSave(createSnapshot({ ...actor, driving, passenger: game.passenger(),
+      tick: 0, locale: 'ru', worldRelease: 'impact-replay' })));
+    const prepared = game.prepare(save, traffic);
+    assert.ok(prepared);
+    game.restore(prepared, actor, traffic);
+    let hit = false, rose = false;
+    const trace = [];
+    for (let i = 0; i < 12 * 60; i++) {
+      tick(1);
+      const frame = physics.pedestrianFrame();
+      hit ||= frame?.mode === 'falling';
+      rose ||= frame?.mode === 'rising';
+      if (i % 60 === 0) {
+        const person = physics.engine.pedestrians[0];
+        trace.push({ second: i / 60, position: person?.body.translation(), escape: person?.escape, quiet: person?.quiet });
+      }
+      if (hit && rose && frame?.mode === 'standing') {
+        assert.equal(physics.engine.world.impulseJoints.len(), 0);
+        t.diagnostic(`Standing after ${(i / 60).toFixed(2)} s`);
+        return;
+      }
+    }
+    const car = game.driving();
+    assert.fail(JSON.stringify({ hit, rose, trace, car: { x: car.x, z: car.z, yaw: car.yaw } }));
+  } finally { physics.engine.dispose(); }
+});
 
 test('normal city interaction launches the seated player at all four driving speeds', t => {
   for (const kmh of [30,80,120,200]) {

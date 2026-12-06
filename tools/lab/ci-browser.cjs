@@ -1852,7 +1852,7 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   });
   await pause();
   const rolling = { ...standing.snapshot, cameraYaw: standing.snapshot.driving.yaw + 0.86,
-    driving: { ...standing.snapshot.driving, rigid: { ...standing.snapshot.driving.rigid,
+    driving: { ...standing.snapshot.driving, coasting: true, rigid: { ...standing.snapshot.driving.rigid,
       velocity: { x: 1.44 * cs, y: 0, z: 1.44 * cc } } } };
   await importFile(await writeSave('squat-on-rolling-bonnet', rolling));
   await key('KeyC', 'c', 67);
