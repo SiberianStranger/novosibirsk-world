@@ -202,24 +202,34 @@ export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.B
     local.updateMatrix();
     mesh.setMatrixAt(mesh.count++, matrix.multiplyMatrices(frame.matrix, local.matrix));
   }
-  function place(frustum: T.Frustum, eye: T.Vector3, id: number, pose: Pose, occupied: boolean, blink: boolean, dt: number) {
+  function place(frustum: T.Frustum, eye: T.Vector3, id: number, pose: Pose, occupied: boolean, blink: boolean, dt: number,
+    driverCarrier?: T.Matrix4, renderedCarrier?: T.Matrix4) {
     const { physical, telemetry } = pose;
     const model = carModel(pose, id - 1);
     const samara = model > 0;
     const profile = vazProfiles[model];
     const centre = profile.centerHeight;
-    bodyTransform(frame, pose, centre);
+    if (driverCarrier) {
+      frame.matrix.copy(driverCarrier);
+      frame.position.setFromMatrixPosition(driverCarrier);
+    } else bodyTransform(frame, pose, centre);
     if (!physical) roll[id] = (roll[id] + (pose.speed ?? 0) * dt / profile.wheelRadius) % (2 * Math.PI);
     sphere.center.copy(frame.position);
-    if (!frustum.intersectsSphere(sphere)) return;
+    if (!frustum.intersectsSphere(sphere)) return false;
     const distance = eye.distanceTo(frame.position);
     // The two Samaras retain detailed authored door frames and light assemblies.
     const lod = distance < (samara ? 14 : 24) ? 0 : distance < (samara ? 48 : 70) ? 1 :
       model === 2 && distance >= 85 ? 3 : 2;
     const { shell, trim, glass, brake, wheels } = groups[model][lod];
+    const shellIndex = shell.count;
     shell.setColorAt(shell.count, paint[carPaintIndex(id)]);
     brake.setColorAt(brake.count, (physical?.brake ?? telemetry?.brake ?? 0) > .05 ? braking : unlit);
     for (const mesh of [shell, trim, glass, brake]) mesh.setMatrixAt(mesh.count++, frame.matrix);
+    if (renderedCarrier) {
+      shell.updateWorldMatrix(true,false);
+      shell.getMatrixAt(shellIndex,renderedCarrier);
+      renderedCarrier.premultiply(shell.matrixWorld);
+    }
     // Only controlled/claimed frames carry telemetry. Their occupant is the player's own rig.
     if (distance < 24 && occupied && !telemetry) attach(drivers, (pose.steeringSide === 'right' ? -1 : 1) * (model === 2 ? .322 : samara ? .327 : .399),
       samara ? .078 : .109, samara ? .287 : .382, .83);
@@ -240,6 +250,7 @@ export function createZhiguliFleet(root: T.Group, assets: CarAssets, driver: T.B
       local.updateMatrix();
       wheels.setMatrixAt(wheels.count++, matrix.multiplyMatrices(frame.matrix, local.matrix));
     }
+    return true;
   }
   return {
     place,

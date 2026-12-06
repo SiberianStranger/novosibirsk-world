@@ -44,6 +44,24 @@ function instances(group: T.Group, transforms: readonly T.Matrix4[], geometry: T
   return object;
 }
 
+function sleeperBatches(group: T.Group, transforms: T.Matrix4[]) {
+  // The two detailed tiles can contain a whole station throat and yard.
+  // Smaller instance bounds let Three omit the ties behind the camera or
+  // outside its view without removing ties from either track or LOD.
+  const blocks = new Map<string, T.Matrix4[]>();
+  if (transforms.length < 512) blocks.set('tile', transforms);
+  else for (const transform of transforms) {
+    const key = Math.floor(transform.elements[12] / 64) + '/' + Math.floor(transform.elements[14] / 64);
+    const block = blocks.get(key);
+    if (block) block.push(transform);
+    else blocks.set(key, [transform]);
+  }
+  for (const block of blocks.values()) {
+    const mesh = instances(group, block, unitBox, sleeper);
+    if (mesh) mesh.name = 'Railway sleepers';
+  }
+}
+
 type SwitchBlade = { node: number; ways: Map<number, T.Matrix4>; resting: T.Matrix4 };
 
 class Surface {
@@ -301,8 +319,7 @@ function geometry(infra: RailInfrastructure, key: string, near: boolean, ownsTra
   wall.addTo(group, concrete);
   deck.addTo(group, platformAsphalt);
   border.addTo(group, platformEdge);
-  const sleepers = instances(group, ties, unitBox, sleeper);
-  if (sleepers) sleepers.name = 'Railway sleepers';
+  sleeperBatches(group, ties);
   instances(group, poles, unitTube, steel);
   instances(group, wire, unitTube, copper);
   instances(group, shelters, unitBox, steel);

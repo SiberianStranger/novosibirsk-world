@@ -2,7 +2,7 @@ name: Game build and checks
 
 on:
   push:
-    branches: [main, ci/game-update, fix/0.5.2-integration, work/0.5.3-integration, work/0.5.4-integration, work/055-integration, work/056-integration, work/057-integration, work/058-integration]
+    branches: [main, ci/game-update, fix/0.5.2-integration, work/0.5.3-integration, work/0.5.4-integration, work/055-integration, work/056-integration, work/057-integration, work/058-integration, work/058-p1-lagfix]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -202,6 +202,7 @@ jobs:
       - run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" ${{ matrix.scenario == 'photo-night' && 'architecture-survey photo-night-poses.json' || matrix.scenario }}
         env:
           NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures
+          NSK_DRIVER_FRAME_TEST: ${{ matrix.scenario == 'vehicle-motion' && '1' || '0' }}
           NSK_TITLE_TIMEOUT_MS: 150000
       - name: Inspect both historical tram types in the ordinary scene
         if: matrix.scenario == 'tram-13'

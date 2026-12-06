@@ -30,6 +30,40 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
       errors.left.foot < .035 && errors.right.foot < .035, JSON.stringify({ name, errors }));
     return errors;
   }
+  async function slowDriver(name, controlled) {
+    await evaluate(`(() => {
+      const raf = window.requestAnimationFrame;
+      let frame = 0;
+      window.requestAnimationFrame = callback => raf.call(window, () => {
+        setTimeout(() => callback(performance.now()),frame++ % 2 ? 250 : 120);
+      });
+      window.restoreDriverReplayFrames = () => { window.requestAnimationFrame = raf; };
+    })()`);
+    const samples = [];
+    const matched = state => {
+      const error = state.playerPresentation?.renderedCockpit;
+      assert.ok(controlled(state) && state.playerPresentation?.visible && error &&
+        error.hip < .002 && error.left.hand < .027 && error.right.hand < .027 &&
+        error.left.foot < .037 && error.right.foot < .037, JSON.stringify({name,error,state:state.driving}));
+      return error;
+    };
+    try {
+      await holdKey('KeyW','w',87,() => waitFor(name + ' moves with the driver fitted at irregular frame intervals',async () => {
+        const state = await probe();
+        if (samples.at(-1)?.tick !== state.tick) samples.push({tick:state.tick,x:state.driving.x,z:state.driving.z,
+          error:matched(state)});
+        return samples.length>=7 && Math.hypot(samples.at(-1).x-samples[0].x,samples.at(-1).z-samples[0].z)>1.1;
+      },40000));
+      await pause();
+      const paused = await probe();
+      assert.ok(Math.abs(paused.driving.speed) > .3);
+      const pauseError = matched(paused);
+      await capture(name + '-slow-frame-paused-seat');
+      return {samples,pauseError};
+    } finally {
+      await evaluate('window.restoreDriverReplayFrames()');
+    }
+  }
   async function orbit(name, yaw) {
     const first = await probe();
     const bearing = angle(yaw - first.cameraYaw);
@@ -76,8 +110,9 @@ module.exports = async function vehicleMotion({ probe, begin, pause, save, write
     await orbit(model + '-right-window', car.yaw + 2.47);
     await holdKey('KeyW', 'w', 87, () => observe(model + ' moves under ordinary throttle', s =>
       controls(s) && Math.abs(s.driving.speed) > 1.0 && s.playerPresentation.cockpit));
-    receipt[model] = errors;
-    await pause();
+    const slow = process.env.NSK_DRIVER_FRAME_TEST === '1' ? await slowDriver(model,controls) : undefined;
+    receipt[model] = { ...errors, ...(slow ? { slow } : {}) };
+    if (!slow) await pause();
   }
   const atDoor = away(a, 2, 1.5);
   await importFile(await writeSave('helicopter-door', { ...opening, ...atDoor, yaw: a.yaw, cameraYaw: a.yaw, cameraDistance: 1.5 }));

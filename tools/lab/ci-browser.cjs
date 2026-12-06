@@ -1735,6 +1735,20 @@ async function checkFrameProfile({ probe, begin, key, holdKey, pause, save, writ
     await delay(1500);
     await capture('kalinina');
   }
+  // The ordinary street and platform approaches were absent from the original
+  // benchmark. Use the same fixture for candidate and paired baseline.
+  for (const [label, stationX, stationZ, bearing] of [
+    ['station-square', -1457, -717, 243.88],
+    ['station-platform', -1633.18, -719.33, 68.75],
+  ]) {
+    await pause();
+    const yaw = bearing * Math.PI / 180;
+    const pose = { ...street, x: stationX, z: stationZ, yaw, cameraYaw: yaw, cameraPitch: .04 };
+    await importFile(await writeSave('profile-' + label, pose));
+    assert.ok(separation(await probe(), pose) < 2, 'Profile did not reach ' + label);
+    await delay(1500);
+    await capture(label);
+  }
 }
 
 async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave, importFile, reset, evaluate, mouse, capture }) {

@@ -2,7 +2,7 @@ name: VAZ dynamics and central traffic
 
 on:
   push:
-    branches: [work/057-traffic, work/057-integration, work/058-integration]
+    branches: [work/057-traffic, work/057-integration, work/058-integration, work/058-p1-lagfix]
   pull_request:
     paths:
       - 'packages/simulation/vaz-profiles.ts'

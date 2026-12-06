@@ -2,7 +2,7 @@ name: Frame profiling
 
 on:
   push:
-    branches: [work/054-profile, work/054-profile-integrated, work/055-performance, work/055-integration, work/057-integration, work/058-integration]
+    branches: [work/054-profile, work/054-profile-integrated, work/055-performance, work/055-integration, work/057-integration, work/058-integration, work/058-p1-lagfix]
 
 permissions:
   contents: read
@@ -10,7 +10,7 @@ permissions:
 jobs:
   profile:
     env:
-      NSK_PROFILE_BASE: ${{ github.ref_name == 'work/058-integration' && '34dcb6dd29beb4d468b9e83b605f2d90bbf1d2c4' || github.ref_name == 'work/057-integration' && '870d0a5a4b4f4d8a722d68fa17b96f52faee45d2' || startsWith(github.ref_name, 'work/055-') && 'cfe1be30ab02b161657865de2b734ed8c83ef47d' || '7915bc8' }}
+      NSK_PROFILE_BASE: ${{ github.ref_name == 'work/058-p1-lagfix' && '9fabf0bd2820d72ac4a5018bc359bf0cdb606445' || github.ref_name == 'work/058-integration' && '34dcb6dd29beb4d468b9e83b605f2d90bbf1d2c4' || github.ref_name == 'work/057-integration' && '870d0a5a4b4f4d8a722d68fa17b96f52faee45d2' || startsWith(github.ref_name, 'work/055-') && 'cfe1be30ab02b161657865de2b734ed8c83ef47d' || '7915bc8' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     steps:

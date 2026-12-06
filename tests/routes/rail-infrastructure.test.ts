@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { test } from 'node:test';
-import { BufferGeometry, DoubleSide, Float32BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, Raycaster, Vector3, InstancedMesh } from 'three';
+import { BufferGeometry, DoubleSide, Float32BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, Raycaster, Vector3, Frustum, InstancedMesh, PerspectiveCamera } from 'three';
 import Rapier from 'rapier-rigid';
 import { RailInfrastructure, type RailNetworkData } from '../../packages/world/rail-infrastructure';
 import { makeRailInfrastructure } from '../../packages/render/rail-infrastructure';
@@ -188,5 +188,58 @@ test('Komsomolsky bridge uses both January tracks and a bounded instanced struct
   assert.ok((bridge.children[0] as InstancedMesh).count < 1700);
   renderer.update(-1653, 3, -719);
   assert.equal(bridge.visible, false);
+  renderer.dispose();
+});
+
+test('dense station sleepers retain their placement with individually cullable bounds', () => {
+  const renderer = makeRailInfrastructure(infra);
+  const camera = new PerspectiveCamera(56, 1024 / 613, .15, 1400);
+  const cases = [
+    { x: -1457, z: -717, yaw: 243.88 * Math.PI / 180 },
+    { x: -1633.18, z: -719.33, yaw: 1.2 },
+    { x: 9464.49, z: 6094.63, yaw: -.046 },
+  ];
+  let oldTotal = 0, culledTotal = 0;
+  for (const { x, z, yaw } of cases) {
+    camera.position.set(x, 6, z);
+    camera.lookAt(x + Math.sin(yaw), 6, z + Math.cos(yaw));
+    camera.updateMatrixWorld();
+    const f = new Frustum().setFromProjectionMatrix(
+      new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    renderer.update(x, 6, z);
+    renderer.root.updateMatrixWorld(true);
+    const tiles = new Map<InstancedMesh['parent'], InstancedMesh[]>();
+    renderer.root.traverse(node => {
+      if (node.name !== 'Railway sleepers' || !(node instanceof InstancedMesh)) return;
+      const siblings = tiles.get(node.parent) ?? [];
+      siblings.push(node);
+      tiles.set(node.parent, siblings);
+    });
+    let original = 0, visible = 0, total = 0;
+    for (const groups of tiles.values()) {
+      const count = groups.reduce((n, batch) => n + batch.count, 0);
+      const prior = new InstancedMesh(groups[0].geometry, groups[0].material, count);
+      const matrix = new Matrix4();
+      let cursor = 0;
+      for (const batch of groups) {
+        for (let i = 0; i < batch.count; i++) {
+          batch.getMatrixAt(i, matrix);
+          prior.setMatrixAt(cursor++, matrix);
+        }
+        if (f.intersectsObject(batch)) visible += batch.count;
+      }
+      prior.computeBoundingSphere();
+      prior.updateMatrixWorld();
+      if (f.intersectsObject(prior)) original += count;
+      total += count;
+      prior.dispose();
+    }
+    assert.ok(total > 0);
+    assert.ok(visible <= original);
+    oldTotal += original;
+    culledTotal += visible;
+    console.log('Rail sleeper census', { x, z, total, original, visible });
+  }
+  assert.ok(culledTotal <= oldTotal * .85, JSON.stringify({ oldTotal, culledTotal }));
   renderer.dispose();
 });
