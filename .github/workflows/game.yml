@@ -2,7 +2,7 @@ name: Game build and checks
 
 on:
   push:
-    branches: [main, ci/game-update, fix/0.5.2-integration, work/0.5.3-integration, work/0.5.4-integration, work/055-integration, work/056-integration, work/057-integration, work/058-integration]
+    branches: [main, ci/game-update, fix/0.5.2-integration, work/0.5.3-integration, work/0.5.4-integration, work/055-integration, work/056-integration, work/057-integration, work/058-integration, work/058-p1-lagfix]
   pull_request:
   workflow_dispatch:
     inputs:
