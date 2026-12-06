@@ -9,7 +9,7 @@ import { paintStreetLabels, type StreetLabelPins } from './map-street-labels';
 import { TransitMapLayer } from './transit-map';
 export const places: PlaceId[] = ['monument', 'novat', 'metro'];
 export type MapMarker = { id: string; point: Point; label: string };
-const minimapPins = new WeakMap<HTMLCanvasElement, StreetLabelPins>();
+const minimapPins = new WeakMap<HTMLCanvasElement, { zoom: number; locale: SaveLocale; pins: StreetLabelPins }>();
 type MarkerPose = { x: number; z: number; yaw: number };
 export const names = {
   ru: { monument: 'Памятник Ленину', novat: 'Оперный театр', metro: 'Вход № 2 в метро' },
@@ -92,9 +92,12 @@ export function paintMinimap(
     (points) => inView(points, pose.x, pose.z, centerX / scale + 25, centerY / scale + 25), labelRoads);
   const markerPoints = markers.map(({ point }) => project(point));
   if (labelRoads.length) {
-    let pins=minimapPins.get(canvas);
-    if (!pins) { pins=new Map(); minimapPins.set(canvas,pins); }
-    paintStreetLabels(context, labelRoads, project, [centerX, centerY], markerPoints, width, height, scale, locale, pins);
+    let labels = minimapPins.get(canvas);
+    if (!labels || Math.abs(labels.zoom - zoom) > labels.zoom * .1 || labels.locale !== locale) {
+      labels = { zoom, locale, pins: new Map() };
+      minimapPins.set(canvas, labels);
+    }
+    paintStreetLabels(context, labelRoads, project, [centerX, centerY], markerPoints, width, height, scale, locale, labels.pins);
   }
   for (const [index, [x, y]] of markerPoints.entries()) {
     context.fillStyle = markers[index].id === selected ? '#eade8a' : '#cad3bb';
@@ -233,6 +236,7 @@ export class RegionalAtlas {
     const { width, height, center, project, scale, zoom } = view;
     const markerKey = markers.map(({ id, point }) => id + ':' + point.join(',')).join('|');
     const last = this.lastFrame;
+    if (last && (last.zoom !== zoom || last.locale !== locale)) this.streetPins.clear();
     if (last && last.center === center && last.zoom === zoom && last.revision === region.revision &&
       last.locale === locale && last.selected === selected && last.markers === markerKey && last.pocket === pocket &&
       Math.hypot(last.x - pose.x, last.z - pose.z) * scale < 0.5 && Math.abs(last.yaw - pose.yaw) < 0.025) return;

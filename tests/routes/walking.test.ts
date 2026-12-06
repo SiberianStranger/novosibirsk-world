@@ -638,6 +638,11 @@ test("minimap labels real street segments in Russian and English and avoid playe
     assert.ok(Math.abs(x - 122) > 13 || Math.abs(y - 82) > 14, "no road label is centered on the player");
   }
   const origin = labels.find(({ name }) => name.startsWith("Красный"))!;
+  labels.length = 0;
+  paintMinimap(minimap, roadWorld, { ...avenuePose, x: avenuePose.x + 1, z: avenuePose.z + 1 }, null, 1, []);
+  const moved = labels.find(({ name }) => name === origin.name)!;
+  assert.ok(moved && Math.abs(moved.x - origin.x + 1.28) < .001 && Math.abs(moved.y - origin.y + 1.28) < .001,
+    "small changes in camera position preserve the world-space label anchor");
   const marker: Point = [avenuePose.x + (origin.x - 122) / 1.28, avenuePose.z + (origin.y - 82) / 1.28];
   labels.length = 0;
   paintMinimap(minimap, roadWorld, avenuePose, null, 1, [{ id: "test", point: marker, label: "" }]);
