@@ -612,6 +612,22 @@ export function makeOperaFrontages(world: Square, loader: T.TextureLoader) {
   const plaster=texture(false), brick=texture(true);
   const atlas=loader.load((import.meta.env?.BASE_URL??'./')+'scenery/centre/opera-lettering.png');
   atlas.colorSpace=T.SRGBColorSpace; atlas.anisotropy=4;
+  const plasterMat = new T.MeshLambertMaterial({ name: 'Central frontage plaster', vertexColors: true, side: T.DoubleSide, map: plaster });
+  const brickMat = new T.MeshLambertMaterial({ name: 'Central frontage brick', vertexColors: true, side: T.DoubleSide, map: brick });
+  const plainMat = new T.MeshLambertMaterial({ name: 'Central frontage sash and trim', vertexColors: true, side: T.DoubleSide });
+  const litMat = new T.MeshLambertMaterial({ name: 'Central frontage night windows', vertexColors: true, side: T.DoubleSide });
+  litMat.emissive.setHex(0xffcc8e);
+  litMat.emissiveIntensity = 0;
+  litMat.userData.nightEmission = 0.78;
+  const signMat = new T.MeshLambertMaterial({
+    name: 'Central frontage period sign', vertexColors: true, side: T.DoubleSide, map: atlas,
+    alphaTest: .25, alphaToCoverage: true,
+  });
+  const useShared = (mesh: T.Mesh<T.BufferGeometry, T.Material>, shared: T.MeshLambertMaterial) => {
+    mesh.material.dispose();
+    mesh.material = shared;
+    return mesh;
+  };
   const {walls,roofs}=genericBuildingSurfaces(buildings);
   return profiles.flatMap(profile=>{
     const group=buildings.filter(b=>profile.ids.includes(b.id));
@@ -640,29 +656,23 @@ export function makeOperaFrontages(world: Square, loader: T.TextureLoader) {
     const mass=new T.Group(), near=new T.Group();
     mass.name='Opera perimeter · '+profile.name;
     near.name=mass.name+' close details';
-    mass.add(body.finish(mass.name+' masonry',isBrick?brick:plaster));
+    mass.add(useShared(body.finish(mass.name+' masonry'), isBrick ? brickMat : plasterMat));
     const glassMesh = glass.finish(mass.name+' sash and projections');
-    if (glassMesh.geometry.index!.count) mass.add(glassMesh);
-    else glassMesh.geometry.dispose();
+    if (glassMesh.geometry.index!.count) mass.add(useShared(glassMesh, plainMat));
+    else { glassMesh.material.dispose(); glassMesh.geometry.dispose(); }
     const litMesh = litGlass.finish(mass.name+' night windows');
-    if (litMesh.geometry.index!.count) {
-      litMesh.material.emissive.setHex(0xffcc8e);
-      litMesh.material.emissiveIntensity = 0;
-      litMesh.material.userData.nightEmission = 0.78;
-      mass.add(litMesh);
-    } else litMesh.geometry.dispose();
+    if (litMesh.geometry.index!.count) mass.add(useShared(litMesh, litMat));
+    else { litMesh.material.dispose(); litMesh.geometry.dispose(); }
 
     const close=detail.finish(near.name);
-    if(close.geometry.index!.count)near.add(close);
-    else close.geometry.dispose();
+    if(close.geometry.index!.count)near.add(useShared(close, plainMat));
+    else { close.material.dispose(); close.geometry.dispose(); }
     if(portal&&profile.label!==undefined){
-      const label=sign.finish(mass.name+' period sign',atlas);
-      if(label.geometry.index!.count){
-        label.material.alphaTest=.25;label.material.alphaToCoverage=true;
-        mass.add(label);
-      } else label.geometry.dispose();
+      const label=sign.finish(mass.name+' period sign');
+      if(label.geometry.index!.count) mass.add(useShared(label, signMat));
+      else { label.material.dispose(); label.geometry.dispose(); }
     }
-    const far=distant.finish(mass.name+' distant frontage');
+    const far=useShared(distant.finish(mass.name+' distant frontage'), plainMat);
     const center=new T.Box3().setFromObject(mass).getCenter(new T.Vector3());
     const lodging=new T.Group();
     lodging.add(mass,near);
