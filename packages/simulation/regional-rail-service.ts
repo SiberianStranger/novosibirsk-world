@@ -79,9 +79,13 @@ function routeFromRecord(infra: RailInfrastructure, record: RouteRecord): RailRo
     ['Лебедёвка','way/279402024'],
     ['Черепаново','relation/3017765'],
   ]);
+  const periodNames = new Map([
+    ['Лебедёвка','52 км'], ['Святой источник','65 км'], ['Мичуринец','67 км'],
+  ]);
 
   const stops: RailStop[] = record.stops.map(([name, platformId, s, from, to, side], index) => {
     const id = record.id + '/' + index;
+    const periodName = periodNames.get(name) ?? name;
     const supplement = supplementalPlatform.get(name);
     if (!platformId && supplement && infra.platforms.has(supplement)) {
       // The dated station anchor and its platform outline are separate sources.
@@ -93,11 +97,11 @@ function routeFromRecord(infra: RailInfrastructure, record: RouteRecord): RailRo
         }
         if (positions.length < 12) continue;
         const lo = positions[0], hi = positions.at(-1)!;
-        return { id, name, s: Math.min(length - 165,Math.max(165,(lo + hi) / 2)),
+        return { id, name:periodName, s: Math.min(length - 165,Math.max(165,(lo + hi) / 2)),
           from: lo, to: hi, side: targetSide, platformId: supplement };
       }
     }
-    return { id, name, s, from, to, side, ...(platformId ? { platformId } : {}) };
+    return { id, name:periodName, s, from, to, side, ...(platformId ? { platformId } : {}) };
   });
   return { id: record.id, length, stops, blocks, switches, crossings, sample, boardingPlatform, platformSupport: infra };
 }
