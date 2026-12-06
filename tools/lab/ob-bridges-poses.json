@@ -6,6 +6,7 @@
     {"id":"ob-oktyabrsky-trusses","x":948,"z":2495,"height":9.2,"heading":329,"pitch":12,"hfov":91,"grounded":true},
     {"id":"ob-oktyabrsky-underpass","x":963,"z":2387,"height":5.62,"heading":132,"pitch":12,"hfov":95,"grounded":true},
     {"id":"ob-metro-covered-gallery","x":943,"z":2610,"height":38,"heading":331,"pitch":-13,"hfov":78,"grounded":true},
+    {"id":"ob-metro-west-tunnel-portal","x":-133,"z":3867,"height":9,"heading":310,"pitch":-13,"hfov":75,"grounded":true},
     {"id":"ob-dimitrovsky-spans","x":-1670,"z":1122,"height":86,"heading":351,"pitch":-14,"hfov":87,"grounded":true},
     {"id":"ob-dimitrovsky-right-approach","x":-1405,"z":618,"height":32,"heading":226,"pitch":-12,"hfov":91,"grounded":true},
     {"id":"ob-bugrinsky-network-arch","x":2800,"z":5770,"height":94,"heading":166,"pitch":-19,"hfov":90,"grounded":true},

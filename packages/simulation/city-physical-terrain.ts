@@ -19,7 +19,7 @@ import type { RigidWorld, Vector3 } from './rigid-world';
 import { parkMonument, winterWaterfrontBuildingIds } from '../world/waterfront';
 import { hasStationCorridor, stationCourtCut, stationCourtDimensions, stationCourtHeight,
   stationCourtQuads, stationCourtRailQuads } from '../world/station-corridor';
-import { closedObCrossingWater, historicBridgeExcluded, obBridgeChunks, obBridgeSection, obBridgeUnderside, obDeckAt, obRampHeight, obSideOpening, rebuiltObSpan,
+import { closedObCrossingWater, historicBridgeExcluded, obBridgeChunks, obBridgeSection, obBridgeUnderside, obDeckAt, obMetroPortalCut, obRampHeight, obSideOpening, rebuiltObSpan,
   type BridgeSection } from '../world/ob-bridges';
 
 type RegionBridge = BridgeWay & Way & { deckHeightsM?: number[] };
@@ -274,6 +274,7 @@ export class CityPhysicalTerrain {
       water.some(surface => insideSurface(x, z, surface));
     const grid = this.map.railway ? railEarthwork(tile,this.map.railway).triangles(omit) : terrainTriangles(tile,omit);
     const cuts = metroCutouts.filter(cut => intersects(cut.bounds, tile.data.bounds));
+    if (intersects(obMetroPortalCut.bounds,tile.data.bounds)) cuts.push(obMetroPortalCut);
     if (cuts.length) this.cutMetroOpenings(grid, cuts, result, minX, minZ, origin);
     else this.installArrays(grid.vertices, grid.indices, minX, minZ, result, origin, true);
     const mesh = new Mesh(minX, minZ);

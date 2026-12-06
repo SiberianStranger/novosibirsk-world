@@ -1,4 +1,4 @@
-import type { Point } from './area';
+import { polyBounds, type Point } from './area';
 
 export type ObBridgeId = 'oktyabrsky' | 'dimitrovsky' | 'bugrinsky' | 'metro' | 'transsib' |
   'rechnoi-north-on' | 'rechnoi-north-off' | 'rechnoi-south-on' | 'rechnoi-south-off' |
@@ -416,6 +416,19 @@ export function obBridgeSamples(bridge:BridgeRoad,from=0,to=obBridgeLength(bridg
   if(bridge.lanes&&!bridge.ramp&&bridge.id!=='oktyabrsky'&&to===domain.length)samples.push(...landApron(bridge,to,1));
   return samples;
 }
+
+// The west approach passes through the grass heightfield between the buried
+// tube and the open incline. Keep the terrain outside the gallery walls.
+const metroWest = obBridges.find(bridge=>bridge.id==='metro')!;
+const metroWestSections = obBridgeSamples(metroWest,24,54,3);
+const metroSide = (p:BridgeSection, side:number):Point =>
+  [p.x+p.nx*side*5.12,p.z+p.nz*side*5.12];
+const metroWestRing = [
+  ...metroWestSections.map(p=>metroSide(p,-1)),
+  ...metroWestSections.slice().reverse().map(p=>metroSide(p,1)),
+  metroSide(metroWestSections[0],-1),
+];
+export const obMetroPortalCut = {ring:metroWestRing,bounds:polyBounds(metroWestRing)};
 
 export const obBridgeChunks=obBridges.flatMap(bridge=>{
   const span=obBridgeLength(bridge);

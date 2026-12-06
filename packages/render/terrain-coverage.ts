@@ -3,6 +3,7 @@ import polygonClipping, { type MultiPolygon, type Polygon } from 'polygon-clippi
 import { polyBounds, type Point, type Square, type StreetMap } from '../world/area';
 import { terrainTriangles } from '../world/physical-terrain';
 import { railEarthwork } from '../world/rail-earthwork';
+import { obMetroPortalCut } from '../world/ob-bridges';
 import type { RegionalTile } from '../world/regional-tile';
 import { groundRectangle, intersects } from './surface-partition';
 
@@ -20,6 +21,7 @@ export function legacyGroundCover(legacy: StreetMap): GroundCover[] {
 
 export function regionalGroundCover(tile: RegionalTile, city: readonly GroundCover[]): GroundCover[] {
   const masks=city.filter(part=>intersects(part.bounds,tile.data.bounds)).map(part=>part.rings);
+  if(intersects(obMetroPortalCut.bounds,tile.data.bounds)) masks.push([obMetroPortalCut.ring]);
   return polygonClipping.difference(tile.data.coverage,...masks)
     .map(rings=>({bounds:polyBounds(rings[0]),rings}));
 }

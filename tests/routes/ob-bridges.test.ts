@@ -5,6 +5,7 @@ import test from 'node:test';
 import Rapier from 'rapier-rigid';
 import * as T from 'three';
 import { makeObBridges } from '../../packages/render/ob-bridges';
+import { clipRegionalTerrain, legacyGroundCover, regionalGroundCover } from '../../packages/render/terrain-coverage';
 import { createCitySession, createDrivingGround } from '../../packages/simulation/city-session';
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import type { PassengerNetwork } from '../../packages/simulation/passenger';
@@ -253,7 +254,16 @@ test('active railway and covered metro track floors continue through the approac
     for(const id of ['transsib','metro'] as const){
       const bridge=obBridges.find(bridge=>bridge.id===id)!;
       const stations=[8,bridge.abutments[0]+5,bridge.abutments[1]-5,obBridgeLength(bridge)-8];
+      if(id==='metro'){
+        for(let s=27;s<=54;s+=3) stations.push(s);
+        for(const index of [1,15]){
+          const [x,z]=bridge.line[index],portal=obBridgeProbe(bridge,x,z);
+          assert.ok(portal,'each tunnel headwall is on the shared track alignment');
+          stations.push(portal.s-3,portal.s+3);
+        }
+      }
       const trackCenters=id==='transsib'?[0]:[-1.865,1.865];
+      const floorMismatches:unknown[]=[];
       for(const s of stations){
         const p=obBridgeSection(bridge,s);
         await region.prepare([{x:p.x,z:p.z}]);
@@ -263,15 +273,47 @@ test('active railway and covered metro track floors continue through the approac
         const o=physics.report().origin;
         for(const c of trackCenters)for(const rail of [c-.76,c+.76]){
           const x=p.x+p.nx*rail,z=p.z+p.nz*rail;
-          const native=physics.engine.world.castRay(new Rapier.Ray({x:x-o.x,y:p.y+1-o.y,z:z-o.z},{x:0,y:-1,z:0}),1.5,true);
-          assert.ok(native&&Math.abs(native.timeOfImpact-1)<.10,JSON.stringify({id,s,native:native?.timeOfImpact}));
+          const clearance=id==='metro'?3.6:1;
+          const native=physics.engine.world.castRay(new Rapier.Ray({x:x-o.x,y:p.y+clearance-o.y,z:z-o.z},
+            {x:0,y:-1,z:0}),clearance+.5,true);
+          if(!native||Math.abs(native.timeOfImpact-clearance)>=.10)
+            floorMismatches.push({id,s,rail,x,z,y:p.y,aboveFloor:native&&clearance-native.timeOfImpact});
           const ray=new T.Raycaster(new T.Vector3(x,p.y+1,z),new T.Vector3(0,-1,0),0,1.5);
           const hits=ray.intersectObject(group,true);
           assert.ok(hits.some(h=>Math.abs(h.point.y-p.y-.20)<.10),JSON.stringify({id,s,rail}));
         }
       }
+      assert.deepEqual(floorMismatches,[]);
     }
   } finally{physics.engine.dispose();}
+});
+
+test('the west metro portal clears the rendered ground inside the gallery and keeps the banks',async()=>{
+  await initRigidPhysics();
+  const {map,region,physics}=create();
+  try{
+    const bridge=obBridges.find(value=>value.id==='metro')!;
+    const p=obBridgeSection(bridge,39);
+    await region.prepare([p]);
+    const tile=region.tileAt(p.x,p.z)!;
+    const {vertices,indices}=clipRegionalTerrain(tile,map,regionalGroundCover(tile,legacyGroundCover(map)));
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+    geometry.setIndex(new T.BufferAttribute(indices,1));
+    const material=new T.MeshBasicMaterial({side:T.DoubleSide});
+    const terrain=new T.Mesh(geometry,material);
+    terrain.position.set(tile.data.bounds.minX,0,tile.data.bounds.minZ);
+    terrain.updateMatrixWorld();
+    try{
+      for(const offset of [-8,-2.625,0,2.625,8]){
+        const x=p.x+p.nx*offset,z=p.z+p.nz*offset;
+        const ray=new T.Raycaster(new T.Vector3(x,p.y+10,z),new T.Vector3(0,-1,0),0,20);
+        const hit=ray.intersectObject(terrain)[0];
+        if(Math.abs(offset)<5) assert.equal(hit,undefined);
+        else assert.ok(hit&&Math.abs(hit.point.y-tile.terrain(x,z))<.04,JSON.stringify({offset,ground:hit?.point.y}));
+      }
+    }finally{geometry.dispose();material.dispose();}
+  }finally{physics.engine.dispose();}
 });
 
 test('the active rail deck clears the locally rendered river through all river spans',async t=>{
