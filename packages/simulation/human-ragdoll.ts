@@ -60,7 +60,7 @@ function anatomyRotation(angles: Angles) {
 }
 
 function addLumbarStops(world: World, pelvis: RigidBody, torso: RigidBody,
-  pelvisAnchor: Vector3, torsoAnchor: Vector3, [pitch, twist, spread]: readonly [Range, Range, Range]) {
+  pelvisAnchor: Vector3, torsoAnchor: Vector3, [pitch, twist, spread]: readonly [Range, Range, Range], fastRelease: boolean) {
   const lever = v(0, lumbarStopReach);
   const tether = (first: Vector3, second: Vector3, minCosine: number) => {
     const limit = lumbarStopReach * Math.sqrt(2 - 2 * minCosine) + .002;
@@ -78,6 +78,14 @@ function addLumbarStops(world: World, pelvis: RigidBody, torso: RigidBody,
     const frame = rotate(anatomyRotation([reference,0,0]), lever);
     tether(frame,lever,minCosine);
   }
+  if (!fastRelease) return;
+  // For Rx * Ry * Rz the rotated forward lever's X component is sin(twist).
+  // Leave clearance beyond the revolute limit so this second load path only
+  // engages when a contact transient saturates the primary constraint.
+  const forward = v(0,0,lumbarStopReach);
+  const twistClearance = radians(6);
+  tether(v(lumbarStopReach,0),forward,Math.sin(twist[0] - twistClearance));
+  tether(v(-lumbarStopReach,0),forward,-Math.sin(twist[1] + twistClearance));
 }
 
 function anatomyAngles(q: Quaternion): Angles {
@@ -126,6 +134,8 @@ export function bailoutOrientations(rotation: Quaternion, pose: BailoutPose): Re
 
 export function createHumanRagdoll(world: World, capsule: RigidBody, bailout?: BailoutPose, restored?: HumanJointPose) {
   const origin = capsule.translation(), rotation = capsule.rotation(), spin = capsule.angvel();
+  const incoming = capsule.linvel();
+  const fastRelease = Math.hypot(incoming.x,incoming.y,incoming.z) >= 19;
   const bodies = new Map<string,RigidBody>();
   const hinges = new Map<string, RevoluteImpulseJoint[]>();
   const frames: RigidBody[] = [];
@@ -191,7 +201,7 @@ export function createHumanRagdoll(world: World, capsule: RigidBody, bailout?: B
         hinges.set(part.name, [connect(parentBody,pitch,a,zero,jointAxes[0],pitchLimit),
           connect(pitch,twist,zero,zero,jointAxes[1],twistLimit),
           connect(twist,body,zero,b,jointAxes[2],spreadLimit)]);
-        if (part.name === 'torso') addLumbarStops(world,parentBody,body,a,b,part.joint.swing);
+        if (part.name === 'torso') addLumbarStops(world,parentBody,body,a,b,part.joint.swing,fastRelease);
       }
     }
   }
