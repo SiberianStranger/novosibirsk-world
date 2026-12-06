@@ -34,7 +34,7 @@ test('factory stock records preserve gauge, geometry and consist roles', () => {
 });
 
 test('TVZ coach loads as GLTF, opens four real doors and keeps the wheel motion independent', async () => {
-  const bytes = await readFile('apps/web/public/rail-stock/tvz-61-4447.glb');
+  const bytes = await readFile((process.env.NSK_RAIL_ASSETS || 'apps/web/public') + '/rail-stock/tvz-61-4447.glb');
   const dataUri = `data:model/gltf-binary;base64,${bytes.toString('base64')}`;
   const factory = createRailStockFactory(() => dataUri);
   const car = await factory.create('tvz-61-4447');

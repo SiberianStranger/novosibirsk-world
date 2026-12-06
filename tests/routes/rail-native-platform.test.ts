@@ -21,7 +21,7 @@ for (const trip of [
   { run: 'city-emu', x: -1634.3593, z: -689.4636, yaw: 2.03831, door: 'front-right' },
   { run: 'south-emu', x: -1655.9930, z: -732.4906, yaw: 2.02050, door: 'front-left' },
 ] as const) test('ordinary forward input boards the ED4M from the native Main station platform: ' + trip.run, async () => {
-  const root = 'apps/web/public';
+  const root = process.env.NSK_RAIL_ASSETS || 'apps/web/public';
   const base = new URL('https://local.test/world/');
   const read = async (file: string) => JSON.parse(await readFile(root + '/world/' + file,'utf8'));
   const fetchWorld: typeof fetch = async input => new Response(new Uint8Array(await readFile(root +
@@ -118,7 +118,7 @@ for (const trip of [
     for(let tick=0;tick<60;tick++) city.tick(actor,{side:0,forward:0,turn:0,run:false},controls,1/60,traffic);
     const foot = city.physics?.pedestrianFrame()?.foot;
     assert.ok(foot, destination+' native capsule spawns on the deck');
-    assert.equal(map.railway.platformAt(foot.x,foot.z,foot.y)?.platform.id, stop.platformId,
+    assert.equal(map.railway.platformAt(foot.x,foot.z,foot.y+.001)?.platform.id, stop.platformId,
       JSON.stringify({ destination,foot,landing:{x:actor.x,z:actor.z,y:landing?.y} }));
     if (destination === 'Бердск') {
       city.interact(actor,traffic);

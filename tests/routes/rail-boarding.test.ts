@@ -47,6 +47,41 @@ test('the westbound TVZ coach offers boarding only with a supported terminal exi
   assert.equal(infra.platformAt(landing.x,landing.z)?.platform.id,'way/240148635');
 });
 
+test('the eastbound TVZ coach boards at Glavny and alights onto Vostochny mainline platform', () => {
+  const infra=attachCityRailBridge(new RailInfrastructure(input,()=>NaN));
+  const service=createRegionalRailService(infra), rider=createRailBoarding(service,infra,()=>true);
+  const run='transsib-east', carId=run+'/4';
+  const visit=(name:string)=>{
+    for(let i=0;i<16_000;i++) {
+      service.tick(.5);
+      const train=service.frame(run), car=train?.cars.find(car=>car.id===carId);
+      if(train?.stop?.name===name && car && Object.values(car.doors).some(open=>open>.95)) return {train,car};
+    }
+    return assert.fail('No usable TVZ berth at '+name);
+  };
+  const start=visit('Новосибирск-Главный');
+  assert.equal(start.car.onwardExitUnavailable,false);
+  const layout=railStock[start.car.model].interior!;
+  const doorId=Object.entries(start.car.doors).find(([,open])=>(open??0)>.95)![0];
+  const atMain=layout.doors.find(door=>door.id===doorId)!;
+  const path=railDoorPath(start.car,atMain,atMain.z,start.train.stop!.platformId!,infra)!;
+  assert.ok(path);
+  assert.notEqual(rider.board(rider.reach(railWorld(start.car,path[0]),start.car.yaw)),undefined);
+  for(let i=0;i<360 && rider.rider()?.transition;i++) { service.tick(1/120); rider.walk(1/120,neutral); }
+  assert.equal(rider.rider()?.carId,carId);
+  const stop=visit('Новосибирск-Восточный');
+  assert.ok(stop.train.distance-start.train.distance>6_000);
+  const exitDoor=railStock[stop.car.model].interior!.doors.find(d=>(stop.car.doors[d.id]??0)>.95)!;
+  const aisleDir=Math.sign(exitDoor.z-rider.rider()!.z);
+  for(let i=0;i<1600 && Math.abs(exitDoor.z-rider.rider()!.z)>=.026;i++) rider.walk(1/60,{side:0,forward:aisleDir});
+  for(let i=0;i<260 && !rider.presentation()?.canExit;i++) rider.walk(1/120,{side:-exitDoor.side,forward:0});
+  assert.ok(rider.alight());
+  let landing: ReturnType<typeof rider.walk>['landing'];
+  for(let i=0;i<360 && !landing;i++){ service.tick(1/120); landing=rider.walk(1/120,neutral).landing; }
+  assert.ok(landing);
+  assert.equal(infra.platformAt(landing.x,landing.z)?.platform.id,'way/53454613');
+});
+
 test('a moving ED4M passenger walks the coupled vestibules and can restore between cars', () => {
   const infra=attachCityRailBridge(new RailInfrastructure(input,()=>NaN));
   let service=createRegionalRailService(infra), rider=createRailBoarding(service,infra,()=>true);

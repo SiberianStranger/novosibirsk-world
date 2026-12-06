@@ -2,26 +2,26 @@
   {
     "destination": "Бердск",
     "checkpoint": {
-      "x": 13212.62055451335,
-      "z": 29101.623930140544,
+      "x": 13212.493125182593,
+      "z": 29101.482880920397,
       "yaw": 2.020503759644739,
       "cameraYaw": 1.5707925671501584,
       "rail": {
         "service": {
           "version": 1,
-          "time": 3002.8999999983644,
-          "carry": 0.0333333333333328,
+          "time": 3060.499999998312,
+          "carry": 0.008333333333332776,
           "trains": [
             {
               "id": "city-emu",
               "routeId": "city-ob",
-              "blockId": "313826823/15/1",
+              "blockId": "91275237/12/0",
               "motion": {
                 "direction": 1,
-                "s": 13189.785962009642,
-                "previousS": 13187.514578696135,
-                "speed": 22.72783876899025,
-                "acceleration": 0.28011267821345254,
+                "s": 14890.869686200296,
+                "previousS": 14889.91989893316,
+                "speed": 9.49032526918476,
+                "acceleration": -0.15094804347069235,
                 "stopIndex": 6,
                 "nextIndex": 7,
                 "dwell": 0,
@@ -37,10 +37,10 @@
               "blockId": "374893129/6/1",
               "motion": {
                 "direction": 1,
-                "s": 37920.231789618876,
-                "previousS": 37919.52852256804,
-                "speed": 7.01340515808808,
-                "acceleration": -0.3853070044256057,
+                "s": 38021.879349381736,
+                "previousS": 38021.176013989316,
+                "speed": 7.014088617058024,
+                "acceleration": -0.38530614256550316,
                 "stopIndex": 16,
                 "nextIndex": 17,
                 "dwell": 0,
@@ -53,15 +53,15 @@
             {
               "id": "transsib-east",
               "routeId": "transsib-ob-east",
-              "blockId": "91275237/6/0",
+              "blockId": "91275237/4/0",
               "motion": {
                 "direction": 1,
-                "s": 17094.384898807082,
-                "previousS": 17093.459359441833,
-                "speed": 9.23623415169378,
-                "acceleration": -0.3831900163281045,
-                "stopIndex": 0,
-                "nextIndex": 1,
+                "s": 17220.48364724829,
+                "previousS": 17220.090046022615,
+                "speed": 3.9594447395831804,
+                "acceleration": 0.46864965687731525,
+                "stopIndex": 1,
+                "nextIndex": 2,
                 "dwell": 0,
                 "doorsHeld": 0,
                 "due": 270,
@@ -83,7 +83,7 @@
                 "nextIndex": -1,
                 "dwell": 0,
                 "doorsHeld": 0,
-                "due": 5396.499999999098,
+                "due": 5367.899999999124,
                 "wait": 0,
                 "active": false
               }
@@ -104,28 +104,28 @@
   {
     "destination": "Искитим",
     "checkpoint": {
-      "x": 25353.410587111717,
-      "z": 42171.267602110674,
-      "yaw": 2.3055080437241187,
+      "x": 25353.370480628764,
+      "z": 42170.39261328366,
+      "yaw": 2.305508043723866,
       "cameraYaw": 1.5707925671501584,
       "rail": {
         "service": {
           "version": 1,
-          "time": 4246.199999997916,
-          "carry": 0.0833333333333302,
+          "time": 4303.599999998125,
+          "carry": 0.05833333333333007,
           "trains": [
             {
               "id": "city-emu",
               "routeId": "city-ob",
-              "blockId": "100948348/1/0",
+              "blockId": "91275237/14/0",
               "motion": {
                 "direction": -1,
-                "s": 15756.851639413268,
-                "previousS": 15758.362161210413,
-                "speed": 15.125825961983153,
-                "acceleration": 0.4121598108140222,
-                "stopIndex": 8,
-                "nextIndex": 7,
+                "s": 14768.622181127406,
+                "previousS": 14770.388388488545,
+                "speed": 17.63879256092854,
+                "acceleration": -0.46562100926412636,
+                "stopIndex": 7,
+                "nextIndex": 6,
                 "dwell": 0,
                 "doorsHeld": 0,
                 "due": 0,
@@ -139,10 +139,10 @@
               "blockId": "169244430/6/0",
               "motion": {
                 "direction": 1,
-                "s": 57019.7633357546,
-                "previousS": 57019.06470773706,
-                "speed": 6.967011877064899,
-                "acceleration": -0.3853659675353961,
+                "s": 57120.725220178596,
+                "previousS": 57120.02274156479,
+                "speed": 7.005520286824687,
+                "acceleration": -0.385317025058629,
                 "stopIndex": 22,
                 "nextIndex": 23,
                 "dwell": 0,
@@ -155,18 +155,18 @@
             {
               "id": "transsib-east",
               "routeId": "transsib-ob-east",
-              "blockId": "100790028/3/0",
+              "blockId": "174678369/186/0",
               "motion": {
                 "direction": 1,
-                "s": 24121.75,
-                "previousS": 24121.75,
+                "s": 24133.13,
+                "previousS": 24133.13,
                 "speed": 0,
                 "acceleration": 0,
                 "stopIndex": 2,
                 "nextIndex": 3,
                 "dwell": 0,
                 "doorsHeld": 0,
-                "due": 6742.299999997874,
+                "due": 6702.799999997909,
                 "wait": 0,
                 "active": false
               }
@@ -185,7 +185,7 @@
                 "nextIndex": -1,
                 "dwell": 0,
                 "doorsHeld": 0,
-                "due": 5396.499999999098,
+                "due": 5367.899999999124,
                 "wait": 0,
                 "active": false
               }
@@ -196,7 +196,7 @@
           "runId": "south-emu",
           "carId": "south-emu/3",
           "x": -1.141,
-          "z": 8.919280557680628,
+          "z": 8.919388375761894,
           "yaw": 1.5707963267948966,
           "squatting": false
         }

@@ -12,7 +12,8 @@ import { RegionalWorld, type RegionalManifest } from '../../packages/world/regio
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { railEarthwork } from '../../packages/world/rail-earthwork';
 
-const network = JSON.parse(gunzipSync(readFileSync('apps/web/public/world/rail-058/network.json.gz')).toString()) as RailNetworkData;
+const assets = process.env.NSK_RAIL_ASSETS || 'apps/web/public';
+const network = JSON.parse(gunzipSync(readFileSync(assets + '/world/rail-058/network.json.gz')).toString()) as RailNetworkData;
 const infra = new RailInfrastructure(network, () => NaN);
 
 test('January source ways and platforms survive partitioning', () => {
@@ -50,7 +51,7 @@ test('the platform edge, walking support and ramp share the collision triangles'
 
 test('the playable city installs the published railway platform and ramp in native terrain', async () => {
   await initRigidPhysics();
-  const publicFiles = 'apps/web/public';
+  const publicFiles = process.env.NSK_RAIL_ASSETS || 'apps/web/public';
   const worldUrl = new URL('https://rail-test.example/world/');
   const read: typeof fetch = async input => new Response(readFileSync(publicFiles + new URL(String(input)).pathname));
   const district = await loadStreamedSquare(new URL('p2/manifest.json',worldUrl),{fetch:read});

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "time": 176.99999999999423,
-  "carry": 2.7755575615628914e-17,
+  "carry": 0,
   "trains": [
     {
       "id": "city-emu",
@@ -63,11 +63,11 @@
     {
       "id": "transsib-west",
       "routeId": "transsib-ob-west",
-      "blockId": "100790028/3/0",
+      "blockId": "174678369/186/0",
       "motion": {
         "direction": -1,
-        "s": 24515.03,
-        "previousS": 24515.03,
+        "s": 24526.4,
+        "previousS": 24526.4,
         "speed": 0,
         "acceleration": 0,
         "stopIndex": 2,
