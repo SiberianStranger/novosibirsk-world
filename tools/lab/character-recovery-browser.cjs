@@ -1,0 +1,116 @@
+const assert = require('node:assert/strict');
+const { mkdir, writeFile } = require('node:fs/promises');
+const { join } = require('node:path');
+
+const gap = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
+const zero = { x:0, y:0, z:0 };
+
+module.exports = async ({ probe, begin, pause, save, writeSave, importFile, holdKey, capture, waitFor }) => {
+  const output = process.env.NSK_BROWSER_CAPTURES;
+  await begin();
+  await pause();
+  const { rigidWalker, flightBase, jumpOrigin, dropping, ...opening } = (await save()).snapshot;
+  const car = opening.driving;
+  const moving = (pose, speed, vehicleId = car.vehicleId) => {
+    const { x,z,yaw,y = .54 } = pose;
+    return { ...car, x,z,yaw, vehicleId, speed, occupied:false, coasting:true, rigid:{
+      y, steering:0, orientation:{x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)},
+      velocity:{x:speed*Math.sin(yaw),y:0,z:speed*Math.cos(yaw)}, angularVelocity:zero,
+    } };
+  };
+  const player = { ...opening, x:29,z:-48,yaw:Math.PI,cameraYaw:Math.PI/2,cameraPitch:.29,
+    cameraDistance:5.2, velocityX:0,velocityZ:0,jumpElapsed:0 };
+  const lead = moving({x:29,z:-53.2,yaw:0},11);
+  const follow = moving({x:31,z:-55.9,yaw:0},9,'ambient:2');
+  await importFile(await writeSave('recover-between-moving-sedans',{...player,driving:lead,parkedCars:[follow]}));
+  const poses = [];
+  let arrived = 0, closestPair = Infinity;
+  const sample = async () => {
+    const state = await probe(), body = state.pedestrianPhysics;
+    if (!body) return;
+    const bodies = state.cityPhysics.vehicles;
+    const a = bodies.find(item => item.id === 'owned/'+lead.vehicleId);
+    const b = bodies.find(item => item.id === follow.vehicleId.replace(':','/'));
+    if (b) arrived = Math.max(arrived, gap(follow,b.position));
+    if (a && b && body.mode !== 'standing') closestPair = Math.min(closestPair,
+      Math.max(gap(body.position,a.position),gap(body.position,b.position)));
+    if (poses.at(-1)?.tick !== state.tick) poses.push({tick:state.tick, mode:body.mode, age:body.age, foot:body.foot,
+      position:body.position, grounded:body.grounded });
+    return {state,body};
+  };
+  try {
+    await waitFor('the first sedan knocks the player down',async () => (await sample())?.body.mode === 'falling',60000);
+    await capture('01-player-impact-with-two-sedans');
+    await holdKey('KeyW','w',87,() => waitFor('player uses ordinary movement to reach ground support',async () =>
+      (await sample())?.body.mode === 'rising',100000));
+    await capture('02-player-braces-and-rises');
+    await waitFor('player returns to grounded gait',async () => {
+      const body = (await sample())?.body;
+      return body?.mode === 'standing' && body.grounded;
+    },60000);
+    assert.ok(arrived > 1 && closestPair < 4,JSON.stringify({arrived,closestPair,poses}));
+    const beforeStanding = poses.at(-2), standing = poses.at(-1);
+    assert.ok(beforeStanding.mode === 'rising' && gap(beforeStanding.position,standing.position) < .24 &&
+      Math.abs(beforeStanding.position.y-standing.position.y) < .24,JSON.stringify({beforeStanding,standing}));
+    await capture('03-player-standing-clear-of-both-cars');
+  } catch (error) {
+    console.log('TWO_SEDAN_FAILURE '+JSON.stringify({arrived,closestPair,poses:poses.slice(-25)}));
+    await capture('two-sedan-failure');
+    throw error;
+  }
+
+  await pause();
+  await importFile(await writeSave('observe-street-pedestrians', { ...opening, parkedCars:[] }));
+  const available = await waitFor('live pedestrians near the player',async () => {
+    const state = await probe();
+    const people = state.peopleTrace.filter(person => person.space === 'street' && person.id.startsWith('ambient/') &&
+      gap(person,state)<35);
+    return people.length && people.sort((a,b)=>gap(a,state)-gap(b,state));
+  },45000);
+  let witness;
+  for (const target of available.slice(0,3)) {
+    for (const turn of [Math.PI/2, -Math.PI/2]) {
+      const yaw = target.yaw + turn, dx = Math.sin(yaw), dz = Math.cos(yaw);
+      await pause();
+      const shot = moving({ x:target.x-dx*4.6,z:target.z-dz*4.6,yaw },9);
+      const observer = { x:target.x+dz*5.2, z:target.z-dx*5.2, yaw:yaw-Math.PI/2,
+        cameraYaw:yaw-Math.PI/2,cameraPitch:.24,cameraDistance:5.1 };
+      await importFile(await writeSave('observe-native-npc-'+target.id.replace('/','-'),{
+        ...opening,...observer,driving:shot,parkedCars:[]
+      }));
+      const hit = await waitFor('a live NPC enters native articulated motion',async () => {
+        const state = await probe();
+        if (state.tick > opening.tick+450) return {miss:true,state:state.streetCharacterTrace};
+        const frame = state.streetCharacterTrace.find(item => item.fall?.orientations);
+        return frame && {frame,tick:state.tick};
+      },50000);
+      if (hit.miss) {
+        console.log('NPC_MISS '+JSON.stringify({target,observer,shot:shot.rigid,state:hit.state}));
+        continue;
+      }
+      await capture('04-npc-articulated-impact');
+      const id = hit.frame.id;
+      const rising = await waitFor('same NPC physically rises',async () => {
+        const state = await probe();
+        const frame = state.streetCharacterTrace.find(item => item.id === id && item.fall?.recovering);
+        return frame && {frame,tick:state.tick};
+      },75000);
+      await capture('05-npc-active-rise');
+      const resumed = await waitFor('same NPC resumes its street identity',async () => {
+        const state = await probe(), person = state.peopleTrace.find(item => item.id === id);
+        return person && !state.streetCharacterTrace.some(item => item.id === id) && {person,tick:state.tick};
+      },75000);
+      await capture('06-npc-standing-and-route-resumed');
+      witness = {id,hit,rising,resumed};
+      break;
+    }
+    if (witness) break;
+  }
+  assert.ok(witness,'No NPC physically fell and returned to its route in these openings');
+  const receipt = {arrived,closestPair,poses,witness};
+  console.log('CHARACTER_RECOVERY '+JSON.stringify({arrived,closestPair,samples:poses.length,npc:witness.id}));
+  if (output) {
+    await mkdir(output,{recursive:true});
+    await writeFile(join(output,'character-recovery.json'),JSON.stringify(receipt,null,2));
+  }
+};

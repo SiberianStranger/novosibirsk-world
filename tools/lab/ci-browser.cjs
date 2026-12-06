@@ -860,6 +860,10 @@ async function checkNaturalTakeover({ probe, begin, pause, save, writeSave, impo
 }
 
 async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFile, key, holdKey, capture, evaluate, mouse }, memory) {
+  if (process.env.NSK_CHARACTER_RECOVERY === '1') {
+    return require('./character-recovery-browser.cjs')({ probe, begin, pause, save, writeSave, importFile, holdKey, capture,
+      evaluate, waitFor });
+  }
   const audio = browserAudio(evaluate, waitFor);
   await begin();
   await pause();
