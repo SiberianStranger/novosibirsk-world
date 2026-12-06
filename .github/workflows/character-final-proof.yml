@@ -1,0 +1,43 @@
+name: 058 Integrated character evidence
+
+on:
+  push:
+    branches: [qa/058-character-final]
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    name: Character (${{ matrix.scenario }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [city-physics, vehicle-motion, vaz-righting]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - if: matrix.scenario == 'city-physics'
+        run: |
+          npx --no-install esbuild tests/routes/rigid-world.test.ts --bundle --platform=node --format=esm --external:rapier-rigid --outfile=local/qa/rigid-world.test.mjs
+          node --test --test-name-pattern 'wall-impact|escapes the gap|nearby NPC impacts|rolling starter comes' local/qa/rigid-world.test.mjs
+      - run: npm run build
+      - run: node tools/lab/ci-browser.cjs docs/play ${{ matrix.scenario }}
+        env:
+          NSK_CHARACTER_RECOVERY: '1'
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/character-frames
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: character-${{ matrix.scenario }}-${{ github.sha }}
+          path: ${{ runner.temp }}/character-frames
+          if-no-files-found: ignore
+          retention-days: 7
