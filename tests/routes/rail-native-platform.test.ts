@@ -5,7 +5,10 @@ import { gunzipSync } from 'node:zlib';
 import { CityRigidPhysics } from '../../packages/simulation/city-rigid-physics';
 import { createCitySession } from '../../packages/simulation/city-session';
 import { initRigidPhysics } from '../../packages/simulation/rigid-world';
-import { createSnapshot } from '../../packages/simulation/save';
+import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save';
+import { createRegionalRailService, historicalRailRoutes } from '../../packages/simulation/regional-rail-service';
+import { railWorld } from '../../packages/simulation/rail-boarding';
+import { railStock } from '../../packages/world/rail-stock';
 import { spawnWalker } from '../../packages/simulation/walk';
 import { StreetMap } from '../../packages/world/area';
 import { attachCityRailBridge } from '../../packages/world/city-rail-infrastructure';
@@ -65,8 +68,58 @@ for (const trip of [
       assert.ok(inDoorway);
       assert.ok(Math.abs(ride.local.y - 1.398) < .003);
       assert.ok(Math.abs(ride.rider.x) < 1.2);
-      return;
+      break;
     }
   }
-  assert.fail('Walking forward from the supported platform failed to reach the car floor');
+  assert.ok(inDoorway && city.activity(actor).railRide && !city.activity(actor).railRide?.rider.transition);
+  if (trip.run !== 'south-emu') return;
+
+  for (const destination of ['Бердск','Искитим']) {
+    const before = city.railSnapshot()!;
+    const continuation = createRegionalRailService(map.railway);
+    assert.ok(continuation.restore(before.service));
+    const stop = historicalRailRoutes(map.railway).find(route=>route.id==='south-cherepanovo')!.stops.find(stop=>stop.name===destination)!;
+    let frame = continuation.frame(trip.run)!;
+    for (let step=0;step<13000;step++) {
+      const motion = continuation.snapshot().trains.find(train=>train.id===trip.run)!.motion;
+      if (frame.next?.name===destination && stop.s-motion.s < 65) break;
+      continuation.tick(.5);
+      frame = continuation.frame(trip.run)!;
+    }
+    assert.equal(frame.next?.name,destination);
+    assert.ok(frame.speed > 0);
+    const rider = before.rider!, car = frame.cars.find(car=>car.id===rider.carId)!;
+    const position = railWorld(car,{ x:rider.x,y:railStock[car.model].interior!.floorY,z:rider.z });
+    const snapshot = createSnapshot({ ...actor, ...position, locale:'ru', worldRelease:'rail-native-test',
+      rail: { service:continuation.snapshot(), rider } });
+    const imported = parseSave(exportSave(snapshot));
+    if (process.env.NSK_RAIL_PRINT_MILESTONES) console.log('RAIL_MILESTONE '+JSON.stringify({ destination,
+      checkpoint: { x: imported.x, z: imported.z, yaw: imported.yaw, cameraYaw: imported.cameraYaw, rail: imported.rail } }));
+    await region.prepare([position, ...frame.cars]);
+    const prepared = city.prepare(imported,traffic);
+    assert.ok(prepared, 'moving checkpoint prepares at ' + destination);
+    Object.assign(actor,imported);
+    city.restore(prepared,actor,traffic);
+    assert.equal(city.activity(actor).railRide?.car.id,car.id);
+    for (let tick=0;tick<7200 && !city.activity(actor).railRide?.canExit;tick++) {
+      city.tick(actor,{side:0,forward:0,turn:0,run:false},controls,1/120,traffic);
+    }
+    const atStop = city.activity(actor).railRide!;
+    assert.equal(atStop.train.stop?.name,destination);
+    assert.equal(atStop.car.id,rider.carId);
+    assert.ok(atStop.canExit, 'the actual door leads onto the physical platform at ' + destination);
+    city.interact(actor,traffic);
+    for (let tick=0;tick<360 && city.activity(actor).railRide;tick++)
+      city.tick(actor,{side:0,forward:0,turn:0,run:false},controls,1/120,traffic);
+    assert.equal(city.activity(actor).railRide,undefined);
+    const landing = map.railway.platformAt(actor.x,actor.z);
+    assert.equal(landing?.platform.id,stop.platformId);
+    assert.ok(Math.abs(landing!.y-actor.rigidFeet!) < .01);
+    if (destination === 'Бердск') {
+      city.interact(actor,traffic);
+      for (let tick=0;tick<360 && city.activity(actor).railRide?.rider.transition;tick++)
+        city.tick(actor,{side:0,forward:0,turn:0,run:false},controls,1/120,traffic);
+      assert.equal(city.activity(actor).railRide?.car.id,rider.carId);
+    }
+  }
 });

@@ -44,6 +44,8 @@ test('city carriage seven connects the mapped Glavny and Zhilmassiv platforms', 
   assert.notEqual(rider.board(candidate),undefined);
   for (let i = 0; i < 480 && rider.rider()?.transition; i++) rider.walk(1/120,neutral);
   const arrival = stopAt('Жилмассив');
+  const inaccessible = arrival.train.cars.find(car=>car.id==='city-emu/3')!;
+  assert.equal(Object.keys(inaccessible.doors).length,0,'the wide gap at car three never releases the doors');
   assert.equal(rider.rider()?.carId,carId);
   assert.ok(arrival.train.distance - departure.train.distance > 6000);
   assert.equal(rider.presentation()?.canExit,true);
@@ -55,6 +57,11 @@ test('city carriage seven connects the mapped Glavny and Zhilmassiv platforms', 
   assert.equal(support?.platform.id,'way/55562081');
   assert.ok(Math.abs(support!.y-landing.y)<.01);
   assert.equal(rider.rider(),undefined);
+  const candidateAtLanding = { x: landing.x, y: landing.y, z: landing.z };
+  const closed = { ...arrival.train, cars: arrival.train.cars.map(car => ({ ...car, doors: {} })) };
+  const closedVisit = createRailBoarding({ frame:()=>closed,frames:()=>[closed],holdDoor:()=>true },infra,()=>true);
+  assert.equal(closedVisit.reach(candidateAtLanding,landing.yaw),undefined,'an identical platform does not admit a closed door');
+  assert.ok(Object.keys(arrival.car.doors).every(id=>id.endsWith('right')),'the opposite side remains closed');
 });
 
 for (const trip of [

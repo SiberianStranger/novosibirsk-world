@@ -170,9 +170,10 @@ test('dated services move complete consists through the Ob and southern routes',
   for (const key of ['city-emu/-1/Пригородный Простор','city-emu/1/Новосибирск-Восточный',
     'south-emu/1/Бердск','south-emu/1/Искитим','south-emu/-1/Новосибирск-Главный',
     'transsib-east/1/Новосибирск-Восточный','transsib-west/-1/Обь']) assert.ok(visits.has(key), key);
-  for (const key of ['city-emu/-1/Новосибирск-Главный','city-emu/-1/Пригородный Простор','city-emu/1/Новосибирск-Восточный',
+  for (const key of ['city-emu/-1/Новосибирск-Главный','city-emu/-1/Пригородный Простор',
     'south-emu/1/Бердск','south-emu/1/Искитим','south-emu/-1/Новосибирск-Главный']) assert.ok(boardable.has(key), key);
   assert.ok(restored);
+  assert.ok(!boardable.has('city-emu/1/Новосибирск-Восточный'), 'the mapped platform is beyond the supported stock doorway');
 });
 
 test('the full southern route reaches Cherepanovo and keeps the consist through the return', () => {

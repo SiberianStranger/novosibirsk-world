@@ -212,6 +212,23 @@ class Builder:
 
     def route(self, route_id, legs, names, evidence, through_start=None, truncate=False, mapped_path=None):
         nodes, preferred = mapped_path or self.erase_backtracks(legs)
+        if route_id in {"south-iskitim", "south-cherepanovo"}:
+            # The straight through track passes the back of the Berdsk island.
+            # The dated southbound station track rejoins the same alignment and
+            # puts the mapped 55562050 platform alongside the consist.
+            alternate = [(597586446, slice(0, 3)), (597586445, slice(0, 2)), (374893129, slice(None, None, -1))]
+            berth_nodes = []
+            for way, section in alternate:
+                segment = self.ways[way][1][section]
+                if berth_nodes and berth_nodes[-1] != segment[0]:
+                    raise ValueError("Disconnected mapped Berdsk platform track")
+                berth_nodes.extend(segment[1:] if berth_nodes else segment)
+            first, last = nodes.index(berth_nodes[0]), nodes.index(berth_nodes[-1])
+            if first >= last:
+                raise ValueError("Berdsk station track must follow the southern alignment")
+            nodes = nodes[:first] + berth_nodes + nodes[last+1:]
+            preferred = preferred | {way for way, _ in alternate}
+            evidence = evidence + ["osm:way/374893129", "osm:way/55562050"]
         if through_start is not None:
             # The station anchor of Главный selects a different siding. Use the
             # onward through platform alignment from this mapped yard junction.

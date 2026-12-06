@@ -183,7 +183,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [walking, diagnostics, settings-058, seating, people-bus, people-metro, people-spawn, p2, p3, metro, metro-extension, survey, streaming-survey, architecture-survey, photo-night, facade-walk, station-corridor, north-corridor, loading, region, oblast, aircraft, surfaces, aerial-surfaces, motion, vehicle-motion, tram-13, tram-network, rail-passenger-city, rail-passenger-south, ob-bridges, waterfront, vaz-righting, city-hall-traffic, gosbank-buses, city-physics, car-takeover, car-takeover-natural, parked-vehicles, debug-turbo, south-atlas]
+        scenario: [walking, diagnostics, settings-058, seating, people-bus, people-metro, people-spawn, p2, p3, metro, metro-extension, survey, streaming-survey, architecture-survey, photo-night, facade-walk, station-corridor, north-corridor, loading, region, oblast, aircraft, surfaces, aerial-surfaces, motion, vehicle-motion, tram-13, tram-network, rail-passenger-city, rail-passenger-south, rail-passenger-south-stops, ob-bridges, waterfront, vaz-righting, city-hall-traffic, gosbank-buses, city-physics, car-takeover, car-takeover-natural, parked-vehicles, debug-turbo, south-atlas]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -298,7 +298,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Save integrated diagnostics, aircraft and architecture evidence
-        if: contains(fromJSON('["diagnostics","settings-058","aircraft","architecture-survey","photo-night","streaming-survey","facade-walk","station-corridor","north-corridor","metro-extension","surfaces","aerial-surfaces","motion","vehicle-motion","tram-13","tram-network","rail-passenger-city","rail-passenger-south","ob-bridges","waterfront","vaz-righting","city-hall-traffic","gosbank-buses"]'), matrix.scenario) && !cancelled()
+        if: contains(fromJSON('["diagnostics","settings-058","aircraft","architecture-survey","photo-night","streaming-survey","facade-walk","station-corridor","north-corridor","metro-extension","surfaces","aerial-surfaces","motion","vehicle-motion","tram-13","tram-network","rail-passenger-city","rail-passenger-south","rail-passenger-south-stops","ob-bridges","waterfront","vaz-righting","city-hall-traffic","gosbank-buses"]'), matrix.scenario) && !cancelled()
         uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.scenario }}-${{ github.sha }}
@@ -437,7 +437,7 @@ jobs:
                 'Browser scenario (station-corridor)', 'Browser scenario (north-corridor)', 'Browser scenario (metro-extension)',
                 'Browser scenario (surfaces)', 'Browser scenario (aerial-surfaces)', 'Browser scenario (motion)',
                 'Browser scenario (vehicle-motion)', 'Browser scenario (tram-13)', 'Browser scenario (tram-network)', 'Browser scenario (vaz-righting)',
-                'Browser scenario (rail-passenger-city)', 'Browser scenario (rail-passenger-south)',
+                'Browser scenario (rail-passenger-city)', 'Browser scenario (rail-passenger-south)', 'Browser scenario (rail-passenger-south-stops)',
                 'Browser scenario (city-hall-traffic)', 'Browser scenario (gosbank-buses)',
                 'Browser scenario (ob-bridges)', 'Browser scenario (waterfront)')
             foreach ($direction in @('akademgorodok','novosibirsk-center')) {

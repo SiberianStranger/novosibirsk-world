@@ -101,26 +101,34 @@ function transitPoint(transition: DoorTransition): RailXYZ {
   return transition.points.at(-1)!;
 }
 
+/** Compute one supported foot path through a metre-scale stock doorway. */
+export function railDoorPath(car: RailPose & Pick<RailCarFrame,'model'>, door: RailStockDoor, z: number,
+  platformId: string, infra: Pick<RailInfrastructure,'platformAt'>,
+  open: (x:number,z:number,y:number)=>boolean = () => true) {
+  if (Math.abs(z - door.z) > door.width / 2 - footRadius) return;
+  const layout = railStock[car.model].interior;
+  if (!layout) return;
+  for (let offset = .26; offset <= .86; offset += .10) {
+    const outer = railWorld(car,{ x:door.x + offset * door.side,y:door.y,z });
+    const support = infra.platformAt(outer.x,outer.z);
+    if (!support || support.platform.id !== platformId || !open(outer.x,outer.z,support.y)) continue;
+    const landing = railLocal(car,{ ...outer,y:support.y });
+    const steps = door.steps.filter(step => (landing.x-step.x)*door.side > .04 && step.y > landing.y+.07);
+    const inside = { x:door.x-.62*door.side,y:layout.floorY,z };
+    if (!railInteriorOpen(layout,inside.x,z)) continue;
+    const points = [landing,...steps.map(step=>({ ...step,z })),inside];
+    if (points.slice(1).some((point,i) => Math.abs(point.y-points[i].y) > .39 || span(point,points[i]) > .92)) continue;
+    return points;
+  }
+}
+
 export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastructure, 'platformAt'>,
   open: (x: number, z: number, y: number) => boolean) {
   let rider: RailRider | undefined;
 
   function atDoor(train: RailTrainFrame, car: RailCarFrame, door: RailStockDoor, z: number) {
-    if (train.speed > .05 || !train.stop?.platformId || (car.doors[door.id] ?? 0) < .9 ||
-        Math.abs(z - door.z) > door.width / 2 - footRadius) return;
-    const layout = railStock[car.model].interior!;
-    for (let offset = .26; offset <= .86; offset += .10) {
-      const outer = railWorld(car, { x: door.x + offset * door.side, y: door.y, z });
-      const support = infra.platformAt(outer.x, outer.z);
-      if (!support || support.platform.id !== train.stop.platformId || !open(outer.x, outer.z, support.y)) continue;
-      const landing = railLocal(car, { ...outer, y: support.y });
-      const steps = door.steps.filter(step => (landing.x - step.x) * door.side > .04 && step.y > landing.y + .07);
-      const inside = { x: door.x - .62 * door.side, y: layout.floorY, z };
-      if (!railInteriorOpen(layout, inside.x, z)) continue;
-      const points = [landing, ...steps.map(step => ({ ...step, z })), inside];
-      if (points.slice(1).some((p, i) => Math.abs(p.y - points[i].y) > .39 || span(p, points[i]) > .92)) continue;
-      return points;
-    }
+    if (train.speed > .05 || !train.stop?.platformId || (car.doors[door.id] ?? 0) < .9) return;
+    return railDoorPath(car,door,z,train.stop.platformId,infra,open);
   }
 
   function current(saved = rider, lookup = service.frame) {
@@ -141,7 +149,7 @@ export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastr
     const support = infra.platformAt(person.x, person.z);
     if (!support || Math.abs(support.y - person.y) > .24) return;
     for (const train of service.frames(person)) for (const car of train.cars) {
-      if (Math.hypot(person.x - car.x, person.z - car.z) > 16) continue;
+      if (car.onwardExitUnavailable || Math.hypot(person.x - car.x, person.z - car.z) > 16) continue;
       const local = railLocal(car, person);
       for (const door of railStock[car.model].interior?.doors ?? []) {
         if (velocity) {
@@ -258,6 +266,7 @@ export function createRailBoarding(service: RailAccess, infra: Pick<RailInfrastr
     const frame = current(saved, lookup);
     if (!frame) return false;
     const { car, train, layout } = frame;
+    if (car.onwardExitUnavailable && !Object.values(car.doors).some(value => value > .9)) return false;
     if (saved.transition) {
       const transition = saved.transition;
       const door = layout.doors.find(item => item.id === transition.doorId);

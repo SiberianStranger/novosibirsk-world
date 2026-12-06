@@ -1,4 +1,6 @@
 import { railStock, type RailStockDoor, type RailStockId } from '../world/rail-stock';
+import type { RailInfrastructure } from '../world/rail-infrastructure';
+import { railDoorPath } from './rail-boarding';
 
 export type RailDirection = 1 | -1;
 export interface RailXYZ { x: number; y: number; z: number }
@@ -18,6 +20,7 @@ export interface RailRoute {
   /** Shared canonical railhead geometry. Route chainage is in metres. */
   sample(s: number): RailTrackSample;
   boardingPlatform?(s: number, side: RailDirection): string | undefined;
+  platformSupport?: Pick<RailInfrastructure,'platformAt'>;
 }
 export interface RailRun {
   id: string;
@@ -34,6 +37,7 @@ export interface RailRun {
   evidence?: string;
 }
 export interface RailServiceHooks {
+  platformOpen?(x: number, z: number, y: number): boolean;
   setCrossingClosed?(nodeId: number, closed: boolean): void;
   crossingClear?(nodeId: number): boolean;
   setSwitchRoute?(nodeId: number, viaWayId: number): void;
@@ -47,6 +51,8 @@ export interface RailCarFrame extends RailPose {
   wheelDistanceM: number;
   doors: Partial<Record<RailStockDoor['id'], number>>;
   doorSeconds: number;
+  nextExit?: string;
+  onwardExitUnavailable?: boolean;
   couplers: readonly [RailXYZ, RailXYZ];
 }
 export interface RailTrainFrame {
@@ -102,6 +108,7 @@ interface Train {
   maxSpeed: number;
   overlaps: ReadonlyMap<string, readonly { own: RailBlock; other: RailBlock }[]>;
   berths: Map<string, readonly RailStockDoor['id'][]>;
+  exitHints: Map<string,string | null>;
 }
 
 const frameStep = .1;
@@ -166,7 +173,7 @@ function makeTrain(run: RailRun, route: RailRoute): Train {
     maxSpeed: run.category === 'freight' ? 22.22 : run.category === 'commuter' ? 33.33 : 38.89,
     m: { direction: run.direction, s: route.stops[stopIndex].s, previousS: route.stops[stopIndex].s, speed: 0, acceleration: 0,
       stopIndex, nextIndex: stopIndex + run.direction, dwell: 0, doorsHeld: 0, due: run.dispatch, wait: 0, active: false },
-    overlaps: new Map(), berths: new Map(),
+    overlaps: new Map(), berths: new Map(), exitHints: new Map(),
   };
 }
 
@@ -183,8 +190,7 @@ function chord(rear: RailXYZ, front: RailXYZ): RailPose {
 }
 
 
-function carFrame(train: Train, car: Car, stop?: RailStop, center = train.m.s): RailCarFrame {
-  const { m, route } = train;
+function carBogiePoses(route: RailRoute, car: Car, center: number) {
   const spec = railStock[car.model];
   const s = center + car.offset;
   const atBogie = (p: number) => {
@@ -192,35 +198,76 @@ function carFrame(train: Train, car: Car, stop?: RailStop, center = train.m.s): 
     const onRail = routeSample(route, bs);
     return { ...tangent(route, bs, car.facing, Math.max(...spec.axlesZ)), x: onRail.x, y: onRail.y, z: onRail.z };
   };
-  const bogies = [atBogie(spec.bogieCenterZ[0]), atBogie(spec.bogieCenterZ[1])] as const;
-  const pose = chord(...bogies);
+  return [atBogie(spec.bogieCenterZ[0]), atBogie(spec.bogieCenterZ[1])] as const;
+}
+
+function admittedDoors(train: Train, car: Car, stop: RailStop) {
+  const { route } = train, key = stop.id + ':' + car.id;
+  const cached = train.berths.get(key);
+  if (cached) return cached;
+  const pose = chord(...carBogiePoses(route,car,stop.s));
+  const allowed = (railStock[car.model].interior?.doors ?? []).filter(door => {
+    const ds = stop.s + car.offset + car.facing * door.z;
+    if (door.side * car.facing !== stop.side || ds < stop.from || ds > stop.to) return false;
+    if (!route.boardingPlatform) return true;
+    if (!stop.platformId || route.boardingPlatform(ds,stop.side) !== stop.platformId) return false;
+    const aperture = Math.max(0,door.width / 2 - .27);
+    return !route.platformSupport || [0,-aperture,aperture].some(offset =>
+      railDoorPath({ ...pose, model:car.model },door,door.z+offset,stop.platformId!,route.platformSupport!));
+  }).map(door => door.id);
+  train.berths.set(key,allowed);
+  return allowed;
+}
+
+function nextCarExit(train: Train, car: Car) {
+  const { m, route } = train;
+  if (!route.platformSupport || !railStock[car.model].interior) return;
+  const key = car.id + '/' + m.direction + '/' + m.stopIndex;
+  if (train.exitHints.has(key)) return train.exitHints.get(key) ?? undefined;
+  let next: string | undefined;
+  for (let i=m.nextIndex; route.stops[i]; i+=m.direction) {
+    if (admittedDoors(train,car,route.stops[i]).length) { next = route.stops[i].name; break; }
+  }
+  if (!next && train.run.turnaround) {
+    for (let i=terminal(train)-m.direction; route.stops[i]; i-=m.direction) {
+      if (admittedDoors(train,car,route.stops[i]).length) { next = route.stops[i].name; break; }
+    }
+  }
+  train.exitHints.set(key,next ?? null);
+  return next;
+}
+
+function carFrame(train: Train, car: Car, stop?: RailStop, center = train.m.s, platformOpen?: RailServiceHooks['platformOpen']): RailCarFrame {
+  const { m, route } = train;
+  const spec = railStock[car.model], s = center + car.offset;
+  const bogies = carBogiePoses(route,car,center), pose = chord(...bogies);
   const turn = bogies[1].yaw - bogies[0].yaw;
   const curvature = Math.atan2(Math.sin(turn), Math.cos(turn)) / (spec.bogieCenterZ[1] - spec.bogieCenterZ[0]);
   pose.roll = clamp(Math.atan2(m.speed ** 2 * curvature,9.81) * .23,-.055,.055);
   const doors: RailCarFrame['doors'] = {};
   const doorSeconds = !route.stops[m.nextIndex] && m.wait > 0 ? Math.max(2.5,m.dwell) : m.dwell;
   if (stop && m.speed < .04 && doorSeconds > 0 && train.run.category !== 'freight') {
-    const key = stop.id + ':' + car.id;
-    let released = train.berths.get(key);
-    if (!released) {
-      released = (spec.interior?.doors ?? []).filter(door => {
-        const ds = stop.s + car.offset + car.facing * door.z;
-        if (door.side * car.facing !== stop.side || ds < stop.from || ds > stop.to) return false;
-        return !route.boardingPlatform || (!!stop.platformId && route.boardingPlatform(ds,stop.side) === stop.platformId);
-      }).map(door => door.id);
-      train.berths.set(key,released);
+    for (const id of admittedDoors(train,car,stop)) {
+      const door = spec.interior!.doors.find(door => door.id === id)!;
+      const aperture = Math.max(0,door.width / 2 - .27);
+      const support = route.platformSupport;
+      if (platformOpen && support && stop.platformId && ![0,-aperture,aperture].some(offset =>
+        railDoorPath({ ...pose, model:car.model },door,door.z+offset,stop.platformId!,support,platformOpen))) continue;
+      doors[id] = clamp(doorSeconds / 1.15,0,1);
     }
-    for (const id of released) doors[id] = clamp(doorSeconds / 1.15,0,1);
   }
+  const nextExit = nextCarExit(train,car);
+  const terminalExit = train.run.turnaround || admittedDoors(train,car,route.stops[terminal(train)]).length > 0;
   const end = (sign: RailDirection, height: number) => {
     const sample = routeSample(route, s + sign * car.facing * spec.couplerLengthM / 2);
     return { x: sample.x, z: sample.z, y: sample.y + height };
   };
-  return { ...pose, id: car.id, model: car.model, bogies, doors, doorSeconds,
+  return { ...pose, id: car.id, model: car.model, bogies, doors, doorSeconds, nextExit,
+    onwardExitUnavailable: Boolean(route.platformSupport && (!nextExit || !terminalExit)),
     wheelDistanceM: s * car.facing, couplers: [end(-1, spec.rearCouplerY), end(1, spec.frontCouplerY)] };
 }
 
-function trainFrame(train: Train, alpha: number): RailTrainFrame {
+function trainFrame(train: Train, alpha: number, platformOpen?: RailServiceHooks['platformOpen']): RailTrainFrame {
   const { m, route } = train;
   const s = m.previousS + (m.s - m.previousS) * clamp(alpha,0,1);
   const stop = route.stops[m.stopIndex], next = route.stops[m.nextIndex];
@@ -228,7 +275,7 @@ function trainFrame(train: Train, alpha: number): RailTrainFrame {
   return { id: train.run.id, routeId: route.id, direction: m.direction, speed: m.speed,
     acceleration: m.acceleration, distance: m.direction === 1 ? m.s - route.stops[0].s : route.stops.at(-1)!.s - m.s,
     remaining: Math.abs(destination.s - m.s), destination: destination.name, stop, next,
-    cars: train.cars.map(car => carFrame(train, car, stop,s)) };
+    cars: train.cars.map(car => carFrame(train, car, stop,s,platformOpen)) };
 }
 
 function speedLimit(train: Train, s: number) {
@@ -459,17 +506,17 @@ export function createRailService(routes: readonly RailRoute[], runs: readonly R
     },
     frame(runId: string) {
       const train = byRun.get(runId);
-      return train?.m.active ? trainFrame(train,carry / frameStep) : undefined;
+      return train?.m.active ? trainFrame(train,carry / frameStep,hooks.platformOpen) : undefined;
     },
     frames(focus?: Pick<RailXYZ, 'x' | 'z'>, pinnedRunId?: string) {
       return trains.filter(train => train.m.active && (!focus || train.run.id === pinnedRunId ||
-        near(routeSample(train.route,train.m.s),focus,540 + train.length / 2))).map(train => trainFrame(train,carry / frameStep));
+        near(routeSample(train.route,train.m.s),focus,540 + train.length / 2))).map(train => trainFrame(train,carry / frameStep,hooks.platformOpen));
     },
     holdDoor(runId: string, carId: string, doorId: RailStockDoor['id']) {
       const train = byRun.get(runId), car = train?.cars.find(c => c.id === carId);
       if (!train?.m.active || !car || train.m.doorsHeld >= 6) return false;
       const stop = train.route.stops[train.m.stopIndex];
-      if ((carFrame(train,car,stop).doors[doorId] ?? 0) < .6) return false;
+      if ((carFrame(train,car,stop,train.m.s,hooks.platformOpen).doors[doorId] ?? 0) < .6) return false;
       const more = Math.min(6 - train.m.doorsHeld, Math.max(0,2.5 - train.m.dwell));
       train.m.dwell += more;
       train.m.doorsHeld += more;

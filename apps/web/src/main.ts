@@ -636,7 +636,9 @@ function refreshMovement() {
       : rail.train.stop ? transitStopName(rail.train.stop.name,locale) : '',
     status: rail.train.stop && Object.values(rail.car.doors).some(open => open > .9)
       ? (ru ? 'Двери открыты' : 'Doors open')
-      : Math.round(rail.train.speed * 3.6) + ' ' + l.kmh,
+      : rail.car.nextExit && rail.car.nextExit !== rail.train.next?.name
+        ? (ru ? 'Выход из этого вагона · ' : 'Exit from this car · ') + transitStopName(rail.car.nextExit,locale)
+        : Math.round(rail.train.speed * 3.6) + ' ' + l.kmh,
     direction: transitStopName(rail.train.destination,locale) + ' · ' +
       (rail.train.remaining / 1000).toLocaleString(ru ? 'ru-RU' : 'en', { maximumFractionDigits: 1 }) +
       (ru ? ' км · Игровое расписание' : ' km · Simulated timetable'),
@@ -1784,6 +1786,7 @@ async function boot() {
               bridgePoint.s > .07 * bridge.length && bridgePoint.s < .93 * bridge.length,
             railTrains: activity.railTrains,
             railBoarding: city.railBoardingHint(actor),
+            railStandingPlatform: !activity.railRide && railInfra?.platformAt(actor.x,actor.z,actor.rigidFeet??Infinity)?.platform.id,
 
             trams: activity.trams.map(frame => ({ ...frame, usableDoors: tramBoarding(frame, {
               height: (x,z) => city.surface.elevation(x,z), covered: (x,z) => city.surface.covered(x,z),

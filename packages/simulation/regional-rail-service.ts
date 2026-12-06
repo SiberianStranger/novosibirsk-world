@@ -98,7 +98,7 @@ function routeFromRecord(infra: RailInfrastructure, record: RouteRecord): RailRo
     }
     return { id, name, s, from, to, side, ...(platformId ? { platformId } : {}) };
   });
-  return { id: record.id, length, stops, blocks, switches, crossings, sample, boardingPlatform };
+  return { id: record.id, length, stops, blocks, switches, crossings, sample, boardingPlatform, platformSupport: infra };
 }
 
 const ed4m = [

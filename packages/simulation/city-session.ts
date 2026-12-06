@@ -112,7 +112,10 @@ export function createCitySession(
   }) : undefined;
   const railway = surface.railway;
   const regionalRail = railway && createRegionalRailService(railway, {
-    hooks: { covered: (x,z) => surface.covered(x,z) },
+    hooks: {
+      covered: (x,z) => surface.covered(x,z),
+      platformOpen: (x,z,y) => !surface.covered(x,z) || surface.walkingOpen(x,z,y+.04,.22),
+    },
   });
   const rail = regionalRail && railway && createRailBoarding(regionalRail, railway,
     (x,z,y) => surface.covered(x,z) && surface.walkingOpen(x,z,y + .04,.22));
