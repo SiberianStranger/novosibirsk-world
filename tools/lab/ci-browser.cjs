@@ -14,7 +14,7 @@ const scenario = requestedScenario === 'aerial-surfaces' ? 'surfaces' : requeste
 const aerialSurface = requestedScenario === 'aerial-surfaces' || scenario === 'surfaces' && process.env.NSK_SURFACE_057 === '1';
 if (scenario === 'profile') require('./local-admission.cjs')('browser-smoke');
 const profileHardware = scenario === 'profile' && process.env.NSK_PROFILE_GL === 'hardware';
-assert.ok(['aircraft', 'vehicle-motion', 'surfaces', 'walking', 'motion', 'diagnostics', 'settings-058', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'metro-extension', 'tram-13', 'tram-13-views', 'tram-network', 'rail-passenger-city', 'rail-passenger-south', 'survey', 'streaming-survey', 'architecture-survey', 'facade-walk', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'gosbank-buses', 'city-hall-traffic', 'vaz-righting', 'profile', 'station-corridor', 'north-corridor', 'ob-bridges', 'waterfront'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['aircraft', 'vehicle-motion', 'surfaces', 'walking', 'motion', 'diagnostics', 'settings-058', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'metro-extension', 'tram-13', 'tram-13-views', 'tram-network', 'rail-passenger-city', 'rail-passenger-south', 'survey', 'streaming-survey', 'architecture-survey', 'facade-walk', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'parked-vehicles', 'gosbank-buses', 'city-hall-traffic', 'vaz-righting', 'profile', 'station-corridor', 'north-corridor', 'ob-bridges', 'waterfront'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -493,7 +493,7 @@ async function main() {
       assert.deepEqual(issues,[]);
       return;
     }
-    const labMode = scenario === 'car-takeover' ? 'takeover' : scenario === 'car-takeover-natural' ? 'takeover-natural' : scenario === 'profile' ? 'profile' : '1';
+    const labMode = scenario === 'car-takeover' ? 'takeover' : scenario === 'car-takeover-natural' ? 'takeover-natural' : scenario === 'profile' ? 'profile' : scenario === 'parked-vehicles' ? 'parking' : '1';
     const target = scenario === 'walking' ? url : url + '?lab=' + labMode;
     if (scenario === 'profile' && process.env.NSK_PROFILE_DEBUG === '1')
       await send('Page.addScriptToEvaluateOnNewDocument', { source: "try { localStorage.setItem('nsk.diagnostics','on'); } catch {}" });
@@ -619,6 +619,7 @@ async function main() {
       else if (scenario === 'city-physics') await checkCityPhysics(session, memory);
       else if (scenario === 'car-takeover') await checkCarTakeover(session);
       else if (scenario === 'car-takeover-natural') await checkNaturalTakeover(session);
+      else if (scenario === 'parked-vehicles') await require('./parked-vehicles-browser.cjs')({...session,waitFor});
       else if (scenario === 'p3') await checkPassenger(session);
       else if (scenario === 'seating') await checkSeating(session);
       else if (scenario === 'people-spawn') await checkPeopleSpawn(session);

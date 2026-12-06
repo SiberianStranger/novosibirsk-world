@@ -1750,6 +1750,18 @@ async function boot() {
               city.activity(atDoor).passenger.action === 'none';
             return [{ index, ...door, yaw: car.yaw, speed: car.speed, eligible }];
           }) : undefined;
+          const parkedApproaches = labMode === 'parking' && view ? view.parkedTrafficCars().flatMap((car,index) => {
+            if (!car.active) return [];
+            return [-1,1].flatMap(side => {
+              const door=fromTrafficLocal(car,side*1.56,.28), start=fromTrafficLocal(car,side*2.55,.28);
+              const yaw=Math.atan2(door.x-start.x,door.z-start.z);
+              const atDoor={...actor,...door,jumpElapsed:0,vehicleRide:undefined,dropping:undefined,squatting:false};
+              if (![0,.25,.5,.75,1].every(t=>city.surface.open(
+                start.x+(door.x-start.x)*t,start.z+(door.z-start.z)*t,.29)) ||
+                city.carAction(atDoor,view)!=='enter') return [];
+              return [{index,model:car.model ?? 0,door,start,yaw}];
+            });
+          }) : undefined;
           return {
             seating: seating.pose(),
             peopleTrace: view?.peopleTrace(),
@@ -1780,6 +1792,8 @@ async function boot() {
             tramLegacyCovered: activity.tramRide ? city.surface.legacyCovered(activity.tramRide.frame.x,activity.tramRide.frame.z) : undefined,
             takeover,
             naturalTraffic,
+            parkedApproaches,
+            parkedAction: labMode === 'parking' ? city.carAction(actor,view) : undefined,
             naturalDriver: labMode === 'takeover-natural' ? activity.departingDriver : undefined,
             regional: { ...region.metrics, oblast: region.oblast?.metrics, resident: [...region.resident.keys()],
               flight: region.flightView, overview: { ...region.overview.metrics, resident: [...region.overview.resident.keys()] } },
