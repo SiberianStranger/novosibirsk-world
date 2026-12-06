@@ -83,6 +83,7 @@ export type RigidVehicle = {
   parkingBrake?: boolean;
   parkingAnchor?: { position: Vector3; heading: Vector3 };
   parkingSideTraction?: boolean;
+  wheelGripCache?: { x: number; z: number; grip: number }[];
 };
 export type RigidPedestrian = {
   id: string; body: RigidBody; mode: 'standing' | 'falling' | 'rising';
@@ -467,11 +468,23 @@ export class RigidWorld {
       car.parkingSideTraction = parkingSideTraction;
     }
     let planted = 0, surfaceResistance = 0;
+    const gripCache = car.wheelGripCache ??= car.wheelMounts.map(() => ({ x: NaN, z: NaN, grip: 0.96 }));
     for (let index = 0; index < car.wheelMounts.length; index++) {
       const front = index < 2;
       const ground = controller.wheelGroundObject(index);
       const point = controller.wheelContactPoint(index);
-      const grip = point && this.wheelGrip ? this.wheelGrip(point) : this.terrainGrip.get(ground?.handle ?? -1) ?? 0.96;
+      let grip: number;
+      if (point && this.wheelGrip) {
+        const cached = gripCache[index];
+        if (Math.abs(point.x - cached.x) < 0.15 && Math.abs(point.z - cached.z) < 0.15) {
+          grip = cached.grip;
+        } else {
+          grip = this.wheelGrip(point);
+          cached.x = point.x; cached.z = point.z; cached.grip = grip;
+        }
+      } else {
+        grip = this.terrainGrip.get(ground?.handle ?? -1) ?? 0.96;
+      }
       if (controller.wheelIsInContact(index)) {
         planted++;
         surfaceResistance += grip >= .9 ? .013 : grip >= .7 ? .022 : .050;
@@ -868,9 +881,11 @@ export class RigidWorld {
 
   private solve() {
     for (const vehicle of this.vehicles) this.drive(vehicle);
+    let hasRagdoll = false;
     for (const pedestrian of this.pedestrians) {
       this.balance(pedestrian);
       if (pedestrian.ragdoll) {
+        hasRagdoll = true;
         const crawling = !pedestrian.getUp && !!pedestrian.escape && !pedestrian.flightPose;
         driveHumanRagdoll(pedestrian.ragdoll, pedestrian.getUp ? getUpPose(pedestrian.age, pedestrian.getUp.prone)
           : crawling ? crawlPose(pedestrian.age, pedestrian.quiet > 1.25) : undefined,
@@ -878,14 +893,18 @@ export class RigidWorld {
       }
       pedestrian.before = pedestrian.body.linvel();
     }
-    this.world.step(this.contacts, {
-      filterContactPair: (a,b) => {
-        const owner = this.owners.get(a);
-        const parents = owner && 'mode' in owner && owner.ragdoll?.parents;
-        return parents && (parents.get(a) === b || parents.get(b) === a) ? null : Rapier.SolverFlags.COMPUTE_IMPULSE;
-      },
-      filterIntersectionPair: () => true,
-    });
+    if (hasRagdoll) {
+      this.world.step(this.contacts, {
+        filterContactPair: (a,b) => {
+          const owner = this.owners.get(a);
+          const parents = owner && 'mode' in owner && owner.ragdoll?.parents;
+          return parents && (parents.get(a) === b || parents.get(b) === a) ? null : Rapier.SolverFlags.COMPUTE_IMPULSE;
+        },
+        filterIntersectionPair: () => true,
+      });
+    } else {
+      this.world.step(this.contacts);
+    }
     for (const vehicle of this.vehicles) this.holdParkingBrake(vehicle);
     this.ticks++;
     this.contacts.drainContactForceEvents(event => {

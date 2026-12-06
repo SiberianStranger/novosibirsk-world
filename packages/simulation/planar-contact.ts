@@ -17,29 +17,56 @@ export interface DrivingContactBody extends ContactMotion {
 
 type ContactDisc = Point & { radius: number; body?: DrivingContactBody; pedestrian?: boolean };
 
+class AttachedDisc {
+  readonly radius: number;
+  readonly body: DrivingContactBody;
+  private readonly dx: number;
+  private readonly dz: number;
+  constructor(x: number, z: number, radius: number, body: DrivingContactBody, originX: number, originZ: number) {
+    this.dx = x - originX;
+    this.dz = z - originZ;
+    this.radius = radius;
+    this.body = body;
+  }
+  get x() { return this.body.x + this.dx; }
+  get z() { return this.body.z + this.dz; }
+}
+
 /** Keep a sampled footprint valid when another controller separates its body in the same tick. */
 export function attachContactBody<T extends ContactDisc>(discs: readonly T[], body: DrivingContactBody): T[] {
   const originX = body.x, originZ = body.z;
-  return discs.map((disc) => ({
-    ...disc, body,
-    get x() { return disc.x + (body.x - originX); },
-    get z() { return disc.z + (body.z - originZ); },
-  }));
+  const out = new Array<T>(discs.length);
+  for (let i = 0; i < discs.length; i++) {
+    const disc = discs[i];
+    const attached = new AttachedDisc(disc.x, disc.z, disc.radius, body, originX, originZ) as unknown as T;
+    for (const key in disc) {
+      if (key === 'x' || key === 'z' || key === 'radius' || key === 'body') continue;
+      (attached as Record<string, unknown>)[key] = (disc as Record<string, unknown>)[key];
+    }
+    out[i] = attached;
+  }
+  return out;
 }
 
 /** A move may reduce an existing overlap, but may not create or deepen one. */
 export function canAdvanceFootprint(from: readonly ContactDisc[], to: readonly ContactDisc[],
   obstacles: readonly ContactDisc[], ignoreBody?: DrivingContactBody) {
-  for (let index = 0; index < to.length; index++) {
-    const disc = to[index];
-    const before = from[index];
-    for (const other of obstacles) {
-      if (ignoreBody && other.body === ignoreBody) continue;
-      const { x, z } = other;
-      const threshold = (disc.radius + other.radius) ** 2;
-      const distance = (disc.x - x) ** 2 + (disc.z - z) ** 2;
+  const n = to.length;
+  for (let j = 0; j < obstacles.length; j++) {
+    const other = obstacles[j];
+    if (ignoreBody && other.body === ignoreBody) continue;
+    const x = other.x, z = other.z, or = other.radius;
+    for (let index = 0; index < n; index++) {
+      const disc = to[index];
+      const reach = disc.radius + or;
+      const dx = disc.x - x, dz = disc.z - z;
+      const threshold = reach * reach;
+      const distance = dx * dx + dz * dz;
       if (distance >= threshold) continue;
-      if (distance + 1e-8 < Math.min(threshold, (before.x - x) ** 2 + (before.z - z) ** 2)) return false;
+      const before = from[index];
+      const bdx = before.x - x, bdz = before.z - z;
+      const beforeSq = bdx * bdx + bdz * bdz;
+      if (distance + 1e-8 < (threshold < beforeSq ? threshold : beforeSq)) return false;
     }
   }
   return true;
@@ -48,15 +75,21 @@ export function canAdvanceFootprint(from: readonly ContactDisc[], to: readonly C
 export function overlapContact(footprint: readonly ContactDisc[], obstacles: readonly ContactDisc[],
   ignoreBody?: DrivingContactBody, from?: readonly ContactDisc[], solidOnly = false) {
   let contact: { disc: ContactDisc; other: ContactDisc; normal: Point; depth: number; point: Point } | undefined;
-  for (let index = 0; index < footprint.length; index++) {
-    const disc = footprint[index], before = from?.[index];
-    for (const other of obstacles) {
-      if ((ignoreBody && other.body === ignoreBody) || (solidOnly && other.pedestrian)) continue;
-      const { x, z } = other;
-      const dx = disc.x - x, dz = disc.z - z, reach = disc.radius + other.radius;
+  const n = footprint.length;
+  for (let j = 0; j < obstacles.length; j++) {
+    const other = obstacles[j];
+    if ((ignoreBody && other.body === ignoreBody) || (solidOnly && other.pedestrian)) continue;
+    const x = other.x, z = other.z, or = other.radius;
+    for (let index = 0; index < n; index++) {
+      const disc = footprint[index];
+      const dx = disc.x - x, dz = disc.z - z, reach = disc.radius + or;
       const squared = dx * dx + dz * dz;
       if (squared >= reach * reach) continue;
-      if (before && squared + 1e-8 >= (before.x - x) ** 2 + (before.z - z) ** 2) continue;
+      if (from) {
+        const before = from[index];
+        const bdx = before.x - x, bdz = before.z - z;
+        if (squared + 1e-8 >= bdx * bdx + bdz * bdz) continue;
+      }
       const distance = Math.sqrt(squared), depth = reach - distance;
       if (contact && depth <= contact.depth) continue;
       const normal = distance > 1e-8 ? { x: dx / distance, z: dz / distance } : { x: 1, z: 0 };

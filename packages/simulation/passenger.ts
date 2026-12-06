@@ -773,17 +773,19 @@ export function createPassenger(network: PassengerNetwork, ground: PassengerGrou
           if (currentPhase < 0) busDelta = dt;
         }
       } else if (aboardService() && state.zone === 'arrived') {
-        scheduledBus.move({ x: 0, z: 0, yaw: 0 }, dt, obstacles, base);
+        const localObstacles = obstacles.filter(o => Math.abs(o.x - base.x) < 22 && Math.abs(o.z - base.z) < 22);
+        scheduledBus.move({ x: 0, z: 0, yaw: 0 }, dt, localObstacles, base);
       } else {
+        const localObstacles = obstacles.filter(o => Math.abs(o.x - base.x) < 22 && Math.abs(o.z - base.z) < 22);
         let advanced = false;
         if (next > network.bus.travelSeconds + 5 || next < currentPhase) {
-          advanced = next > network.bus.travelSeconds + 5 || busSpaceOpen(target, ground.isBlocked, obstacles);
+          advanced = next > network.bus.travelSeconds + 5 || busSpaceOpen(target, ground.isBlocked, localObstacles);
           if (advanced) scheduledBus.reset(target);
-        } else if (!busSpaceOpen(target, ground.isBlocked, obstacles)) {
-          scheduledBus.move({ x: 0, z: 0, yaw: 0 }, dt, obstacles, base);
+        } else if (!busSpaceOpen(target, ground.isBlocked, localObstacles)) {
+          scheduledBus.move({ x: 0, z: 0, yaw: 0 }, dt, localObstacles, base);
         } else {
           advanced = scheduledBus.move({ x: target.x - base.x, z: target.z - base.z,
-            yaw: Math.atan2(Math.sin(difference), Math.cos(difference)) }, dt, obstacles, base);
+            yaw: Math.atan2(Math.sin(difference), Math.cos(difference)) }, dt, localObstacles, base);
         }
         if (advanced) {
           busClock += dt;

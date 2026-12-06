@@ -1019,6 +1019,7 @@ export async function createSquare(
   const trafficFrustum = new T.Frustum();
   const projectionView = new T.Matrix4();
   let gpuTimer: ReturnType<typeof createGpuTimer> | null | undefined;
+  let lastGrid: DistrictZone | undefined;
   let lastW = 0,
     lastH = 0;
   function syncCityDetail(position: T.Vector3, far: number) {
@@ -1129,7 +1130,10 @@ export async function createSquare(
       trams.root.visible = !belowStreet;
       if (!belowStreet) trams.update(activity.tramRide?.frame ?? p, activity.trams ?? [], dt);
       frameProfile.record('transportPresentation', transportAt);
-      setDistrictDetailVisibility(detail,activity.grid,options.district.featureCells);
+      if (activity.grid !== lastGrid) {
+        lastGrid = activity.grid;
+        setDistrictDetailVisibility(detail,activity.grid,options.district.featureCells);
+      }
     } else {
       transport.root.visible=false;
       trams.root.visible=false;
@@ -1362,7 +1366,7 @@ export async function createSquare(
             Math.hypot(car.x - activeCamera.position.x, car.z - activeCamera.position.z) > 72) continue;
         effects.push({ id: car.physical?.id??'traffic/' + index, x: car.x, y: map.elevation(car.x, car.z), z: car.z,
           model:car.model??car.physical?.model??vazModelAt(index),rotation:car.physical?.rotation,bodyPosition:car.physical?.position,centerHeight:car.physical?.centerHeight,
-          yaw: car.yaw, speed: car.speed, dusty: map.ground(car.x, car.z) === 'grass' });
+          yaw: car.yaw, speed: car.speed, dusty: Math.abs(car.speed) > 3 && map.ground(car.x, car.z) === 'grass' });
       }
     }
     environmentFocus.set(survey?.x ?? p.x, survey ? activeCamera.position.y - survey.height : elevation, survey?.z ?? p.z);

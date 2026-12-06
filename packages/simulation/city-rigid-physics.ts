@@ -11,7 +11,7 @@ import { JUMP_APEX, walkerFeetHeight, walkerVerticalSpeed, type Walker } from '.
 import { bailoutDirections, bailoutOrientations, ragdollDirections, ragdollLocalPose, ragdollOrientations } from './human-ragdoll';
 import type { BailoutPose } from './bailout';
 import { RigidWorld, rigidBus, rigidSedan, rigidVazProfiles, pedestrianHalfHeight, rigidVehicleFrame, rotate, zeroDrive,
-  type RigidPedestrian, type RigidVehicle, type Vector3 } from './rigid-world';
+  type RigidPedestrian, type RigidVehicle, type RigidVehicleFrame, type Vector3 } from './rigid-world';
 import type { VazModel } from './vaz-profiles';
 import { streetCharacterBudget, type StreetCharacterFrame, type StreetCharacterIntent } from './street-character';
 
@@ -21,7 +21,11 @@ type TrafficGoal = { x: number; z: number; speed: number };
 type StreetFurnitureBox = {
   x: number; z: number; width: number; depth: number; yaw: number; bottom: number; top: number;
 };
-export type CityRigidFrame = ReturnType<CityRigidPhysics['frame']>;
+type CityRigidVehicleFrame = RigidVehicleFrame & {
+  id: string; impactRecovery: number; steering: number; impact: number;
+  yaw: number; speed: number; lateralSpeed: number;
+};
+export type CityRigidFrame = CityRigidVehicleFrame | undefined;
 export const rigidTrafficRadius = 86;
 const rebaseDistance = 256;
 const vector = (x: number, y: number, z: number) => ({ x, y, z });
@@ -43,6 +47,7 @@ export class CityRigidPhysics {
   private readonly streetCharacters = new Map<string, { actor: RigidPedestrian; held: number }>();
   private streetFrames = new Map<string, StreetCharacterFrame>();
   private present = new Set<string>();
+  private frameCache = new Map<string, CityRigidVehicleFrame>();
   readonly stats = { promotions: 0, evictions: 0, rebases: 0, peakVehicles: 0 };
 
   constructor(private map: StreetMap, legacy: TerrainOptions[2], region: TerrainOptions[3],
@@ -103,6 +108,7 @@ export class CityRigidPhysics {
       }
       this.setParkedAircraft(undefined);
       this.origin = next;
+      this.frameCache.clear();
       this.terrain.clear();
       for (const collider of this.furnitureColliders.values()) this.engine.removeTerrain(collider);
       this.furnitureColliders.clear();
@@ -131,6 +137,7 @@ export class CityRigidPhysics {
   }
 
   syncTrams(frames: readonly TramFrame[], railCars: readonly RailCarFrame[] = []) {
+    if (!frames.length && !railCars.length && !this.railBodies.size) return;
     const active = [
       ...frames.filter(frame => this.near(frame)).map(frame => ({ ...frame,
         ...tramModels[frame.model], pitch: 0 })),
@@ -165,6 +172,11 @@ export class CityRigidPhysics {
   }
 
   syncRailwayGates(boxes: readonly StreetFurnitureBox[]) {
+    if (boxes.length === this.railwayGates.length && boxes.every((b, i) => {
+      const prev = this.railwayGates[i];
+      return prev.x === b.x && prev.z === b.z && prev.width === b.width && prev.depth === b.depth &&
+        prev.yaw === b.yaw && prev.bottom === b.bottom && prev.top === b.top;
+    })) return;
     this.railwayGates = boxes;
     this.syncStreetFurniture(this.streetFurniture);
   }
@@ -193,9 +205,12 @@ export class CityRigidPhysics {
   }
 
   demote(id: string) {
-    const frame = this.frame(id), focus = this.focus;
-    if (!frame || !focus || Math.hypot(frame.position.x - focus.x, frame.position.z - focus.z) < 108 ||
-        frame.upright < 0.985 || Math.abs(frame.velocity.y) > 0.16 || Math.hypot(frame.spin.x, frame.spin.z) > 0.22 ||
+    const car = this.vehicles.get(id), focus = this.focus;
+    if (!car || !focus) return false;
+    const pos = this.absolute(car.body.translation());
+    if (Math.hypot(pos.x - focus.x, pos.z - focus.z) < 108) return false;
+    const frame = this.frame(id);
+    if (!frame || frame.upright < 0.985 || Math.abs(frame.velocity.y) > 0.16 || Math.hypot(frame.spin.x, frame.spin.z) > 0.22 ||
         frame.wheels.filter(wheel => wheel.planted).length < 3) return false;
     this.remove(id);
     this.stats.evictions++;
@@ -235,7 +250,9 @@ export class CityRigidPhysics {
 
   rightOverturnedCar(point: { x: number; z: number }) {
     const target = this.rightingTarget(point);
-    return target ? this.engine.pushOverturnedCar(target.car, target.position) : false;
+    const ok = target ? this.engine.pushOverturnedCar(target.car, target.position) : false;
+    if (ok && target) this.frameCache.delete(target.car.id);
+    return ok;
   }
 
   hibernateParked(id: string) {
@@ -278,6 +295,7 @@ export class CityRigidPhysics {
       car.body.setAngvel(vector(0, value.yawRate ?? 0, 0), true);
     }
     this.vehicles.set(id, car);
+    this.frameCache.delete(id);
     this.stats.promotions++;
     this.stats.peakVehicles = Math.max(this.stats.peakVehicles, this.vehicles.size);
     return car;
@@ -473,6 +491,7 @@ export class CityRigidPhysics {
       }
     }
     this.engine.step(dt);
+    this.frameCache.clear();
     this.streetFrames = new Map([...this.streetCharacters].map(([id, { actor }]) => {
       const p = this.characterFrame(actor);
       const fall = p.mode !== 'standing' ? { direction: p.yaw, age: p.age, speed: Math.hypot(p.velocity.x, p.velocity.z),
@@ -500,22 +519,33 @@ export class CityRigidPhysics {
   }
 
 
-  frame(id: string) {
+  frame(id: string): CityRigidFrame {
     const car = this.vehicles.get(id);
     if (!car) return;
+    const cached = this.frameCache.get(id);
+    if (cached && cached.steering === car.steering && cached.brake === car.input.brake) {
+      const p = car.body.translation(), v = car.body.linvel(), a = car.body.angvel();
+      if (p.x + this.origin.x === cached.position.x && p.y + this.origin.y === cached.position.y && p.z + this.origin.z === cached.position.z &&
+          v.x === cached.velocity.x && v.y === cached.velocity.y && v.z === cached.velocity.z &&
+          a.x === cached.spin.x && a.y === cached.spin.y && a.z === cached.spin.z)
+        return cached;
+    }
     const physical = rigidVehicleFrame(car), position = this.absolute(physical.position);
     const forward = rotate(physical.rotation, vector(0, 0, 1));
     const sideways = rotate(physical.rotation, vector(1, 0, 0));
-    return { id, ...physical, impactRecovery:car.impactRecovery, position, steering: car.steering, impact: car.contactImpulse / car.profile.mass,
+    const result = { id, ...physical, impactRecovery:car.impactRecovery, position, steering: car.steering, impact: car.contactImpulse / car.profile.mass,
       yaw: Math.atan2(forward.x, forward.z),
       speed: forward.x * physical.velocity.x + forward.y * physical.velocity.y + forward.z * physical.velocity.z,
       lateralSpeed: sideways.x * physical.velocity.x + sideways.y * physical.velocity.y + sideways.z * physical.velocity.z };
+    this.frameCache.set(id, result);
+    return result;
   }
 
   remove(id: string) {
     const car = this.vehicles.get(id);
     if (car) this.engine.remove(car);
     this.vehicles.delete(id);
+    this.frameCache.delete(id);
   }
 
   report() {
@@ -535,6 +565,7 @@ export class CityRigidPhysics {
     for (const { actor } of this.streetCharacters.values()) this.engine.remove(actor);
     this.streetCharacters.clear();
     this.streetFrames.clear();
+    this.frameCache.clear();
     this.focus = undefined;
   }
 }

@@ -1425,9 +1425,9 @@ function frame(time: number) {
     streamRegion(focus);
     frameProfile.record('regionUpdate', streamAt);
     const simulationAt = frameProfile.stamp();
-    // Keep fixed-step gameplay closer to wall time during slow frames while
-    // limiting catch-up to twelve ticks after a stall.
-    accumulator += Math.min(.2, elapsed);
+    // Bound fixed-step catch-up to six ticks (0.1 s) matching dt so a slow
+    // frame cannot spiral into twelve-tick stalls or desync presentation.
+    accumulator = Math.min(accumulator + dt, .1);
     while (accumulator >= tickLength) {
       let seatedStopRequest = false;
       if (seatQueued || seating.occupied) {

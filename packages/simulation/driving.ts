@@ -507,10 +507,25 @@ export function crossingJunctions(crossing: TrafficCrossing): readonly number[] 
 
 export const nativeEntryClearance = 2.6;
 
+const emptyZones: TrafficZone[] = [];
+
 export function occupiedTrafficZones(path: TrafficPath, distance: number, admitted?: TrafficCrossing): TrafficZone[] {
-  return trafficGates(path).flatMap(crossing => (crossing === admitted || distance > trafficStopLine(crossing) + 1e-6) &&
-    distance < (crossing.clear ?? crossing.distance + 6)
-    ? crossingJunctions(crossing).map(junction => ({ junction, phase: crossing.phase, exclusive: crossing.exclusive })) : []);
+  let out: TrafficZone[] | undefined;
+  const check = (list: readonly TrafficCrossing[] | undefined) => {
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) {
+      const crossing = list[i];
+      if (!((crossing === admitted || distance > trafficStopLine(crossing) + 1e-6) &&
+          distance < (crossing.clear ?? crossing.distance + 6))) continue;
+      const junctions = crossingJunctions(crossing);
+      for (let j = 0; j < junctions.length; j++) {
+        (out ??= []).push({ junction: junctions[j], phase: crossing.phase, exclusive: crossing.exclusive });
+      }
+    }
+  };
+  check(path.crossings);
+  check(path.yields);
+  return out ?? emptyZones;
 }
 
 export function crossingOccupant(crossing: TrafficCrossing, obstacles: readonly DrivingObstacle[]) {
@@ -574,15 +589,50 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
   const claimed = new Set<number>();
   const parkedId = parkedNativeId;
   const claimedParking = new Set<number>();
-  const parkedFootprint = (index: number) => claimedParking.has(index) ? [] : (physics?.hasVehicle(parkedId(index)) ?
-    vehicleFootprint(parkedPoses[index]) : parkedContacts[index].obstacles())
-    .map(disc => ({ ...disc, trafficId: parkedId(index) }));
+  const parkedFootprint = (index: number) => {
+    if (claimedParking.has(index)) return [];
+    const discs = physics?.hasVehicle(parkedId(index)) ? vehicleFootprint(parkedPoses[index]) : parkedContacts[index].obstacles();
+    const id = parkedId(index);
+    for (let i = 0; i < discs.length; i++) discs[i].trafficId = id;
+    return discs;
+  };
   const parkedFootprints = parkedContacts.map((_contact, index) => parkedFootprint(index));
+  let parkedFlat: DrivingObstacle[] = parkedFootprints.flat();
   const rest = { offsetX: 0, offsetZ: 0, sideX: 0, sideZ: 0, offsetYaw: 0, yawRate: 0, pitch: 0, roll: 0, pitchRate: 0, rollRate: 0 };
   const cars = seeds.map((seed, index) => {
     const pose = seed.path.at(seed.distance);
-    return { ...seed, passing: undefined as Pass | undefined, nextPassAt: 0, steeringSide: seed.steeringSide ?? 'left' as SteeringSide, speed: clamp(seed.speed ?? 0, 0, seed.cruise), returnAt: 0, active: true, ...pose, laneYaw: pose.yaw, ...rest };
+    return { ...seed, gates: trafficGates(seed.path), passing: undefined as Pass | undefined, nextPassAt: 0, steeringSide: seed.steeringSide ?? 'left' as SteeringSide, speed: clamp(seed.speed ?? 0, 0, seed.cruise), returnAt: 0, active: true, ...pose, laneYaw: pose.yaw, ...rest };
   });
+  const gridCellSize = 64;
+  const gridKey = (cx: number, cz: number) => (cx + 131072) * 262144 + (cz + 131072);
+  const fixedGrid = new Map<number, DrivingObstacle[]>();
+  function rebuildFixedGrid(list: readonly DrivingObstacle[]) {
+    fixedGrid.clear();
+    for (let i = 0; i < list.length; i++) {
+      const disc = list[i];
+      const key = gridKey(Math.floor(disc.x / gridCellSize), Math.floor(disc.z / gridCellSize));
+      const bucket = fixedGrid.get(key);
+      if (bucket) bucket.push(disc);
+      else fixedGrid.set(key, [disc]);
+    }
+  }
+  function queryFixed(ox: number, oz: number, range: number): DrivingObstacle[] {
+    const out: DrivingObstacle[] = [];
+    const pad = range + 2;
+    const minX = Math.floor((ox - pad) / gridCellSize), maxX = Math.floor((ox + pad) / gridCellSize);
+    const minZ = Math.floor((oz - pad) / gridCellSize), maxZ = Math.floor((oz + pad) / gridCellSize);
+    for (let cx = minX; cx <= maxX; cx++) for (let cz = minZ; cz <= maxZ; cz++) {
+      const bucket = fixedGrid.get(gridKey(cx, cz));
+      if (!bucket) continue;
+      for (let i = 0; i < bucket.length; i++) {
+        const disc = bucket[i];
+        const reach = range + disc.radius;
+        if (Math.abs(disc.x - ox) < reach && Math.abs(disc.z - oz) < reach) out.push(disc);
+      }
+    }
+    return out;
+  }
+  let cachedObstacles: DrivingObstacle[] | undefined;
   function passPose(path: TrafficPath, station: number, start: number, offset: number) {
     const out = { start, end: start + passApproach, from: 0, to: offset };
     const back = { start: start + passReturn, end: start + passEnd, from: offset, to: 0 };
@@ -642,13 +692,42 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
   };
   const admissions: (TrafficCrossing | undefined)[] = cars.map(() => undefined);
   const footprints = cars.map(trafficFootprint);
-  const boxOccupant = (crossing: TrafficCrossing, index: number, fixed: readonly DrivingObstacle[]) => {
-    const external = crossingOccupant(crossing, fixed);
-    if (external) return external;
+  type JunctionEntry = { phase: 0 | 1; exclusive?: boolean; index: number; body: DrivingObstacle };
+  let junctionIndex: Map<number, JunctionEntry[]> | undefined;
+  let waitingTurnBodies: DrivingObstacle[] | undefined;
+  function getJunctionIndex(fixed: readonly DrivingObstacle[]) {
+    if (junctionIndex) return junctionIndex;
+    const map = new Map<number, JunctionEntry[]>();
+    const add = (body: DrivingObstacle, index: number) => {
+      const zones = body.trafficZones;
+      if (!zones || !zones.length) return;
+      for (let i = 0; i < zones.length; i++) {
+        const z = zones[i];
+        let list = map.get(z.junction);
+        if (!list) { list = []; map.set(z.junction, list); }
+        list.push({ phase: z.phase, exclusive: z.exclusive, index, body });
+      }
+    };
+    for (let i = 0; i < fixed.length; i++) add(fixed[i], -1);
     for (let slot = 0; slot < footprints.length; slot++) {
-      if (slot === index) continue;
-      const ambient = crossingOccupant(crossing, footprints[slot]);
-      if (ambient) return ambient;
+      const fp = footprints[slot];
+      if (fp.length) add(fp[0], slot);
+    }
+    junctionIndex = map;
+    return map;
+  }
+  const boxOccupant = (crossing: TrafficCrossing, index: number, fixed: readonly DrivingObstacle[]) => {
+    const junctions = crossingJunctions(crossing);
+    if (!junctions.length) return;
+    const map = getJunctionIndex(fixed);
+    for (let j = 0; j < junctions.length; j++) {
+      const entries = map.get(junctions[j]);
+      if (!entries) continue;
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        if (entry.index === index) continue;
+        if (entry.phase !== crossing.phase || entry.exclusive || crossing.exclusive) return entry.body;
+      }
     }
   };
   const waits: (TrafficWait | undefined)[] = cars.map(() => undefined);
@@ -658,6 +737,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
 
   /** Clear a newly restored player car from ambient traffic's spawn lanes. */
   function reseat(external: readonly DrivingObstacle[]) {
+    cachedObstacles = undefined;
     cars.forEach((car, index) => {
       if (claimed.has(index)) return;
       if (!footprints[index].some((disc) => external.some((obstacle) => overlaps(disc, obstacle)))) return;
@@ -677,12 +757,21 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
 
   function step(dt: number, external: readonly DrivingObstacle[] = []) {
     if (!Number.isFinite(dt) || dt <= 0) return;
-    let fixed = [...external, ...parkedFootprints.flat()];
-    const occupiedCrossings = new Set(external.flatMap(({ crossing }) => crossing ? [crossing] : []));
+    cachedObstacles = undefined;
+    let fixed = external.length ? [...external, ...parkedFlat] : parkedFlat;
+    rebuildFixedGrid(fixed);
+    let occupiedCrossings: Set<string> | undefined;
+    waitingTurnBodies = undefined;
+    for (let i = 0; i < external.length; i++) {
+      const item = external[i];
+      if (item.crossing) (occupiedCrossings ??= new Set()).add(item.crossing);
+      if (item.trafficTurn) (waitingTurnBodies ??= []).push(item);
+    }
     remainder += Math.min(dt, 0.25);
     while (remainder + 1e-10 >= trafficQuantum) {
       remainder = Math.max(0, remainder - trafficQuantum);
       elapsed += trafficQuantum;
+      junctionIndex = undefined;
       for (const { car, index, zone } of merging) {
         if (mergeOwners.get(zone.id) === index && (!car.active || car.distance >= zone.clear || car.distance < zone.stop - 35))
           mergeOwners.delete(zone.id);
@@ -702,11 +791,13 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
       parkedContacts.forEach((contact, index) => {
         if (claimedParking.has(index)) return;
         const parked = parkedPoses[index], id = parkedId(index);
-        physics?.demote(id);
-        if (physics?.guide(id, { ...parked, speed: contact.longitudinalRecoil() }, undefined)) {
-          parkedFootprints[index] = parkedFootprint(index);
-          parkingMoved = true;
-          return;
+        if (physics && (physics.hasVehicle(id) || physics.near(parked))) {
+          physics.demote(id);
+          if (physics.guide(id, { ...parked, speed: contact.longitudinalRecoil() }, undefined)) {
+            parkedFootprints[index] = parkedFootprint(index);
+            parkingMoved = true;
+            return;
+          }
         }
         if (!contact.moving()) return;
         const current = parkedPoses[index];
@@ -716,30 +807,34 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
         parkedFootprints[index] = parkedFootprint(index);
         parkingMoved = true;
       });
-      if (parkingMoved) fixed = [...external, ...parkedFootprints.flat()];
-      cars.forEach((car, index) => {
+      if (parkingMoved) {
+        parkedFlat = parkedFootprints.flat();
+        fixed = external.length ? [...external, ...parkedFlat] : parkedFlat;
+        rebuildFixedGrid(fixed);
+      }
+      for (let index = 0; index < cars.length; index++) {
+        const car = cars[index];
         waits[index] = undefined;
         admissions[index] = undefined;
-        if (claimed.has(index)) return;
+        if (claimed.has(index)) continue;
         const { path, distance } = car;
         if (car.passing && distance >= car.passing.start + passEnd) {
           car.passing = undefined;
           car.nextPassAt = elapsed + 4;
         }
-        if (!car.active && elapsed < car.returnAt) return;
+        if (!car.active && elapsed < car.returnAt) continue;
         const origin = car.active ? car : path.at(0);
         const forward = Math.max(0, car.speed);
         const headway = 0.85 + forward * 0.65;
         const lookahead = Math.min(56, forward ** 2 / (2 * 3.25) + headway + 4);
-        const approaches = trafficGates(path).filter((crossing) => {
+        const approaches = car.gates.filter((crossing) => {
           const gap = trafficStopLine(crossing) - distance;
           return gap >= (physics ? -0.45 : 0) && gap <= lookahead;
         });
         const exitReach = approaches.reduce((reach, crossing) => Math.max(reach,
           crossing.clear === undefined ? 0 : crossing.clear - distance + 4.5), 0);
         const range = Math.max(20, lookahead + 9, exitReach, path.passingLaneAt && !car.passing ? 24 : 0);
-        const nearby = fixed.filter((disc) => Math.abs(disc.x - origin.x) < range + disc.radius &&
-          Math.abs(disc.z - origin.z) < range + disc.radius);
+        const nearby = queryFixed(origin.x, origin.z, range);
         for (let i = 0; i < cars.length; i++) {
           const other = cars[i];
           if (i !== index && other.active && Math.abs(other.x - origin.x) < range && Math.abs(other.z - origin.z) < range)
@@ -761,89 +856,23 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
             Object.assign(car, origin, rest, { distance: 0, active: true, laneYaw: origin.yaw });
             footprints[index] = trafficFootprint(car, index);
           } else waits[index] = { reason: 'entry' };
-          return;
+          continue;
         }
-        const probeEnd = path.endsAtBoundary ? Math.min(path.length, distance + lookahead) : distance + lookahead;
-        const hasPedestrian = nearby.some((obstacle) => obstacle.pedestrian);
-        const hasLead = nearby.some((obstacle) => !obstacle.pedestrian);
         let following = Infinity, pedestrianGap = Infinity, stop = Infinity;
         let pedestrian: DrivingObstacle | undefined;
         let leader: DrivingObstacle | undefined;
         let gate: TrafficWait | undefined;
         let admit: TrafficCrossing | undefined;
-        // Contact accessors remain live between vehicles. During a single
-        // driver's forecast no controller moves obstacles, so sample once.
-        const projectedObstacles = nearby.map(obstacle => ({ obstacle, x: obstacle.x, z: obstacle.z,
-          limit: (carRadius + obstacle.radius) ** 2 }));
-        for (let probe = distance + 0.5; nearby.length && probe <= probeEnd; probe += 0.5) {
-          const guide = routePose(car, path.endsAtBoundary ? probe : probe % path.length);
-          const residual = Math.max(0, 1 - (probe - distance) / 7);
-          const pose = { x: guide.x + car.offsetX * residual, z: guide.z + car.offsetZ * residual,
-            yaw: guide.yaw + car.offsetYaw * residual };
-          const sin = Math.sin(pose.yaw), cos = Math.cos(pose.yaw);
-          const frontX = pose.x + sin * bodyOffsets[2], frontZ = pose.z + cos * bodyOffsets[2];
-          const rearX = pose.x + sin * bodyOffsets[0], rearZ = pose.z + cos * bodyOffsets[0];
-          let footprint: DrivingObstacle[] | undefined;
-          for (const { obstacle, x, z, limit } of projectedObstacles) {
-            if (obstacle.pedestrian ? pedestrianGap < Infinity : following < Infinity) continue;
-            if (!((rearX - x) ** 2 + (rearZ - z) ** 2 < limit ||
-                (pose.x - x) ** 2 + (pose.z - z) ** 2 < limit ||
-                (frontX - x) ** 2 + (frontZ - z) ** 2 < limit)) continue;
-            if (obstacle.pedestrian) {
-              const gap = probe - distance - .5;
-              if (gap < pedestrianGap) {
-                pedestrianGap = gap;
-                pedestrian = obstacle;
-              }
-            } else if (following === Infinity) {
-              footprint ??= vehicleFootprint(pose);
-              if (canAdvanceFootprint(footprints[index], footprint, [obstacle], body)) continue;
-              leader = obstacle;
-              const leaderBody = obstacle.body;
-              const ahead = leaderBody ? Math.max(0, leaderBody.velocityX * sin + leaderBody.velocityZ * cos) : 0;
-              const clearance = Math.max(0, probe - distance - 0.5 - headway - (obstacle.yieldMargin ?? 0));
-              following = Math.sqrt(ahead ** 2 + 2 * 3.25 * clearance);
-            }
-          }
-          if ((!hasLead || following < Infinity) && (!hasPedestrian || pedestrianGap < Infinity)) break;
-        }
-        if (!car.passing && leader && !leader.pedestrian && following < car.cruise * .84 && forward > 1 &&
-            elapsed >= car.nextPassAt && path.passingLaneAt && distance + passEnd + 8 < path.length) {
-          const leadSpeed = leader.trafficMotion ? Math.hypot(leader.trafficMotion.x, leader.trafficMotion.z)
-            : leader.body ? Math.hypot(leader.body.velocityX, leader.body.velocityZ) : 0;
-          const offset = path.passingLaneAt(distance);
-          car.nextPassAt = elapsed + .55;
-          const clearJunction = !trafficGates(path).some(c => distance - 8 < (c.clear ?? c.distance + 9) &&
-            distance + passEnd + 14 > trafficStopLine(c)) &&
-            (!path.merge || distance - 8 > path.merge.clear || distance + passEnd + 14 < path.merge.stop);
-          if (leadSpeed < 3 && offset && clearJunction &&
-              [10, 20, 30, 40, 50, 64].every(ahead => path.passingLaneAt!(distance + ahead) === offset &&
-                (path.speedLimitAt?.(distance + ahead) ?? Infinity) >= 7)) {
-            const at = (station: number) => passPose(path, station, distance, offset);
-            const close = (body: DrivePoint) => Math.abs(body.x - origin.x) < 80 && Math.abs(body.z - origin.z) < 80;
-            const visible = fixed.filter(close);
-            for (let slot = 0; slot < cars.length; slot++)
-              if (slot !== index && cars[slot].active && close(cars[slot])) visible.push(...footprints[slot]);
-            if (!laneSweepBlocker(at, distance, distance + passEnd, vehicleFootprint, visible, terrainBlocked, 9))
-              car.passing = { start: distance, offset, sweep: laneSweep(at, distance, distance + passEnd, vehicleFootprint) };
-          }
-        }
-        if (pedestrianGap === Infinity) pedestrianSeenAt[index] = -Infinity;
-        else if (pedestrianSeenAt[index] === -Infinity) pedestrianSeenAt[index] = elapsed;
-        // A person who steps into the lane is observed before brakes build up.
-        const reactsToPedestrian = pedestrianGap < Infinity && elapsed - pedestrianSeenAt[index] >= 0.58 + (index % 5) * 0.045;
-        const pedestrianTarget = reactsToPedestrian ? Math.sqrt(2 * 3.25 * Math.max(0, pedestrianGap - 0.75)) : Infinity;
-        const emergency = reactsToPedestrian && pedestrianGap < forward ** 2 / (2 * 3.25) + 0.75;
         for (const crossing of approaches) {
           const line = trafficStopLine(crossing);
           const aspect = junctionSignal(elapsed, crossing.phase);
           const mustStop = !crossing.unsignalized &&
             (aspect === 'red' || aspect === 'amber' && line - distance > forward ** 2 / (2 * 3.25));
-          const waitingTurn = !mustStop && fixed.find(obstacle => obstacle.trafficTurn?.phase === crossing.phase &&
+          const waitingTurn = !mustStop && waitingTurnBodies?.find(obstacle => obstacle.trafficTurn?.phase === crossing.phase &&
             crossingJunctions(obstacle.trafficTurn).some(id => crossingJunctions(crossing).includes(id)));
           const occupant = mustStop ? undefined : boxOccupant(crossing, index, fixed)?.trafficId ??
             (waitingTurn ? waitingTurn.trafficId : undefined);
-          const walkway = crossing.walkLinks?.find(id => occupiedCrossings.has(id));
+          const walkway = occupiedCrossings ? crossing.walkLinks?.find(id => occupiedCrossings!.has(id)) : undefined;
           let reason: TrafficWait['reason'] | undefined = mustStop ? 'signal' : occupant ? 'junction' :
             walkway ? 'pedestrian' : undefined;
           let blocker = reason === 'junction' ? occupant : reason === 'pedestrian' ? walkway : undefined;
@@ -860,12 +889,25 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
             }
             for (const probe of [clear, Math.min(path.length, clear + 3.2)]) {
               if (reason) break;
-              const footprint = vehicleFootprint(path.at(probe));
-              const hit = nearby.find((body) => {
-                const motion = body.body;
-                const projected = motion ? { ...body, x: body.x + motion.velocityX * 0.7, z: body.z + motion.velocityZ * 0.7 } : body;
-                return footprint.some(disc => overlaps(disc, projected));
-              });
+              const fpPose = path.at(probe);
+              const fSin = Math.sin(fpPose.yaw), fCos = Math.cos(fpPose.yaw);
+              const fx0 = fpPose.x + fSin * bodyOffsets[0], fz0 = fpPose.z + fCos * bodyOffsets[0];
+              const fx1 = fpPose.x, fz1 = fpPose.z;
+              const fx2 = fpPose.x + fSin * bodyOffsets[2], fz2 = fpPose.z + fCos * bodyOffsets[2];
+              let hit: DrivingObstacle | undefined;
+              for (let n = 0; n < nearby.length; n++) {
+                const nb = nearby[n];
+                const motion = nb.body;
+                const bx = motion ? nb.x + motion.velocityX * 0.7 : nb.x;
+                const bz = motion ? nb.z + motion.velocityZ * 0.7 : nb.z;
+                const lim = (carRadius + nb.radius) ** 2;
+                if ((fx0 - bx) ** 2 + (fz0 - bz) ** 2 < lim ||
+                    (fx1 - bx) ** 2 + (fz1 - bz) ** 2 < lim ||
+                    (fx2 - bx) ** 2 + (fz2 - bz) ** 2 < lim) {
+                  hit = nb;
+                  break;
+                }
+              }
               if (hit) { reason = 'receiving-space'; blocker = hit.trafficId; }
             }
           }
@@ -881,6 +923,93 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
           stop = merge.stop - distance;
           gate = { reason: 'merge', blocker: mergeOwner === undefined ? undefined : trafficId(mergeOwner) };
         }
+        const rawProbeEnd = path.endsAtBoundary ? Math.min(path.length, distance + lookahead) : distance + lookahead;
+        const hasPedestrian = nearby.some((obstacle) => obstacle.pedestrian);
+        const hasLead = nearby.some((obstacle) => !obstacle.pedestrian);
+        // Any lead vehicle strictly beyond the stop-line braking envelope cannot constrain speed more tightly.
+        const probeEnd = !hasPedestrian && stop < Infinity
+          ? Math.min(rawProbeEnd, distance + Math.max(0, stop) + headway + 1.5)
+          : rawProbeEnd;
+        // Contact accessors remain live between vehicles. During a single
+        // driver's forecast no controller moves obstacles, so sample once.
+        let maxBound = 0;
+        const projectedObstacles = nearby.map(obstacle => {
+          const reach = carRadius + obstacle.radius;
+          const bound = 1.26 + reach;
+          if (bound > maxBound) maxBound = bound;
+          return { obstacle, x: obstacle.x, z: obstacle.z, limit: reach * reach, boundSq: bound * bound };
+        });
+        const unitSpeedPath = car.offsetX === 0 && car.offsetZ === 0 && !car.passing && Boolean(path.endsAtBoundary);
+        const minSkipSq = (maxBound + 0.55) ** 2;
+        for (let probe = distance + 0.5; nearby.length && probe <= probeEnd; probe += 0.5) {
+          const guide = routePose(car, path.endsAtBoundary ? probe : probe % path.length);
+          const residual = Math.max(0, 1 - (probe - distance) / 7);
+          const px = guide.x + car.offsetX * residual, pz = guide.z + car.offsetZ * residual;
+          const pyaw = guide.yaw + car.offsetYaw * residual;
+          const sin = Math.sin(pyaw), cos = Math.cos(pyaw);
+          const frontX = px + sin * bodyOffsets[2], frontZ = pz + cos * bodyOffsets[2];
+          const rearX = px + sin * bodyOffsets[0], rearZ = pz + cos * bodyOffsets[0];
+          let footprint: DrivingObstacle[] | undefined;
+          let minCenterSq = Infinity;
+          for (let j = 0; j < projectedObstacles.length; j++) {
+            const { obstacle, x, z, limit, boundSq } = projectedObstacles[j];
+            if (obstacle.pedestrian ? pedestrianGap < Infinity : following < Infinity) continue;
+            const dx = px - x, dz = pz - z;
+            const centerSq = dx * dx + dz * dz;
+            if (centerSq < minCenterSq) minCenterSq = centerSq;
+            if (centerSq >= boundSq) continue;
+            if (!((rearX - x) ** 2 + (rearZ - z) ** 2 < limit ||
+                centerSq < limit ||
+                (frontX - x) ** 2 + (frontZ - z) ** 2 < limit)) continue;
+            if (obstacle.pedestrian) {
+              const gap = probe - distance - .5;
+              if (gap < pedestrianGap) {
+                pedestrianGap = gap;
+                pedestrian = obstacle;
+              }
+            } else if (following === Infinity) {
+              footprint ??= vehicleFootprint({ x: px, z: pz, yaw: pyaw });
+              if (canAdvanceFootprint(footprints[index], footprint, [obstacle], body)) continue;
+              leader = obstacle;
+              const leaderBody = obstacle.body;
+              const ahead = leaderBody ? Math.max(0, leaderBody.velocityX * sin + leaderBody.velocityZ * cos) : 0;
+              const clearance = Math.max(0, probe - distance - 0.5 - headway - (obstacle.yieldMargin ?? 0));
+              following = Math.sqrt(ahead ** 2 + 2 * 3.25 * clearance);
+            }
+          }
+          if ((!hasLead || following < Infinity) && (!hasPedestrian || pedestrianGap < Infinity)) break;
+          // On a unit-speed polyline, triangle inequality guarantees no overlap within minClearance.
+          if (unitSpeedPath && minCenterSq > minSkipSq) {
+            const skip = Math.floor((Math.sqrt(minCenterSq) - maxBound - 0.05) / 0.5) * 0.5;
+            if (skip > 0) probe += skip;
+          }
+        }
+        if (!car.passing && leader && !leader.pedestrian && following < car.cruise * .84 && forward > 1 &&
+            elapsed >= car.nextPassAt && path.passingLaneAt && distance + passEnd + 8 < path.length) {
+          const leadSpeed = leader.trafficMotion ? Math.hypot(leader.trafficMotion.x, leader.trafficMotion.z)
+            : leader.body ? Math.hypot(leader.body.velocityX, leader.body.velocityZ) : 0;
+          const offset = path.passingLaneAt(distance);
+          car.nextPassAt = elapsed + .55;
+          const clearJunction = !car.gates.some(c => distance - 8 < (c.clear ?? c.distance + 9) &&
+            distance + passEnd + 14 > trafficStopLine(c)) &&
+            (!path.merge || distance - 8 > path.merge.clear || distance + passEnd + 14 < path.merge.stop);
+          if (leadSpeed < 3 && offset && clearJunction &&
+              [10, 20, 30, 40, 50, 64].every(ahead => path.passingLaneAt!(distance + ahead) === offset &&
+                (path.speedLimitAt?.(distance + ahead) ?? Infinity) >= 7)) {
+            const at = (station: number) => passPose(path, station, distance, offset);
+            const visible = queryFixed(origin.x, origin.z, 80);
+            for (let slot = 0; slot < cars.length; slot++)
+              if (slot !== index && cars[slot].active && Math.abs(cars[slot].x - origin.x) < 80 && Math.abs(cars[slot].z - origin.z) < 80) visible.push(...footprints[slot]);
+            if (!laneSweepBlocker(at, distance, distance + passEnd, vehicleFootprint, visible, terrainBlocked, 9))
+              car.passing = { start: distance, offset, sweep: laneSweep(at, distance, distance + passEnd, vehicleFootprint) };
+          }
+        }
+        if (pedestrianGap === Infinity) pedestrianSeenAt[index] = -Infinity;
+        else if (pedestrianSeenAt[index] === -Infinity) pedestrianSeenAt[index] = elapsed;
+        // A person who steps into the lane is observed before brakes build up.
+        const reactsToPedestrian = pedestrianGap < Infinity && elapsed - pedestrianSeenAt[index] >= 0.58 + (index % 5) * 0.045;
+        const pedestrianTarget = reactsToPedestrian ? Math.sqrt(2 * 3.25 * Math.max(0, pedestrianGap - 0.75)) : Infinity;
+        const emergency = reactsToPedestrian && pedestrianGap < forward ** 2 / (2 * 3.25) + 0.75;
         const stoppingDistance = physics ? Math.max(0, stop - 1.6) : stop;
         const stopDeceleration = physics ? 2.05 : 3.25;
         let target = Math.min(car.cruise, following, pedestrianTarget, Math.sqrt(2 * stopDeceleration * stoppingDistance));
@@ -903,7 +1032,8 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
             : physics.guide(id, registration, { ...goal, speed: Math.min(target, Math.sqrt(5 * (path.length - distance))) });
           if (live) {
             footprints[index] = trafficFootprint(car, index);
-            return;
+            junctionIndex = undefined;
+            continue;
           }
         }
         const speed = Math.min(
@@ -940,28 +1070,31 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
               Object.assign(car, { speed, sideX, sideZ, yawRate });
               body.applyImpulse(impulse.x, impulse.z, hit.point.x, hit.point.z, impulse.incoming);
               other.applyImpulse(-impulse.x, -impulse.z, hit.point.x, hit.point.z, impulse.incoming);
-              return;
+              continue;
             }
           }
           car.speed = 0;
           car.sideX *= -0.14;
           car.sideZ *= -0.14;
           car.yawRate *= -0.14;
-          return;
+          continue;
         }
         if (path.endsAtBoundary && nextDistance === path.length) {
           Object.assign(car, lane, rest, { distance: path.length, speed: 0, active: false, returnAt: elapsed + 2, laneYaw: lane.yaw });
           footprints[index] = [];
-          return;
+          junctionIndex = undefined;
+          continue;
         }
         Object.assign(car, pose, { distance: nextDistance, speed, laneYaw: lane.yaw, sideX, sideZ, yawRate, offsetX, offsetZ, offsetYaw });
         footprints[index] = trafficFootprint(pose, index);
-      });
+        junctionIndex = undefined;
+      }
     }
   }
 
   function syncPhysical() {
     if (!physics) return;
+    cachedObstacles = undefined;
     cars.forEach((car, index) => {
       const frame = physics.frame(trafficId(index));
       if (!frame || !car.active || claimed.has(index)) return;
@@ -981,6 +1114,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
       Object.assign(pose, { x: frame.position.x, z: frame.position.z, yaw: frame.yaw });
       parkedFootprints[index] = parkedFootprint(index);
     });
+    parkedFlat = parkedFootprints.flat();
   }
 
   const cRotation = (x: number) => clamp(2 * x, -0.3, 0.3);
@@ -994,6 +1128,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
       ...(physics ? { physical: physics.frame(trafficId(index)) } : {}) };
   }
   function restoreClaims(indices: readonly number[]) {
+    cachedObstacles = undefined;
     const next = new Set(indices);
     for (const index of claimed) {
       if (next.has(index)) continue;
@@ -1011,6 +1146,7 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
   }
   function claim(index: number) {
     if (!cars[index] || !canTakeTrafficCar(vehicleState(index))) return false;
+    cachedObstacles = undefined;
     cars[index].active = false;
     claimed.add(index);
     footprints[index] = [];
@@ -1018,15 +1154,19 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
   }
   function claimParked(index: number) {
     if (!parkedPoses[index] || claimedParking.has(index)) return false;
+    cachedObstacles = undefined;
     claimedParking.add(index);
     parkedFootprints[index] = [];
+    parkedFlat = parkedFootprints.flat();
     return true;
   }
   function restoreParkingClaims(indices: readonly number[]) {
+    cachedObstacles = undefined;
     for (const index of claimedParking) parkedContacts[index].reset(parked[index]);
     claimedParking.clear();
     for (const index of indices) if (parkedPoses[index]) claimedParking.add(index);
     parkedPoses.forEach((_, index) => { parkedFootprints[index] = parkedFootprint(index); });
+    parkedFlat = parkedFootprints.flat();
   }
 
   return {
@@ -1051,6 +1191,6 @@ export function createJunctionTraffic(seeds: readonly TrafficSeed[], parked: rea
       ...pose, active: !claimedParking.has(index), speed: parkedContacts[index].longitudinalRecoil(),
       ...(physics ? { physical: physics.frame(parkedId(index)) } : {}),
     })),
-    obstacles: () => [...footprints.flat(), ...parkedFootprints.flat()],
+    obstacles: () => cachedObstacles ??= [...footprints.flat(), ...parkedFlat],
   };
 }

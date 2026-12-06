@@ -10,6 +10,7 @@ interface LaneRun {
   length: number;
   point: Point;
   direction: Point;
+  yaw: number;
   speedLimit: number;
   curb: number;
   transfer: boolean;
@@ -212,34 +213,56 @@ function buildLane(ways: OrientedRoad[], divided: boolean, laneIndex: number,
     const { point, curb } = points[i], length = metres(point, end);
     if (length < 0.001) return [];
     const speedLimit = length > 8 ? limit : Math.min(points[i].limit, limit);
-    const run: LaneRun = { start, length, point, direction: [(end[0] - point[0]) / length, (end[1] - point[1]) / length],
+    const dx = (end[0] - point[0]) / length, dz = (end[1] - point[1]) / length;
+    const run: LaneRun = { start, length, point, direction: [dx, dz], yaw: Math.atan2(dx, dz),
       speedLimit, curb, transfer: transfer || points[i].transfer,
       passingOffset: passingOffset === points[i].passingOffset ? passingOffset : undefined };
     start += length;
     return [run];
   });
   const length = start;
-  function runAt(distance: number) {
-    let low = 0, high = runs.length - 1;
+  const lastRun = runs.length - 1;
+  let lastIdx = 0;
+  function runIndexAt(distance: number) {
+    const cur = runs[lastIdx];
+    if (distance >= cur.start && distance <= cur.start + cur.length) return lastIdx;
+    if (lastIdx < lastRun && distance > cur.start + cur.length && distance <= runs[lastIdx + 1].start + runs[lastIdx + 1].length)
+      return ++lastIdx;
+    let low = 0, high = lastRun;
     while (low < high) {
       const mid = (low + high) >> 1;
       if (runs[mid].start + runs[mid].length < distance) low = mid + 1;
       else high = mid;
     }
-    return runs[low];
+    lastIdx = low;
+    return low;
   }
-  function position(distance: number): Point {
-    const { point, direction, start } = runAt(distance);
-    return [point[0] + direction[0] * (distance - start), point[1] + direction[1] * (distance - start)];
+  function runAt(distance: number) {
+    return runs[runIndexAt(distance)];
   }
   const path: TrafficPath = {
     length, endsAtBoundary: true, crossings: [],
-    speedLimitAt: (distance) => runAt(distance).speedLimit,
-    ...(divided && laneIndex === 1 ? { passingLaneAt: (distance: number) => runAt(distance).passingOffset } : {}),
+    speedLimitAt: (distance) => runs[runIndexAt(distance)].speedLimit,
+    ...(divided && laneIndex === 1 ? { passingLaneAt: (distance: number) => runs[runIndexAt(distance)].passingOffset } : {}),
     at(distance) {
-      const [x, z] = position(distance);
-      const a = position(distance - 1), b = position(distance + 1);
-      return { x, z, yaw: Math.atan2(b[0] - a[0], b[1] - a[1]) };
+      const idx = runIndexAt(distance);
+      const run = runs[idx];
+      const rel = distance - run.start;
+      const x = run.point[0] + run.direction[0] * rel;
+      const z = run.point[1] + run.direction[1] * rel;
+      if (rel >= 1 && rel <= run.length - 1) return { x, z, yaw: run.yaw };
+      const dA = distance - 1, dB = distance + 1;
+      let ai = idx;
+      while (ai > 0 && runs[ai - 1].start + runs[ai - 1].length >= dA) ai--;
+      const rA = runs[ai];
+      const ax = rA.point[0] + rA.direction[0] * (dA - rA.start);
+      const az = rA.point[1] + rA.direction[1] * (dA - rA.start);
+      let bi = idx;
+      while (bi < lastRun && runs[bi].start + runs[bi].length < dB) bi++;
+      const rB = runs[bi];
+      const bx = rB.point[0] + rB.direction[0] * (dB - rB.start);
+      const bz = rB.point[1] + rB.direction[1] * (dB - rB.start);
+      return { x, z, yaw: Math.atan2(bx - ax, bz - az) };
     },
   };
   return { path, runs, curbAt: (distance: number) => runAt(distance).curb };

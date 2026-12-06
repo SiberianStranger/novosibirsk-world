@@ -141,33 +141,71 @@ function polyline(points: Point[]) {
     start: 0, point, length: index ? distance(points[index - 1], point) : 0,
   }));
   for (let i = 1; i < vertices.length; i++) vertices[i].start = vertices[i - 1].start + vertices[i].length;
-  const length = vertices.at(-1)!.start;
-  function position(at: number): Point {
-    const offset = clamp(at, 0, length);
-    let low = 0, high = vertices.length - 1;
+  const last = vertices.length - 1;
+  const length = vertices[last].start;
+  const segYaw = new Float64Array(last);
+  const segDx = new Float64Array(last);
+  const segDz = new Float64Array(last);
+  for (let i = 0; i < last; i++) {
+    const a = vertices[i].point, b = vertices[i + 1].point, len = vertices[i + 1].length;
+    if (len > 0) {
+      const dx = (b[0] - a[0]) / len, dz = (b[1] - a[1]) / len;
+      segDx[i] = dx; segDz[i] = dz;
+      segYaw[i] = Math.atan2(dx, dz);
+    }
+  }
+  let lastSeg = 0;
+  function segmentAt(offset: number) {
+    if (offset > vertices[lastSeg].start && offset <= vertices[lastSeg + 1].start) return lastSeg;
+    if (lastSeg + 1 < last && offset > vertices[lastSeg + 1].start && offset <= vertices[lastSeg + 2].start)
+      return ++lastSeg;
+    let low = 0, high = last;
     while (low + 1 < high) {
       const mid = (low + high) >>> 1;
       if (offset > vertices[mid].start) low = mid;
       else high = mid;
     }
-    const a = vertices[low], b = vertices[high];
-    const t = b.length > 0 ? (offset - a.start) / b.length : 0;
-    return [a.point[0] + (b.point[0] - a.point[0]) * t, a.point[1] + (b.point[1] - a.point[1]) * t];
+    lastSeg = low;
+    return low;
   }
-  function heading(a: number, b: number) {
-    const [ax, az] = position(a), [bx, bz] = position(b);
-    return Math.atan2(bx - ax, bz - az);
+  function sampleNear(at: number, hint: number, out: { x: number; z: number }) {
+    const offset = clamp(at, 0, length);
+    let low = hint;
+    while (low > 0 && offset <= vertices[low].start) low--;
+    while (low + 1 < last && offset > vertices[low + 1].start) low++;
+    const a = vertices[low], len = vertices[low + 1].length;
+    const rel = len > 0 ? offset - a.start : 0;
+    out.x = a.point[0] + segDx[low] * rel;
+    out.z = a.point[1] + segDz[low] * rel;
   }
+  const ptA = { x: 0, z: 0 }, ptB = { x: 0, z: 0 }, ptM = { x: 0, z: 0 };
   return {
     vertices,
     path: {
       length, crossings: [],
       at(offset) {
-        const [x, z] = position(offset);
-        return { x, z, yaw: heading(offset - 1.5, offset + 1.5) };
+        const clamped = clamp(offset, 0, length);
+        const low = segmentAt(clamped);
+        const a = vertices[low], b = vertices[low + 1];
+        const rel = b.length > 0 ? clamped - a.start : 0;
+        const x = a.point[0] + segDx[low] * rel;
+        const z = a.point[1] + segDz[low] * rel;
+        if (b.length > 0 && clamped - 1.5 >= a.start && clamped + 1.5 <= b.start && offset >= 1.5 && offset <= length - 1.5)
+          return { x, z, yaw: segYaw[low] };
+        sampleNear(offset - 1.5, low, ptA);
+        sampleNear(offset + 1.5, low, ptB);
+        return { x, z, yaw: Math.atan2(ptB.x - ptA.x, ptB.z - ptA.z) };
       },
       speedLimitAt(offset) {
-        const turn = heading(offset - 4, offset) - heading(offset, offset + 4);
+        const clamped = clamp(offset, 0, length);
+        const low = segmentAt(clamped);
+        const a = vertices[low], b = vertices[low + 1];
+        if (b.length > 0 && offset >= 4 && offset <= length - 4 && clamped - 4 >= a.start && clamped + 4 <= b.start)
+          return 9.5;
+        sampleNear(offset - 4, low, ptA);
+        sampleNear(offset, low, ptM);
+        sampleNear(offset + 4, low, ptB);
+        const turn = Math.atan2(ptM.x - ptA.x, ptM.z - ptA.z) - Math.atan2(ptB.x - ptM.x, ptB.z - ptM.z);
         return clamp(9.5 / Math.sqrt(Math.max(1, 2.8 * Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))))), 2.8, 9.5);
       },
     } satisfies TrafficPath,

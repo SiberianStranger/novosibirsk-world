@@ -57,6 +57,8 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer, roa
   const wetSurfaces = new Map<T.MeshLambertMaterial | T.MeshStandardMaterial, { color: T.Color; amount: number }>();
   let invalidated = true, weatherClock = 0, displayClock = 0, nextSun = 0, sunUpdates = 0;
   let currentMapSize = 0, lastOutdoor = false, lastNight = 0, lastCloudStrength = 0;
+  let lastLampMaterial = -1, lastRainMaterial = -1, lastDaylightMaterial = -1;
+  const lastShadowFocus = new T.Vector3(NaN, NaN, NaN);
 
   function registerEmissive(material: T.MeshStandardMaterial | T.MeshLambertMaterial, intensity: number) {
     emitters.set(material, { base: emitters.get(material)?.base ?? material.emissiveIntensity, peak: intensity });
@@ -157,13 +159,23 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer, roa
     ambient.intensity = outside ? mix(.91, 1.61, daylight) * mix(1, .82, overcast) : 1.65;
     sun.color.copy(uniforms.sunColor.value);
     sun.intensity = outside ? 2.15 * smooth(-.6, 15, solar.altitude) * mix(1, .55, overcast) : 1.0;
-    for (const [material, { base, peak }] of emitters)
-      material.emissiveIntensity = outside ? mix(base, peak, lampStrength) : base;
-    for (const [material, dry] of wetSurfaces)
-      material.color.copy(dry.color).multiplyScalar(1 - dry.amount * weather.rain);
-    nightTint.setRGB(mix(.18, 1, daylight), mix(.24, 1, daylight), mix(.37, 1, daylight));
-    for (const [material, color] of nightTints) material.color.copy(color).multiply(nightTint);
-    lastNight = outside ? lampStrength : 0;
+    const targetLamp = outside ? lampStrength : 0;
+    if (invalidated || Math.abs(targetLamp - lastLampMaterial) > 1e-4) {
+      lastLampMaterial = targetLamp;
+      for (const [material, { base, peak }] of emitters)
+        material.emissiveIntensity = outside ? mix(base, peak, lampStrength) : base;
+    }
+    if (invalidated || Math.abs(weather.rain - lastRainMaterial) > 1e-4) {
+      lastRainMaterial = weather.rain;
+      for (const [material, dry] of wetSurfaces)
+        material.color.copy(dry.color).multiplyScalar(1 - dry.amount * weather.rain);
+    }
+    if (invalidated || Math.abs(daylight - lastDaylightMaterial) > 1e-4) {
+      lastDaylightMaterial = daylight;
+      nightTint.setRGB(mix(.18, 1, daylight), mix(.24, 1, daylight), mix(.37, 1, daylight));
+      for (const [material, color] of nightTints) material.color.copy(color).multiply(nightTint);
+    }
+    lastNight = targetLamp;
 
     const tier = environmentQuality[settings.quality];
     const outdoorChanged = lastOutdoor !== outside;
@@ -178,7 +190,9 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer, roa
     const focus = frame.focus;
     const span = settings.quality === 'low' ? 95 : settings.quality === 'medium' ? 128 : 168;
     shadowFocus.set(Math.round(focus.x / 8) * 8, Math.round(focus.y / 8) * 8, Math.round(focus.z / 8) * 8);
-    if (sunActive && (updateNow || displayClock >= nextSun || sun.shadow.map === null)) {
+    const focusMoved = !shadowFocus.equals(lastShadowFocus);
+    if (sunActive && (updateNow || focusMoved || displayClock >= nextSun || sun.shadow.map === null)) {
+      lastShadowFocus.copy(shadowFocus);
       const camera = sun.shadow.camera;
       const faceDepth = span * 1.9;
       Object.assign(camera, { left: -span, right: span, top: span, bottom: -span, near: 1, far: faceDepth * 2 });

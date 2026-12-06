@@ -65,15 +65,24 @@ export class CityPhysicalTerrain {
   private last = '';
   readonly stats = { colliders: 0, triangles: 0, rebuilds: 0, retainedTiles: 0 };
   private buildings = new Map<string, PhysicalBuilding[]>();
-  private readonly water: Surface[];
+  private readonly water: { surface: Surface; bounds: ReturnType<typeof polyBounds> }[];
   private readonly academy: ReturnType<typeof academyParking>;
   private readonly hasRailwayCourt: boolean;
+  private platformRev = -1;
+  private platformCovered = new WeakMap<RailPlatform, boolean>();
+  private oldSurfaceCache = new Map<string, {
+    bx: number; bz: number;
+    ground?: { vertices: Float32Array; indices: Uint32Array; heightfield: boolean };
+    walls?: { vertices: Float32Array; indices: Uint32Array };
+    monument?: { x: number; y: number; z: number };
+  }>();
 
   constructor(private physics: RigidWorld, private map: StreetMap,
     private legacy: (x: number, z: number) => boolean, private region?: RegionalSource) {
     this.academy=academyParking(map.data.surfaces);
     this.hasRailwayCourt=hasStationCorridor(map.data);
-    this.water = map.data.surfaces.filter(surface => surface.kind === 'water');
+    this.water = map.data.surfaces.filter(surface => surface.kind === 'water')
+      .map(surface => ({ surface, bounds: polyBounds(surface.rings[0]) }));
     for (const house of map.data.buildings) {
       const bounds = polyBounds(house.rings[0]);
       for (let x = Math.floor(bounds.minX / cellSize); x <= Math.floor(bounds.maxX / cellSize); x++) {
@@ -185,58 +194,81 @@ export class CityPhysicalTerrain {
 
   private oldSurface(x: number, z: number, origin: Vector3) {
     const result: BodyRegion = { colliders: [], triangles: 0 };
-    const bx = x * cellSize, bz = z * cellSize;
-    const nodes = 17, spacing = 2;
-    const heights = Float32Array.from({ length: nodes * nodes }, (_, i) => {
-      // Raised centre landmarks have their own exact stepped solids.
-      const px = bx + (i % nodes) * spacing, pz = bz + Math.floor(i / nodes) * spacing;
-      if(this.academy?.onIsland(px,pz))return .029;
-      if(this.hasRailwayCourt && stationCourtHeight(px,pz)!==undefined)return stationCourtDimensions.top;
-      const promenade=this.map.waterfront?.groundHeight(px,pz);
-      if(promenade!==undefined)return promenade;
-      return metroStreetLevel(px, pz) === undefined ? Math.min(0.155, this.map.terrainElevation(px, pz)) : 0;
-    });
-    const grid = terrainTriangles({ nodes, spacing, heights, data: { bounds: { minX: bx, minZ: bz } } },
-      (u, v) => !this.legacy(u, v) || closedObCrossingWater(u,v) || this.water.some(water => insideSurface(u, v, water)) &&
-        (Boolean(obDeckAt(u,v))||!this.map.drivingOpen(u,v,0)));
-    const bounds = { minX: bx, minZ: bz, maxX: bx + cellSize, maxZ: bz + cellSize };
-    const cuts = metroCutouts.filter(cut => intersects(cut.bounds, bounds));
-    if (this.hasRailwayCourt && intersects(stationCutout.bounds,bounds)) cuts.push(stationCutout);
-    if (cuts.length) this.cutMetroOpenings(grid, cuts, result, bx, bz, origin);
-    else this.installArrays(grid.vertices, grid.indices, bx, bz, result, origin, true);
-    const mesh = new Mesh(bx, bz);
-    // A footprint can touch several cells. Install it where its first vertex belongs.
-    const houses = (this.buildings.get(`${x}/${z}`) ?? []).filter(house => {
-      const [u, v] = house.rings[0][0];
-      return !metroRebuiltBuildingIds.has(house.id) && !(this.map.waterfront&&winterWaterfrontBuildingIds.has(house.id)) &&
-        Math.floor(u / cellSize) === x && Math.floor(v / cellSize) === z;
-    });
-    this.walls(mesh, cooperativeVolumes(houses), (u, v) => this.map.terrainElevation(u, v));
-    if (this.map.waterfront&&intersects(this.map.waterfront.bounds,bounds)) {
-      const bank=this.map.waterfront;
-      const belongs=(a:number,b:number) => a>=bx&&a<bx+cellSize&&b>=bz&&b<bz+cellSize;
-      if(belongs(...parkMonument)){
-        const [x,z]=parkMonument, y=bank.groundHeight(x,z)??.035;
-        result.colliders.push(this.physics.addGround({center:{x:x-origin.x,y:y+4-origin.y,z:z-origin.z},
-          size:{x:3.32,y:8,z:3.09},rotation:{x:0,y:Math.sin(-.41),z:0,w:Math.cos(-.41)}}));
+    const cacheKey = `${x}/${z}`;
+    let cached = this.oldSurfaceCache.get(cacheKey);
+    if (!cached) {
+      const bx = x * cellSize, bz = z * cellSize;
+      const bounds = { minX: bx, minZ: bz, maxX: bx + cellSize, maxZ: bz + cellSize };
+      const cellWater = this.water.filter(w => intersects(w.bounds, bounds));
+      const nodes = 17, spacing = 2;
+      const heights = Float32Array.from({ length: nodes * nodes }, (_, i) => {
+        // Raised centre landmarks have their own exact stepped solids.
+        const px = bx + (i % nodes) * spacing, pz = bz + Math.floor(i / nodes) * spacing;
+        if(this.academy?.onIsland(px,pz))return .029;
+        if(this.hasRailwayCourt && stationCourtHeight(px,pz)!==undefined)return stationCourtDimensions.top;
+        const promenade=this.map.waterfront?.groundHeight(px,pz);
+        if(promenade!==undefined)return promenade;
+        return metroStreetLevel(px, pz) === undefined ? Math.min(0.155, this.map.terrainElevation(px, pz)) : 0;
+      });
+      const grid = terrainTriangles({ nodes, spacing, heights, data: { bounds: { minX: bx, minZ: bz } } },
+        (u, v) => !this.legacy(u, v) || closedObCrossingWater(u,v) || (cellWater.length > 0 &&
+          cellWater.some(w => u >= w.bounds.minX && u <= w.bounds.maxX && v >= w.bounds.minZ && v <= w.bounds.maxZ &&
+            insideSurface(u, v, w.surface)) && (Boolean(obDeckAt(u,v))||!this.map.drivingOpen(u,v,0))));
+      const cuts = metroCutouts.filter(cut => intersects(cut.bounds, bounds));
+      if (this.hasRailwayCourt && intersects(stationCutout.bounds,bounds)) cuts.push(stationCutout);
+      let ground: { vertices: Float32Array; indices: Uint32Array; heightfield: boolean } | undefined;
+      if (cuts.length) {
+        const cutMesh = this.buildCutMetroOpenings(grid, cuts, bx, bz);
+        if (cutMesh.indices.length)
+          ground = { vertices: Float32Array.from(cutMesh.vertices), indices: Uint32Array.from(cutMesh.indices), heightfield: false };
+      } else if (grid.indices.length) {
+        ground = { vertices: grid.vertices, indices: grid.indices, heightfield: true };
       }
-      for(const stair of bank.stairs) {
-        if(!belongs((stair.a[0]+stair.b[0])/2,(stair.a[1]+stair.b[1])/2))continue;
-        for(const {top,riser} of bank.stairFaces(stair)) for (const [a,b,c,d] of [top,riser])
-          mesh.quad(mesh.point(...a),mesh.point(...b),mesh.point(...c),mesh.point(...d));
+      const mesh = new Mesh(bx, bz);
+      // A footprint can touch several cells. Install it where its first vertex belongs.
+      const houses = (this.buildings.get(cacheKey) ?? []).filter(house => {
+        const [u, v] = house.rings[0][0];
+        return !metroRebuiltBuildingIds.has(house.id) && !(this.map.waterfront&&winterWaterfrontBuildingIds.has(house.id)) &&
+          Math.floor(u / cellSize) === x && Math.floor(v / cellSize) === z;
+      });
+      this.walls(mesh, cooperativeVolumes(houses), (u, v) => this.map.terrainElevation(u, v));
+      let monument: { x: number; y: number; z: number } | undefined;
+      if (this.map.waterfront&&intersects(this.map.waterfront.bounds,bounds)) {
+        const bank=this.map.waterfront;
+        const belongs=(a:number,b:number) => a>=bx&&a<bx+cellSize&&b>=bz&&b<bz+cellSize;
+        if(belongs(...parkMonument)){
+          const [mx,mz]=parkMonument, my=bank.groundHeight(mx,mz)??.035;
+          monument = { x: mx, y: my, z: mz };
+        }
+        for(const stair of bank.stairs) {
+          if(!belongs((stair.a[0]+stair.b[0])/2,(stair.a[1]+stair.b[1])/2))continue;
+          for(const {top,riser} of bank.stairFaces(stair)) for (const [a,b,c,d] of [top,riser])
+            mesh.quad(mesh.point(...a),mesh.point(...b),mesh.point(...c),mesh.point(...d));
+        }
+        for(const {a,b,heightA,heightB} of bank.rails) {
+          if(!belongs((a[0]+b[0])/2,(a[1]+b[1])/2))continue;
+          mesh.quad(mesh.point(a[0],heightA,a[1]),mesh.point(b[0],heightB,b[1]),
+            mesh.point(b[0],heightB+1.08,b[1]),mesh.point(a[0],heightA+1.08,a[1]));
+        }
       }
-      for(const {a,b,heightA,heightB} of bank.rails) {
-        if(!belongs((a[0]+b[0])/2,(a[1]+b[1])/2))continue;
-        mesh.quad(mesh.point(a[0],heightA,a[1]),mesh.point(b[0],heightB,b[1]),
-          mesh.point(b[0],heightB+1.08,b[1]),mesh.point(a[0],heightA+1.08,a[1]));
-      }
+      const walls = mesh.indices.length ? { vertices: Float32Array.from(mesh.vertices), indices: Uint32Array.from(mesh.indices) } : undefined;
+      cached = { bx, bz, ground, walls, monument };
+      if (this.oldSurfaceCache.size >= 160) this.oldSurfaceCache.clear();
+      this.oldSurfaceCache.set(cacheKey, cached);
     }
-    this.install(mesh, result, origin);
+    if (cached.ground)
+      this.installArrays(cached.ground.vertices, cached.ground.indices, cached.bx, cached.bz, result, origin, cached.ground.heightfield);
+    if (cached.monument) {
+      const { x: mx, y: my, z: mz } = cached.monument;
+      result.colliders.push(this.physics.addGround({center:{x:mx-origin.x,y:my+4-origin.y,z:mz-origin.z},
+        size:{x:3.32,y:8,z:3.09},rotation:{x:0,y:Math.sin(-.41),z:0,w:Math.cos(-.41)}}));
+    }
+    if (cached.walls)
+      this.installArrays(cached.walls.vertices, cached.walls.indices, cached.bx, cached.bz, result, origin);
     return result;
   }
 
-  private cutMetroOpenings(grid: ReturnType<typeof terrainTriangles>, cuts: typeof metroCutouts,
-    region: BodyRegion, x: number, z: number, origin: Vector3) {
+  private buildCutMetroOpenings(grid: ReturnType<typeof terrainTriangles>, cuts: typeof metroCutouts, x: number, z: number) {
     const mesh = new Mesh(x, z), { vertices, indices } = grid;
     for (let i = 0; i < vertices.length; i += 3) mesh.vertices.push(vertices[i], vertices[i + 1], vertices[i + 2]);
     for (let i = 0; i < indices.length; i += 3) {
@@ -263,7 +295,12 @@ export class CityPhysicalTerrain {
         for (const [a, b, c] of ShapeUtils.triangulateShape(rings[0], rings.slice(1))) mesh.indices.push(base + c, base + b, base + a);
       }
     }
-    this.install(mesh, region, origin);
+    return mesh;
+  }
+
+  private cutMetroOpenings(grid: ReturnType<typeof terrainTriangles>, cuts: typeof metroCutouts,
+    region: BodyRegion, x: number, z: number, origin: Vector3) {
+    this.install(this.buildCutMetroOpenings(grid, cuts, x, z), region, origin);
   }
 
   private tileSurface(tile: PhysicalTile, origin: Vector3) {
@@ -476,6 +513,10 @@ export class CityPhysicalTerrain {
     const platforms = new Set<RailPlatform>();
     const railway = this.map.railway;
     const revision = this.region?.revision ?? 0;
+    if (revision !== this.platformRev) {
+      this.platformRev = revision;
+      this.platformCovered = new WeakMap();
+    }
     if (railway) {
       for (const point of [focus,...vehicles]) {
         const {x,z} = point;
@@ -483,7 +524,13 @@ export class CityPhysicalTerrain {
         for (let ix=Math.floor((x-radius)/railTileSize); ix<=Math.floor((x+radius)/railTileSize); ix++) {
           for (let iz=Math.floor((z-radius)/railTileSize); iz<=Math.floor((z+radius)/railTileSize); iz++) {
             for (const platform of railway.platformTiles.get(`${ix},${iz}`) ?? []) {
-              if (platform.polygon.some(point=>this.map.covered(point.x,point.z))) platforms.add(platform);
+              if (platforms.has(platform)) continue;
+              let covered = this.platformCovered.get(platform);
+              if (covered === undefined) {
+                covered = platform.polygon.some(p => this.map.covered(p.x, p.z));
+                this.platformCovered.set(platform, covered);
+              }
+              if (covered) platforms.add(platform);
             }
           }
         }

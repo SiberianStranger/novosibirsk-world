@@ -10,9 +10,9 @@ export const defaultEnvironment: Readonly<EnvironmentSettings> = {
   minuteOfDay: 720, mode: 'clear', running: true, quality: 'medium',
 };
 export const environmentQuality = {
-  low:    { sunMap: 768,  sunHz: 4,  spotMaps: 0, spotHz: 0, spots: 2, rain: 250, wisps: 80 },
-  medium: { sunMap: 1024, sunHz: 8,  spotMaps: 1, spotHz: 6, spots: 3, rain: 600, wisps: 160 },
-  high:   { sunMap: 1536, sunHz: 12, spotMaps: 2, spotHz: 8, spots: 4, rain: 1000, wisps: 240 },
+  low:    { sunMap: 768,  sunHz: 2,  spotMaps: 0, spotHz: 0, spots: 2, rain: 250, wisps: 80 },
+  medium: { sunMap: 1024, sunHz: 4,  spotMaps: 1, spotHz: 6, spots: 3, rain: 600, wisps: 160 },
+  high:   { sunMap: 1536, sunHz: 8,  spotMaps: 2, spotHz: 8, spots: 4, rain: 1000, wisps: 240 },
 } as const;
 export const weatherProfiles = {
   clear:  { clouds: .29, rain: 0, haze: .00145 },
