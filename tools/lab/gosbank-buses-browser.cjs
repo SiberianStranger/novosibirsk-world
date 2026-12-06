@@ -13,7 +13,7 @@ function penetration(a, b) {
   }));
 }
 
-module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capture, waitFor, resize }, atCityHall = false) => {
+module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capture, waitFor, resize, key, holdKey }, atCityHall = false) => {
   const site = atCityHall ? cityHall : gosbank, name = atCityHall ? 'city-hall' : 'gosbank';
   await resize(720, 480);
   await begin();
@@ -107,4 +107,35 @@ module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capt
   const endFrame = await capture(`${name}-buses-after-flow`);
   console.log('CENTRAL_BUS_FLOW ' + JSON.stringify({ site: name, seconds: end, peakCars, peakCrowd,
     uniqueMovingCars: movingCars.size, movingCarModels: [...movingCarModels].sort(), moving, fleetFrame, endFrame }));
+
+  if (atCityHall) return;
+  // Driver side of the first published route 8 curb. The bus must arrive and settle normally.
+  await pause();
+  await importFile(await writeSave('scheduled-bus-driver-side', { ...standing, x: -107.10, z: -197.15,
+    yaw: -0.35, cameraYaw: -0.35, velocityX: 0, velocityZ: 0, cameraPitch: .1 }));
+  const offered = await waitFor('the ordinary driver door of a stopped route 8 bus offers control', async () => {
+    const state = await probe();
+    const bus = state.buses.find(bus => bus.slot === 0 && bus.route === '8' && bus.open && Math.abs(bus.speed) < .18);
+    const native = state.cityPhysics.vehicles.find(body => body.id === 'scheduled/0');
+    return bus && native && state.transitAction === 'drive-bus' && { bus, native };
+  },160_000);
+  await key('KeyE','e',69);
+  const entered = await waitFor('E hands control of the same native scheduled bus to the player', async () => {
+    const state = await probe();
+    return state.driving.occupied && state.physicalDrive?.id === offered.native.id && state;
+  },55_000);
+  const moved = await holdKey('KeyW','w',87,() => waitFor('normal W drives the acquired route 8 bus', async () => {
+    const state = await probe();
+    return state.physicalDrive?.id === offered.native.id && state.driving.speed > 1 && distance(entered,state) > 1 && state;
+  },100_000));
+  await capture('route-eight-driver-takeover');
+  await pause();
+  const driving = await save();
+  assert.equal(driving.snapshot.passenger?.bus?.scheduledSlot,offered.bus.slot);
+  await importFile(driving.filename);
+  const resumed = await waitFor('ordinary save import preserves driving the acquired native bus', async () => {
+    const state = await probe();
+    return state.driving.occupied && state.physicalDrive?.id === offered.native.id && state;
+  });
+  assert.ok(distance(resumed,moved) < 12);
 };

@@ -1,0 +1,11 @@
+{
+  "poses": [
+    {"id":"day","x":14,"z":-117,"height":4,"heading":101,"pitch":3,"hfov":82,"environment":{"minuteOfDay":780,"mode":"clear","quality":"medium","running":false}},
+    {"id":"dawn","x":14,"z":-117,"height":4,"heading":63,"pitch":3,"hfov":82,"environment":{"minuteOfDay":309,"mode":"clear","quality":"medium","running":false}},
+    {"id":"dusk","x":132,"z":-164,"height":4,"heading":305,"pitch":3,"hfov":82,"environment":{"minuteOfDay":1305,"mode":"cloudy","quality":"medium","running":false}},
+    {"id":"night","x":14,"z":-117,"height":4,"heading":101,"pitch":3,"hfov":82,"environment":{"minuteOfDay":77,"mode":"clear","quality":"medium","running":false}},
+    {"id":"rain","x":14,"z":-117,"height":4,"heading":101,"pitch":3,"hfov":82,"environment":{"minuteOfDay":1120,"mode":"rain","quality":"medium","running":false}},
+    {"id":"fog","x":14,"z":-117,"height":4,"heading":101,"pitch":3,"hfov":82,"environment":{"minuteOfDay":108,"mode":"fog","quality":"medium","running":false}},
+    {"id":"lamplight","x":-38,"z":-110,"height":2,"heading":24,"pitch":-4,"hfov":84,"environment":{"minuteOfDay":77,"mode":"clear","quality":"high","running":false}}
+  ]
+}

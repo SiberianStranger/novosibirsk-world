@@ -64,6 +64,7 @@ export function createWeatherSky(scene: T.Scene) {
       void main() {
         skyRay = position;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_Position.z = gl_Position.w;
       }
     `,
     fragmentShader: /* glsl */`
@@ -87,12 +88,14 @@ export function createWeatherSky(scene: T.Scene) {
         sky += disc * sunColor * 1.25;
 
         // Stars occupy a fixed sky, independent of ground or camera translation.
-        vec2 starGrid = vec2(atan(ray.z, ray.x) * 183.0, asin(ray.y) * 205.0);
-        vec2 starCell = floor(starGrid);
-        float seed = hash(starCell);
-        vec2 starOffset = .23 + .54 * vec2(hash(starCell + 9.0), hash(starCell + 29.0));
-        float star = (1.0 - smoothstep(.025, .14, length(fract(starGrid) - starOffset))) * step(.991, seed);
-        sky += vec3(.49, .63, .85) * star * night * smoothstep(.02, .27, up) * .58;
+        if (night > 0.0) {
+          vec2 starGrid = vec2(atan(ray.z, ray.x) * 183.0, asin(ray.y) * 205.0);
+          vec2 starCell = floor(starGrid);
+          float seed = hash(starCell);
+          vec2 starOffset = .23 + .54 * vec2(hash(starCell + 9.0), hash(starCell + 29.0));
+          float star = (1.0 - smoothstep(.025, .14, length(fract(starGrid) - starOffset))) * step(.991, seed);
+          sky += vec3(.49, .63, .85) * star * night * smoothstep(.02, .27, up) * .58;
+        }
 
         // The projected sheet uses the same coordinates as the directional transmittance.
         float height = max(80.0, 780.0 - observer.y);
@@ -117,7 +120,9 @@ export function createWeatherSky(scene: T.Scene) {
   const mesh = new T.Mesh(new T.SphereGeometry(1, 32, 16), material);
   mesh.name = 'Solar sky and wind-advected clouds';
   mesh.frustumCulled = false;
-  mesh.renderOrder = -1000;
+  // At far depth the already drawn opaque city masks the sky. Transparent
+  // windows, rain and haze still compose over it in the transparent pass.
+  mesh.renderOrder = 1000;
   scene.add(mesh);
 
   const patched = new WeakSet<T.Material>();

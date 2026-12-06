@@ -230,6 +230,21 @@ jobs:
         run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" architecture-survey facades-058-poses.json
         env:
           NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures/measured-facades
+      - name: Survey daylight, twilight and precipitation on the exact client
+        if: matrix.scenario == 'settings-058'
+        run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" architecture-survey weather-058-poses.json
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures/weather
+      - name: Survey railway platforms and track structures
+        if: matrix.scenario == 'architecture-survey'
+        run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" architecture-survey rail-infrastructure-058-poses.json
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures/rail-infrastructure
+      - name: Survey Akademgorodok and southern corridor landmarks
+        if: matrix.scenario == 'north-corridor'
+        run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" architecture-survey south-corridor-poses.json
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures/south-corridor
       - name: Save map and moving bonnet captures
         if: matrix.scenario == 'p2' && !cancelled()
         uses: actions/upload-artifact@v6

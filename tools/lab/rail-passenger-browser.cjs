@@ -140,7 +140,7 @@ module.exports = async function checkRailPassenger({ begin, pause, save, writeSa
     const afterBridge = await observe('this carriage opens its vestibule at a platform beyond the bridge', state => {
       assert.equal(state.railRide?.car.id, saved.rider.carId);
       const { train, car } = state.railRide;
-      return train.stop?.name === 'Левая Обь' && train.speed < .05 &&
+      return train.stop?.name === 'Жилмассив' && train.speed < .05 &&
         Object.entries(car.doors).some(([id, open]) => id.startsWith(end) && open > .9) && state;
     },720_000);
     const side = afterBridge.railRide.car.doors[`${end}-right`] > .9 ? 1 : -1;

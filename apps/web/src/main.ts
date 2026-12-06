@@ -1410,7 +1410,8 @@ function frame(time: number) {
   if (!view || document.hidden) return;
   sessionLog.frame(time, phase === 'walk');
   frameProfile.begin(time);
-  const dt = lastFrame ? Math.min(0.1, (time - lastFrame) / 1000) : 0;
+  const elapsed = lastFrame ? (time - lastFrame) / 1000 : 0;
+  const dt = Math.min(.1, elapsed);
   lastFrame = time;
   const playing = phase === 'walk';
   let speed = lastSpeed;
@@ -1421,7 +1422,9 @@ function frame(time: number) {
     streamRegion(focus);
     frameProfile.record('regionUpdate', streamAt);
     const simulationAt = frameProfile.stamp();
-    accumulator += dt;
+    // Keep fixed-step gameplay closer to wall time during slow frames while
+    // limiting catch-up to twelve ticks after a stall.
+    accumulator += Math.min(.2, elapsed);
     while (accumulator >= tickLength) {
       let seatedStopRequest = false;
       if (seatQueued || seating.occupied) {

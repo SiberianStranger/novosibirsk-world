@@ -13,6 +13,7 @@ import { humanJointMeasurements, ragdollDirections } from '../../packages/simula
 import { createRigidYard } from '../../packages/simulation/rigid-yard.ts';
 import { createChaseCamera } from '../../packages/render/chase-camera.ts';
 import { createDrivableCar } from '../../packages/render/drivable-car.ts';
+import { createStreetTraffic } from '../../packages/render/street-props';
 import { createDriving, type DrivingFrame } from '../../packages/simulation/driving.ts';
 import { advanceBailout, type BailoutPose } from '../../packages/simulation/bailout';
 import { RigidWorld, initRigidPhysics, rigidBus, rigidPose, rigidSedan, rigidVazProfiles, rigidSpeed, rigidStep, rigidVehicleFrame, rotate,
@@ -790,14 +791,18 @@ test('walking to a ledge before a standing jump and catching it during a running
 });
 
 
-function cityFixture(start?: {position:number[];headingDeg:number}, streamed?: Awaited<ReturnType<typeof loadStreamedSquare>>) {
+function cityFixture(start?: {position:number[];headingDeg:number}, streamed?: Awaited<ReturnType<typeof loadStreamedSquare>>, nativeStreet = false) {
   const json=(file:string)=>JSON.parse(readFileSync('apps/web/public/world/'+file,'utf8'));
   const data=streamed?.world ?? json('lenin-square.json'), map=streamed?.streetMap ?? new StreetMap(data), actor=spawnWalker(map);
   const starter={...json('p2/manifest.json').starterCar,...start};
   const district=streamed ?? {world:data,streetMap:map,update:()=>({center:'c0_-1'})} as Parameters<typeof createCitySession>[0];
-  const physics=new CityRigidPhysics(map,()=>true,undefined,()=> 'asphalt');
-  const game=createCitySession(district,map,json('p3/transit.json'),starter,streamed?.runtimeRoads ?? [],()=>physics);
-  const traffic={trafficStep(){},trafficObstacles:()=>[],reseatTraffic(){}};
+  const game=createCitySession(district,map,json('p3/transit.json'),starter,streamed?.runtimeRoads ?? [], ground =>
+    nativeStreet ? new CityRigidPhysics(map, (x,z) => map.legacyCovered(x,z), undefined, ground.surfaceAt)
+      : new CityRigidPhysics(map,()=>true,undefined,()=> 'asphalt'));
+  const physics=game.physics!;
+  const street = nativeStreet ? createStreetTraffic(data, (x,z,radius) => !map.ambientDrivingOpen(x,z,radius), physics).simulation : undefined;
+  const traffic={trafficStep: street?.step ?? function () {}, trafficObstacles: street?.obstacles ?? (()=>[]),
+    reseatTraffic: street?.reseat ?? function () {}, syncPhysicalTraffic: street?.syncPhysical, trafficGreen: street?.isGreen};
   const still={forward:0,side:0,turn:0,run:false};
   function tick(count:number, motion: typeof still & {jump?:boolean;squat?:boolean}=still, controls=zeroDrive) {
     for(let i=0;i<count;i++) game.tick(actor,motion,controls,1/60,traffic);
@@ -811,14 +816,14 @@ function cityFixture(start?: {position:number[];headingDeg:number}, streamed?: A
   return {actor,physics,game,traffic,tick,enter,map};
 }
 
-test('a pedestrian gets up after a rolling starter comes to rest across them', async t => {
+for (const offset of [0, -.12, .12]) test(`a pedestrian gets up after a rolling starter comes to rest across them (${offset} m)`, async t => {
   const base = new URL('file:///siberian-kino/world/');
   const district = await loadStreamedSquare(new URL('p2/manifest.json', base), {
     fetch: async input => new Response(readFileSync('apps/web/public/world/' + new URL(String(input)).pathname.slice(base.pathname.length))),
   });
-  const { actor, physics, game, traffic, tick } = cityFixture(undefined, district);
+  const { actor, physics, game, traffic, tick } = cityFixture(undefined, district, true);
   try {
-    Object.assign(actor, { x: 29, z: -48, yaw: Math.PI, cameraYaw: Math.PI / 2, cameraPitch: .29 });
+    Object.assign(actor, { x: 29 + offset, z: -48, yaw: Math.PI, cameraYaw: Math.PI / 2, cameraPitch: .29 });
     const driving = { ...game.starterDriving(), x: 29, z: -53.2, yaw: 0, speed: 0, occupied: false, rigid: {
       y: .54, steering: 0, orientation: { x: 0, y: 0, z: 0, w: 1 },
       velocity: { x: 0, y: 0, z: 11 }, angularVelocity: { x: 0, y: 0, z: 0 },

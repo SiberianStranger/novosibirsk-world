@@ -446,17 +446,26 @@ async function main() {
       const filenames = process.argv[4] ? [process.argv[4]] : ['centre-facades-055-poses.json', 'northern-historic-survey-poses.json'];
       const plans = await Promise.all(filenames.map(async file =>
         JSON.parse(await fs.readFile(path.join('tools/lab', file), 'utf8'))));
-      const poses = plans.flatMap(plan => plan.poses).map(({ id, grounded, ...pose }) => [id, { ...pose, grounded: grounded ? '1' : '0' }]);
-      await send('Page.navigate', { url: url + '?' + new URLSearchParams({ survey: 1, ...poses[0][1] }) });
+      const poses = plans.flatMap(plan => plan.poses).map(({ id, grounded, environment, ...pose }) =>
+        ({ id, pose: { ...pose, grounded: grounded ? '1' : '0' }, environment }));
+      await send('Page.navigate', { url: url + '?' + new URLSearchParams({ survey: 1, ...poses[0].pose }) });
       await waitFor('integrated facade survey', () => evaluate("document.documentElement?.dataset.survey === 'ready'", 120000), 120000);
       const output = process.env.NSK_BROWSER_CAPTURES, frames = new Set(), captures=[];
       if (output) await fs.mkdir(output, { recursive: true });
-      for (const [id, pose] of poses) {
+      for (const { id, pose, environment } of poses) {
         const render = await evaluate('window.nskSetSurveyPose(' + JSON.stringify(pose) + ')', 120000);
+        const weather = environment && (await evaluate('window.nskSetSurveyEnvironment(' + JSON.stringify(environment) + ')',120000)).environment;
+        if (weather) {
+          assert.equal(weather.minuteOfDay, environment.minuteOfDay);
+          assert.equal(weather.mode, environment.mode);
+          assert.equal(weather.quality, environment.quality);
+          if (environment.mode === 'rain') assert.ok(weather.rainStrokes > 0, `${id} did not draw rain`);
+          if (weather.solarAltitude < -10) assert.ok(weather.nightLighting > .5, `${id} did not use night lighting`);
+        }
         const frame = await send('Page.captureScreenshot', { format: 'png' }, 60000);
         assert.ok(frame.data.length > 5000, `Empty view of ${id}`);
         frames.add(require('node:crypto').createHash('sha256').update(frame.data, 'base64').digest('hex'));
-        captures.push({ id, pose, render });
+        captures.push({ id, pose, render, weather });
         if (output) await fs.writeFile(path.join(output, id + '.png'), frame.data, 'base64');
       }
       assert.equal(frames.size, poses.length);
@@ -1900,13 +1909,17 @@ async function checkDriving({ probe, begin, key, holdKey, pause, save, writeSave
   assert.equal(occupied.snapshot.driving.occupied, true);
   assert.equal(occupied.snapshot.driving.vehicleId, spawn.vehicleId);
 
+  await mouse('settings');
   await mouse('sound');
   assert.equal(await evaluate("localStorage.getItem('nsk.sound')"), 'off');
+  await mouse('settings');
   await begin();
   await audio.muted();
   await pause();
+  await mouse('settings');
   await mouse('sound');
   assert.equal(await evaluate("localStorage.getItem('nsk.sound')"), 'on');
+  await mouse('settings');
   await begin();
   await audio.signal('restored idle');
   await pause();
