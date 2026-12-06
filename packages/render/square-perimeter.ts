@@ -1,5 +1,5 @@
 import * as T from 'three';
-import polygonClipping from 'polygon-clipping';
+import { cooperativeRoof, cooperativeUpperRings } from '../world/cooperative-roof';
 import {bankRoofFrame} from '../world/bank-structure';
 import {gosbankElevation, telecomElevation, towerPilasters, towerBalcony, towerCrown} from './centre-elevations';
 import {hallElevation, universityElevation} from './centre-stone-facades';
@@ -51,15 +51,10 @@ function shell(rings: Point[][], depth: number) {
   return new T.ExtrudeGeometry(shape, { depth, bevelEnabled: false }).rotateX(-Math.PI / 2);
 }
 
-function raisedCooperativeRoof(building:Building,fs:Face[],base:number,height:number,mass:DetailBatch,wall:T.Material,roof:T.Material){
-  const strip=(f:Face,left:number,right:number,depth:number):Point[][]=>{
-    const p=(u:number,d:number):Point=>{const [x,,z]=f.at((u-.5)*f.span,0,d);return [x,z];};
-    return [[p(left,.02),p(right,.02),p(right,-depth),p(left,-depth),p(left,.02)]];
-  };
-  const wings=polygonClipping.union(strip(fs[0],.171,.835,19),strip(fs[1],.089,.849,19));
-  for(const outline of polygonClipping.intersection(building.rings,wings)){
+function raisedCooperativeRoof(building:Building,base:number,height:number,mass:DetailBatch,wall:T.Material,roof:T.Material){
+  for(const outline of cooperativeUpperRings(building)){
     mass.add(wall,shell(outline,height-base),[0,base+building.baseHeight,0]);
-    mass.add(roof,shell(outline,.08),[0,height+building.baseHeight,0]);
+    mass.add(roof,shell(outline,cooperativeRoof.upperSlab),[0,height+building.baseHeight,0]);
   }
 }
 function faces(building: Building, spec: CenterFrontage) {
@@ -373,13 +368,13 @@ export function makeSquarePerimeter(world: Square, loader: T.TextureLoader) {
   };
   return mapped.map(({ key, spec, building }) => {
     const mass = new DetailBatch(), detail = new DetailBatch(), m = materials(spec, photo, glazing, universitySign);
-    const mainHeight = key === 'chamber' ? spec.height - spec.atticHeight : key==='cooperative' ? spec.height*.84 : spec.height;
+    const mainHeight = key === 'chamber' ? spec.height - spec.atticHeight : key==='cooperative' ? cooperativeRoof.eave : spec.height;
     const bankFrame=key==='bank'?bankRoofFrame(building):undefined;
     if(!bankFrame)mass.add(m.wall, shell(building.rings, mainHeight), [0, building.baseHeight, 0]);
     const steelRoof = paint(bankRoofMaterials.silver,.72), redRoof = paint(bankRoofMaterials.burgundy,.72);
     const warmRoof = ['bank','bankWing','textile','sovetskaya'].includes(key);
     if(bankFrame)addBankRoofs(building,bankFrame,mass,m.wall);
-    if(!bankFrame)mass.add(warmRoof ? redRoof : m.roof, shell(building.rings, .12), [0, building.baseHeight + mainHeight, 0]);
+    if(!bankFrame)mass.add(warmRoof ? redRoof : m.roof, shell(building.rings, key==='cooperative' ? cooperativeRoof.lowerSlab : .12), [0, building.baseHeight + mainHeight, 0]);
     const streetFaces = faces(building, spec);
     const minimumFaces = key === 'cooperative' ? 2 : ['northResidence','southResidence','bulgarianWing'].includes(key) ? 1 : spec.mainEdges.length;
     if (streetFaces.length >= minimumFaces) {
@@ -388,7 +383,7 @@ export function makeSquarePerimeter(world: Square, loader: T.TextureLoader) {
       if(key==='bulgarianWing' || key==='bulgarianCourt') {
         addHipRoof(mass,paint(0x506359),building,f,roofBounds(building,f),spec.height+.10,2.1);
       }
-      if(key==='cooperative')raisedCooperativeRoof(building,streetFaces,mainHeight,spec.height,mass,m.wall,m.roof);
+      if(key==='cooperative')raisedCooperativeRoof(building,mainHeight,spec.height,mass,m.wall,m.roof);
       if(key==='business') addBusinessRoof(building,f,mass,steelRoof,spec.height);
       if(['bankWing','leninaFour','textile','sovetskaya'].includes(key)) {
         const r=roofBounds(building,f);

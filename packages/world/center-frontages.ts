@@ -25,7 +25,7 @@ export const centerFrontages = {
     source: 'https://www.welcome-novosibirsk.ru/articles/dostoprimechatelnosti/revushchie-dvadtsatye-kak-novosibirsk-obrel-svoe-litso/',
   },
   cooperative: {
-    id: 'way/29110441', address: 'Krasny Prospekt 29', height: 12.4, stories: 3, atticHeight: 1.4,
+    id: 'way/29110441', address: 'Krasny Prospekt 29', height: 20, stories: 3, atticHeight: 1.4,
     wall: 0xb9b8b0, trim: 0xc8c5bc, mainEdges: [[-24.86, -257.90], [-39.49, -220.24], [-50.89, -288.52],
       [-52.54, -238.84], [-43.98, -255.00], [-57.14, -267.42]],
     source: 'https://welcome-novosibirsk.ru/articles/acts/krasnaya-liniya-novosibirska/',

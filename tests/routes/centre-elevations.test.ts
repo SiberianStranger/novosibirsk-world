@@ -11,6 +11,9 @@ import {makePodorozhnik} from '../../packages/render/podorozhnik-kiosk';
 import {podorozhnikKiosk,kioskCollisionBoxes,touchesPodorozhnik} from '../../packages/world/centre-kiosk';
 import Rapier from 'rapier-rigid';
 import {StreetMap} from '../../packages/world/area';
+import {cityAirspace} from '../../packages/world/airspace';
+import {CityPhysicalTerrain} from '../../packages/simulation/city-physical-terrain';
+import {RigidWorld} from '../../packages/simulation/rigid-world';
 import {CityRigidPhysics} from '../../packages/simulation/city-rigid-physics';
 import {initRigidPhysics} from '../../packages/simulation/rigid-world';
 import {bankConnectorEave} from '../../packages/world/bank-structure';
@@ -52,6 +55,16 @@ test('the co-operative keeps glazing behind floor-depth balcony slabs and turns 
      return matches[0];
    };
    for(const bounds of [...elevation.firstOfficeFloor,...elevation.secondOfficeFloor])cropIndex(bounds);
+   // A free image homography hides anisotropic scaling. Check the actual
+   // upper-floor sash edges in metres, independently for both street faces.
+   for(const bounds of elevation.secondOfficeFloor){
+     if(bounds[0]<elevation.center[0]||bounds[2]>elevation.center[1])continue;
+     const index=cropIndex(bounds);
+     const corner=(n:number)=>new T.Vector3().fromBufferAttribute(positions,index+n);
+     const ratio=corner(0).distanceTo(corner(2))/corner(0).distanceTo(corner(1));
+     const [min,max]=elevation===cooperativeAvenue?[1.85,2.16]:[1.44,1.70];
+     assert.ok(ratio>min&&ratio<max,elevation.source+' sash aspect '+ratio);
+   }
    for(const {opening,signs=[]} of elevation.shops){
      cropIndex(opening);
      for(const [l,t,r,b] of signs)assert.ok(l>=opening[0]&&t>=opening[1]&&r<=opening[2]&&b<=opening[3],
@@ -212,4 +225,29 @@ test('native terrain and the visual roof agree on the bank hall, low connector a
       else{assert.ok(visual!==undefined && Math.abs(visual-expected)<.025);assert.ok(Math.abs(physical-visual)<.01);}
     }
   }finally{physics.engine.dispose();}
+});
+
+test('the co-operative roof steps agree in rendered geometry, airspace and native contacts',async t=>{
+  await initRigidPhysics();
+  const world=JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8'));
+  const map=new StreetMap(world), air=cityAirspace(map);
+  const loader=new T.TextureLoader();
+  loader.load=()=>new T.Texture();
+  const model=makeSquarePerimeter(world,loader).find(m=>m.id==='way/29110441')!;
+  model.mass.updateMatrixWorld(true);
+  const physics=new RigidWorld(), terrain=new CityPhysicalTerrain(physics,map,(x,z)=>map.legacyCovered(x,z));
+  try{
+    terrain.sync({x:-36,y:0,z:-251},{x:0,y:0,z:0},[]);
+    physics.step();
+    for(const [x,z,expected] of [[-33,-256,20.08],[-45,-229,20.08],[-35,-284,16.92],[-22,-228,16.92]]){
+      const origin={x,y:30,z}, down={x:0,y:-1,z:0};
+      const hit=physics.world.castRay(new Rapier.Ray(origin,down),35,true);
+      const visual=new T.Raycaster(new T.Vector3(x,30,z),new T.Vector3(0,-1,0)).intersectObject(model.mass,true)[0];
+      const roof=air.roof!(x,z,.15,30);
+      t.diagnostic(JSON.stringify({x,z,expected,visual:visual?.point.y,roof,physical:hit&&30-hit.timeOfImpact}));
+      assert.ok(hit&&visual&&roof!==undefined);
+      assert.ok(Math.abs(visual.point.y-expected)<.005&&Math.abs(30-hit.timeOfImpact-expected)<.005&&Math.abs(roof-expected)<.005);
+      assert.ok(air.blocked(x,z,expected-.2,.1)&&!air.blocked(x,z,expected+.3,.1));
+    }
+  }finally{terrain.clear();physics.dispose();}
 });

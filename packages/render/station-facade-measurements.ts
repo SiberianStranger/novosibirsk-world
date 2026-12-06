@@ -159,9 +159,9 @@ export const stationElevationMeasurements: Readonly<Record<string, readonly Stat
     {glass:[902,476,985,983]},
   ]}],
   '121153866':[
-    {midpoint:[-1011.86,-566.67],reference:39,courses:courses(northernTerraceRows,terraceA)},
-    {midpoint:[-908.75,-531.05],reference:39,courses:courses(northernTerraceRows,terraceB)},
-    {midpoint:[-819.00,-500.05],reference:39,courses:courses(northernTerraceRows,terraceA)},
+    {midpoint:[-1018.24,-555.93],reference:39,courses:courses(northernTerraceRows,terraceA)},
+    {midpoint:[-912.77,-519.39],reference:39,courses:courses(northernTerraceRows,terraceB)},
+    {midpoint:[-823.05,-488.305],reference:39,courses:courses(northernTerraceRows,terraceA)},
   ],
   '52078716':[{midpoint:[-875.63,-410.39],reference:42,courses:courses(towerRows,towerWindows)}],
   '52078707':[{midpoint:[-957.56,-438.32],reference:41,courses:courses(towerRows,towerWindows)}],

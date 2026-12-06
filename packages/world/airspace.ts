@@ -1,3 +1,5 @@
+import { cooperativeVolumes } from './cooperative-roof';
+import { centerFrontages } from './center-frontages';
 import { buildingDatum } from './physical-terrain';
 import { insideSurface, polyBounds, segmentDistance, type Building, type StreetMap, type Surface } from './area';
 import type { Airspace } from '../simulation/aircraft';
@@ -18,11 +20,12 @@ export function cityAirspace(map: StreetMap): Airspace {
     let bins = indices.get(data);
     if (bins) return bins;
     bins = new Map();
-    for (const footprint of [...data.buildings, ...data.surfaces.filter(s => s.kind === 'water')]) {
+    const solids = tile ? data.buildings : cooperativeVolumes(data.buildings);
+    for (const footprint of [...solids, ...data.surfaces.filter(s => s.kind === 'water')]) {
       const building = 'height' in footprint ? footprint as Building : undefined;
       const base = building && tile ? buildingDatum(building.rings[0],(x,z)=>tile.footprintHeight(x,z),Math.min(32,tile.spacing),building.id) : 0;
       const col = { footprint, bottom: building ? base+building.baseHeight : -Infinity,
-        top: building ? base+Math.max(building.height,building.baseHeight+.1)+(tile?0:.17) : .05 };
+        top: building ? base+Math.max(building.height,building.baseHeight+.1)+(tile || building.id===centerFrontages.cooperative.id ? 0 : .17) : .05 };
       const box = polyBounds(footprint.rings[0]);
       for (let ix=Math.floor((box.minX-8)/binSize); ix<=Math.floor((box.maxX+8)/binSize); ix++)
         for (let iz=Math.floor((box.minZ-8)/binSize); iz<=Math.floor((box.maxZ+8)/binSize); iz++) {

@@ -10,7 +10,7 @@ import { facadeProject } from '../../packages/render/station-mesh';
 import { measuredStationElevation, stationElevationMeasurements } from '../../packages/render/station-facade-measurements';
 import { CityPhysicalTerrain } from '../../packages/simulation/city-physical-terrain';
 import { initRigidPhysics, RigidWorld, rigidVehicleFrame } from '../../packages/simulation/rigid-world';
-import type { Point } from '../../packages/world/area';
+import { insideSurface, type Point } from '../../packages/world/area';
 import { metroBuildingOpenings, metroStationOpeningEdge } from '../../packages/world/metro-entrances';
 import { stationCourtDimensions, stationCourtHeight, stationWorld, stationLocal, vokzalRoadLanes } from '../../packages/world/station-corridor';
 
@@ -34,6 +34,16 @@ test('station elevation registrations resolve to the streamed building edges and
       assert.ok(building.rings[0].some((a,i,ring)=>i+1<ring.length&&measuredStationElevation(building.id,a,ring[i+1])===profile),
         `frame ${profile.reference} is not attached to its measured wall in ${id}`);
     }
+  }
+  // Frame 39 looks from the street. The three rear edges have almost
+  // identical lengths but are hidden behind the entire apartment block.
+  const terrace=district.world.buildings.find(b=>b.id==='way/121153866')!;
+  const streetFaces=stationElevationMeasurements['121153866'];
+  assert.equal(streetFaces.length,3);
+  for(const {midpoint:[x,z]} of streetFaces){
+    const dx=-978-x,dz=-500-z, length=Math.hypot(dx,dz);
+    assert.ok(!insideSurface(x+dx/length,z+dz/length,terrace),'frame 39 is visible from the street');
+    assert.ok(insideSurface(x-dx/length,z-dz/length,terrace),'frame 39 has masonry behind it');
   }
   const prior=Object.getOwnPropertyDescriptor(globalThis,'document');
   const context={

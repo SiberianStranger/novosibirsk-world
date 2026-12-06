@@ -1,3 +1,4 @@
+import { cooperativeVolumes } from '../world/cooperative-roof';
 import { dachaGable, dachaProfile, lowRiseSites } from '../world/south-dacha';
 import {academyParking,academyIslandWidth,academyIslandTop} from '../world/academy-parking';
 import {bankRoofFrame,bankStructuralParts} from '../world/bank-structure';
@@ -136,7 +137,8 @@ export class CityPhysicalTerrain {
       const gable = dacha?.shape === 'gable' ? dachaGable(house.rings[0]) : undefined;
       const top = base + (dacha ? gable ? dacha.eave : dacha.ridge : Math.max(house.height, house.baseHeight + 0.10));
       // Use the same roof plane as the airspace and keep inner courtyards open.
-      const roof = spacing ? top : Math.max(house.height,house.baseHeight+.1)+.17;
+      const roof = house.id === centerFrontages.cooperative.id ? house.height :
+        spacing ? top : Math.max(house.height,house.baseHeight+.1)+.17;
       if (gable && dacha) {
         const [a,b,c,d]=gable.corners.map(([x,z])=>mesh.point(x,top,z));
         const [m,n]=gable.ridge.map(([x,z])=>mesh.point(x,base+dacha.ridge,z));
@@ -209,7 +211,7 @@ export class CityPhysicalTerrain {
       return !metroRebuiltBuildingIds.has(house.id) && !(this.map.waterfront&&winterWaterfrontBuildingIds.has(house.id)) &&
         Math.floor(u / cellSize) === x && Math.floor(v / cellSize) === z;
     });
-    this.walls(mesh, houses, (u, v) => this.map.terrainElevation(u, v));
+    this.walls(mesh, cooperativeVolumes(houses), (u, v) => this.map.terrainElevation(u, v));
     if (this.map.waterfront&&intersects(this.map.waterfront.bounds,bounds)) {
       const bank=this.map.waterfront;
       const belongs=(a:number,b:number) => a>=bx&&a<bx+cellSize&&b>=bz&&b<bz+cellSize;
