@@ -1416,6 +1416,7 @@ function frame(time: number) {
   const playing = phase === 'walk';
   let speed = lastSpeed;
   let vehicleImpact = 0;
+  let simulated = 0;
   if (playing) {
     const streamAt = frameProfile.stamp();
     const focus = city.travelPose(actor);
@@ -1490,6 +1491,7 @@ function frame(time: number) {
       vehicleImpact = Math.max(vehicleImpact, city.drivingTelemetry().impact);
       lastSpeed = speed;
       accumulator -= tickLength;
+      simulated += tickLength;
       frameProfile.tick();
       sessionLog.tick();
     }
@@ -1539,7 +1541,7 @@ function frame(time: number) {
     const eligible = eligibleForSeat(activity);
     const seat = eligible ? seating.pose() : undefined;
     const drawAt = frameProfile.stamp();
-    view.draw(actor, speed, playing ? dt : 0, phase === 'title', activity, seat, eligible ? seating.seatAnchor : undefined);
+    view.draw(actor, speed, playing ? dt : 0, phase === 'title', activity, seat, eligible ? seating.seatAnchor : undefined, simulated);
     frameProfile.record('draw', drawAt);
     if (overlay === 'atlas' && time - lastAtlasFrame >= 32) {
       lastAtlasFrame = time;

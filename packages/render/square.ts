@@ -1017,6 +1017,7 @@ export async function createSquare(
     activity?: Activity,
     seat?: SeatedPose,
     seatAnchor?: Seat,
+    simulated = dt,
   ) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
@@ -1323,7 +1324,7 @@ export async function createSquare(
       }
     }
     environmentFocus.set(survey?.x ?? p.x, survey ? activeCamera.position.y - survey.height : elevation, survey?.z ?? p.z);
-    environment.draw({ camera: activeCamera, focus: environmentFocus, dt, outdoor: outdoors, advance: dt > 0 && (!title || !!survey),
+    environment.draw({ camera: activeCamera, focus: environmentFocus, dt, simulationDt: simulated, outdoor: outdoors, advance: dt > 0 && (!title || !!survey),
       survey: !!survey?.span, altitude, fogRange: airRange, canvasHeight: canvas.height, vehicles: effects });
     frameProfile.record('environmentPresentation', weatherAt);
     const profile = frameProfile.current();

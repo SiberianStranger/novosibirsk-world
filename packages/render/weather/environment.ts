@@ -86,6 +86,7 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
     camera: T.Camera;
     focus: { x: number; y: number; z: number };
     dt: number;
+    simulationDt: number;
     outdoor: boolean;
     advance: boolean;
     survey: boolean;
@@ -103,9 +104,9 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
     weather.haze = mix(weather.haze, targetWeather.haze, blend);
     displayClock += dt;
     if (frame.advance && settings.running) {
-      settings.minuteOfDay = wrapMinute(settings.minuteOfDay + dt * 1440 / dayLengthSeconds);
+      settings.minuteOfDay = wrapMinute(settings.minuteOfDay + frame.simulationDt * 1440 / dayLengthSeconds);
     }
-    if (frame.advance) weatherClock += dt;
+    if (frame.advance) weatherClock += frame.simulationDt;
     const solar = solarPosition(settings.minuteOfDay);
     activeSun.set(solar.east, solar.up, solar.south);
     const daylight = smooth(-6.5, 14, solar.altitude);

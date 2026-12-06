@@ -866,9 +866,11 @@ export class RigidWorld {
     for (const vehicle of this.vehicles) this.drive(vehicle);
     for (const pedestrian of this.pedestrians) {
       this.balance(pedestrian);
-      if (pedestrian.ragdoll) driveHumanRagdoll(pedestrian.ragdoll, pedestrian.getUp
-        ? getUpPose(pedestrian.age, pedestrian.getUp.prone)
-        : pedestrian.escape && !pedestrian.flightPose ? crawlPose(pedestrian.age) : undefined);
+      if (pedestrian.ragdoll) {
+        const crawling = !pedestrian.getUp && !!pedestrian.escape && !pedestrian.flightPose;
+        driveHumanRagdoll(pedestrian.ragdoll, pedestrian.getUp ? getUpPose(pedestrian.age, pedestrian.getUp.prone)
+          : crawling ? crawlPose(pedestrian.age) : undefined, crawling && pedestrian.quiet > .65);
+      }
       pedestrian.before = pedestrian.body.linvel();
     }
     this.world.step(this.contacts, {

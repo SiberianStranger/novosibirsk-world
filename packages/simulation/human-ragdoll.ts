@@ -196,12 +196,18 @@ export function createHumanRagdoll(world: World, capsule: RigidBody, bailout?: B
     }
   }
   capsule.setEnabled(false);
-  return { bodies, frames, hinges, parents, driven: false, capsule, pelvis: bodies.get('pelvis')! };
+  return { bodies, frames, hinges, parents, driven: false, crawling: false, capsule, pelvis: bodies.get('pelvis')! };
 }
 export type HumanRagdoll = ReturnType<typeof createHumanRagdoll>;
 
 /** The same joints carry passive impacts and the active bracing / standing targets. */
-export function driveHumanRagdoll(rig: HumanRagdoll, pose?: Readonly<Record<string, Angles>>) {
+export function driveHumanRagdoll(rig: HumanRagdoll, pose?: Readonly<Record<string, Angles>>, crawling = false) {
+  if (crawling !== rig.crawling) {
+    rig.crawling = crawling;
+    // The torso can slide during an active crawl while hands and feet retain grip.
+    for (const name of ['torso', 'pelvis'] as const)
+      rig.bodies.get(name)!.collider(0).setFriction(crawling ? .36 : .74);
+  }
   if (!pose && !rig.driven) return;
   rig.driven = Boolean(pose);
   for (const [name, hinges] of rig.hinges) {
