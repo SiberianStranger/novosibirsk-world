@@ -97,6 +97,16 @@ function rectorFront(batch: DetailBatch, origin: Point, datum: number, stone: T.
     f.panel(dark, x(u), y(720), 1.46, 1.31, 22.66);
     f.panel(glass, x(u), y(720), 1.32, 1.16, 22.68);
   }
+  // Upper gallery below the cupola and paired operable lights in the glass.
+  f.panel(dark,0,32.37,9.05,2.10,10.82);
+  for(let i=-3;i<=3;i++){
+    f.panel(glass,i*1.24,32.32,1.14,1.87,10.85);
+    f.panel(bronze,i*1.24,31.67,1.14,.25,10.87);
+  }
+  for(const u of [x(310),x(433)]) for(const v of [y(568),y(607),y(647)]){
+    f.panel(dark,u,v,.61,.81,10.87);
+    f.panel(glass,u,v,.48,.67,10.89);
+  }
   f.panel(signMaterial(), 0, 4.57, 7.3, 1.65, 29.7);
   for (const u of [-3.4, 3.4]) f.box(bronze, u, 1.83, 28.6, .32, 3.65, .38);
   f.box(glass, 0, 3.72, 27.15, 7.6, .26, 5.0);
@@ -104,6 +114,124 @@ function rectorFront(batch: DetailBatch, origin: Point, datum: number, stone: T.
   batch.add(glass, gable, f.at(0, 4.44, 27.28));
   for (let step = 0; step < 5; step++)
     f.box(stone, 0, .085 + step * .16, 30.4 - step * .20, 8.45, .17, 2.35 - step * .35);
+}
+
+// Photo 21 (990 x 660). At the entrance axis the eave and landing are
+// y=257 and 511. The pairs at x=432/470, 513/547, 588/620, 659/689
+// converge towards the right. End groups behind the pines are inferred.
+const oldEntry: Point = [11687.08, 20364.35];
+const oldNormal: Point = [.321, .94708];
+const oldCourses = [[287,322], [344,379], [404,437], [459,492]] as const;
+
+function oldEntrance(batch: DetailBatch, origin: Point, datum: number, roof: number, ground: number,
+  stone: T.Material, bronze: T.Material, glass: T.Material, dark: T.Material) {
+  const [x,z] = oldEntry, [nx,nz] = oldNormal;
+  const width = 56.34, pitch = width / 15;
+  const f = frame([x-nz*width/2,z+nx*width/2], [x+nz*width/2,z-nx*width/2], ground, origin, oldNormal, batch);
+  const top = datum + roof - ground;
+  const y = (pixel: number) => .44 + (511-pixel) * (top-.44) / 254;
+  const tile = new T.MeshLambertMaterial({ color: 0xdfd7bd });
+  // The OSM outline has a vertex precisely where the approach footway ends.
+  // One continuous frontage spans both edges. The masonry overlaps the
+  // existing sloped plinth without moving the terrain or the roof.
+  f.panel(tile, 0, top/2, width, top, .085);
+  f.panel(bronze, 0, .51, width, 1.02, .092);
+  f.box(stone, 0, top-.16, .29, width+.65, .32, .86);
+  f.box(dark, 0, top-.38, .20, width+.40, .10, .54);
+  f.box(bronze, 0, top-.57, .135, width+.2, .18, .25);
+  for (let pair=-7;pair<=7;pair++) {
+    const u=pair*pitch;
+    for (const [row,[head,sill]] of oldCourses.entries()) {
+      if (row===3 && pair===0) continue;
+      const hi=y(head), lo=y(sill), mid=(hi+lo)/2;
+      for(const side of [-1,1]) {
+        const center=u+side*pitch*.224, w=pitch*.312;
+        f.panel(dark,center,mid,w+.12,hi-lo+.12,.105);
+        f.panel(glass,center,mid,w,hi-lo,.118);
+        f.panel(tile,center,hi-(hi-lo)*.23,w,.054,.135);
+        f.panel(stone,center-w*.25,mid,.046,hi-lo,.136);
+        f.box(tile,center,lo-.057,.19,w+.20,.095,.29);
+      }
+      if(row<3){
+        const bandY=lo-.50;
+        f.panel(bronze,u,bandY,pitch*.836,.59,.105);
+        for(let j=-8;j<=8;j++) f.panel(tile,u+j*pitch*.047,bandY,.056,.59,.124);
+        f.panel(tile,u,bandY,pitch*.836,.052,.128);
+      }
+    }
+    if(pair<7) f.box(tile,u+pitch*.5,top*.494,.23,pitch*.185,top-.94,.35);
+    f.box(stone,u,(top+1)/2,.147,.197,top-1.19,.14);
+  }
+  // Two recessed door pairs, shallow lintel, central pier, apron and handrails.
+  f.box(tile,0,2.03,.235,4.22,3.29,.36);
+  for(const side of [-1,1]){
+    glazing(f,glass,dark,side*1.00-.76,side*1.00+.76,.46,2.93,2,1,.432);
+    f.panel(stone,side,2.57,1.53,.072,.455);
+    f.panel(bronze,side*2.48,1.89,.56,.75,.29);
+  }
+  f.box(stone,0,3.14,.56,4.54,.27,1.08);
+  f.box(bronze,0,3.37,.29,4.17,.28,.24);
+  f.box(dark,0,3.59,.52,4.68,.10,1.04);
+  const fascia=document.createElement('canvas');
+  fascia.width=768; fascia.height=64;
+  const ctx=fascia.getContext('2d')!;
+  ctx.fillStyle='#d3c8ae'; ctx.fillRect(0,0,768,64);
+  ctx.fillStyle='#312f27'; ctx.font='bold 26px Arial'; ctx.textAlign='center';
+  ctx.fillText('НОВОСИБИРСКИЙ ГОСУДАРСТВЕННЫЙ УНИВЕРСИТЕТ',384,43,750);
+  const map=new T.CanvasTexture(fascia); map.colorSpace=T.SRGBColorSpace;
+  f.panel(new T.MeshLambertMaterial({map}),0,3.38,4.17,.32,.431);
+  for(const u of [-1.09,-.91,.91,1.09]) f.box(bronze,u,1.56,.49,.036,.42,.08);
+  // The central and right-hand units are visible below the sills in photo 21.
+  for(const [u,row] of [[.12,0],[.67,0],[1.85,0],[2.28,0],[2.60,0],[.81,2],[1.30,2],[2.36,2],[2.59,2]]){
+    const v=y(oldCourses[row][1])-.64;
+    f.box(stone,u*pitch,v,.41,.77,.48,.47);
+    f.panel(bronze,u*pitch-.095,v,.40,.36,.653);
+    for(let j=-2;j<=2;j++) f.panel(tile,u*pitch-.095,v+j*.063,.40,.021,.657);
+  }
+  for(let j=0;j<3;j++) f.box(stone,0,.074+j*.146,1.95-j*.20,10.6,.148,3.9-j*.40);
+  for(const u of [-5.12,5.12]){
+    f.box(dark,u,.77,1.92,.048,.054,3.18);
+    for(const d of [.40,1.88,3.44]) f.box(dark,u,.447,d,.05,.66,.05);
+  }
+}
+
+// The side curtain wall is carried by the outer fins (851/852). Glazing
+// on the recessed tower itself would be hidden by these 3 m deep parts.
+function rectorSide(f: ReturnType<typeof frame>, stone:T.Material, bronze:T.Material,
+  glass:T.Material, dark:T.Material) {
+  const w=f.width;
+  f.box(bronze,0,17.58,.09,w,35.12,.17);
+  for(const [low,high] of [[2.13,15.13],[18.46,31.32]]) {
+    glazing(f,glass,dark,-w*.411,w*.411,low,high,8,7,.203);
+    for(let i=-3;i<=3;i++) f.box(dark,i*w*.822/8,(low+high)/2,.243,.063,high-low,.10);
+  }
+  for(const u of [-.333,-.111,.111,.333]){
+    f.panel(dark,w*u,16.78,1.14,1.14,.206);
+    f.panel(glass,w*u,16.78,.94,.94,.216);
+    f.panel(dark,w*u,32.97,.54,.76,.206);
+  }
+  for(const u of [-.46,.46]) f.box(stone,w*u,17.66,.185,w*.078,34.46,.19);
+  f.box(stone,0,35.05,.19,w+.2,.26,.44);
+  f.panel(dark,0,.62,w,1.24,.206);
+}
+
+function rectorPier(f: ReturnType<typeof frame>, sign:number, bronze:T.Material, glass:T.Material, dark:T.Material) {
+  const w=f.width;
+  f.panel(bronze,0,33.8,w,2.78,.05);
+  for(const side of [-1,1]){
+    const u=side*sign*w*.225;
+    f.panel(dark,u,33.82,.72,.50,.074);
+    for(const y of [30.99,28.64,26.29,23.94,21.59]) {
+      f.panel(bronze,u,y,1.25,1.53,.074);
+      f.panel(glass,u,y,1.05,1.31,.088);
+    }
+    if(side<0) for(const y of [18.28,14.93,11.59,8.23,4.88]){
+      f.panel(bronze,u,y,1.23,1.59,.074);
+      f.panel(glass,u,y,1.03,1.37,.088);
+    }
+    else glazing(f,glass,dark,u-.60,u+.60,3.15,18.83,1,8,.086);
+  }
+  f.panel(dark,0,.59,w,1.18,.061);
 }
 
 function station(batch: DetailBatch, origin: Point, datum: number, stone: T.Material,
@@ -162,7 +290,7 @@ function hospitalBand(f: ReturnType<typeof frame>, glass: T.Material, dark: T.Ma
   }
 }
 
-export function southArchitecture(building: Building, datum: number, origin: Point) {
+export function southArchitecture(building: Building, datum: number, origin: Point, ground?: (x:number,z:number)=>number) {
   const id = building.id;
   if (!landmarkIds.has(id)) return;
   const batch = new DetailBatch();
@@ -185,6 +313,12 @@ export function southArchitecture(building: Building, datum: number, origin: Poi
     batch.add(dark, new T.CylinderGeometry(radius, radius, 2.3, 24), [x - origin[0], base + 1.58, z - origin[1]]);
     batch.add(gold, new T.SphereGeometry(radius, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, .86, 1),
       [x - origin[0], base + 2.8, z - origin[1]]);
+    // Alternating gold and dark glazing segments as seen from above in image 19.
+    for(let j=0;j<16;j++) for(let k=1;k<6;k++) {
+      if((j*7+k*3)%11>3)continue;
+      const sector=new T.SphereGeometry(radius+.021,4,2,j*Math.PI/8,Math.PI/8,k*.25,.25).scale(1,.86,1);
+      batch.add(glass,sector,[x-origin[0],base+2.8,z-origin[1]]);
+    }
     for (const phi of [.25, .50, .75, 1, 1.25, 1.50]) {
       const band = new T.TorusGeometry(radius * Math.sin(phi) + .035, .036, 5, 32).rotateX(Math.PI / 2);
       batch.add(bronze, band, [x - origin[0], base + 2.8 + radius * .86 * Math.cos(phi), z - origin[1]]);
@@ -200,15 +334,25 @@ export function southArchitecture(building: Building, datum: number, origin: Poi
         [x - origin[0], base + 2.8, z - origin[1]]);
     }
     batch.add(bronze, new T.CylinderGeometry(.065, .10, 2.38, 8), [x - origin[0], base + 10.67, z - origin[1]]);
+    // The photographed gallery has exposed posts and a tricolour above the dome.
+    for(let i=0;i<16;i++){
+      const a=i*Math.PI/8;
+      batch.box(bronze,[x-origin[0]+7.61*Math.cos(a),base+1.55,z-origin[1]+7.61*Math.sin(a)],[.18,2.22,.18],a);
+    }
+    for(const [i,color] of [0xffffff,0x214d9a,0xc12d37].entries()){
+      const flag = new T.MeshLambertMaterial({color,side:T.DoubleSide});
+      batch.add(flag,new T.PlaneGeometry(1.26,.28),[x-origin[0]-.60,base+11.64-i*.28,z-origin[1]],-.18);
+    }
     return batch.finish(id);
   }
   if (rectorateParts.has(id)) {
     // Preserve the surveyed front building parts under the measured glazing.
-    const trim = id === 'way/474129855' || id === 'way/474129854' ? bronze : stone;
+    const trim = id === 'way/474129854' ? glass : id === 'way/474129855' ? bronze : stone;
     batch.add(trim, shell(building, origin, height), [0, datum + building.baseHeight, 0]);
-    return batch.finish(id);
+    if (!['way/474129851','way/474129852','way/474129858'].includes(id)) return batch.finish(id);
   }
-  batch.add(blueDorms.has(id) ? blue : stone, shell(building, origin, height), [0, datum + building.baseHeight, 0]);
+  else batch.add(blueDorms.has(id) ? blue : stone, shell(building, origin, height), [0, datum + building.baseHeight, 0]);
+  if (id === oldMain) oldEntrance(batch,origin,datum,height,ground?.(...oldEntry) ?? datum,stone,bronze,glass,dark);
   if (id === tower) rectorFront(batch, origin, datum, stone, bronze, glass, dark);
   for (const loop of building.rings) for (let index = 1; index < loop.length; index++) {
     const a = loop[index - 1], b = loop[index];
@@ -217,6 +361,21 @@ export function southArchitecture(building: Building, datum: number, origin: Poi
     let nx = (b[1] - a[1]) / span, nz = (a[0] - b[0]) / span;
     if (insideSurface((a[0] + b[0]) / 2 + nx * .25, (a[1] + b[1]) / 2 + nz * .25, building)) { nx = -nx; nz = -nz; }
     const f = frame(a, b, datum + building.baseHeight, origin, [nx, nz], batch);
+    const lateral = nx * towerAxes.east[1] - nz * towerAxes.east[0];
+    if (rectorateParts.has(id)) {
+      if (id==='way/474129858') {
+        if (Math.abs(lateral)>.98 && span>5.6 && span<6.2 &&
+            ((a[0]+b[0])/2-towerAxes.center[0])*.898+((a[1]+b[1])/2-towerAxes.center[1])*.44>16) {
+          glazing(f,glass,dark,-span/2+.04,span/2-.04,.72,16.94,6,12,.068);
+          f.panel(bronze,0,18.05,span,2.12,.071);
+          f.panel(dark,0,18.23,.90,.85,.088);
+        }
+      } else if (span>12 && (id==='way/474129851' ? lateral>.98 : lateral<-.98)) {
+        rectorSide(f,stone,bronze,glass,dark);
+      }
+      continue;
+    }
+    if (id === oldMain && nz>.93 && nx>.30 && nx<.34 && span>27 && span<29) continue;
     if (id === clinic) {
       if (span >= 38 && (nx > .55 || nz > .70)) hospitalBand(f, glass, dark, blue, stone, height);
       else if (span >= 9) for (let floor = 0; floor < 8; floor++) {
@@ -227,6 +386,10 @@ export function southArchitecture(building: Building, datum: number, origin: Poi
       continue;
     }
     if (id === tower) {
+      if (Math.abs(lateral)>.98 && span>5.6 && span<6.1) {
+        rectorPier(f,lateral<0?1:-1,bronze,glass,dark);
+        continue;
+      }
       if (nx > .7 && nz > .25 || span < 10.0) continue;
       const side = span * .33;
       glazing(f, glass, dark, -side, side, 2.12, 13.75, 7, 7);

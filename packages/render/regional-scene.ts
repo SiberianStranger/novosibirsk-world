@@ -192,6 +192,7 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
   const walls=new Faces(origin),plinths=new Faces(origin),roofs=new Faces(origin);
   const cabinWalls=new Faces(origin), cabinRoofs=new Faces(origin), cabinDetails=new Faces(origin);
   const allotments=lowRiseSites({id:tile.id,surfaces:tile.data.surfaces});
+  const footprint = (x: number, z: number) => tile.footprintHeight(x,z);
   for (const house of houses) {
     const ring=house.rings[0];
     const cabin=dachaProfile(house,allotments);
@@ -203,7 +204,7 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
     const roofFaces=cabin ? cabinRoofs : roofs;
     if (cabin) { cabinWalls.tint=cabin.wall; cabinRoofs.tint=cabin.roof; }
     if(house.id==='way/51916603')group.add(jubileeShopFront(base,top-base,origin));
-    const landmark=southArchitecture(house,base,origin) ?? northArchitecture(house,base,origin,(x,z)=>tile.footprintHeight(x,z));
+    const landmark=southArchitecture(house,base,origin,footprint) ?? northArchitecture(house,base,origin,footprint);
     if(landmark)group.add(landmark);
     const loops=house.rings.map(loop=>{
       const pts=loop.map(([x,z])=>new T.Vector2(x,z));

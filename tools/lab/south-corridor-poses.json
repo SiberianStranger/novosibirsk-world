@@ -2,8 +2,10 @@
   "poses": [
     {"id":"nsu-rectorate-forecourt","x":11616.1,"z":20427.0,"height":2.7,"heading":296,"pitch":16,"hfov":73,"grounded":true},
     {"id":"nsu-rectorate-and-courtyard","x":11621.1,"z":20441.9,"height":106,"heading":294,"pitch":-28,"hfov":92,"grounded":true},
-    {"id":"nsu-rectorate-side","x":11583.7,"z":20372.0,"height":4.5,"heading":236,"pitch":17,"hfov":83,"grounded":true},
-    {"id":"nsu-old-main-facade","x":11689.3,"z":20395.1,"height":9,"heading":359,"pitch":2,"hfov":73,"grounded":true},
+    {"id":"nsu-rectorate-side","x":11561.376,"z":20460.41,"height":2.2,"heading":352.897,"pitch":8,"hfov":72,"grounded":true},
+    {"id":"nsu-old-main-facade","x":11697.6,"z":20396.1,"height":3.5,"heading":341.67,"pitch":5,"hfov":89,"grounded":true},
+    {"id":"nsu-old-main-entry","x":11684.87,"z":20393.31,"height":2.1,"heading":4.36,"pitch":8,"hfov":67,"grounded":true},
+    {"id":"nsu-rectorate-return","x":11605.286,"z":20359.43,"height":2.2,"heading":235.51,"pitch":15,"hfov":76,"grounded":true},
     {"id":"nsu-studgorodok","x":11782.0,"z":20133.0,"height":37,"heading":29,"pitch":-10,"hfov":86,"grounded":true},
     {"id":"berdsk-staroye-allotments","x":13560.0,"z":13110.0,"height":59,"heading":351,"pitch":-30,"hfov":90,"grounded":true},
     {"id":"berdsk-detached-neighbourhood","x":9256,"z":9950,"height":74,"heading":255,"pitch":-24,"hfov":89,"grounded":true},
