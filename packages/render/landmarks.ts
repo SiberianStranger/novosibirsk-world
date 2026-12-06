@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { makeBronzeFigure } from './bronze-figures'
-import { curvedBays, drum, forecourt, foyer, portico } from './theatre-detail'
+import { curvedBays, drum, forecourt, foyer, portico, stageWings } from './theatre-detail'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { memorialApron, memorialApronHeight, memorialDais, memorialDaisNosing, memorialPedestals } from '../world/street-levels'
 
@@ -136,11 +136,18 @@ export function makeOpera(sheetMap?: THREE.Texture): THREE.Group {
   const foundation = surface('Grey granite', 0x7c7770, 0.85)
   const windowFrame = surface('Weathered window framing', 0x72604b, 0.68, 0.15)
   const glazing = surface('Recessed cool glazing', 0x35454a, 0.24, 0.18)
+  glazing.emissive.setHex(0xffc994)
+  glazing.emissiveIntensity = 0
+  glazing.userData.nightEmission = 0.28
   const roof = surface('Weathered grey roof', 0x677071, 0.8, 0.28)
 
   const metal = surface('Charcoal capitals and cast iron', 0x363a3b, 0.72, 0.22)
   const skyGlass = surface('Sky-lit drum panes and lamp glass', 0x87969c, 0.37, 0.14)
-  const finishes = { plaster, stone, foundation, windowFrame, glazing, roof, metal, skyGlass }
+  const lanternGlass = surface('Theatre forecourt lantern globes', 0xe8dfc8, 0.34, 0.08)
+  lanternGlass.emissive.setHex(0xffcc84)
+  lanternGlass.emissiveIntensity = 0
+  lanternGlass.userData.nightEmission = 1.65
+  const finishes = { plaster, stone, foundation, windowFrame, glazing, roof, metal, skyGlass, lanternGlass }
 
   // Local footprint follows the open-map exterior silhouette. The west porch remains open.
   const footprint: [number, number][] = [
@@ -250,7 +257,8 @@ export function makeOpera(sheetMap?: THREE.Texture): THREE.Group {
     pitch.computeVertexNormals()
     top(pitch,-57.8,18.56,1.24+dir*8.03)
   }
-  top(rectangle(7.93,54.7),-83.60,18.90,1.24)
+  top(rectangle(7.93,54.7),-83.60,18.58,1.24)
+  top(rectangle(5.90,20.7),-82.92,19.65,1.10)
   top(rectangle(31.5,35.0),43,40.93,-1.2)
   for(const z of [-5.6,-1.2,3.2]) {
     parts.ring(roof,[42.4,41.56,z],1.47,1.77,1.14,12)
@@ -260,35 +268,42 @@ export function makeOpera(sheetMap?: THREE.Texture): THREE.Group {
   drum(parts, finishes)
   const dome = operaRoof()
   parts.add(dome.geometry, dome.material, [-2, 22.75, 0])
+  // Dome crown oculus cap and central spire mast (passport-page-8 & 2022 panorama 04).
+  parts.ring(roof, [-2, 36.98, 0], 4.05, 4.35, 0.26, 36)
+  parts.ring(stone, [-2, 37.20, 0], 3.72, 4.12, 0.20, 36)
+  parts.ring(roof, [-2, 37.38, 0], 2.15, 3.68, 0.22, 36)
+  parts.ring(metal, [-2, 39.85, 0], 0.032, 0.085, 4.85, 8)
+  parts.ring(metal, [-2, 42.34, 0], 0.01, 0.12, 0.22, 8)
 
   parts.box(plaster, [43, 20.45, -1.2], [43, 10.3, 52])
+  parts.box(stone, [43, 25.32, -1.2], [43.9, 0.34, 52.9])
   parts.box(roof, [43, 25.75, -1.2], [44.2, 0.72, 53.2])
-  // The fly tower rises behind the shell. Its broad, thin west parapet is visible from the square.
+  // The fly tower rises behind the shell. Its broad, thin west parapet and side slit friezes are visible around the square.
   parts.box(plaster, [43, 33.30, -1.2], [31.0, 14.5, 34.5])
+  parts.box(stone, [43, 39.58, -1.2], [31.52, 0.24, 35.02])
   parts.box(roof, [43, 40.73, -1.2], [31.6, 0.38, 35.1])
+  parts.box(stone, [43, 40.96, -1.2], [31.92, 0.22, 35.42])
   parts.box(plaster, [27.9, 33.24, -1.2], [2.3, 15.52, 56.8])
   parts.box(stone, [27.9, 40.99, -1.2], [2.62, 0.42, 57.28])
   parts.box(stone, [26.67, 39.62, -1.2], [0.29, 0.24, 56.72])
   for (let i = 0; i < 32; i++) parts.box(windowFrame, [26.72, 40.22, -1.2 + (i - 15.5) * 1.73], [0.20, 0.85, 0.22])
-
-  for (const direction of [-1, 1]) {
-    const endX = direction < 0 ? 20.4 : 22.7
-    for (let i = 0; i < 7; i++) {
-      const z = (32.4 + i * 5.5) * direction
-      parts.box(stone, [endX - 0.06, 7.5, z], [0.62, 12.4, 0.83])
-      for (const y of [4.1, 10.0]) {
-        parts.box(windowFrame, [endX - 0.14, y, z + 2.4 * direction], [0.35, 3.85, 2.18])
-        parts.box(glazing, [endX - 0.34, y, z + 2.4 * direction], [0.12, 3.62, 1.95])
-      }
+  // Recessed vertical crown slits along the north, south, and east faces of the 41 m stage house.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 17; i++) {
+      parts.box(windowFrame, [43 + (i - 8) * 1.72, 40.16, -1.2 + side * 17.32], [0.22, 0.82, 0.18])
     }
   }
+  for (let i = 0; i < 19; i++) {
+    parts.box(windowFrame, [58.56, 40.16, -1.2 + (i - 9) * 1.74], [0.18, 0.82, 0.22])
+  }
 
+  stageWings(parts, finishes)
   foyer(parts, finishes)
   curvedBays(parts, finishes, footprint)
   portico(parts, finishes)
   forecourt(parts, finishes)
 
-  // Pilasters along the rear service elevation.
+  // Pilasters, granite plinths, and service windows along the curved eastern stage apse.
   for (const i of [47, 50, 53, 56, 59, 62, 65, 68, 71, 73]) {
     const [x, z] = footprint[i]
     const [prevX, prevZ] = footprint[i - 1]
@@ -297,8 +312,16 @@ export function makeOpera(sheetMap?: THREE.Texture): THREE.Group {
     const nx = (nextZ - prevZ) / span
     const nz = (prevX - nextX) / span
     const azimuth = Math.atan2(-nz, nx)
-    const pilaster = new THREE.BoxGeometry(0.6, 11.8, 0.88).rotateY(azimuth)
-    parts.add(pilaster, stone, [x + nx * 0.11, 7.75, z + nz * 0.11])
+    parts.add(new THREE.BoxGeometry(0.84, 1.04, 1.08).rotateY(azimuth), foundation, [x + nx * 0.14, 0.52, z + nz * 0.14])
+    parts.add(new THREE.BoxGeometry(0.64, 12.6, 0.88).rotateY(azimuth), stone, [x + nx * 0.11, 7.35, z + nz * 0.11])
+    if (i < 73) {
+      const [bx, bz] = footprint[i + 1]
+      const mx = (x + bx) / 2, mz = (z + bz) / 2
+      for (const wy of [4.2, 9.6]) {
+        parts.add(new THREE.BoxGeometry(0.18, 2.35, 1.56).rotateY(azimuth), windowFrame, [mx + nx * 0.06, wy, mz + nz * 0.06])
+        parts.add(new THREE.BoxGeometry(0.10, 2.08, 1.32).rotateY(azimuth), glazing, [mx + nx * 0.11, wy, mz + nz * 0.11])
+      }
+    }
   }
   return parts.finish('NOVAT opera house')
 }
@@ -326,6 +349,12 @@ export function makeMonument(): THREE.Group {
     parts.box(joints, [-4.44, 0.24, z], [0.025, 0.28, 0.035])
   }
   parts.box(granite, [0.35, 2.1, 0], [5.95, 3.1, 8.45])
+  // Stepped granite plinth base & ashlar block joints on the central pedestal vertical faces.
+  parts.box(edges, [0.35, 0.98, 0], [6.18, 0.22, 8.68])
+  for (const y of [1.65, 2.38, 3.10]) {
+    parts.box(joints, [-2.63, y, 0], [0.03, 0.028, 8.42])
+    parts.box(joints, [3.33, y, 0], [0.03, 0.028, 8.42])
+  }
   const [center, south, north] = memorialPedestals
   parts.box(edges, [center.x, center.height - 0.17, center.z], [center.width, 0.34, center.depth])
   parts.box(granite, [0.37, 3.84, 0], [5.65, 0.62, 7.86])

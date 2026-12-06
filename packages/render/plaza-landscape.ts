@@ -54,45 +54,78 @@ export function makePlazaLandscape(world: Square): THREE.Group {
     add(material, new THREE.BoxGeometry(w, h, d).rotateY(yaw).translate(center[0], y, center[1]));
 
   const central = measured.flowerBed;
-  slab(cement, central, .07, .18);
-  slab(grass, part(central, .018, .982, .065, .935), .24, .065);
+  // Granite curb frame around the central floral parterre (2022 panorama 08).
+  slab(cement, central, .065, .20);
+  slab(iron, part(central, .009, .991, .035, .965), .255, .022);
+  slab(grass, part(central, .018, .982, .065, .935), .245, .068);
   for (const [start, end, material] of [
     [.085, .255, flower], [.265, .415, red], [.435, .595, flower],
     [.615, .775, red], [.795, .91, flower],
   ] as const) {
-    slab(material, part(central, .035, .965, start, end), .30, .055);
+    slab(material, part(central, .035, .965, start, end), .305, .060);
   }
   for (const [u, v] of [[.146,.35],[.494,.675],[.73,.32]]) {
     const [x,z] = mix(mix(central[0], central[1], u), mix(central[3], central[2], u), v);
-    add(grass, new THREE.CylinderGeometry(1.40, 1.46, .09, 22).translate(x, .37, z));
-    add(accent, new THREE.CylinderGeometry(.92, 1.02, .07, 18).translate(x, .42, z));
+    add(cement, new THREE.CylinderGeometry(1.52, 1.56, .08, 22).translate(x, .33, z));
+    add(grass, new THREE.CylinderGeometry(1.40, 1.46, .09, 22).translate(x, .38, z));
+    add(accent, new THREE.CylinderGeometry(.92, 1.02, .08, 18).translate(x, .43, z));
   }
 
   const rows = [[.006,.22],[.255,.515],[.553,.793],[.835,.987]];
   for (const array of [measured.northArray, measured.southArray]) {
     for (const [v0,v1] of rows) {
       for (const [u0,u1,material] of [[.025,.165,flower],[.315,.61,grass],[.713,.965,red]] as const) {
-        slab(cement, part(array, u0,u1,v0,v1), .049, .055);
-        slab(material, part(array, u0+.009,u1-.009,v0+.004,v1-.004), .103, .055);
+        slab(cement, part(array, u0,u1,v0,v1), .048, .068);
+        slab(material, part(array, u0+.012,u1-.012,v0+.007,v1-.007), .110, .056);
       }
     }
   }
 
-  for (const endpoints of [measured.northBenches, measured.southBenches]) {
+  // Stepped cylindrical concrete litter bins beside Theatre Square benches (2022 panorama 04).
+  const litterBin = (center: Point) => {
+    add(cement, new THREE.CylinderGeometry(.24, .26, .10, 12).translate(center[0], .12, center[1]));
+    add(cement, new THREE.CylinderGeometry(.22, .23, .48, 12).translate(center[0], .40, center[1]));
+    add(cement, new THREE.CylinderGeometry(.245, .245, .06, 12).translate(center[0], .65, center[1]));
+    add(iron, new THREE.CylinderGeometry(.17, .17, .05, 10).translate(center[0], .67, center[1]));
+  };
+
+  for (const [rowIdx, endpoints] of [measured.northBenches, measured.southBenches].entries()) {
     const [a,b] = endpoints;
     const length = Math.hypot(b[0]-a[0],b[1]-a[1]);
     const yaw = Math.atan2(a[1]-b[1],b[0]-a[0]);
+    const backSign = rowIdx === 0 ? -1 : 1;
     const modules = 5;
     const span = length / modules;
     for (let i = 0; i < modules; i++) {
       const at = mix(a,b,(i+.5)/modules);
       box(cement,at,.085,span-.26,.17,1.18,yaw);
-      box(wood,at,.49,span-.62,.09,.48,yaw);
-      const back: Point = [at[0]+.18*Math.sin(yaw),at[1]+.18*Math.cos(yaw)];
-      box(wood,back,.77,span-.64,.20,.095,yaw);
-      for (const t of [.23,.77]) {
+      // Multi-slat bench seat and angled backrest with cast-iron end frames/armrests.
+      const benchW = span - .78;
+      for (const s of [-.14, 0, .14]) {
+        const slat: Point = [at[0]+s*backSign*Math.sin(yaw), at[1]+s*backSign*Math.cos(yaw)];
+        box(wood,slat,.49,benchW,.048,.115,yaw);
+      }
+      for (const [by, bz] of [[.67, .20], [.80, .23]] as const) {
+        const back: Point = [at[0]+bz*backSign*Math.sin(yaw),at[1]+bz*backSign*Math.cos(yaw)];
+        box(wood,back,by,benchW,.095,.045,yaw);
+      }
+      for (const t of [.20,.50,.80]) {
         const leg = mix(a,b,(i+t)/modules);
-        box(iron,leg,.28,.18,.39,.43,yaw);
+        box(iron,leg,.28,.075,.39,.44,yaw);
+        const post: Point = [leg[0]+.21*backSign*Math.sin(yaw),leg[1]+.21*backSign*Math.cos(yaw)];
+        box(iron,post,.66,.065,.42,.07,yaw);
+      }
+      for (const side of [-1, 1]) {
+        const arm: Point = [
+          at[0] + side * (benchW / 2 + .03) * Math.cos(yaw),
+          at[1] - side * (benchW / 2 + .03) * Math.sin(yaw),
+        ];
+        box(iron, arm, .62, .055, .045, .44, yaw);
+      }
+      // Cylindrical stone litter bin at the end of alternating bench modules (panorama 04).
+      if (i % 2 === 0 || i === modules - 1) {
+        const binPos = mix(a, b, (i + .91) / modules);
+        litterBin(binPos);
       }
     }
   }
