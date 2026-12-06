@@ -74,8 +74,9 @@ module.exports = async function checkSettings({begin,pause,mouse,key,probe,evalu
       driving:{...car,speed:0,occupied:false}, environment:{minuteOfDay,mode:'clear',running:false},
     }));
     const lit = await waitFor('normal Co-operative streetscape at ' + label,async()=>{
-      const state=await probe(), windows=state.environment.photoLighting;
-      return state.environment.outdoor && windows?.materials > 0 && state.environment.minuteOfDay === minuteOfDay &&
+      const state=await probe(), windows=state.environment.photoLighting, generic=state.environment.genericLighting;
+      return state.environment.outdoor && windows?.materials > 0 && generic?.materials > 0 &&
+        (label === 'noon' ? generic.strength === 0 : generic.strength > .45) && state.environment.minuteOfDay === minuteOfDay &&
         (label === 'noon' ? windows.strength === 0 : windows.strength > .45) &&
         state.pedestrianPhysics?.grounded && Math.hypot(state.x-x,state.z-z) < 1 && windows;
     });
@@ -91,8 +92,9 @@ module.exports = async function checkSettings({begin,pause,mouse,key,probe,evalu
       requestAnimationFrame(frame);
     })`,60000);
     const sorted = [...frameIntervals].sort((a,b)=>a-b);
-    const {calls,triangles} = await probe();
+    const {calls,triangles,environment} = await probe();
     console.log('ORDINARY_COOP_LIGHTING ' + JSON.stringify({label,...lit,calls,triangles,
+      generic:environment.genericLighting,
       medianFrameMs:(sorted[3]+sorted[4])/2,frameIntervals}));
     await capture('ordinary-coop-' + label);
   }
