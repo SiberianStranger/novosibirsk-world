@@ -32,10 +32,10 @@ module.exports = async function check({ begin, pause, save, writeSave, importFil
     let latest;
     const landing = await waitFor('ordinary E alights onto '+destination,async()=>{
       const state=await probe();
-      const {railRide,railStandingPlatform,walkingFeet,walkingGround,x,z,tick,phase}=state;
-      latest={x,z,tick,phase,walkingFeet,walkingGround,railStandingPlatform,
+      const {railRide,railStandingPlatform,pedestrianPhysics,walkingFeet,walkingGround,x,z,tick,phase}=state;
+      latest={x,z,tick,phase,walkingFeet,walkingGround,railStandingPlatform,grounded:pedestrianPhysics?.grounded,
         car:railRide?.car.id,ride:railRide?.rider,doors:railRide?.car.doors,doorSeconds:railRide?.car.doorSeconds};
-      return !state.railRide && state.railStandingPlatform === platform && state;
+      return !state.railRide && state.railStandingPlatform === platform && pedestrianPhysics?.grounded && state;
     },90_000).catch(async error=>{
       console.error('RAIL_EXIT_BLOCKED '+JSON.stringify({ destination, platform, ...latest }));
       await capture(label+'-alight-blocked');

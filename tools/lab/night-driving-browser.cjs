@@ -41,15 +41,17 @@ module.exports = async function checkNightDriving({begin,pause,save,writeSave,im
         return state.driving.occupied && state.physicalDrive?.wheels.some(wheel => wheel.planted) &&
           environment.outdoor && environment.mode === mode && environment.minuteOfDay === minute &&
           (night ? environment.nightLighting > .5 : environment.nightLighting < .05) &&
-          (!location || Math.hypot(state.driving.x-x,state.driving.z-z)<2 && (!enabled || lights.pools>0)) &&
-          (enabled && night ? lights.beams >= 2 && lights.active : lights.beams === 0 && !lights.active) && state;
+          (!location || Math.hypot(state.driving.x-x,state.driving.z-z)<2 &&
+            (!enabled || lights.pools >= 3 && environment.localLights?.lamps > 0)) &&
+          (enabled && night ? lights.beams >= 2 && lights.active &&
+            (mode === 'clear' || lights.fogTriangles > 0) : lights.beams === 0 && !lights.active) && state;
       }, 90000);
       const intervals = await frameIntervals();
       const sorted = [...intervals].sort((a,b)=>a-b);
+      const shot = await capture(name+'-'+label);
       comparison[label] = {camera:camera(state), pose:[state.driving.x,state.driving.z,state.driving.yaw],
-        lights:state.environment.roadLighting,calls:state.calls,triangles:state.triangles,
-        medianFrameMs:(sorted[3]+sorted[4])/2,frameIntervals:intervals};
-      await capture(name+'-'+label);
+        lights:state.environment.roadLighting,localLights:state.environment.localLights,calls:state.calls,triangles:state.triangles,
+        sha256:shot.sha256,medianFrameMs:(sorted[3]+sorted[4])/2,frameIntervals:intervals};
       if (!enabled) await pause();
     }
     assert.ok(Math.hypot(...comparison.baseline.camera.map((value,i)=>value-comparison.lighting.camera[i]))<.5,
@@ -58,11 +60,12 @@ module.exports = async function checkNightDriving({begin,pause,save,writeSave,im
       console.log('ORDINARY_DAY_DRIVE '+JSON.stringify(comparison));
       break;
     }
+    assert.notEqual(comparison.baseline.sha256, comparison.lighting.sha256, name+' road lighting pass produced no pixel change');
     const [originX,originZ,originYaw] = comparison.lighting.pose;
     const turning = await holdKey('KeyW','w',87,()=>holdKey('KeyD','d',68,()=>waitFor('ordinary steering changes the occupied car heading',async()=>{
       const state=await probe(), car=state.driving, lights=state.environment.roadLighting;
       return Math.hypot(car.x-originX,car.z-originZ)>1 && Math.abs(Math.sin(car.yaw-originYaw))>.08 &&
-        lights.enabled && lights.beams>0 && {x:car.x,z:car.z,yaw:car.yaw,lights};
+        lights.enabled && lights.beams>0 && (!location || lights.pools>0) && {x:car.x,z:car.z,yaw:car.yaw,lights};
     }, 45000)));
     await capture(name+'-turn');
     console.log('ORDINARY_NIGHT_DRIVE '+JSON.stringify({mode,site:location?'lavrentyeva':'centre',...comparison,turning}));
