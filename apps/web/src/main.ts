@@ -1765,6 +1765,7 @@ async function boot() {
           return {
             seating: seating.pose(),
             peopleTrace: view?.peopleTrace(),
+            streetCharacterTrace: [...(activity.streetCharacters ?? [])].map(([id, frame]) => ({ id, ...frame })),
             seatCandidate: seatCandidate(activity),
             seatEligible: eligibleForSeat(activity),
             seatQueued,
