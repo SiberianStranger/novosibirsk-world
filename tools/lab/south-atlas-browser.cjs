@@ -22,8 +22,8 @@ module.exports = async function checkSouthAtlas({begin,pause,save,writeSave,impo
     window.nskAtlasPaintedLabels = () => labels;
   })()`);
   for (const [label,x,z,pattern] of [
-    ['bolshevistskaya',1769,2708,/Большевистская/i],
-    ['berdsk',10264,12183,/Бердское/i],
+    ['bolshevistskaya',1600,2675,/Большевистская/i],
+    ['berdsk',10450,16222,/Бердское/i],
   ]) {
     await importFile(await writeSave('atlas-'+label,{
       ...street,x,z,velocityX:0,velocityZ:0,jumpElapsed:0,
@@ -45,11 +45,11 @@ module.exports = async function checkSouthAtlas({begin,pause,save,writeSave,impo
     };
     const checkPan = async name => {
       const before=await waitFor('the atlas paints one '+label+' label in '+name,()=>frame(),30000);
-      await key('ArrowRight','ArrowRight',39);
-      const moved=await waitFor('the unique '+label+' label follows its world position',()=>frame(before.center),30000);
-      assert.ok(Math.abs(moved.entry.x-before.entry.x+54)<1 && Math.abs(moved.entry.y-before.entry.y)<1,
-        JSON.stringify({before,moved}));
       await key('ArrowLeft','ArrowLeft',37);
+      const moved=await waitFor('the unique '+label+' label follows its world position',()=>frame(before.center),30000);
+      assert.ok(Math.abs(moved.entry.x-before.entry.x-54)<1 && Math.abs(moved.entry.y-before.entry.y)<1,
+        JSON.stringify({before,moved}));
+      await key('ArrowRight','ArrowRight',39);
       const returned=await waitFor('reverse pan restores the same anchor',()=>frame(moved.center),30000);
       assert.ok(Math.hypot(returned.entry.x-before.entry.x,returned.entry.y-before.entry.y)<1,
         JSON.stringify({before,returned}));
