@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { createRailBoarding, railGangwayBetween, railWorld } from '../../packages/simulation/rail-boarding';
+import { createRailBoarding, railDoorPath, railGangwayBetween, railWorld } from '../../packages/simulation/rail-boarding';
 import { readRailPassengerSave } from '../../packages/simulation/rail-passenger-save';
 import { createRegionalRailService, historicalRailRoutes } from '../../packages/simulation/regional-rail-service';
 import { attachCityRailBridge } from '../../packages/world/city-rail-infrastructure';
@@ -12,6 +12,40 @@ import { railStock } from '../../packages/world/rail-stock';
 const path = process.env.NSK_RAIL_TEST_NETWORK || 'apps/web/public/world/rail-058/network.json.gz';
 const input = JSON.parse(gunzipSync(readFileSync(path)).toString('utf8'));
 const neutral = { side: 0, forward: 0 };
+
+test('the westbound TVZ coach offers boarding only with a supported terminal exit', () => {
+  const infra=attachCityRailBridge(new RailInfrastructure(input,()=>NaN));
+  const service=createRegionalRailService(infra), rider=createRailBoarding(service,infra,()=>true);
+  const run='transsib-west', carId=run+'/8';
+  const visit=(name:string)=>{
+    for(let i=0;i<12_000;i++) {
+      service.tick(.5);
+      const train=service.frame(run), car=train?.cars.find(car=>car.id===carId);
+      if(train?.stop?.name===name && car && Object.values(car.doors).some(open=>open>.95)) return {train,car};
+    }
+    return assert.fail('No usable TVZ berth at '+name);
+  };
+  const start=visit('Новосибирск-Главный');
+  const other=start.train.cars.find(car=>car.id===run+'/4')!;
+  assert.ok(Object.keys(other.doors).length);
+  assert.equal(other.onwardExitUnavailable,true);
+  const layout=railStock[start.car.model].interior!;
+  const atMain=layout.doors.find(door=>door.id==='front-left')!;
+  const path=railDoorPath(start.car,atMain,atMain.z,start.train.stop!.platformId!,infra)!;
+  assert.ok(path);
+  assert.notEqual(rider.board(rider.reach(railWorld(start.car,path[0]),start.car.yaw)),undefined);
+  for(let i=0;i<360 && rider.rider()?.transition;i++) { service.tick(1/120); rider.walk(1/120,neutral); }
+  assert.equal(rider.rider()?.carId,carId);
+  const stop=visit('Обь');
+  assert.ok(stop.train.distance-start.train.distance>15_000);
+  assert.equal(stop.car.id,carId);
+  for(let i=0;i<260 && !rider.presentation()?.canExit;i++) rider.walk(1/120,{side:-1,forward:0});
+  assert.ok(rider.alight());
+  let landing: ReturnType<typeof rider.walk>['landing'];
+  for(let i=0;i<360 && !landing;i++){ service.tick(1/120); landing=rider.walk(1/120,neutral).landing; }
+  assert.ok(landing);
+  assert.equal(infra.platformAt(landing.x,landing.z)?.platform.id,'way/240148635');
+});
 
 test('a moving ED4M passenger walks the coupled vestibules and can restore between cars', () => {
   const infra=attachCityRailBridge(new RailInfrastructure(input,()=>NaN));

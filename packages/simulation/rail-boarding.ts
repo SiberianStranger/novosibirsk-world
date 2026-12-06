@@ -143,7 +143,9 @@ export function railDoorPath(car: RailPose & Pick<RailCarFrame,'model'>, door: R
     const support = infra.platformAt(outer.x,outer.z);
     if (!support || support.platform.id !== platformId || !open(outer.x,outer.z,support.y)) continue;
     const landing = railLocal(car,{ ...outer,y:support.y });
-    const steps = door.steps.filter(step => (landing.x-step.x)*door.side > .04 && step.y > landing.y+.07);
+    // A platform can be a few centimetres above the nearest usable tread.
+    // Keep that tread as support and test the actual next rise and reach.
+    const steps = door.steps.filter(step => (landing.x-step.x)*door.side > .04 && step.y >= landing.y-.14);
     const inside = { x:door.x-.62*door.side,y:layout.floorY,z };
     if (!railInteriorOpen(layout,inside.x,z)) continue;
     const points = [landing,...steps.map(step=>({ ...step,z })),inside];

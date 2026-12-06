@@ -212,23 +212,27 @@ class Builder:
 
     def route(self, route_id, legs, names, evidence, through_start=None, truncate=False, mapped_path=None):
         nodes, preferred = mapped_path or self.erase_backtracks(legs)
-        if route_id in {"south-iskitim", "south-cherepanovo"}:
-            # The straight through track passes the back of the Berdsk island.
-            # The dated southbound station track rejoins the same alignment and
-            # puts the mapped 55562050 platform alongside the consist.
-            alternate = [(597586446, slice(0, 3)), (597586445, slice(0, 2)), (374893129, slice(None, None, -1))]
+        def platform_track(alternate, name):
             berth_nodes = []
             for way, section in alternate:
                 segment = self.ways[way][1][section]
                 if berth_nodes and berth_nodes[-1] != segment[0]:
-                    raise ValueError("Disconnected mapped Berdsk platform track")
+                    raise ValueError(f"Disconnected mapped {name} platform track")
                 berth_nodes.extend(segment[1:] if berth_nodes else segment)
             first, last = nodes.index(berth_nodes[0]), nodes.index(berth_nodes[-1])
             if first >= last:
-                raise ValueError("Berdsk station track must follow the southern alignment")
-            nodes = nodes[:first] + berth_nodes + nodes[last+1:]
-            preferred = preferred | {way for way, _ in alternate}
+                raise ValueError(f"{name} station track must follow the southern alignment")
+            return nodes[:first] + berth_nodes + nodes[last+1:], preferred | {way for way, _ in alternate}
+
+        if route_id in {"south-iskitim", "south-cherepanovo"}:
+            # Use the dated rail alongside the existing platform polygon.
+            nodes, preferred = platform_track([(597586446, slice(0, 3)), (597586445, slice(0, 2)),
+                (374893129, slice(None, None, -1))], "Berdsk")
             evidence = evidence + ["osm:way/374893129", "osm:way/55562050"]
+        if route_id == "south-cherepanovo":
+            nodes, preferred = platform_track([(168197565, slice(47,45,-1)), (168197558, slice(None,None,-1)),
+                (168197565, slice(42,20,-1))], "Posevnaya")
+            evidence = evidence + ["osm:way/168197558", "osm:way/168197563"]
         if through_start is not None:
             # The station anchor of Главный selects a different siding. Use the
             # onward through platform alignment from this mapped yard junction.
