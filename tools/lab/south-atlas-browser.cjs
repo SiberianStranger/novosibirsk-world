@@ -8,8 +8,14 @@ module.exports = async function checkSouthAtlas({begin,pause,save,writeSave,impo
     const canvas = document.getElementById('bigmap'), context = canvas.getContext('2d');
     const fillRect = context.fillRect.bind(context), fillText = context.fillText.bind(context);
     const labels = [];
+    let center, zoom;
     context.fillRect = (x,y,w,h) => {
-      if (x === 0 && y === 0 && w === canvas.width && h === canvas.height) labels.length = 0;
+      if (x === 0 && y === 0 && w === canvas.width && h === canvas.height) {
+        labels.length = 0;
+        const state = window.nskProbe();
+        center = state.atlasCenter;
+        zoom = state.atlasZoom;
+      }
       return fillRect(x,y,w,h);
     };
     context.fillText = (text,...args) => {
@@ -19,7 +25,7 @@ module.exports = async function checkSouthAtlas({begin,pause,save,writeSave,impo
       }
       return fillText(text,...args);
     };
-    window.nskAtlasPaintedLabels = () => labels;
+    window.nskAtlasPaintedLabels = () => ({labels,center,zoom});
   })()`);
   for (const [label,x,z,pattern] of [
     ['bolshevistskaya',1610,2660,/Большевистская/i],
@@ -37,11 +43,13 @@ module.exports = async function checkSouthAtlas({begin,pause,save,writeSave,impo
     const frame = async previousCenter => {
       const state = await probe();
       if (previousCenter && state.atlasCenter[0] === previousCenter[0]) return false;
-      const labels = await evaluate('window.nskAtlasPaintedLabels()');
+      const {labels,center,zoom} = await evaluate('window.nskAtlasPaintedLabels()');
+      if (!center || zoom !== state.atlasZoom ||
+        Math.hypot(center[0]-state.atlasCenter[0],center[1]-state.atlasCenter[1])>.001) return false;
       const matches = labels.filter(entry=>pattern.test(entry.text));
       assert.ok(matches.length <= 1,JSON.stringify(matches));
       assert.equal(new Set(labels.map(entry=>entry.text)).size, labels.length,JSON.stringify(labels));
-      return matches[0] && {entry:matches[0],center:state.atlasCenter,zoom:state.atlasZoom};
+      return matches[0] && {entry:matches[0],center,zoom};
     };
     const checkPan = async name => {
       const before=await waitFor('the atlas paints one '+label+' label in '+name,()=>frame(),30000);
