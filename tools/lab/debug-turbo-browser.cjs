@@ -4,15 +4,16 @@ const {points} = require('../../tests/fixtures/kamen-approach.json');
 module.exports = async function checkDebugTurbo({begin,pause,save,writeSave,importFile,probe,key,holdKey,evaluate,capture,waitFor}) {
   const [a, b] = [points[55], points[61]];
   const yaw = Math.atan2(b[0]-a[0], b[1]-a[1]);
-  const x = a[0] - 1.6 * Math.cos(yaw);
-  const z = a[1] + 1.6 * Math.sin(yaw);
+  // Place the stopped car inside the straight part of r-54_61.
+  const x = a[0] + 900 * Math.sin(yaw) - 1.6 * Math.cos(yaw);
+  const z = a[1] + 900 * Math.cos(yaw) + 1.6 * Math.sin(yaw);
   await begin();
   await pause();
   const {driving, rigidWalker, vehicleDeck, ...street} = (await save()).snapshot;
   const {rigid, ...car} = driving;
   await importFile(await writeSave('debug-turbo-kamen-01k-02', {
     ...street, x, z, yaw, cameraYaw:yaw, velocityX:0, velocityZ:0, jumpElapsed:0,
-    driving:{...car, x, z, yaw, speed:0, occupied:true},
+    driving:{...car, x, z, yaw, speed:0, model:0, occupied:true},
   }));
   const supported = state => state.physicalDrive?.wheels.filter(wheel => wheel.planted).length >= 2;
   const stopped = await waitFor('the normal vehicle settles on 01K-02', async () => {
@@ -29,9 +30,10 @@ module.exports = async function checkDebugTurbo({begin,pause,save,writeSave,impo
     const along = (cx-x)*Math.sin(yaw) + (cz-z)*Math.cos(yaw);
     const across = (cx-x)*Math.cos(yaw) - (cz-z)*Math.sin(yaw);
     peak = Math.max(peak, speed*3.6);
-    assert.ok(Math.abs(across)<5 && along<3400, JSON.stringify({along,across,peak}));
+    assert.ok(Math.abs(across)<5 && along<1700, JSON.stringify({along,across,peak}));
     const speedometer = Number(await evaluate("document.getElementById('speed-value').textContent"));
-    return supported(state) && speed*3.6 >= 193 && speedometer >= 193 && {along,across,peak,speedometer};
+    return supported(state) && speed*3.6 >= 193 && speed*3.6 <= 201 &&
+      speedometer >= 193 && speedometer <= 201 && {along,across,peak,speedometer};
   }, 480000));
   await capture('debug-turbo-kamen-01k-02');
   console.log('DEBUG_TURBO_01K02 '+JSON.stringify({initialKmh:stopped.driving.speed*3.6,...moving}));
