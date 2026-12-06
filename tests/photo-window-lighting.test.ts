@@ -10,6 +10,10 @@ import {cooperativeAvenue,cooperativeSquare} from '../packages/render/centre-coo
 import {makeKalininaLandmarks} from '../packages/render/kalinina-landmarks';
 import {makeSquarePerimeter} from '../packages/render/square-perimeter';
 import {makeTradeHouse} from '../packages/render/trade-house';
+import {makeOpera} from '../packages/render/landmarks';
+import {makeOperaFrontages} from '../packages/render/opera-frontages';
+import {makeOperaStreetDetails} from '../packages/render/opera-street-details';
+import {StreetMap} from '../packages/world/area';
 
 test('photo masks reject masonry, lettering, shop signs, mullions and doors',t=>{
   let bytes=0,rooms=0;
@@ -100,4 +104,27 @@ test('the physical floor is stable across the Kalinina fold and the courtyard UV
   assert.equal(new Set(repeated).size,7);
   const museum=makeTradeHouse(world.buildings.find((b:any)=>b.id==='way/25657749'),loader);
   for(const group of [museum.mass,museum.detail])assert.equal(group.children.filter((o:any)=>o.material.emissiveMap).length,1);
+});
+
+test('upgraded Opera House, Ring 1 LED clock, Ring 2 frontages, and park posts expose valid nightEmission hooks',()=>{
+  const world=JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8'));
+  const map=new StreetMap(world);
+  const loader={load:()=>new T.Texture()} as T.TextureLoader;
+  const opera=makeOpera();
+  const perimeter=makeSquarePerimeter(world,loader);
+  const frontages=makeOperaFrontages(world,loader);
+  const fittings=makeOperaStreetDetails(world,map);
+
+  const collectEmissive=(root:T.Object3D)=>{
+    const found:T.Material[]=[];
+    root.traverse(n=>{
+      const mat=(n as T.Mesh<T.BufferGeometry,T.Material>).material;
+      if(mat&&typeof mat.userData?.nightEmission==='number'&&mat.userData.nightEmission>0)found.push(mat);
+    });
+    return found;
+  };
+  assert.ok(collectEmissive(opera).length>=2,'Opera lantern globes and vestibule glazing');
+  assert.ok(perimeter.some(g=>collectEmissive(g.detail).length>0),'City Hall corner LED clock');
+  assert.ok(frontages.every(g=>collectEmissive(g.mass).length===1),'every Ring 2 frontage group carries shared night-lit windows');
+  assert.ok(collectEmissive(fittings).length>=1,'Theatre Square post lanterns');
 });

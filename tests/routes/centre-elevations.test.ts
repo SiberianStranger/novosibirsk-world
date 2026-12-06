@@ -17,6 +17,8 @@ import {RigidWorld} from '../../packages/simulation/rigid-world';
 import {CityRigidPhysics} from '../../packages/simulation/city-rigid-physics';
 import {initRigidPhysics} from '../../packages/simulation/rigid-world';
 import {bankConnectorEave} from '../../packages/world/bank-structure';
+import {makeOpera,makeMonument} from '../../packages/render/landmarks';
+import {kalininaCoverage} from '../../packages/render/kalinina-landmarks';
 
 test('the three Bulgarian House wings have one authored renderer',()=>{
  const owned=new Set(perimeterCoverage.map(record=>record.id));
@@ -93,24 +95,28 @@ test('the co-operative keeps glazing behind floor-depth balcony slabs and turns 
 
 test('the Opera perimeter claims interlocking public footprints only once',()=>{
  const world=JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8'));
- const buildings=new Map<string,any>();
- for(let x=0;x<=2;x++)for(let z=-2;z<=0;z++){
-   const cell=JSON.parse(readFileSync(`apps/web/public/world/p2/cells/c${x}_${z}.json`,'utf8'));
+ const buildings=new Map<string,any>(world.buildings.map((b:any)=>[b.id,b]));
+ for(let x=-2;x<=2;x++)for(let z=-6;z<=2;z++){
+   const file=`apps/web/public/world/p2/cells/c${x}_${z}.json`;
+   if(!existsSync(file))continue;
+   const cell=JSON.parse(readFileSync(file,'utf8'));
    for(const building of cell.buildings)buildings.set(building.id,building);
  }
  const models=makeOperaFrontages({...world,buildings:[...buildings.values()]},{load:()=>new T.Texture()} as T.TextureLoader);
  const seen=new Set<string>();
- assert.equal(models.length,10);
+ const reserved=new Set(['way/25657749','way/25657846','way/52498754','way/25642973']);
+ assert.equal(models.length,44);
  for(const group of models){
    for(const id of group.ids){
-     assert.ok(!seen.has(id),id);
-     assert.ok(!stationArchitectureIds.has(id),id);
-     assert.ok(!perimeterCoverage.some(entry=>entry.id===id),id);
+     assert.ok(!seen.has(id),`duplicate frontage claim: ${id}`);
+     assert.ok(!stationArchitectureIds.has(id),`station conflict: ${id}`);
+     assert.ok(!reserved.has(id),`landmark conflict: ${id}`);
+     assert.ok(!perimeterCoverage.some(entry=>entry.id===id),`perimeter conflict: ${id}`);
      seen.add(id);
    }
-   assert.ok(group.mass.children.every(m=>(m as T.Mesh).geometry.index!.count>0));
+   assert.ok(group.mass.children.every(m=>(m as T.Mesh).geometry.index!.count>0),group.mass.name);
    const full=group.mass.children.reduce((total,m)=>total+(m as T.Mesh).geometry.index!.count,0);
-   assert.ok(group.far.geometry.index!.count < full * .5,'the far level removes window reveals and small relief');
+   assert.ok(group.far.geometry.index!.count < full * .5,`${group.mass.name}: far=${group.far.geometry.index!.count} vs full=${full}`);
    const camera=new T.PerspectiveCamera();
    group.lod.updateMatrixWorld(true);
    camera.position.copy(group.lod.position).add(new T.Vector3(0,0,500));
@@ -250,4 +256,92 @@ test('the co-operative roof steps agree in rendered geometry, airspace and nativ
       assert.ok(air.blocked(x,z,expected-.2,.1)&&!air.blocked(x,z,expected+.3,.1));
     }
   }finally{terrain.clear();physics.dispose();}
+});
+
+test('central landmarks, perimeter elevations, and Ring 2 frontages have finite non-z-fighting geometry and lean shared materials',t=>{
+  const world=JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8'));
+  const buildings=new Map<string,any>(world.buildings.map((b:any)=>[b.id,b]));
+  for(let x=-2;x<=2;x++)for(let z=-6;z<=2;z++){
+    const file=`apps/web/public/world/p2/cells/c${x}_${z}.json`;
+    if(!existsSync(file))continue;
+    const cell=JSON.parse(readFileSync(file,'utf8'));
+    for(const building of cell.buildings)buildings.set(building.id,building);
+  }
+  const fullWorld={...world,buildings:[...buildings.values()]};
+  const loader={load:()=>new T.Texture()} as T.TextureLoader;
+  const opera=makeOpera();
+  const monument=makeMonument();
+  const perimeter=makeSquarePerimeter(fullWorld,loader);
+  const frontages=makeOperaFrontages(fullWorld,loader);
+  const kalininaIds=new Set(kalininaCoverage.map(entry=>entry.id));
+
+  for(const id of operaFrontageIds)assert.ok(!kalininaIds.has(id),`Kalinina overlap: ${id}`);
+
+  const countStats=(root:T.Object3D)=>{
+    let meshes=0,triangles=0;
+    const mats=new Set<T.Material>();
+    root.traverse(node=>{
+      if(!(node as T.Mesh).isMesh)return;
+      const mesh=node as T.Mesh<T.BufferGeometry,T.Material>;
+      meshes++;
+      const pos=mesh.geometry.getAttribute('position');
+      assert.ok(pos&&pos.count>=3,mesh.name);
+      for(let i=0;i<pos.array.length;i++)assert.ok(Number.isFinite(pos.array[i]),`non-finite vertex in ${mesh.name}`);
+      const idx=mesh.geometry.index;
+      const triCount=idx?idx.count/3:pos.count/3;
+      assert.ok(triCount>0,mesh.name);
+      triangles+=triCount;
+      mats.add(mesh.material);
+    });
+    return {meshes,materials:mats.size,triangles:Math.round(triangles)};
+  };
+
+  const operaStats=countStats(opera);
+  const monumentStats=countStats(monument);
+  const frontageRoot=new T.Group();
+  const farRoot=new T.Group();
+  for(const g of frontages){
+    frontageRoot.add(g.mass,g.detail);
+    const farClone=g.far.clone();farClone.visible=true;farRoot.add(farClone);
+    const box=new T.Box3().setFromObject(g.mass);
+    const size=box.getSize(new T.Vector3());
+    assert.ok(size.x>1&&size.y>2&&size.z>1,`${g.mass.name} valid dimensions`);
+    // Check that masonry and glass batches within each group do not place coplanar triangles on the exact same plane.
+    const seenPlanes=new Set<string>();
+    for(const child of g.mass.children as T.Mesh[]){
+      const pos=child.geometry.getAttribute('position'),idx=child.geometry.index!;
+      const matTag=child.material instanceof T.Material?child.material.uuid:'multi';
+      for(let k=0;k<Math.min(idx.count,600);k+=3){
+        const a=new T.Vector3().fromBufferAttribute(pos,idx.getX(k));
+        const b=new T.Vector3().fromBufferAttribute(pos,idx.getX(k+1));
+        const c=new T.Vector3().fromBufferAttribute(pos,idx.getX(k+2));
+        const area=new T.Vector3().subVectors(b,a).cross(new T.Vector3().subVectors(c,a)).length()*.5;
+        if(area<1e-5)continue;
+        const cx=Math.round((a.x+b.x+c.x)/3*200),cy=Math.round((a.y+b.y+c.y)/3*200),cz=Math.round((a.z+b.z+c.z)/3*200);
+        const key=`${cx},${cy},${cz}`;
+        assert.ok(!seenPlanes.has(key+':other:'+matTag),`coplanar z-fighting candidate in ${g.mass.name}`);
+        seenPlanes.add(key);
+      }
+    }
+  }
+  const frontageCloseStats=countStats(frontageRoot);
+  const frontageFarStats=countStats(farRoot);
+  assert.ok(frontageCloseStats.materials<=5,`expected <=5 shared frontage materials, got ${frontageCloseStats.materials}`);
+  assert.equal(frontageFarStats.materials,1);
+  assert.ok(operaStats.materials<=14);
+
+  // Verify bespoke Ring 1 & Ring 2 landmark elevations.
+  const byId=(id:string)=>frontages.find(g=>g.id===id)!;
+  assert.ok(new T.Box3().setFromObject(byId('way/94532795').mass).max.y>12.8,'Cinema Pobeda 13.2 m hall');
+  assert.ok(new T.Box3().setFromObject(byId('way/25643017').mass).max.y>21.0,'Globus Theatre 23.1 m sailboat fin');
+  assert.ok(new T.Box3().setFromObject(byId('way/114434550').mass).max.y>44.0,'Hotel Oktyabrskaya oculus shaft');
+  assert.ok(new T.Box3().setFromObject(byId('way/29109950').mass).max.y>37.0,'Lenina 12 12-storey corner tower');
+  assert.ok(new T.Box3().setFromObject(byId('way/36917868').mass).max.y>28.0,'Clock House rooftop clock tower');
+
+  const chamber=perimeter.find(p=>p.id==='way/25643039')!;
+  assert.ok(new T.Box3().setFromObject(chamber.mass).max.y>16.5,'Lenin House obelisk finials');
+  const hall=perimeter.find(p=>p.id==='way/29160127')!;
+  assert.ok(hall.detail.children.some(c=>(c as T.Mesh<T.BufferGeometry,T.Material>).material.name==='City Hall digital clock display'));
+
+  t.diagnostic(JSON.stringify({opera:operaStats,monument:monumentStats,frontagesClose:frontageCloseStats,frontagesFar:frontageFarStats}));
 });

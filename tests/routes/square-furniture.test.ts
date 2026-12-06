@@ -4,6 +4,9 @@ import test from 'node:test';
 import * as T from 'three';
 import { makeSquarePerimeter } from '../../packages/render/square-perimeter';
 import { createStopShelters } from '../../packages/render/stop-shelters';
+import { makePlazaLandscape } from '../../packages/render/plaza-landscape';
+import { makeOperaStreetDetails } from '../../packages/render/opera-street-details';
+import { StreetMap } from '../../packages/world/area';
 
 test('Bulgarian House arcade clears the mapped terrace crossing and retains its lintel and piers', () => {
   const cell = JSON.parse(readFileSync('apps/web/public/world/p2/cells/c-1_-1.json', 'utf8'));
@@ -52,4 +55,36 @@ test('stop furniture faces the road, leaves the curb free, shifts around entranc
   assert.deepEqual(shelters.placements.map(stop => stop.id),['c']);
   shelters.dispose();
   assert.equal(shelters.group.children.length,0);
+});
+
+test('Theatre Square landscape and central street fittings stay off roadway asphalt and batch cleanly', t => {
+  const world = JSON.parse(readFileSync('apps/web/public/world/lenin-square.json', 'utf8'));
+  const map = new StreetMap(world);
+  const plaza = makePlazaLandscape(world);
+  const fittings = makeOperaStreetDetails(world, map);
+  assert.ok(plaza.children.length >= 6 && plaza.children.length <= 8);
+  assert.ok(fittings.children.length >= 8 && fittings.children.length <= 12);
+
+  // Verify no vertical street post/rail/pavilion triangle sits above roadway asphalt (y > 0.28 m).
+  for (const child of fittings.children as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[]) {
+    const pos = child.geometry.getAttribute('position');
+    assert.ok(pos.count > 0);
+    if (child.material.name === 'Central crossing paint') {
+      assert.equal(child.castShadow, false);
+      continue;
+    }
+    const idx = child.geometry.index!;
+    for (let i = 0; i < idx.count; i += 3) {
+      const a = new T.Vector3().fromBufferAttribute(pos, idx.getX(i));
+      const b = new T.Vector3().fromBufferAttribute(pos, idx.getX(i + 1));
+      const c = new T.Vector3().fromBufferAttribute(pos, idx.getX(i + 2));
+      const mx = (a.x + b.x + c.x) / 3, my = (a.y + b.y + c.y) / 3, mz = (a.z + b.z + c.z) / 3;
+      if (my > 0.35) {
+        assert.notEqual(map.ground(mx, mz), 'asphalt', `vertical street prop (${child.material.name}) over asphalt at ${mx.toFixed(1)},${mz.toFixed(1)}`);
+      }
+    }
+  }
+  const lampMesh = fittings.children.find(c => (c as T.Mesh<T.BufferGeometry, T.Material>).material.name === 'Central park post lamp glass') as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
+  assert.ok(lampMesh && lampMesh.material.userData.nightEmission > 1);
+  t.diagnostic(JSON.stringify({ plazaMeshes: plaza.children.length, fittingMeshes: fittings.children.length }));
 });
