@@ -16,19 +16,21 @@ export function createWeatherParticles(scene: T.Scene) {
     endpoints[i * 2 + 1] = 1;
   }
   const lights = Array.from({ length: 4 }, () => new T.Vector4());
+  const cones=Array.from({length:4},()=>new T.Vector4());
+  const radii=new T.Vector4();
   const rainGeometry = new T.BufferGeometry();
   rainGeometry.setAttribute('position', new T.BufferAttribute(rainSeeds, 3));
   rainGeometry.setAttribute('tip', new T.BufferAttribute(endpoints, 1));
   const rainUniforms = {
     windClock: { value: 0 }, strength: { value: 0 }, night: { value: 0 },
-    emitter: { value: new T.Vector3() }, lights: { value: lights },
+    emitter: { value: new T.Vector3() }, lights: { value: lights },cones:{value:cones},radii:{value:radii},
   };
   const rain = new T.LineSegments(rainGeometry, new T.ShaderMaterial({
     depthWrite: false, transparent: true, uniforms: rainUniforms,
     vertexShader: /* glsl */`
       uniform float windClock, strength, night;
       uniform vec3 emitter;
-      uniform vec4 lights[4];
+      uniform vec4 lights[4],cones[4],radii;
       attribute float tip;
       varying vec4 rainColor;
       void main() {
@@ -43,7 +45,9 @@ export function createWeatherParticles(scene: T.Scene) {
         float lit = 0.0;
         for (int i = 0; i < 4; i++) {
           float d = length(p - lights[i].xyz);
-          lit += lights[i].w * (1.0 - smoothstep(1.0, 20.0, d));
+          float alignment=dot((p-lights[i].xyz)/max(.01,d),cones[i].xyz);
+          float cone=cones[i].w<0.?1.:smoothstep(cones[i].w,min(1.,cones[i].w+.09),alignment);
+          lit += lights[i].w*cone*(1.0-smoothstep(1.0,radii[i],d));
         }
         vec3 color = mix(vec3(.51, .68, .83), vec3(.19, .31, .53), night);
         color = mix(color, vec3(1.0, .78, .48), min(.85, lit));
@@ -126,7 +130,7 @@ export function createWeatherParticles(scene: T.Scene) {
   }
 
   function draw(camera: T.Vector3, dt: number, outdoor: boolean, intensity: number, night: number,
-    width: number, rainCount: number, wispLimit: number, vehicles: readonly VehicleEffectPose[], spots: readonly T.SpotLight[]) {
+    width: number, rainCount: number, wispLimit: number, vehicles: readonly VehicleEffectPose[], spots: readonly T.SpotLight[],directional=false) {
     rain.visible = outdoor && intensity > .015;
     if (rain.visible) {
       rainTime = (rainTime + dt) % 2000;
@@ -134,8 +138,14 @@ export function createWeatherParticles(scene: T.Scene) {
       rainUniforms.strength.value = intensity;
       rainUniforms.night.value = night;
       rainUniforms.emitter.value.copy(camera);
-      for (const [i, lamp] of spots.entries())
+      for (let i=0;i<4;i++){
+        const lamp=spots[i];
+        if(!lamp){lights[i].set(0,0,0,0);radii.setComponent(i,20);continue;}
         lights[i].set(lamp.position.x, lamp.position.y, lamp.position.z, Math.min(1, lamp.intensity / 700));
+        lightDirection.subVectors(lamp.target.position,lamp.position).normalize();
+        cones[i].set(lightDirection.x,lightDirection.y,lightDirection.z,directional?Math.cos(lamp.angle):-1);
+        radii.setComponent(i,directional?lamp.distance:20);
+      }
       rainGeometry.setDrawRange(0, rainCount * 2);
     }
     if (!outdoor) {
@@ -187,7 +197,9 @@ export function createWeatherParticles(scene: T.Scene) {
         if (distance >= spot.distance || distance < .01) continue;
         const alignment = lightDirection.subVectors(spot.target.position, spot.position).normalize()
           .dot(lightTarget.copy(particlePosition).divideScalar(distance));
-        if (alignment > Math.cos(spot.angle)) illumination += (1 - distance / spot.distance) * spot.intensity / 700;
+        const edge=Math.cos(spot.angle);
+        if (alignment > edge) illumination += (1 - distance / spot.distance) * spot.intensity / 700 *
+          (directional?T.MathUtils.smoothstep(alignment,edge,Math.min(1,edge+.08)):1);
       }
       appearances[style + 3] = illumination;
       visibleCount++;

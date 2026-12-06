@@ -1,3 +1,4 @@
+import type { RoadLightQueries } from './road-lighting';
 import { createWindowLighting } from '../photo-window-lighting';
 import * as T from 'three';
 import { createGenericWindowLighting } from './generic-window-lighting';
@@ -31,13 +32,13 @@ const warmSun = new T.Color(0xffa870), daylightSun = new T.Color(0xffe8cb);
 const dayAmbient = new T.Color(0xe5f2ff), nightAmbient = new T.Color(0xa7b8df);
 const undergroundDirection = new T.Vector3(-.58, .74, -.33);
 
-export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
+export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer, roadQueries?: RoadLightQueries) {
   let settings = { ...defaultEnvironment };
   const photoLighting=createWindowLighting();
   const genericLighting=createGenericWindowLighting();
   const activeSun = new T.Vector3(), shadowFocus = new T.Vector3();
   const weather: { clouds: number; rain: number; haze: number } = { ...weatherProfiles.clear };
-  const sky = createWeatherSky(scene), nightLights = createNightLights(scene), particles = createWeatherParticles(scene);
+  const sky = createWeatherSky(scene), nightLights = createNightLights(scene,roadQueries), particles = createWeatherParticles(scene);
   const ambient = new T.HemisphereLight(dayAmbient, groundDay, 1.65);
   ambient.name = 'Sky and reflected ground light';
   const sun = new T.DirectionalLight(daylightSun, 2.05);
@@ -70,6 +71,7 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
 
   function registerOutdoorMaterial(material: T.Material) {
     sky.cloudShadows(material);
+    nightLights.road.register(material);
     photoLighting.register(material);
     genericLighting.register(material);
     if (material instanceof T.MeshBasicMaterial && material.userData.nightTint && !nightTints.has(material))
@@ -195,16 +197,17 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
     // A cached shadow keeps the directional shader layout stable as the clock crosses twilight.
     sun.castShadow = sun.shadow.map !== null || sunActive;
     const localLights = nightLights.update(frame.camera.position, frame.vehicles, dt,
-      outside && !frame.survey && frame.altitude < 100 ? lampStrength : 0, settings.quality, updateNow, Math.min(1, weather.haze / .007), frame.canvasHeight);
+      outside && !frame.survey && frame.altitude < 100 ? lampStrength : 0, settings.quality, updateNow, Math.min(1, weather.haze / .007), frame.canvasHeight,weather.rain);
     if (localLights) renderer.shadowMap.needsUpdate = true;
     particles.draw(frame.camera.position, frame.advance ? dt : 0, outside && !frame.survey && frame.altitude < 160,
-      weather.rain, darkness, frame.canvasHeight, tier.rain, tier.wisps, frame.vehicles, nightLights.lights);
+      weather.rain, darkness, frame.canvasHeight, tier.rain, tier.wisps, frame.vehicles, nightLights.lights,nightLights.road.enabled);
     invalidated = false;
     lastOutdoor = outside;
   }
 
   return {
     get: () => ({ ...settings }), set, draw, registerOutdoorMaterial, registerOutdoorMaterials, registerEmissive,
+    setRoadLightingPass:nightLights.road.setEnabled,
     addLamp: nightLights.addLamp, setStreamedLamps: nightLights.setStreamedLamps,
     stats: () => {
       const budget = environmentQuality[settings.quality];
@@ -213,7 +216,7 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
         ...settings, solarAltitude: solar.altitude, solarAzimuth: solar.azimuth, cloudCover: weather.clouds,
         cloudOcclusionStrength: lastCloudStrength, cloudDrift: sky.uniforms.cloudDrift.value.toArray(), rainIntensity: weather.rain, nightLighting: lastNight,
         outdoor: lastOutdoor, sunShadowUpdates: sunUpdates, emissiveMaterials: emitters.size,
-        budget: { ...budget }, photoLighting:photoLighting.stats(), genericLighting:genericLighting.stats(), localLights: nightLights.stats(), ...particles.stats(),
+        budget: { ...budget }, photoLighting:photoLighting.stats(), genericLighting:genericLighting.stats(), localLights: nightLights.stats(), roadLighting:nightLights.road.stats(), ...particles.stats(),
       };
     },
   };

@@ -154,6 +154,7 @@ function tunnelHeadwall(mesh:MetroMesh,p:BridgeSection,concrete:T.Material) {
 export function makeObBridges(asphaltTexture:T.Texture) {
   const root=new T.Group();root.name='Ob crossings before February 2022';
   const asphalt=new T.MeshLambertMaterial({color:0xaaa7a1,map:asphaltTexture,side:T.DoubleSide});
+  asphalt.userData.roadReceiver=true;
   const farAsphalt=finish(0x4c4a49,.035),concrete=stone('Bridge precast concrete',[162,159,146],1.15,true);
   const iron=finish(0x5f6664,.06,.57,.26),rail=finish(0x9ba19b,.04,.53,.32),
     red=finish(0xb32f2b,.05,.48,.45),stay=finish(0x827d75,.06,.46,.31),glaze=finish(0x425052,.06,.39,.26);

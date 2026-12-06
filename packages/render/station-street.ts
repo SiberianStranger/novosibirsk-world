@@ -256,7 +256,7 @@ function corridorPavement(world: Square,map: StreetMap,paving: T.Texture) {
 }
 
 function alongStreet(mesh: StationMesh,paint: StationMesh,green: StationMesh,letters: StationLettering, wires: number[],
-  world: Square,map: StreetMap) {
+  world: Square,map: StreetMap,addLamp?: (source: StreetLamp) => void) {
   const intersectionPoints: Point[] = world.roads.filter(w=>!vokzalRoadLanes.has(w.id) && w.width>=6.4).flatMap(w=>w.points);
   const closeToJunction = (x:number,z:number,r:number)=>intersectionPoints.some(p=>Math.abs(p[0]-x)<r&&Math.abs(p[1]-z)<r);
   const markedRoads=world.roads.filter(w=>vokzalRoadLanes.has(w.id));
@@ -281,7 +281,7 @@ function alongStreet(mesh: StationMesh,paint: StationMesh,green: StationMesh,let
           const v=side*(edge+1.65),[x,,z]=p(u,0,v);
           if(!map.open(x,z,.3)||map.ground(x,z)==='asphalt'||closeToJunction(x,z,7))continue;
           const y=map.elevation(x,z);
-          lamp(mesh,p,u,v,y,false);
+          lamp(mesh,p,u,v,y,false,false,addLamp);
           wires.push(...p(u,6.16,v),...p(u+1,5.96,-v));
           if(u%2>1 || i%2===0) {
             const [qx,,qz]=p(u+7,0,side*(edge+3.7));
@@ -301,7 +301,7 @@ function alongStreet(mesh: StationMesh,paint: StationMesh,green: StationMesh,let
           const v=-edge-5.7,[x,,z]=p(u,0,v);
           if(!map.open(x,z,1.38)||map.ground(x,z)==='asphalt'||closeToJunction(x,z,8))continue;
           spruce(green,p,u,v,map.elevation(x,z),5.2+(Math.round(u)%3)*.54,Math.round(u/6));
-          if(Math.round(u/6)%3===0)lamp(mesh,p,u+2.9,v-1.7,map.elevation(x,z),true);
+          if(Math.round(u/6)%3===0)lamp(mesh,p,u+2.9,v-1.7,map.elevation(x,z),true,false,addLamp);
         }
       }
     }
@@ -331,7 +331,7 @@ export function makeStationStreet(world:Square,map:StreetMap,paving:T.Texture,si
   root.name='Station square and Vokzalnaya Magistral street furniture';
   stationCourtyard(root,paving,addLamp);
   parkingPaint(paint,world,map);
-  alongStreet(metal,paint,green,letters,wires,world,map);
+  alongStreet(metal,paint,green,letters,wires,world,map,addLamp);
   for(const [u,v] of [[-41,32],[-28,32],[52,31],[65,31],[77,31],[92,34],[105,35],[119,36]] as Location[]){
     const [x,z]=stationWorld(u,v);
     if(map.open(x,z,.45)&&map.ground(x,z)!=='asphalt'){

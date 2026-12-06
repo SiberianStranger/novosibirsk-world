@@ -1,3 +1,5 @@
+import { createRoadLighting,lightFrame,type RoadLightQueries } from './road-lighting';
+import type { Quaternion,Vector3 } from '../../simulation/rigid-transform';
 import * as T from 'three';
 import { environmentQuality, type EnvironmentQuality } from './environment-state';
 
@@ -16,6 +18,10 @@ export interface VehicleEffectPose {
   bus?: boolean;
   focus?: boolean;
   running?: boolean;
+  model?: 0|1|2;
+  rotation?: Quaternion;
+  bodyPosition?: Vector3;
+  centerHeight?: number;
   dusty?: boolean;
   slipping?: boolean;
 }
@@ -29,7 +35,9 @@ interface Source {
 const streetColor = new T.Color(0xffbd74), headlightColor = new T.Color(0xffe6bd);
 const maxSlots = environmentQuality.high.spots;
 
-export function createNightLights(scene: T.Scene) {
+export function createNightLights(scene: T.Scene,queries?:RoadLightQueries) {
+  const road=createRoadLighting(scene,queries);
+  let revision=0;
   const street: Source[] = [];
   let streamed: Source[] = [];
   let tick = 0, refreshes = 0, active = 0, shadowed = 0;
@@ -52,9 +60,11 @@ export function createNightLights(scene: T.Scene) {
     return { id, x, y, z, tx, ty, tz, vehicle: false, focus: false };
   }
   function addLamp(lamp: StreetLamp) {
+    revision++;
     street.push(streetSource(lamp, 'lamp/' + street.length));
   }
   function setStreamedLamps(lamps: readonly StreetLamp[]) {
+    revision++;
     streamed = lamps.map(lamp => {
       const [x, ,z] = lamp.position;
       return streetSource(lamp, 'streamed-lamp/' + Math.round(x * 4) + '/' + Math.round(z * 4));
@@ -109,7 +119,8 @@ export function createNightLights(scene: T.Scene) {
   const selected: Source[] = [], scores: number[] = [], headlamps: Source[] = [];
 
   function update(camera: T.Vector3, vehicles: readonly VehicleEffectPose[], dt: number, strength: number,
-    quality: EnvironmentQuality, refresh: boolean, haze: number, pixelHeight: number) {
+    quality: EnvironmentQuality, refresh: boolean, haze: number, pixelHeight: number, rain=0) {
+    road.update(camera,vehicles,street,streamed,revision,strength,haze,rain,quality);
     tick += dt;
     const tier = environmentQuality[quality];
     let dirty = false;
@@ -149,13 +160,26 @@ export function createNightLights(scene: T.Scene) {
         data.tx = data.x + dx * 17;
         data.ty = y - 1.35;
         data.tz = data.z + dz * 17;
+        const optics=road.enabled?lightFrame(pose):undefined;
+        if(optics){
+          if(optics.up.y<.4)continue;
+          const {left,right,forward}=optics;
+          data.x=(left.x+right.x)/2+forward.x*.21;
+          data.y=(left.y+right.y)/2+forward.y*.21;
+          data.z=(left.z+right.z)/2+forward.z*.21;
+          data.tx=data.x+forward.x*17;
+          data.ty=data.y+forward.y*17-1.12;
+          data.tz=data.z+forward.z*17;
+        }
         data.focus = !!pose.focus;
         consider(data);
         // The near-facing pair is visible even while this vehicle has no allocated spot.
         const vx = camera.x - data.x, vz = camera.z - data.z;
         if (Math.hypot(vx, vz) < 110 && vx * dx + vz * dz > .2) {
           const offset = pose.bus ? .85 : .64;
-          for (const side of [-1, 1]) addHalo(data.x + dz * offset * side, y, data.z - dx * offset * side, true);
+          if(optics){
+            for(const p of [optics.left,optics.right])addHalo(p.x+optics.forward.x*.025,p.y,p.z+optics.forward.z*.025,true);
+          }else for (const side of [-1, 1]) addHalo(data.x + dz * offset * side, y, data.z - dx * offset * side, true);
         }
       }
     }
@@ -201,6 +225,6 @@ export function createNightLights(scene: T.Scene) {
     return dirty;
   }
 
-  return { addLamp, setStreamedLamps, update, lights: lamps.map(slot => slot.light),
+  return { road, addLamp, setStreamedLamps, update, lights: lamps.map(slot => slot.light),
     stats: () => ({ lamps: street.length + streamed.length, active, shadowed, shadowUpdates: refreshes, visibleHalos }) };
 }

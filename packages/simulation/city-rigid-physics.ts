@@ -58,6 +58,17 @@ export class CityRigidPhysics {
   private local(position: Vector3) { return vector(position.x - this.origin.x, position.y - this.origin.y, position.z - this.origin.z); }
   private absolute(position: Vector3) { return vector(position.x + this.origin.x, position.y + this.origin.y, position.z + this.origin.z); }
 
+  /** Optical query in axle/world coordinates. The ray parameter is the
+   * forward distance, including for the non-unit rays at the edge of a fan. */
+  lightRay(origin:Vector3,direction:Vector3,range:number,vehicle?:string){
+    if (!this.focus) return range;
+    const exclude=vehicle ? this.vehicles.get(vehicle)?.body : undefined;
+    const hit=this.engine.world.castRay(new Rapier.Ray(this.local(origin),direction),range,true,
+      vehicle ? Rapier.QueryFilterFlags.EXCLUDE_SENSORS : Rapier.QueryFilterFlags.ONLY_FIXED,
+      undefined,undefined,exclude);
+    return hit ? Math.max(0,hit.timeOfImpact-.14) : range;
+  }
+
   begin({ x, z }: { x: number; z: number }) {
     const y = this.map.elevation(x, z);
     if (!this.focus || Math.hypot(x - this.origin.x, z - this.origin.z) > rebaseDistance || Math.abs(y - this.origin.y) > 96) {

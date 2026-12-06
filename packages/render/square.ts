@@ -1,3 +1,4 @@
+import { vazModelAt } from '../simulation/vaz-profiles';
 import { flightCamera } from './flight-camera';
 import {podorozhnikKiosk,kioskCollisionBoxes} from '../world/centre-kiosk';
 import { makeMi2, parkedMi2CameraOpen } from './mi2';
@@ -358,6 +359,7 @@ async function addGround(group: T.Group, world: Square, loader: T.TextureLoader,
     curb = new Batch(mat(0xcfc6ad)),
     walk = new Batch(mat(0xf0ede4, paving)),
     paint = new Batch(withFilteredRoadPaint(mat(0xd8d4c0),.13));
+  for(const receiver of [walk,yard,frontage])receiver.material.userData.roadReceiver=true;
   street.material.userData.wetDarkening = .26;
   parked.material.userData.wetDarkening = .21;
   if (world.buildings.some(b => b.id === OPERA_ID)) {
@@ -679,7 +681,10 @@ export async function createSquare(
   sky.mapping = T.EquirectangularReflectionMapping;
   scene.background = sky;
   scene.backgroundIntensity = 1.04;
-  const environment = createEnvironment(scene, renderer);
+  const environment = createEnvironment(scene, renderer, {
+    ground:(x,z)=>map.elevation(x,z),
+    ray:(p,d,r,id)=>options.physics?.lightRay(p,d,r,id)??r,
+  });
   const root = new T.Group();
   const cityDetail = new T.Group();
   scene.add(root);
@@ -1323,7 +1328,8 @@ export async function createSquare(
         const body = car.physical;
         const y = body ? body.position.y - body.centerHeight : car.telemetry.groundHeight;
         const supported = !body || body.wheels.some(wheel => wheel.planted);
-        effects.push({ id: car.vehicleId, x: car.x, y, z: car.z, yaw: car.yaw, speed: car.speed,
+        effects.push({ id: body?.id??car.vehicleId, x: car.x, y, z: car.z, yaw: car.yaw, speed: car.speed,
+          model:car.model??body?.model??0,rotation:body?.rotation,bodyPosition:body?.position,centerHeight:body?.centerHeight,
           focus: car.occupied, running: car.occupied || Math.abs(car.speed) > .15,
           dusty: supported && activeMap.ground(car.x, car.z) === 'grass',
           slipping: body?.wheels.some(wheel => wheel.planted && wheel.slip > .16) ?? false });
@@ -1334,7 +1340,7 @@ export async function createSquare(
       const controlledBus = ride?.busPose, drivenPhysical = ride?.busPhysical, controlledBody = drivenPhysical?.id;
       if (controlledBus) effects.push({ id: controlledBody ?? 'bus/player', ...controlledBus,
         y: drivenPhysical ? drivenPhysical.position.y - drivenPhysical.centerHeight : activeMap.elevation(controlledBus.x, controlledBus.z),
-        speed: ride.busSpeed, bus: true,
+        speed: ride.busSpeed, bus: true, rotation:drivenPhysical?.rotation,bodyPosition:drivenPhysical?.position,centerHeight:drivenPhysical?.centerHeight,
         focus: ride.scene === 'bus' || Math.hypot(controlledBus.x - p.x, controlledBus.z - p.z) < 7 });
       for (const [index, bus] of activity.scheduledBuses.entries()) {
         const { x, z, yaw } = bus.pose, body = bus.physical?.id;
@@ -1342,12 +1348,13 @@ export async function createSquare(
             Math.hypot(x - controlledBus.x, z - controlledBus.z) < 1.0))) continue;
         if (Math.hypot(x - activeCamera.position.x, z - activeCamera.position.z) > 85) continue;
         const y = bus.physical ? bus.physical.position.y - bus.physical.centerHeight : activeMap.elevation(x, z);
-        effects.push({ id: body ?? 'bus/' + index, x, y, z, yaw, speed: bus.speed, bus: true });
+        effects.push({ id: body ?? 'bus/' + index, x, y, z, yaw, speed: bus.speed, bus: true,rotation:bus.physical?.rotation,bodyPosition:bus.physical?.position,centerHeight:bus.physical?.centerHeight });
       }
       if (root.visible) for (const [index, car] of props.cars().entries()) {
         if (!car.active || activity.acquiredCars?.some(owned => owned.index === index) ||
             Math.hypot(car.x - activeCamera.position.x, car.z - activeCamera.position.z) > 72) continue;
-        effects.push({ id: 'traffic/' + index, x: car.x, y: map.elevation(car.x, car.z), z: car.z,
+        effects.push({ id: car.physical?.id??'traffic/' + index, x: car.x, y: map.elevation(car.x, car.z), z: car.z,
+          model:car.model??car.physical?.model??vazModelAt(index),rotation:car.physical?.rotation,bodyPosition:car.physical?.position,centerHeight:car.physical?.centerHeight,
           yaw: car.yaw, speed: car.speed, dusty: map.ground(car.x, car.z) === 'grass' });
       }
     }
@@ -1378,6 +1385,7 @@ export async function createSquare(
   }
   return {
     environment,
+    setRoadLightingPass:environment.setRoadLightingPass,
     get streetSeats() { return streetSeats; },
     stopShelters: () => shelters.placements,
     syncPhysicalTraffic: props.syncPhysical,
