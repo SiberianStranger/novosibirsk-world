@@ -62,7 +62,7 @@ export interface MaturePedestrian extends Pedestrian {
   setDistance(distance: number): void;
   reachForDoor(target?: THREE.Vector3, weight?: number, side?: 'left' | 'right'): void;
   fitSoles(ground: (x: number, z: number) => number, support: number): void;
-  cockpitErrors(): ReturnType<ReturnType<typeof createMatureVehiclePose>['measure']> | undefined;
+  cockpitErrors(renderedCarrier?: THREE.Matrix4): ReturnType<ReturnType<typeof createMatureVehiclePose>['measure']> | undefined;
   fallPose(): { age: number; staged: boolean; elbows: number[]; knees: number[]; armSpread: number[] } | undefined;
   update(dt: number, speed: number, jumpElapsed?: number, yaw?: number, squatting?: boolean, seat?: SeatedPose, mantle?: Mantle,
     vehicle?: VehicleSeatPose): void;
@@ -151,8 +151,8 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
     fitSoles(ground, support) {
       if (!fall) fitSolesToTerrain(root, body, soles[level], ground, support);
     },
-    cockpitErrors() {
-      return vehicleSeat && driver.measure(vehicleSeat);
+    cockpitErrors(renderedCarrier) {
+      return vehicleSeat && driver.measure(renderedCarrier ? { ...vehicleSeat, carrier:renderedCarrier } : vehicleSeat);
     },
     fallPose() {
       if (!fall) return undefined;
@@ -178,6 +178,9 @@ export async function createMaturePedestrian(): Promise<MaturePedestrian> {
         drivingSeat.time += dt;
         locomotion.update(dt, 0, 0, yaw, false, drivingSeat);
         driver.apply(vehicle);
+        // Publish the complete fitted skeleton in the same frame as the hull instance.
+        root.updateMatrixWorld(true);
+        body.skeleton.update();
         leavingVehicleSeat = true;
         for (const { bone, rotation } of releaseBones) rotation.copy(bone.quaternion);
         releaseHip.copy(hip.position);

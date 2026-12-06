@@ -196,25 +196,34 @@ function traffic(root: THREE.Group, world: World, initial: ReturnType<typeof cre
     fleet = createZhiguliFleet(root, assets, driver, count + 1);
   }
   let time = 0, previous = 0;
+  const renderedCarrier = new THREE.Matrix4();
   function present(frustum: THREE.Frustum, cars: readonly { index: number; frame: DrivingFrame; parked?: boolean }[],
-    eye: THREE.Vector3, starter: DrivingFrame | (Pose & { groundHeight: number })) {
+    eye: THREE.Vector3, starter: DrivingFrame | (Pose & { groundHeight: number }),
+    driver?: { id: string; carrier: THREE.Matrix4 }) {
     signals(simulation.aspect);
     if (!fleet) return;
     const dt = time - previous;
     previous = time;
     const acquired = new Map(cars.map(car => [car.parked ? seeds.length + car.index : car.index, car.frame]));
     const blink = Math.floor(time / .42) % 2 === 0;
+    let rendered = false;
+    const place = (index: number, pose: Parameters<NonNullable<typeof fleet>['place']>[3], occupied: boolean, signal: boolean) => {
+      const carrier = driver && 'vehicleId' in pose && pose.vehicleId === driver.id ? driver.carrier : undefined;
+      const placed = fleet!.place(frustum,eye,index,pose,occupied,signal,dt,carrier,carrier ? renderedCarrier : undefined);
+      if (carrier) rendered = placed;
+    };
     fleet.begin();
-    fleet.place(frustum, eye, 0, starter, 'occupied' in starter && starter.occupied, false, dt);
+    place(0,starter,'occupied' in starter && starter.occupied,false);
     simulation.states().forEach((pose, index) => {
       const live = acquired.get(index);
-      if (live || pose.active) fleet!.place(frustum, eye, index + 1, live ?? pose, live?.occupied ?? true, blink, dt);
+      if (live || pose.active) place(index+1,live??pose,live?.occupied??true,blink);
     });
     simulation.parkedStates().forEach((pose, index) => {
       const slot = seeds.length + index, live = acquired.get(slot);
-      if (live || pose.active) fleet!.place(frustum, eye, slot + 1, live ?? pose, live?.occupied ?? false, false, dt);
+      if (live || pose.active) place(slot+1,live??pose,live?.occupied??false,false);
     });
     fleet.end();
+    return rendered ? renderedCarrier : undefined;
   }
   function step(dt: number, externalObstacles?: readonly DrivingObstacle[]) {
     time += dt;

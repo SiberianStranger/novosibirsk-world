@@ -996,6 +996,7 @@ export async function createSquare(
   const peopleRenderer=createPeopleRenderer(peopleRoot,Math.max(0,Math.min(8,16-pedestrians.length)));
   const chase = createChaseCamera();
   const pilotCamera=flightCamera();
+  let renderedDriverCarrier: T.Matrix4 | undefined;
   const surveyOrtho = survey ? new T.OrthographicCamera(-1,1,1,-1,.05,3000) : null;
   const target = new T.Vector3();
   environment.registerOutdoorMaterials(root);
@@ -1073,9 +1074,10 @@ export async function createSquare(
     const isDriving = !!activity?.driving.occupied || !!aircraft?.occupied;
     const drivingBus = activity?.passenger.state.bus?.occupied && activity.passenger.driverHandover >= 1
       ? activity.driving.physical : undefined;
+    const carSeat = activity?.car.occupied ? carCockpit(activity.car) : undefined;
     const vehicleSeat = aircraft?.occupied ? {
       ...airframe.pilotSeat, carrier: airframe.root.matrixWorld, pilot: true as const,
-    } : drivingBus ? busCockpit(drivingBus) : activity?.car.occupied ? carCockpit(activity.car) : undefined;
+    } : drivingBus ? busCockpit(drivingBus) : carSeat;
     const activeMap = pocket ? options.pocket : map;
     root.visible = !belowStreet && !pocket;
     if (root.visible) {
@@ -1304,12 +1306,14 @@ export async function createSquare(
       surveyOrtho.quaternion.copy(camera.quaternion);
       surveyOrtho.updateProjectionMatrix();
     }
+    renderedDriverCarrier = undefined;
     if (root.visible) {
       activeCamera.updateMatrixWorld();
       projectionView.multiplyMatrices(activeCamera.projectionMatrix, activeCamera.matrixWorldInverse);
       trafficFrustum.setFromProjectionMatrix(projectionView);
-      props.present(trafficFrustum, activity?.acquiredCars ?? [], activeCamera.position,
-        activity?.starterCar ?? activity?.car ?? starterParking);
+      renderedDriverCarrier = props.present(trafficFrustum, activity?.acquiredCars ?? [], activeCamera.position,
+        activity?.starterCar ?? activity?.car ?? starterParking,
+        carSeat && activity ? { id:activity.car.vehicleId,carrier:carSeat.carrier } : undefined);
     }
     regional?.drawn.clear();
     station?.update(activeCamera.position.x,activeCamera.position.z);
@@ -1421,7 +1425,8 @@ export async function createSquare(
     stats: () => ({
       environment: environment.stats(),
       centralDetail: cityDetail.visible,
-      playerPresentation: { visible: actor.root.visible, cockpit: actor.cockpitErrors(), fall: actor.fallPose() },
+      playerPresentation: { visible: actor.root.visible, cockpit: actor.cockpitErrors(), fall: actor.fallPose(),
+        renderedCockpit: renderedDriverCarrier ? actor.cockpitErrors(renderedDriverCarrier) : undefined },
       people: { ...managedPeople.stats(), ...peopleRenderer.stats(), crossingAndAmbient: pedestrians.length },
       northFurniture: northFurniture?.stats(),
       railway: railway?.stats(),
