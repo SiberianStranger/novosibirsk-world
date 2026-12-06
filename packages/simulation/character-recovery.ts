@@ -23,8 +23,15 @@ export function getUpPose(age: number, prone: boolean) {
   } as const;
 }
 
-export function crawlPose(age: number) {
+export function crawlPose(age: number, confined = false) {
   const stride = Math.sin(age * 7.2);
+  if (confined) return {
+    ...getUpPose(.16,true),
+    armL: [-.31 - .16 * stride,0,.10], armR: [-.31 + .16 * stride,0,-.10],
+    forearmL: [-1.52 + .15 * stride,0,0], forearmR: [-1.52 - .15 * stride,0,0],
+    thighL: [-.39 - .14 * stride,0,.035], thighR: [-.39 + .14 * stride,0,-.035],
+    shinL: [.56 + .23 * stride,0,0], shinR: [.56 - .23 * stride,0,0],
+  } as const;
   return {
     ...getUpPose(.16,true),
     armL: [-.65 - .32 * stride,0,.18], armR: [-.65 + .32 * stride,0,-.18],

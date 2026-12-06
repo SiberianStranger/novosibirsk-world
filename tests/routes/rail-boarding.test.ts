@@ -13,6 +13,50 @@ const path = process.env.NSK_RAIL_TEST_NETWORK || 'apps/web/public/world/rail-05
 const input = JSON.parse(gunzipSync(readFileSync(path)).toString('utf8'));
 const neutral = { side: 0, forward: 0 };
 
+test('city carriage seven connects the mapped Glavny and Zhilmassiv platforms', () => {
+  const infra = attachCityRailBridge(new RailInfrastructure(input, () => NaN));
+  const service = createRegionalRailService(infra);
+  const rider = createRailBoarding(service, infra, () => true);
+  const carId = 'city-emu/7';
+  const runId = 'city-emu';
+  const stopAt = (name: string) => {
+    for (let i = 0; i < 4000; i++) {
+      service.tick(.25);
+      const train = service.frame(runId);
+      const car = train?.cars.find(candidate => candidate.id === carId);
+      if (train?.stop?.name === name && car?.doors['front-right'] === 1) return { train, car };
+    }
+    return assert.fail(`The named carriage did not open at ${name}`);
+  };
+  const departure = stopAt('Новосибирск-Главный');
+  const door = railStock[departure.car.model].interior!.doors.find(door => door.id === 'front-right')!;
+  const yaw = Math.atan2(-Math.cos(departure.car.yaw), Math.sin(departure.car.yaw));
+  const approach = { x: -1672.6241, z: -769.0616 };
+  let candidate: ReturnType<typeof rider.reach>;
+  for (let advance = 0; advance <= .55 && !candidate; advance += .025) {
+    const x = approach.x + Math.sin(yaw) * advance;
+    const z = approach.z + Math.cos(yaw) * advance;
+    const platform = infra.platformAt(x,z);
+    if (platform) candidate = rider.reach({ x, y: platform.y, z },yaw);
+  }
+  assert.equal(candidate?.car.id,carId);
+  assert.equal(candidate?.door.id,door.id);
+  assert.notEqual(rider.board(candidate),undefined);
+  for (let i = 0; i < 480 && rider.rider()?.transition; i++) rider.walk(1/120,neutral);
+  const arrival = stopAt('Жилмассив');
+  assert.equal(rider.rider()?.carId,carId);
+  assert.ok(arrival.train.distance - departure.train.distance > 6000);
+  assert.equal(rider.presentation()?.canExit,true);
+  assert.equal(rider.alight(),true);
+  let landing: ReturnType<typeof rider.walk>['landing'];
+  for (let i = 0; i < 480 && !landing; i++) landing = rider.walk(1/120,neutral).landing;
+  assert.ok(landing);
+  const support = infra.platformAt(landing.x, landing.z);
+  assert.equal(support?.platform.id,'way/55562081');
+  assert.ok(Math.abs(support!.y-landing.y)<.01);
+  assert.equal(rider.rider(),undefined);
+});
+
 for (const trip of [
   { run: 'city-emu', end: 'Пригородный Простор', direction: -1, minimum: 8_000 },
   { run: 'south-emu', end: 'Черепаново', direction: 1, minimum: 100_000 },

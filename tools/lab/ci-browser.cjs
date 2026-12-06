@@ -879,6 +879,28 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   assert.ok(Object.keys(collision.pedestrianPhysics.directions).length >= 10);
   await capture('city-rigid-articulated-pedestrian');
   try {
+    const recovering = await waitFor('the body settles or starts getting up after the impact', async () => {
+      const state = await probe();
+      return (state.pedestrianPhysics?.mode !== 'falling' || state.tick - collision.tick >= 420) && state;
+    },90000);
+    if (recovering.pedestrianPhysics?.mode === 'falling') {
+      const { position } = recovering.pedestrianPhysics;
+      const shell = recovering.cityPhysics.vehicles.find(body =>
+        body.id === `owned/${opening.driving.vehicleId}` &&
+        Math.hypot(body.position.x - position.x, body.position.z - position.z) < 3);
+      if (shell) {
+        const dx = position.x - shell.position.x, dz = position.z - shell.position.z;
+        const sin = Math.sin(recovering.cameraYaw), cos = Math.cos(recovering.cameraYaw);
+        const forward = sin * dx + cos * dz, left = cos * dx - sin * dz;
+        const direction = Math.abs(forward) >= Math.abs(left) ?
+          (forward > 0 ? ['KeyW','w',87] : ['KeyS','s',83]) : (left > 0 ? ['KeyA','a',65] : ['KeyD','d',68]);
+        await holdKey(...direction, () => waitFor('normal movement crawls free of the car', async () => {
+          const pose = (await probe()).pedestrianPhysics;
+          return pose && (pose.mode === 'rising' || pose.mode === 'standing' ||
+            Math.hypot(pose.position.x - position.x,pose.position.z - position.z) > 1.5);
+        },90000));
+      }
+    }
     await waitFor('the impacted player stands again', async () => (await probe()).pedestrianPhysics?.mode === 'standing', 90000);
   } catch (error) {
     const { tick, pedestrianPhysics, driving, cityPhysics } = await probe();
@@ -2377,8 +2399,8 @@ async function walkIntoServiceBus(bus, probe, holdKey) {
 
 async function turnBusCamera(probe, key, heading, label, tolerance=.15) {
   await waitFor(label, async () => {
-    const { cameraYaw, passenger } = await probe();
-    const delta = cameraYaw - heading(passenger);
+    const state = await probe();
+    const delta = state.cameraYaw - heading(state.passenger,state);
     const difference = Math.atan2(Math.sin(delta), Math.cos(delta));
     if (Math.abs(difference) < tolerance) return true;
     const turn = difference > 0 ? ['ArrowRight', 'ArrowRight', 39] : ['ArrowLeft', 'ArrowLeft', 37];
@@ -2519,9 +2541,9 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   const x = lowerEnd.x - 1.20 * Math.sin(approach), z = lowerEnd.z - 1.20 * Math.cos(approach);
   assert.equal(metro.stops[1].exitNumber, '6');
   const ride = async () => (await probe()).passenger;
-  const walk = async (code, character, virtualKey, label, condition) => {
+  const walk = async (code, character, virtualKey, label, condition, timeout=130000) => {
     const start = await probe();
-    return holdKey(code, character, virtualKey, () => waitFor(label, condition, 130000)).catch(async error => {
+    return holdKey(code, character, virtualKey, () => waitFor(label, condition, timeout)).catch(async error => {
       const frame = await probe();
       throw new Error(`${error.message}: ${JSON.stringify({ from: start.passenger, to: frame.passenger,
         cameraYaw: frame.cameraYaw, x: frame.x, z: frame.z, native: frame.pedestrianPhysics })}`, { cause: error });
@@ -2692,9 +2714,20 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   await walk('KeyW', 'w', 87, 'clear the column beside the arrival door', async () => (await ride()).z <= 101.05);
   await holdKey('ShiftLeft', 'Shift', 16, () =>
     walk('KeyD', 'd', 68, 'align with the aisle past the transfer stair', async () => (await ride()).x >= -2));
-  await walk('KeyW', 'w', 87, 'walk past the transfer stair to the exit end', async () => (await ride()).z <= 16);
+  const hallStart = await ride();
+  await walk('KeyW', 'w', 87, 'walk past the transfer stair to the exit end', async () => {
+    const p = await ride();
+    assert.ok(p.clock - hallStart.clock < 30, 'Walking the hall exceeded 30 simulated seconds');
+    return p.z <= 16;
+  },240000);
   await walk('KeyD', 'd', 68, 'aligned with destination passage', async () => Math.abs((await ride()).x) < 0.45);
   await walk('KeyW', 'w', 87, 'reaching the physical exit 6 threshold', async () => (await ride()).zone === 'street');
+  const [doorX,doorZ] = metro.stops[1].portals.find(portal => portal.id === 'krasny-6').position;
+  const aimAt = (x,z,label) => turnBusCamera(probe,key,(_passenger,state) => Math.atan2(x-state.x,z-state.z),label,.075);
+  await aimAt(doorX,doorZ,'face the center of the physical exit 6 doorway');
+  await walk('KeyW', 'w', 87, 'climb to the center of the exit 6 doorway', async () =>
+    separation(await probe(), { x: doorX, z: doorZ }) < 1.05);
+  await aimAt(exitX,exitZ,'face the exterior sidewalk from the doorway');
   const arrived = await walk('KeyW', 'w', 87, 'climbing exit 6 to the pavement', async () => {
     const p = await probe();
     return p.passenger.zone === 'street' && p.grid.center === 'c-1_-5' && separation(p, { x: exitX, z: exitZ }) < 2.5 &&
