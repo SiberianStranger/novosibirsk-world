@@ -47,8 +47,8 @@ export function buildReferenceRailVehicle(spec: RailStockSpec, batch: () => Shel
   canopy.lineTo(half * .48, crown);
   canopy.quadraticCurveTo(half * .9, crown, half, top);
   canopy.closePath();
-  const arch = new THREE.ExtrudeGeometry(canopy, { depth: end * 2 - .09, bevelEnabled: false, curveSegments: 8 });
-  arch.translate(0, 0, -end + .045);
+  const arch = new THREE.ExtrudeGeometry(canopy, { depth: end * 2, bevelEnabled: false, curveSegments: 8 });
+  arch.translate(0, 0, -end);
   body.addGeometry(roof, arch);
   const entries = (spec.interior?.doors ?? []).filter((d) => d.side === 1).sort((a, b) => a.z - b.z);
   const slots = entries.map((d) => ({ z: d.z, w: d.width, entry: true }));
@@ -106,32 +106,64 @@ export function buildReferenceRailVehicle(spec: RailStockSpec, batch: () => Shel
   for (const sign of [-1, 1]) {
     const z = sign * end;
     if (loco || (head && sign === 1)) {
-      const face = new THREE.Shape();
-      face.moveTo(-half * .92, 1.10);
-      face.lineTo(half * .92, 1.10); face.lineTo(half, 2.1);
-      face.lineTo(half * .94, 3.64); face.quadraticCurveTo(half * .85, crown - .04, half * .54, crown - .04);
-      face.lineTo(-half * .54, crown - .04); face.quadraticCurveTo(-half*.85, crown-.04, -half*.94, 3.64);
-      face.lineTo(-half, 2.1); face.closePath();
-      const shape = new THREE.ShapeGeometry(face, 8);
-      shape.rotateY(sign < 0 ? Math.PI : 0);
-      shape.translate(0, 0, z - .03 * sign);
-      body.addGeometry(red, shape);
-      body.box(roof, 0, crown - .27, z, width * .76, .36, .105);
-      const glassY = loco ? 3.25 : 3.18;
-      const glassH = loco ? .68 : .79;
-      body.box(black, 0, glassY, z + .012 * sign, width * .84, glassH + .14, .074);
-      for (const side of [-1, 1]) {
-        const x = side * width * .214;
-        body.box(tint, x, glassY, z + .057 * sign, width * .382, glassH, .031);
-        if (!loco) fittings.box(metal, x, glassY + .26, z + .077 * sign, width * .365, .025, .018);
-        bar(fittings, black, new THREE.Vector3(x,glassY-.26,z+.076*sign),
-          new THREE.Vector3(x+side*.19,glassY+.07,z+.076*sign), .024);
-        const lampY = loco ? 1.78 : 1.60;
-        body.box(loco ? metal : black, side * 1.16, lampY, z + .13 * sign, loco ? .64 : .53, loco ? .30 : .24,.078);
-        round(fittings, whiteLamp, side*1.26, lampY, z+.18*sign, loco ? .123 : .102,.042,'z');
-        round(fittings, marker, side*1.06, lampY, z+.18*sign,.069,.043,'z');
+      // Local archive C02/C03 (ED4M) and F31/F37/F46 (EP2K). Coordinates
+      // on the front plane use half body widths horizontally and metres vertically.
+      const panel = (mat: THREE.Material, depth: number, points: [number, number][]) => {
+        const face = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x * half, y)));
+        const mesh = new THREE.ShapeGeometry(face);
+        if (sign < 0) mesh.rotateY(Math.PI);
+        mesh.translate(0, 0, z + depth * sign);
+        body.addGeometry(mat, mesh);
+      };
+      const band = (mat: THREE.Material, y: number, h: number, w: number, d: number) =>
+        body.box(mat, 0, y, z + sign * d, width * w, h, .035);
+      // Fill all the way to the side walls and bridge the roof cap setback.
+      body.box(red, 0, (1.10 + top) / 2, z - sign * .055, width, top - 1.10, .11);
+      const lampY = loco ? 1.52 : 1.88;
+      const highLamp = loco ? 4.04 : 3.86;
+      if (loco) {
+        panel(roof, .012, [[-1,3.75],[1,3.75],[1,top],[.78,4.34],[.48,4.5],[-.48,4.5],[-.78,4.34],[-1,top]]);
+        band(black, 3.28, .99, .79, .035);
+        band(tint, 3.28, .82, .73, .057);
+        body.box(dark, 0, 3.28, z + sign * .083, .032, .82, .017);
+        band(black, highLamp, .49, .18, .046);
+        band(metal, 1.82, .25, 1, .026);
+        band(dark, 1.405, .59, 1, .026);
+        band(red, .86, .49, .94, .022);
+      } else {
+        band(roof, 3.75, .27, 1, .018);
+        band(orange, lampY, .45, .99, .035);
+        band(dark, 1.38, .55, 1, .025);
+        panel(black, .061, [[-.18,4.02],[.18,4.02],[.14,3.88],[0,3.66],[-.14,3.88]]);
       }
-      body.box(dark, 0, 1.61, z + .065 * sign, width, .41, .17);
+      for (const side of [-1, 1]) {
+        if (!loco) {
+          const paneBorder = (mat: THREE.Material, d: number, inset: number) =>
+            panel(mat, d, [[side*(.055+inset),2.48+inset],[side*(.89-inset),2.48+inset],
+              [side*(.89-inset),3.69-inset],[side*.31,3.87-inset],[side*(.055+inset),3.58-inset]]);
+          paneBorder(metal, .046, 0);
+          paneBorder(black, .053, .026);
+          paneBorder(tint, .061, .058);
+          body.box(black, side * .47 * half, 3.47, z + .077, .78 * half, .095, .024);
+          body.box(metal, side * .47 * half, 3.41, z + .078, .78 * half, .032, .023);
+        }
+        const x = side * half * (loco ? .53 : .71);
+        const lampZ = z + .096 * sign;
+        const radius = loco ? .205 : .149;
+        body.box(black, x, lampY, lampZ, .34, radius * 2, .085);
+        for (const offset of [-1,1]) {
+          const lampX = x + side * offset * .17;
+          round(body, black, lampX, lampY, lampZ, radius, .086, 'z');
+          const white = loco ? offset < 0 : offset > 0;
+          round(fittings, white ? whiteLamp : marker, lampX, lampY, z + .15 * sign,
+            white ? .103 : .081, .038, 'z');
+        }
+        const wiperY = loco ? 2.72 : 2.39;
+        bar(fittings, black, new THREE.Vector3(side*.51,wiperY,z+.107*sign),
+          new THREE.Vector3(side*1.13,wiperY+.44,z+.107*sign), .028);
+        body.box(dark, side * .83, .87, z + sign * .081, .17, .59, .26);
+        if (!loco) body.box(orange, side * half * .61, .925, z + .044, half * .62, .37, .12);
+      }
       const plough = new THREE.Shape();
       plough.moveTo(-half*.90,.61); plough.lineTo(-half*.76,.86); plough.lineTo(-.56,.83);
       plough.lineTo(-.46,.71); plough.lineTo(.46,.71); plough.lineTo(.56,.83);
@@ -139,11 +171,11 @@ export function buildReferenceRailVehicle(spec: RailStockSpec, batch: () => Shel
       plough.lineTo(-half*.76,.30); plough.closePath();
       const guard = new THREE.ExtrudeGeometry(plough, { depth: .16, bevelEnabled: false });
       guard.rotateY(sign < 0 ? Math.PI : 0);
-      guard.translate(0,0,z+.14*sign);
-      body.addGeometry(loco ? red : orange, guard);
+      guard.translate(0,0,z+.04*sign);
+      body.addGeometry(loco ? dark : orange, guard);
       body.box(dark, 0, .98, z + .13 * sign, .87, .38, .25);
-      round(fittings, black, 0,crown-.29,z+.065*sign,.19,.12,'z',16);
-      round(fittings, whiteLamp, 0,crown-.29,z+.136*sign,.126,.034,'z',16);
+      round(fittings, black, 0,highLamp,z+.093*sign,loco ? .211 : .135,.10,'z',16);
+      round(fittings, whiteLamp, 0,highLamp,z+.157*sign,loco ? .158 : .083,.034,'z',16);
     } else {
       body.box(roof, 0, (top + floor) / 2, z, width, top-floor,.11);
       body.box(black, 0, floor+1.04,z+sign*.14,1.58,2.08,.28);
