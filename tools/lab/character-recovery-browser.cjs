@@ -13,14 +13,14 @@ module.exports = async ({ probe, begin, pause, save, writeSave, importFile, hold
   const car = opening.driving;
   const moving = (pose, speed, vehicleId = car.vehicleId) => {
     const { x,z,yaw,y = .54 } = pose;
-    return { ...car, x,z,yaw, vehicleId, speed, occupied:false, coasting:true, rigid:{
+    return { ...car, x,z,yaw, vehicleId, speed:0, occupied:false, coasting:true, rigid:{
       y, steering:0, orientation:{x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)},
       velocity:{x:speed*Math.sin(yaw),y:0,z:speed*Math.cos(yaw)}, angularVelocity:zero,
     } };
   };
   const player = { ...opening, x:29,z:-48,yaw:Math.PI,cameraYaw:Math.PI/2,cameraPitch:.29,
     cameraDistance:5.2, velocityX:0,velocityZ:0,jumpElapsed:0 };
-  const lead = moving({x:29,z:-53.2,yaw:0},11);
+  const lead = { ...moving({x:29,z:-53.2,yaw:0},11), coasting:undefined };
   const follow = moving({x:31,z:-55.9,yaw:0},9,'ambient:2');
   await importFile(await writeSave('recover-between-moving-sedans',{...player,driving:lead,parkedCars:[follow]}));
   const poses = [];
