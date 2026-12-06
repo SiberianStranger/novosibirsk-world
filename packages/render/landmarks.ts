@@ -239,12 +239,18 @@ export function makeOpera(sheetMap?: THREE.Texture): THREE.Group {
   parts.add(roofline, stone, [0, 14.7, 0])
 
   // All low roofs sample the same metric sheet pattern in theatre-local X/Z.
+  // Satellite references show oxidized copper-brown standing-seam sheets over the west foyer pitches.
   const sheets = surface('Silver sheet roofs and oxidized lower pitches', sheetMap ? 0xffffff : 0xa8a6a0, .78, .22)
-  if (sheetMap) sheets.map = sheetMap
-  function top(geo: THREE.BufferGeometry, x: number, y: number, z: number) {
+  const copperSheets = surface('Oxidized copper-brown foyer sheet roof', sheetMap ? 0xc8a490 : 0x7c6254, .76, .26)
+  if (sheetMap) {
+    sheets.map = sheetMap
+    copperSheets.map = sheetMap
+  }
+  const mastMetal = surface('Oxide-red crown flagpole mast', 0x7a342c, 0.56, 0.34)
+  function top(geo: THREE.BufferGeometry, x: number, y: number, z: number, mat: THREE.Material = sheets) {
     const pos = geo.getAttribute('position'), uv = geo.getAttribute('uv')
     for (let i=0;i<pos.count;i++) uv.setXY(i,(pos.getX(i)+x+90)/180,1-(pos.getZ(i)+z+72)/144)
-    parts.add(geo,sheets,[x,y,z])
+    parts.add(geo,mat,[x,y,z])
   }
   const rectangle = (w:number,d:number) => new THREE.PlaneGeometry(w,d).rotateX(-Math.PI/2)
   top(new THREE.ShapeGeometry(outline).rotateX(-Math.PI/2),0,15.363,0)
@@ -255,7 +261,7 @@ export function makeOpera(sheetMap?: THREE.Texture): THREE.Group {
     const pos=pitch.getAttribute('position')
     for(let i=0;i<pos.count;i++)pos.setY(i,.43-dir*pos.getZ(i)*.051)
     pitch.computeVertexNormals()
-    top(pitch,-57.8,18.56,1.24+dir*8.03)
+    top(pitch,-57.8,18.56,1.24+dir*8.03,copperSheets)
   }
   top(rectangle(7.93,54.7),-83.60,18.58,1.24)
   top(rectangle(5.90,20.7),-82.92,19.65,1.10)
@@ -272,8 +278,8 @@ export function makeOpera(sheetMap?: THREE.Texture): THREE.Group {
   parts.ring(roof, [-2, 36.98, 0], 4.05, 4.35, 0.26, 36)
   parts.ring(stone, [-2, 37.20, 0], 3.72, 4.12, 0.20, 36)
   parts.ring(roof, [-2, 37.38, 0], 2.15, 3.68, 0.22, 36)
-  parts.ring(metal, [-2, 39.85, 0], 0.032, 0.085, 4.85, 8)
-  parts.ring(metal, [-2, 42.34, 0], 0.01, 0.12, 0.22, 8)
+  parts.ring(mastMetal, [-2, 39.85, 0], 0.032, 0.085, 4.85, 8)
+  parts.ring(mastMetal, [-2, 42.34, 0], 0.01, 0.12, 0.22, 8)
 
   parts.box(plaster, [43, 20.45, -1.2], [43, 10.3, 52])
   parts.box(stone, [43, 25.32, -1.2], [43.9, 0.34, 52.9])

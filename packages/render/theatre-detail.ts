@@ -403,6 +403,19 @@ export function portico(parts: Parts, m: Finishes) {
     front.box(m.metal, u, 4.18, 0.30, 3.04, 0.09, 0.08)
     // Upper grand-vestibule window above each portal.
     front.framedWindow(m, u, 9.95, 2.76, 6.40, 3, 4, 0.06)
+    if (i === 0) {
+      // Sculpted circular crest medallion centered above main portal B6 (PastVu 1843842 & passport).
+      parts.add(new THREE.CylinderGeometry(0.68, 0.68, 0.14, 16).rotateZ(Math.PI / 2), m.stone, [-79.28, 6.38, axis])
+      parts.add(new THREE.CylinderGeometry(0.50, 0.50, 0.17, 16).rotateZ(Math.PI / 2), m.metal, [-79.25, 6.38, axis])
+    }
+  }
+  // Three tall vertical theatre repertoire banners suspended between piers in bays B4, B6, B8 (2016–2021 refs).
+  for (const bi of [-2, 0, 2]) {
+    const bz = axis + bi * 4.73
+    parts.box(m.metal, [-84.95, 13.88, bz], [0.09, 0.09, 2.24])
+    parts.box(m.metal, [-84.95, 6.82, bz], [0.09, 0.09, 2.24])
+    parts.box(m.windowFrame, [-84.95, 10.35, bz], [0.05, 6.96, 1.96])
+    parts.box(m.stone, [-84.95, 10.35, bz], [0.065, 6.46, 1.68])
   }
   for (const side of [-1, 1]) {
     // Semicircular-arched outer niches between piers 3-4 and 9-10 (passport-page-5 & panorama 07).

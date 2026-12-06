@@ -9,7 +9,7 @@ type Rect=readonly [number,number,number,number];
 type Relief={rect:Rect;depth:number};
 export interface CentreWork {mass:DetailBatch;detail:DetailBatch;h:number;m:{
   trim:T.Material;wall:T.Material;steel:T.Material;base:T.Material;glass:T.Material;frame:T.Material;
-  universitySign:T.Material;roof:T.Material
+  universitySign:T.Material;roof:T.Material;glazing?:{regular:T.Material[];shop:T.Material}
 };centre:(name:string)=>T.MeshStandardMaterial}
 
 export function quad(batch:DetailBatch,mat:T.Material,positions:Vec[],uv=[0,1,1,1,0,0,1,0],instance?:string){
@@ -68,10 +68,39 @@ export function gosbankElevation(w:CentreWork,[front,south,connector,returnWall]
     box(w,front,red,u,3.54,1.09,width+1.2,.28,1.55);steps(w,front,u,width+.25);
   }
   if(south){
-    for(let i=0;i<4;i++)for(const y of [4.4,10.15,16.0])
-      panel(w,south,w.m.glass,(i-1.5)*south.span*.20,y,.08,2.2,3.4);
-    box(w,south,red,south.span*.35,9,.09,3.0,16,.18);
-    for(let j=0;j<8;j++)panel(w,south,w.m.glass,south.span*.35,2.6+j*1.78,.20,2.05,1.51);
+    // Constructivist south face (bank-east-detail.jpg): projecting full-height glazed corner stairwell at west end,
+    // casement column beside it, and 4 broad 3-storey window bays with white muntin grids and attic vents.
+    const stairU = -south.span * .445, stairW = 2.65;
+    w.mass.box(red, south.at(stairU, 10.6, .34), [stairW + .44, 21.2, .68], south.yaw);
+    panel(w, south, w.m.glass, stairU, 11.2, .70, stairW - .18, 16.4);
+    for (let r = 0; r <= 9; r++) {
+      box(w, south, w.m.frame, stairU, 3.0 + r * 1.82, .72, stairW - .12, .07, .06);
+    }
+    for (const sx of [-.42, .42]) box(w, south, w.m.frame, stairU + sx, 11.2, .72, .065, 16.4, .06);
+    // Secondary casement column next to corner stairwell + ground service entry with flat canopy.
+    const secU = -south.span * .325;
+    for (const sy of [6.2, 11.6, 16.8]) {
+      box(w, south, w.m.frame, secU, sy, .11, 1.56, 2.48, .12);
+      panel(w, south, w.m.glass, secU, sy, .18, 1.38, 2.28);
+      box(w, south, w.m.frame, secU, sy, .20, .06, 2.28, .05);
+    }
+    box(w, south, w.m.steel, secU, 1.55, .14, 1.85, 2.65, .14);
+    box(w, south, red, secU, 3.08, .56, 2.85, .18, 1.12);
+    for(let i=0;i<4;i++){
+      const bu = (-.16 + i * .165) * south.span;
+      for(const y of [4.4,10.15,16.0]){
+        box(w, south, w.m.frame, bu, y, .08, 2.34, 3.54, .10);
+        panel(w,south,w.m.glass,bu,y,.14,2.14,3.34);
+        box(w, south, w.m.frame, bu, y, .16, .065, 3.34, .05);
+        box(w, south, w.m.frame, bu, y + .62, .16, 2.14, .065, .05);
+      }
+      panel(w, south, w.m.steel, bu, 19.85, .10, 1.24, .52);
+    }
+    box(w,south,red,south.span*.38,9.8,.12,3.1,17.6,.24);
+    for(let j=0;j<8;j++){
+      panel(w,south,w.m.glass,south.span*.38,2.6+j*1.82,.25,2.05,1.51);
+      box(w,south,w.m.frame,south.span*.38,2.6+j*1.82,.27,2.15,.065,.05);
+    }
   }
   if(connector){
     // The low red service connection runs west against the blue building.

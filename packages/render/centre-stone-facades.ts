@@ -9,6 +9,11 @@ type Column = readonly [left: number, right: number];
 type Course = readonly [top: number, bottom: number];
 const sash = new T.MeshStandardMaterial({name:'Recessed sash frames', color:0x8b8a80, roughness:.68});
 const balconyStone = new T.MeshStandardMaterial({name:'Carved balcony stone', color:0xaaa598, roughness:.87});
+const hallClockHousing = new T.MeshStandardMaterial({name:'City Hall digital clock housing', color:0x232629, roughness:.52});
+const hallClockDigits = new T.MeshStandardMaterial({
+  name:'City Hall digital clock display', color:0xb83828, emissive:0xff3b24, emissiveIntensity:.55, roughness:.40,
+  userData:{nightEmission:1.35},
+});
 
 // Pixel coordinates describe the elevations in the material passport. Every face
 // converts its own horizontal run to metres, including the two recessed corners.
@@ -185,7 +190,7 @@ function balcony(w: CentreWork, f: CentreFace, u: number, y: number, width: numb
 const hallCentre: Column[] = [[251,290],[330,370],[419,449],[492,534],[579,609],[659,699],[742,781]];
 const hallEnds: Column[] = [[66,87],[109,129],[152,173],[838,860],[888,911],[940,961]];
 
-export function hallElevation(w: CentreWork, [front, side]: CentreFace[]) {
+export function hallElevation(w: CentreWork, [front, side, ...rearWings]: CentreFace[]) {
   const stone = ashlar(w, 'hall-ashlar');
   const main = new StoneFacade(w, front, stone, w.centre('hall-front'), [1024, 448]);
   const citySide = new StoneFacade(w, side, stone, w.centre('hall-side'), [576, 443]);
@@ -236,6 +241,36 @@ export function hallElevation(w: CentreWork, [front, side]: CentreFace[]) {
   main.patch(crest, crest, .376);
   const plaques = new T.MeshStandardMaterial({color: 0xa43929, roughness: .67});
   for (const x of [470, 557, 636]) main.block([x - 6, 382, x + 6, 391], .26, .34, plaques);
+  // Corner pilaster LED clock/thermometer & memorial plaque on Deputatskaya side (2022 photo 32, rect 37, hall-pair).
+  citySide.block([490, 353, 569, 381], .26, .39, hallClockHousing, true);
+  for (const dx of [504, 520, 538, 554]) {
+    citySide.block([dx - 5, 360, dx + 5, 374], .385, .402, hallClockDigits);
+  }
+  citySide.block([500, 392, 522, 412], .26, .31, hallClockHousing);
+
+  // Dress City Hall's visible south & eastern courtyard wings (hall-pair.jpg) with matching stone courses, pilasters & 5 window rows.
+  for (const wing of rearWings) {
+    if (!wing || wing.span < 7.5) continue;
+    const cols = Math.max(2, Math.round(wing.span / 3.9));
+    const wingFacade = new StoneFacade(w, wing, stone, w.centre('hall-side'), [576, 443], [0, 576], .22);
+    const colSpans: Column[] = Array.from({length: cols}, (_, i) => {
+      const mid = (i + .5) * 576 / cols;
+      return [mid - 14, mid + 14] as const;
+    });
+    const rearGlass = w.m.glazing?.regular[1] ?? w.m.glass;
+    wingFacade.wall(openings(colSpans, [[92,118],[149,176],[217,252],[294,344],[378,428]]).map(({bounds}) => ({
+      bounds, material: rearGlass,
+    })));
+    for (let i = 0; i <= cols; i++) {
+      const px = i * 576 / cols;
+      const a = Math.max(2, px - 14), b = Math.min(574, px + 14);
+      if (b - a > 10) wingFacade.block([a, 88, b, 434], .21, .42, stone, true);
+    }
+    wingFacade.belt(61, 70, .52);
+    wingFacade.belt(70, 82, .34);
+    wingFacade.belt(352, 362, .16);
+    wingFacade.belt(434, 443, .14);
+  }
   hallFlags(w, front);
 }
 

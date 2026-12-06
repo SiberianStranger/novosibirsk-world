@@ -99,16 +99,48 @@ export function cooperativeElevation(w: CentreWork, f: CentreFace, onAvenue: boo
   overall.belt(layout.cap,layout.cap+6,.12);
   for(const oriel of layout.oriels)facetedWindowBay(w,overall,oriel);
   let plinthStart=0;
-  for(const {opening:[a,,b,s],steps:hasSteps,sill} of layout.shops){
+  for(const [shopIdx,{opening:[a,t,b,s],steps:hasSteps,sill}] of layout.shops.entries()){
     const [start,end]=[overall.u(a),overall.u(b)], u=(start+end)/2, span=end-start;
     if(sill)w.mass.box(balcony,f.at(u,overall.y(s)-.055,.24),[span+.11,.11,.52],f.yaw);
-    if(hasSteps)steps(w,f,u,span+.18);
+    if(hasSteps){
+      steps(w,f,u,span+.18);
+      // Curved projecting concrete entrance canopy over both avenue portals (2022 photo 14 & rect 17).
+      if(onAvenue){
+        const canopyW=span+.72, canopyY=overall.y(t)+.34;
+        facadeSlab(w,f,[
+          [u-canopyW/2,.18],[u-canopyW*.44,.94],[u-canopyW*.18,1.18],[u+canopyW*.18,1.18],[u+canopyW*.44,.94],[u+canopyW/2,.18],
+        ],canopyY,.16);
+        w.detail.box(guard,f.at(u,canopyY-.03,.66),[canopyW-.16,.05,.88],f.yaw);
+      }
+    }
+    // Projecting 3-sided cornice hood and base apron on the faceted storefront bays (04 shops 4..7, 17 shops 4 & 10).
+    const bayShop=onAvenue?(shopIdx===4||shopIdx===10):(shopIdx>=4&&shopIdx<=7);
+    if(bayShop){
+      const hoodY=overall.y(t)+.04;
+      facadeSlab(w,f,[
+        [start-.06,.16],[start+.22,.48],[end-.22,.48],[end+.06,.16],
+      ],hoodY,.12);
+      facadeSlab(w,f,[
+        [start-.05,.16],[start+.20,.44],[end-.20,.44],[end+.05,.16],
+      ],.02,.34);
+    }
     if(s>height-7){
       overall.belt(height-7,height,.085,plinthStart,a);
       plinthStart=b;
     }
   }
   overall.belt(height-7,height,.085,plinthStart,width);
+  // Recessed spandrel panels between first and second office floors & rainwater downspouts (04 & 17).
+  const spandrelRows=onAvenue?layout.secondOfficeFloor.slice(2,9):layout.secondOfficeFloor.slice(1,5);
+  for(const [a,,b] of spandrelRows){
+    const mid=(a+b)/2, topY=onAvenue?166:150, botY=onAvenue?177:160;
+    for(const [x0,x1] of [[a+2,mid-2],[mid+2,b-2]] as const){
+      overall.block([x0,topY,x1,botY],.17,.225,stone);
+    }
+  }
+  for(const pipeX of onAvenue?[191,965]:[91,748]){
+    box(w,f,guard,overall.u(pipeX),w.h*.46,.26,.055,w.h*.88,.055);
+  }
   if(onAvenue){
     for(const [a,b] of [[25,187],[968,1128]]) wingBalcony(w,f,(overall.u(a)+overall.u(b))/2,overall.y(171),overall.u(b)-overall.u(a));
     lettering(w,overall,1,[511,20,652,32],.248);
