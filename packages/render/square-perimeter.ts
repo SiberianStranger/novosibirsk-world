@@ -1,3 +1,4 @@
+import { photoLighting } from './photo-window-lighting';
 import * as T from 'three';
 import { cooperativeRoof, cooperativeUpperRings } from '../world/cooperative-roof';
 import {bankRoofFrame} from '../world/bank-structure';
@@ -362,6 +363,7 @@ export function makeSquarePerimeter(world: Square, loader: T.TextureLoader) {
       const map=loader.load((import.meta.env?.BASE_URL??'./')+'scenery/centre/'+file);
       map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
       material=new T.MeshStandardMaterial({name:'Centre elevation: '+name,map,roughness:.86});
+      photoLighting(material,name);
       centreArt.set(name,material);
     }
     return material;

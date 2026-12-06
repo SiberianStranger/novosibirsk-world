@@ -28,7 +28,8 @@ export class StoneFacade {
     const f = this.face;
     quad(this.work.mass, this.art, [f.at(this.u(a), this.y(t), depth), f.at(this.u(b), this.y(t), depth),
       f.at(this.u(a), this.y(s), depth), f.at(this.u(b), this.y(s), depth)],
-    [l / width, 1 - top / height, r / width, 1 - top / height, l / width, 1 - bottom / height, r / width, 1 - bottom / height]);
+    [l / width, 1 - top / height, r / width, 1 - top / height, l / width, 1 - bottom / height, r / width, 1 - bottom / height],
+    this.art.name==='Centre elevation: university-end' ? [f.cx.toFixed(2),f.cz.toFixed(2),a,t,b,s].join('/') : undefined);
   }
 
   block(bounds: Rect, near: number, far: number, material: T.Material = this.stone, silhouette = false) {

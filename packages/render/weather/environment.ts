@@ -1,3 +1,4 @@
+import { createWindowLighting } from '../photo-window-lighting';
 import * as T from 'three';
 import { defaultEnvironment, environmentQuality, normalizeEnvironment, smooth, solarPosition, weatherProfiles,
   wrapMinute, type EnvironmentSettings } from './environment-state';
@@ -31,6 +32,7 @@ const undergroundDirection = new T.Vector3(-.58, .74, -.33);
 
 export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
   let settings = { ...defaultEnvironment };
+  const photoLighting=createWindowLighting();
   const activeSun = new T.Vector3(), shadowFocus = new T.Vector3();
   const weather: { clouds: number; rain: number; haze: number } = { ...weatherProfiles.clear };
   const sky = createWeatherSky(scene), nightLights = createNightLights(scene), particles = createWeatherParticles(scene);
@@ -66,6 +68,7 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
 
   function registerOutdoorMaterial(material: T.Material) {
     sky.cloudShadows(material);
+    photoLighting.register(material);
     if (material instanceof T.MeshBasicMaterial && material.userData.nightTint && !nightTints.has(material))
       nightTints.set(material, material.color.clone());
     if (!(material instanceof T.MeshStandardMaterial || material instanceof T.MeshLambertMaterial)) return;
@@ -133,6 +136,7 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
     uniforms.twilight.value.copy(solar.east > 0 ? dawn : sunset);
     uniforms.sunColor.value.copy(warmSun).lerp(daylightSun, smooth(3, 34, solar.altitude));
     const outside = frame.outdoor;
+    photoLighting.update(settings.minuteOfDay,outside,solar.altitude);
     sky.draw(frame.camera, outside && !frame.survey, weatherClock);
     if (outside && !frame.survey) scene.background = null;
     fog.color.copy(uniforms.horizon.value).lerp(uniforms.twilight.value, uniforms.dusk.value * .26);
@@ -205,7 +209,7 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer) {
         ...settings, solarAltitude: solar.altitude, solarAzimuth: solar.azimuth, cloudCover: weather.clouds,
         cloudOcclusionStrength: lastCloudStrength, cloudDrift: sky.uniforms.cloudDrift.value.toArray(), rainIntensity: weather.rain, nightLighting: lastNight,
         outdoor: lastOutdoor, sunShadowUpdates: sunUpdates, emissiveMaterials: emitters.size,
-        budget: { ...budget }, localLights: nightLights.stats(), ...particles.stats(),
+        budget: { ...budget }, photoLighting:photoLighting.stats(), localLights: nightLights.stats(), ...particles.stats(),
       };
     },
   };

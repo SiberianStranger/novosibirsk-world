@@ -1,3 +1,4 @@
+import { photoLighting } from './photo-window-lighting';
 import * as THREE from 'three';
 import type { Building } from '../world/area';
 import { DetailBatch } from './district-batch';
@@ -16,10 +17,10 @@ function dome(radius: number, height: number) {
 }
 
 function photoMaterial(loader: THREE.TextureLoader, file: string) {
-  const map = loader.load(import.meta.env.BASE_URL + 'scenery/' + file);
+  const map = loader.load((import.meta.env?.BASE_URL ?? './') + 'scenery/' + file);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
-  return new THREE.MeshStandardMaterial({ map, roughness: 0.94 });
+  return photoLighting(new THREE.MeshStandardMaterial({ map, roughness: 0.94 }),file);
 }
 
 /** Local +X runs towards the north end, +Z towards Krasny Prospekt. */
@@ -42,7 +43,7 @@ export function makeTradeHouse(building: Building, loader: THREE.TextureLoader) 
   const elevation = photoMaterial(loader, 'trade-house-facade.webp'), metro = photoMaterial(loader, 'trade-house-metro.webp');
   const body = new DetailBatch(), detail = new DetailBatch();
 
-  // Coordinates in the quarter-size frontal reference; the texture crops the original at 4×.
+  // Coordinates in the quarter-size frontal reference; the texture crops the original at 4Г—.
   const scale = length / (1107 - 20);
   const xOf = (x: number) => (x - 20) * scale - half;
   const heightOf = (row: number) => (387 - row) * scale;
