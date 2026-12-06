@@ -92,7 +92,8 @@ export function createPedestrianContact() {
   };
 
   function reset(point: DrivePoint) {
-    Object.assign(position, point);
+    position.x = point.x;
+    position.z = point.z;
     velocity.x = velocity.z = 0;
     fall = escape = undefined;
     escapeRemaining = 0;

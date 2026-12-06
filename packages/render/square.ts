@@ -1205,7 +1205,7 @@ export async function createSquare(
       }
       const { x, z } = npc.contact.position;
       npc.actor.root.position.set(x, 0.01 + map.elevation(x, z), z);
-      npc.actor.root.rotation.y = npc.yaw;
+      npc.actor.root.rotation.set(0,npc.yaw,0);
       npc.actor.setFall(!interior && !pocket && Math.hypot(p.x - x, p.z - z) < 95 ? npc.contact.fall() : undefined);
       const { x: vx, z: vz } = npc.contact.velocity;
       npc.actor.update(dt, Math.hypot(vx, vz));

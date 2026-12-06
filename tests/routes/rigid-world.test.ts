@@ -484,6 +484,7 @@ for (const arriving of [false, true]) test(`the ragdoll escapes the gap between 
     walker.body.setAngvel({ x: 3, y: 0, z: 1.4 },true);
     walker.mode = 'falling';
     let caught = 0, greatestStep = 0, elapsed = 0, visited = '';
+    let crawlFrames = 0, crawlOvershoot = 0, crawlDrift = 0, standStep = 0;
     let previous = walker.body.translation();
     let priorMode = walker.mode as string;
     for (let i = 0; i < (arriving ? 18 : 12) / rigidStep; i++) {
@@ -491,7 +492,17 @@ for (const arriving of [false, true]) test(`the ragdoll escapes the gap between 
       world.step();
       const position = walker.body.translation();
       greatestStep = Math.max(greatestStep, Math.hypot(position.x-previous.x,position.z-previous.z));
+      if (walker.mode === 'standing') standStep = Math.hypot(position.x-previous.x,position.y-previous.y,position.z-previous.z);
       previous = position;
+      if (walker.ragdoll && walker.escape && walker.mode === 'falling') {
+        crawlFrames++;
+        for (const joint of humanJointMeasurements(walker.ragdoll)) {
+          crawlDrift = Math.max(crawlDrift,joint.drift);
+          joint.angles.forEach((value,axis) => {
+            crawlOvershoot = Math.max(crawlOvershoot,joint.limits[axis][0]-value,value-joint.limits[axis][1]);
+          });
+        }
+      }
       if (walker.ragdoll && Math.abs(position.x) < .31 && Math.abs(position.z) < 1.5) {
         assert.equal(capsule.isEnabled(),false);
         caught++;
@@ -504,7 +515,9 @@ for (const arriving of [false, true]) test(`the ragdoll escapes the gap between 
     assert.ok(Math.abs(previous.z) > 1.8 || Math.abs(previous.x) > 1.9);
     const approached = rightStart - right.body.translation().z;
     if (arriving) assert.ok(approached > .5, `second sedan moved only ${approached} m`);
-    t.diagnostic(JSON.stringify({ arriving, approached, caught, elapsed, greatestStep, visited }));
+    const phase = { crawlFrames,crawlOvershoot,crawlDrift,standStep };
+    t.diagnostic(JSON.stringify({ arriving, approached, caught, elapsed, greatestStep, ...phase, visited }));
+    assert.ok(crawlFrames > 100 && crawlOvershoot < .32 && crawlDrift < .035 && standStep < .12,JSON.stringify(phase));
   } finally { world.dispose(); }
 });
 

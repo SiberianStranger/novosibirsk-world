@@ -11,6 +11,16 @@ const dt = 1 / 60;
 const open = () => true;
 const still = { x: 0, z: 0 };
 
+test('the pedestrian route takes only planar coordinates from a departing native frame', () => {
+  const walker = createPedestrianContact();
+  const lastPhysicalFrame = { x: 4, y: .3, z: -7, fall: { recovering: true }, rotation: { x: .18,y:0,z:0,w:.98 } };
+  walker.reset(lastPhysicalFrame);
+  assert.deepEqual(walker.position, { x:4,z:-7 });
+  walker.advance(dt, { x:5,z:-7 }, 1.8, [], open);
+  assert.ok(walker.velocity.x > 1.7);
+  assert.equal(walker.fall(),undefined);
+});
+
 function vehicle(x: number, z: number, vx: number, vz: number): DrivingObstacle {
   return { x, z, radius: 1, body: {
     x, z, velocityX: vx, velocityZ: vz, yawRate: 0, inverseMass: 1 / 900, inverseInertia: 0, restitution: 0,
