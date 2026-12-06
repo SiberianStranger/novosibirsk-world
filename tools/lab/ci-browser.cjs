@@ -645,7 +645,9 @@ async function main() {
     await holdKey('KeyW', 'w', 87, () => simulatedTime(900));
     await simulatedTime(500);
     await menu();
+    await mouse('settings');
     await mouse('lang');
+    await mouse('settings');
     const { filename, snapshot: moved } = await save();
     assert.ok(Math.hypot(moved.x - initial.x, moved.z - initial.z) > 0.3, 'W must move the player');
     assert.deepEqual([moved.velocityX, moved.velocityZ], [0, 0], 'the walker must stop after W is released');
@@ -664,7 +666,9 @@ async function main() {
     await begin();
     assert.equal(await evaluate('document.documentElement.lang'), 'ru');
     await menu();
+    await mouse('settings');
     await mouse('lang');
+    await mouse('settings');
 
     const broken = path.join(temporary, 'broken.json');
     await fs.writeFile(broken, '{');

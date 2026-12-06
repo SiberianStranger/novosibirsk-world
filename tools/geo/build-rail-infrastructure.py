@@ -201,6 +201,10 @@ def export(source, raw_directory, world_directory, platform_evidence, crossing_e
             switches.append(feature["node"])
         if kind not in {"platform", "station", "halt"} or any(tags.get(mode) == "yes" for mode in ("subway", "tram")):
             continue
+        # The January snapshot includes untyped underground metro footways
+        # tagged as platforms. They belong to the metro system.
+        if tags.get("train") != "yes" and (tags.get("tunnel") == "yes" or tags.get("layer", "").startswith("-")):
+            continue
         geometry = points(feature)
         if not geometry:
             continue

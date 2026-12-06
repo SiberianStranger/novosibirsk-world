@@ -18,7 +18,9 @@ const infra = new RailInfrastructure(network, () => NaN);
 test('January source ways and platforms survive partitioning', () => {
   assert.equal(network.epoch, '2022-01-31T16:59:59Z');
   assert.equal(infra.ways.size, 3544);
-  assert.equal(infra.platforms.size, 260);
+  assert.equal(infra.platforms.size, 252);
+  for (const id of [307533895,919173333,919173335,919173336,919173340,919173341,919173342,919174184])
+    assert.equal(infra.platforms.has(`way/${id}`),false, 'Underground metro platforms use the metro geometry');
   assert.equal(infra.crossings.size, 734);
   assert.equal([...infra.ways.values()].filter(way => way.electric === 'contact' && way.voltage === 25000).length, 9);
   const total = new Map<number, number>();
