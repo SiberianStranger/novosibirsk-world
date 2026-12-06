@@ -112,9 +112,46 @@ function terrainMesh(tile:RegionalTile,legacy:StreetMap,cover:readonly GroundCov
   geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   geometry.setIndex(new T.BufferAttribute(indices,1));geometry.computeVertexNormals();
   const material=withWaterShading(withGroundGrain(new T.MeshLambertMaterial({map}),grain));
-  const mesh=new T.Mesh(geometry,material);
-  mesh.receiveShadow=true;
-  return mesh;
+  const group = new T.Group();
+  const add = (section: T.BufferGeometry) => {
+    const mesh = new T.Mesh(section, material);
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  };
+  if (indices.length <= 96_000) {
+    add(geometry);
+    return { group, material };
+  }
+  // Keep the original normals, UVs and triangles. Bound each section by
+  // the vertices it actually references so Three can cull it independently.
+  const chunks = new Map<string, { indices: number[]; bounds: T.Box3 }>();
+  const point = new T.Vector3();
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
+    const x = Math.floor((vertices[a] + vertices[b] + vertices[c]) / 1536);
+    const z = Math.floor((vertices[a + 2] + vertices[b + 2] + vertices[c + 2]) / 1536);
+    const key = `${x},${z}`;
+    let chunk = chunks.get(key);
+    if (!chunk) {
+      chunk = { indices: [], bounds: new T.Box3() };
+      chunks.set(key, chunk);
+    }
+    for (let corner = i; corner < i + 3; corner++) {
+      const index = indices[corner];
+      chunk.indices.push(index);
+      chunk.bounds.expandByPoint(point.fromArray(vertices, index * 3));
+    }
+  }
+  for (const chunk of chunks.values()) {
+    const section = new T.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv']) section.setAttribute(name, geometry.getAttribute(name));
+    section.setIndex(new T.BufferAttribute(Uint32Array.from(chunk.indices), 1));
+    section.boundingBox = chunk.bounds;
+    section.boundingSphere = chunk.bounds.getBoundingSphere(new T.Sphere());
+    add(section);
+  }
+  geometry.dispose();
+  return { group, material };
 }
 
 class Faces {
@@ -344,12 +381,14 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
   }
   const drawn=new Set<string>();
   function dispose(group:T.Group) {
+    const owned = new Set<T.MeshLambertMaterial>();
     group.traverse(o=>{
       if (!(o instanceof T.Mesh)) return;
       if (o instanceof T.InstancedMesh) o.dispose();
       o.geometry.dispose();
-      if (!shared.has(o.material)) {o.material.map?.dispose();o.material.dispose();}
+      if (!shared.has(o.material)) owned.add(o.material);
     });
+    for (const material of owned) { material.map?.dispose(); material.dispose(); }
   }
   function setNear(tile:RegionalTile,item:RegionMesh,close:boolean,ways:GroundWays) {
     if (close) {
@@ -416,8 +455,8 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
       const terrain=terrainMesh(tile,world.legacy,regionalGroundCover(tile,city),textures.asphalt,
         groundTexture(tile,aprons,close ? undefined : ways,ownsRailway));
       weather?.register(terrain.material);
-      terrain.onAfterRender=()=>{drawn.add(id);};
-      group.add(terrain);
+      for (const patch of terrain.group.children) patch.onAfterRender=()=>{drawn.add(id);};
+      group.add(terrain.group);
       structures(tile,group,close ? wall : distantWall,roof,deck,dachaWall,dachaRoof);
       syncBuildings(tile,group,close ? wall : distantWall);
       const item={group,terrain,aprons,roadSignature};

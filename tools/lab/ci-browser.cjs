@@ -1591,7 +1591,7 @@ async function checkFrameProfile({ probe, begin, key, holdKey, pause, save, writ
   const capture = async name => {
     const before = await snapshot();
     await evaluate('window.nskFrameProfile.start()');
-    await delay(name === 'title' ? 3000 : duration);
+    await delay(name === 'title' ? Math.max(3000, duration / 2) : duration);
     const frames = await evaluate('window.nskFrameProfile.finish()', 60000);
     assert.ok(frames.length >= 4, name + ' did not record animation frames');
     const rendered = frames.filter(frame => frame.render);

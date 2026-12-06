@@ -6,11 +6,20 @@ const south = { run: 'south-emu', to: 'Черепаново', point: [-1655.9930
 const walk = [['KeyW','w',87],['KeyS','s',83],['KeyA','a',65],['KeyD','d',68]];
 
 module.exports = async function checkRailPassenger({ begin, pause, save, writeSave, importFile, probe, holdKey,
-  waitFor, capture, key, evaluate, resize }, direction = 'city') {
+  waitFor, capture, key, evaluate, resize, mouse }, direction = 'city') {
   const route = direction === 'south' ? south : city;
   await resize(768,512);
   await begin();
   await pause();
+  if (direction === 'city') {
+    // Use the shipped low tier on a SwiftShader runner for the long continuous trip.
+    await mouse('settings');
+    await evaluate("document.getElementById('weather-quality').focus()");
+    await key('Home','Home',36);
+    await waitFor('the browser uses low lighting quality for the continuous journey', async () =>
+      (await probe()).environment.quality === 'low');
+    await mouse('settings');
+  }
   const { rigidWalker, vehicleDeck, rail, tramRide, ...street } = (await save()).snapshot;
   await importFile(await writeSave('rail-platform-approach', {
     ...street, x: route.point[0], z: route.point[1], yaw: route.yaw, cameraYaw: route.yaw, velocityX: 0, velocityZ: 0,
@@ -120,6 +129,37 @@ module.exports = async function checkRailPassenger({ begin, pause, save, writeSa
       return state.railRide?.car.id === saved.rider.carId && !state.railBridge &&
         state.railRide.train.distance > witnessed.railRide.train.distance + 350 && state;
     },360_000);
+    await key('KeyF','f',70);
+    const upright = await waitFor('F stands up in the same carriage after crossing', async () => {
+      const state = await probe();
+      return state.railRide?.car.id === saved.rider.carId && !state.railRide.rider.seat && state;
+    });
+    const end = upright.railRide.rider.z > 0 ? 'front' : 'rear';
+    const vestibule = end === 'front' ? 9.05 : -9.05;
+    await toward(0, vestibule);
+    const afterBridge = await observe('this carriage opens its vestibule at a platform beyond the bridge', state => {
+      assert.equal(state.railRide?.car.id, saved.rider.carId);
+      const { train, car } = state.railRide;
+      return train.stop?.name === 'Левая Обь' && train.speed < .05 &&
+        Object.entries(car.doors).some(([id, open]) => id.startsWith(end) && open > .9) && state;
+    },720_000);
+    const side = afterBridge.railRide.car.doors[`${end}-right`] > .9 ? 1 : -1;
+    await toward(1.141 * side,vestibule);
+    await key('KeyE','e',69);
+    const alighted = await waitFor('E alights onto the platform from the same train', async () => {
+      const state = await probe();
+      return !state.railRide && state.pedestrianPhysics?.grounded && state;
+    },60_000);
+    await capture('rail-west-bank-alighted');
+    await pause();
+    const platformSave = await save();
+    assert.equal(platformSave.snapshot.rail?.rider, undefined);
+    await importFile(platformSave.filename);
+    const reopened = await waitFor('ordinary file import restores the west-bank platform', async () => {
+      const state = await probe();
+      return !state.railRide && state.pedestrianPhysics?.grounded && state;
+    });
+    assert.ok(Math.hypot(reopened.x-alighted.x,reopened.z-alighted.z) < .35);
   }
   console.log('RAIL_BROWSER_PASSENGER ' + JSON.stringify({ run: route.run, car: saved.rider.carId,
     destination: route.to, seated: saved.rider.seat, moving: movement.railRide.train.speed,
