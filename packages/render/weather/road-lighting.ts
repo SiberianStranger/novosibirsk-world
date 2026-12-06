@@ -36,6 +36,7 @@ export function createRoadLighting(scene:T.Scene,queries?:RoadLightQueries){
   field.name='Local road lighting';
   field.magFilter=field.minFilter=T.LinearFilter;
   field.colorSpace=T.NoColorSpace;
+  const primaryAxis=new T.Vector4(), primarySpread={value:0};
   const fieldOrigin=new T.Vector3(), gain={value:0}, wet={value:0};
   const patched=new WeakSet<T.Material>();
   let enabled=true,updates=0,pools=0,beams=0,focused=false,range=0;
@@ -85,11 +86,11 @@ export function createRoadLighting(scene:T.Scene,queries?:RoadLightQueries){
     m.customProgramCacheKey=()=>key+'|road-irradiance-v1';
     m.onBeforeCompile=function(shader,renderer){
       prior.call(this,shader,renderer);
-      Object.assign(shader.uniforms,{roadField:{value:field},roadOrigin:{value:fieldOrigin},roadGain:gain,roadWet:wet});
+      Object.assign(shader.uniforms,{roadAxis:{value:primaryAxis},roadHalf:primarySpread,roadField:{value:field},roadOrigin:{value:fieldOrigin},roadGain:gain,roadWet:wet});
       shader.vertexShader='varying vec3 vRoadWorld;\n'+shader.vertexShader.replace('#include <project_vertex>',
         '#include <project_vertex>\nvRoadWorld=(modelMatrix*vec4(transformed,1.)).xyz;');
       shader.fragmentShader=`varying vec3 vRoadWorld;
-        uniform sampler2D roadField;uniform vec3 roadOrigin;uniform float roadGain,roadWet;
+        uniform sampler2D roadField;uniform vec4 roadAxis;uniform float roadHalf;uniform vec3 roadOrigin;uniform float roadGain,roadWet;
       `+shader.fragmentShader.replace('#include <opaque_fragment>',`
         if(roadGain>.001){
           vec2 localXZ=(vRoadWorld.xz-roadOrigin.xz)/144.;
@@ -98,6 +99,15 @@ export function createRoadLighting(scene:T.Scene,queries?:RoadLightQueries){
             vec2 level=texelFetch(roadField,ivec2(localXZ*192.),0).ba;
             vec2 delta=abs((level-.5)*40.+roadOrigin.y-vRoadWorld.y);
             vec2 flux=power.rg*(1.-smoothstep(vec2(.65),vec2(2.3),delta));
+            if(flux.r>.001&&roadHalf>0.){
+              vec2 q=vRoadWorld.xz-roadAxis.xy;
+              float along=dot(q,roadAxis.zw);
+              if(along>0.&&along<9.){
+                float side=abs(dot(q,vec2(roadAxis.w,-roadAxis.z)));
+                float beam=1.-smoothstep(.10,.22+along*.20,abs(side-roadHalf-along*.033));
+                flux.r*=mix(.32+.85*beam,1.,smoothstep(3.,9.,along));
+              }
+            }
             vec3 pool=vec3(1.,.79,.51)*flux.r+vec3(1.,.48,.19)*flux.g;
             outgoingLight+=pool*roadGain*sqrt(max(vec3(.003),diffuseColor.rgb))*(.87+.27*roadWet);
           }
@@ -179,7 +189,7 @@ export function createRoadLighting(scene:T.Scene,queries?:RoadLightQueries){
   }
   function update(camera:T.Vector3,vehicles:readonly VehicleEffectPose[],street:readonly LampPoint[],
     streamed:readonly LampPoint[],revision:number,strength:number,haze:number,rain:number,quality:string){
-    left=right=null;range=beams=fogVertices=0;focused=false;fog.visible=false;
+    primarySpread.value=0;left=right=null;range=beams=fogVertices=0;focused=false;fog.visible=false;
     gain.value=enabled?strength:0;wet.value=rain;
     if(gain.value<.001){pools=0;cell='';return;}
     const x=Math.round(camera.x/12)*12,z=Math.round(camera.z/12)*12;
@@ -211,7 +221,11 @@ export function createRoadLighting(scene:T.Scene,queries?:RoadLightQueries){
       const f=lightFrame(pose);
       if(f.up.y<.4)continue;
       const primary=pose===first;
-      if(primary){left=vec(f.left);right=vec(f.right);focused=!!pose.focus;}
+      if(primary){
+        left=vec(f.left);right=vec(f.right);focused=!!pose.focus;
+        primaryAxis.set((f.left.x+f.right.x)/2,(f.left.z+f.right.z)/2,f.forward.x,f.forward.z);
+        primarySpread.value=Math.hypot(f.left.x-f.right.x,f.left.z-f.right.z)/2;
+      }
       beam(f.left,pose,f.forward,f.height,1,primary);beam(f.right,pose,f.forward,f.height,-1,primary);
     }
     if(beams||previousBeams||rebuild)field.needsUpdate=true;

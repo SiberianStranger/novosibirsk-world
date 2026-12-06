@@ -208,6 +208,7 @@ export function createEnvironment(scene: T.Scene, renderer: T.WebGLRenderer, roa
   return {
     get: () => ({ ...settings }), set, draw, registerOutdoorMaterial, registerOutdoorMaterials, registerEmissive,
     setRoadLightingPass:nightLights.road.setEnabled,
+    setSouthernLamps:nightLights.setSouthernLamps,
     addLamp: nightLights.addLamp, setStreamedLamps: nightLights.setStreamedLamps,
     stats: () => {
       const budget = environmentQuality[settings.quality];

@@ -81,3 +81,36 @@ test('optical rays use the actual rebased Rapier geometry without stepping the s
     assert.equal(physics.engine.ticks,before);
   }finally{physics.engine.dispose();}
 });
+
+import {gunzipSync} from 'node:zlib';
+import {RegionalTile} from '../packages/world/regional-tile';
+import {createSouthernLamps,datedLightWay,southernSupports} from '../packages/render/weather/southern-lamps';
+test('dated southern lighting rows stay on shoulders, clear unloaded tiles and keep a two-draw ceiling',()=>{
+  const path='apps/web/public/world/region/';
+  const manifest=JSON.parse(readFileSync(path+'manifest.json','utf8'));
+  const row=manifest.tiles.find((r:{id:string})=>r.id==='r5_9');
+  const data=JSON.parse(gunzipSync(readFileSync(path+row.url)).toString());
+  const values=new Uint16Array(Uint8Array.from(gunzipSync(readFileSync(path+row.terrainUrl))).buffer);
+  const tile=new RegionalTile(data,values,manifest.referenceHeightM,()=>1);
+  const road=data.roads.find((w:{osmId:string})=>w.osmId==='way/23328568');
+  assert.ok(datedLightWay(road));
+  assert.equal(datedLightWay({...road,bridge:true}),false);
+  assert.equal(datedLightWay({...road,osmId:'way/1'}),false);
+  const supports=southernSupports(tile);
+  assert.ok(supports.length>0);
+  for(const p of supports){
+    assert.notEqual(tile.ground(p.x,p.z),'asphalt');
+    assert.ok(tile.open(p.x,p.z,.48));
+  }
+  const world={resident:new Map([[tile.id,tile]]),revision:1};
+  const scene=createSouthernLamps(world as any,()=>{});
+  const x=11816.240717,z=18679.729776;
+  const lights=scene.update(x,z,2)!;
+  assert.ok(lights.length<=40&&lights.filter(l=>Math.hypot(l.position[0]-x,l.position[2]-z)<72).length>=3);
+  assert.equal(scene.group.children.length,2);
+  assert.ok(scene.group.visible);
+  assert.equal(scene.update(x,z,2),undefined);
+  world.resident.clear();world.revision++;
+  assert.deepEqual(scene.update(x,z,2),[]);
+  assert.equal(scene.group.visible,false);
+});

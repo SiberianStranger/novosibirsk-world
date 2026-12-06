@@ -1,3 +1,4 @@
+import { createSouthernLamps } from './weather/southern-lamps';
 import { vazModelAt } from '../simulation/vaz-profiles';
 import { flightCamera } from './flight-camera';
 import {podorozhnikKiosk,kioskCollisionBoxes} from '../world/centre-kiosk';
@@ -689,6 +690,8 @@ export async function createSquare(
   const cityDetail = new T.Group();
   scene.add(root);
   root.add(cityDetail);
+  const southernLamps=options.region&&createSouthernLamps(options.region,environment.registerOutdoorMaterial);
+  if(southernLamps)root.add(southernLamps.group);
   const streetTextures={grass:photo(loader,'grass.jpg',true),asphalt:photo(loader,'asphalt.jpg',true),paving:photo(loader,'paving.jpg',true)};
   const regionalFacade = options.region && facade(731, '#bdb09c');
   const regional = options.region && regionalFacade && regionalScene(options.region, regionalFacade, streetTextures,
@@ -1363,6 +1366,11 @@ export async function createSquare(
       }
     }
     environmentFocus.set(survey?.x ?? p.x, survey ? activeCamera.position.y - survey.height : elevation, survey?.z ?? p.z);
+    if(southernLamps){
+      const eye=activeCamera.position;
+      const lamps=southernLamps.update(eye.x,eye.z,eye.y);
+      if(lamps)environment.setSouthernLamps(lamps);
+    }
     environment.draw({ camera: activeCamera, focus: environmentFocus, dt, simulationDt: simulated, outdoor: outdoors, advance: dt > 0 && (!title || !!survey),
       survey: !!survey?.span, altitude, fogRange: airRange, canvasHeight: canvas.height, vehicles: effects });
     frameProfile.record('environmentPresentation', weatherAt);

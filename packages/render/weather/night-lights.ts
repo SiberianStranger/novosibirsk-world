@@ -39,7 +39,7 @@ export function createNightLights(scene: T.Scene,queries?:RoadLightQueries) {
   const road=createRoadLighting(scene,queries);
   let revision=0;
   const street: Source[] = [];
-  let streamed: Source[] = [];
+  let streamed: Source[] = [], north:Source[] = [], south:Source[] = [];
   let tick = 0, refreshes = 0, active = 0, shadowed = 0;
   const lamps = Array.from({ length: maxSlots }, (_, index) => {
     const light = new T.SpotLight(streetColor, 0, 35, .92, .76, 2);
@@ -65,10 +65,16 @@ export function createNightLights(scene: T.Scene,queries?:RoadLightQueries) {
   }
   function setStreamedLamps(lamps: readonly StreetLamp[]) {
     revision++;
-    streamed = lamps.map(lamp => {
+    north = lamps.map(lamp => {
       const [x, ,z] = lamp.position;
       return streetSource(lamp, 'streamed-lamp/' + Math.round(x * 4) + '/' + Math.round(z * 4));
     });
+    streamed=north.concat(south);
+  }
+  function setSouthernLamps(lamps:readonly StreetLamp[]){
+    revision++;
+    south=lamps.map(lamp=>streetSource(lamp,'southern-lamp/'+lamp.position[0].toFixed(2)+'/'+lamp.position[2].toFixed(2)));
+    streamed=north.concat(south);
   }
 
   const haloPositions = new Float32Array(96 * 3), haloTypes = new Float32Array(96);
@@ -205,7 +211,7 @@ export function createNightLights(scene: T.Scene,queries?:RoadLightQueries) {
         slot.fade = Math.min(1, slot.fade + dt * 4);
       }
       const source = slot.source;
-      light.intensity = inTier && source ? strength * slot.fade * (source.vehicle ? 760 : 560) : 0;
+      light.intensity = inTier && source ? strength * slot.fade * (source.vehicle ? (road.enabled ? 135 : 760) : 560) : 0;
       if (!source || light.intensity < .01) continue;
       active++;
       if (shadow) shadowed++;
@@ -225,6 +231,6 @@ export function createNightLights(scene: T.Scene,queries?:RoadLightQueries) {
     return dirty;
   }
 
-  return { road, addLamp, setStreamedLamps, update, lights: lamps.map(slot => slot.light),
+  return { road, addLamp, setStreamedLamps, setSouthernLamps, update, lights: lamps.map(slot => slot.light),
     stats: () => ({ lamps: street.length + streamed.length, active, shadowed, shadowUpdates: refreshes, visibleHalos }) };
 }
