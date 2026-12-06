@@ -41,8 +41,26 @@ module.exports = async ({ probe, begin, pause, save, writeSave, importFile, key,
   try {
     await waitFor('the first sedan knocks the player down',async () => (await sample())?.body.mode === 'falling',60000);
     await capture('01-player-impact-with-two-sedans');
-    await holdKey('KeyW','w',87,() => waitFor('player uses ordinary movement to reach ground support',async () =>
-      (await sample())?.body.mode === 'rising',100000));
+    const keys = [['KeyW','w',87,1,0],['KeyD','d',68,0,1],['KeyS','s',83,-1,0],['KeyA','a',65,0,-1]];
+    const tried = new Set();
+    let supported = false;
+    for (let turn=0;turn<keys.length && !supported;turn++) {
+      const {state,body} = await sample();
+      if (body.mode !== 'falling') { supported = true; break; }
+      const shell = [...state.cityPhysics.vehicles].sort((a,b)=>gap(body.position,a.position)-gap(body.position,b.position))[0];
+      const dx = body.position.x-shell.position.x, dz = body.position.z-shell.position.z;
+      const sin = Math.sin(state.cameraYaw), cos = Math.cos(state.cameraYaw);
+      const forward = sin*dx+cos*dz, right = -cos*dx+sin*dz;
+      const choice = keys.filter(([code])=>!tried.has(code))
+        .sort((a,b)=>b[3]*forward+b[4]*right-a[3]*forward-a[4]*right)[0];
+      const [code,label,vk] = choice;
+      tried.add(code);
+      supported = await holdKey(code,label,vk,()=>waitFor('ordinary movement tests a crawl exit',async () => {
+        const next = await sample();
+        return next && (next.body.mode !== 'falling' ? {clear:true} : next.state.tick-state.tick>135 ? {clear:false} : false);
+      },50000)).then(result=>result.clear);
+    }
+    assert.ok(supported,'No keyed crawl direction found support');
     await capture('02-player-braces-and-rises');
     await waitFor('player returns to grounded gait',async () => {
       const body = (await sample())?.body;
@@ -89,6 +107,14 @@ module.exports = async ({ probe, begin, pause, save, writeSave, importFile, key,
       }
       await capture('04-npc-articulated-impact');
       const id = hit.frame.id;
+      const observeRise = waitFor('same NPC physically rises',async () => {
+        const state = await probe();
+        const frame = state.streetCharacterTrace.find(item => item.id === id && item.fall?.recovering);
+        return frame && {frame,tick:state.tick};
+      },85000).then(async frame => {
+        await capture('05-npc-active-rise');
+        return {frame};
+      },failure=>({failure}));
       const stopped = await holdKey('Space',' ',32,() => waitFor('the player brakes after the NPC impact',async () => {
         const frame = (await probe()).physicalDrive;
         return frame && Math.abs(frame.speed)<.8 && frame.position;
@@ -102,10 +128,12 @@ module.exports = async ({ probe, begin, pause, save, writeSave, importFile, key,
         return frame && Math.abs(frame.speed)<.8;
       },35000));
       await key('KeyE','e',69);
-      const rising = await waitFor('same NPC physically rises',async () => {
-        const state = await probe();
-        const frame = state.streetCharacterTrace.find(item => item.id === id && item.fall?.recovering);
-        return frame && {frame,tick:state.tick};
+      const rise = await observeRise;
+      if (rise.failure) throw rise.failure;
+      const resumed = await waitFor('same NPC resumes its street identity',async () => {
+        const state = await probe(), person = state.peopleTrace.find(item => item.id === id);
+        return person?.speed > .25 && !person.fall && !person.rotation &&
+          !state.streetCharacterTrace.some(item => item.id === id) && {person,tick:state.tick};
       },75000).catch(async failure => {
         const state = await probe();
         console.log('NPC_RESUME_FAILURE '+JSON.stringify({id,person:state.peopleTrace.find(p=>p.id===id),
@@ -113,14 +141,8 @@ module.exports = async ({ probe, begin, pause, save, writeSave, importFile, key,
         await capture('npc-resume-failure');
         throw failure;
       });
-      await capture('05-npc-active-rise');
-      const resumed = await waitFor('same NPC resumes its street identity',async () => {
-        const state = await probe(), person = state.peopleTrace.find(item => item.id === id);
-        return person?.speed > .25 && !person.fall && !person.rotation &&
-          !state.streetCharacterTrace.some(item => item.id === id) && {person,tick:state.tick};
-      },75000);
       await capture('06-npc-standing-and-route-resumed');
-      witness = {id,hit,rising,resumed};
+      witness = {id,hit,rising:rise.frame,resumed};
       break;
     }
     if (witness) break;
