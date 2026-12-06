@@ -1,0 +1,29 @@
+name: 058 VAZ production model inspection
+on:
+  push:
+    branches: [qa/058-vaz-inspection]
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: node tools/lab/vaz-inspection.mjs
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/vehicle-views
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaz-inspection-${{ github.sha }}
+          path: ${{ runner.temp }}/vehicle-views
+          if-no-files-found: ignore
+          retention-days: 7
