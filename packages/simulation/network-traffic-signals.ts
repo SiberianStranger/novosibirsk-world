@@ -64,6 +64,12 @@ export function mapBusCrossings(path: TrafficPath, sites: MappedSignalSites) {
   }
   for (const { first, last, junctions, approaches } of joined) {
     let stop = Math.max(0, first - 11);
+    const chapel = approaches.some(isChapelTrafficJunction);
+    // An approaching bus from the south must leave its front clear of the
+    // diagonal exit from the combined chapel movement.
+    const entrance = path.at(first);
+    if (chapel && junctions.includes(0) && entrance.z > 215 && Math.cos(entrance.yaw) < -.75)
+      stop = Math.max(0, first - 18);
     let clear = Math.min(path.length, last + 14);
     const walkLinks: string[] = [];
     const overhang = urbanBus.length / 2 + .8;
@@ -94,7 +100,6 @@ export function mapBusCrossings(path: TrafficPath, sites: MappedSignalSites) {
       Math.abs(Math.cos(signalHeading - approach.yaw)) > Math.abs(Math.cos(signalHeading - nearest.yaw)) ? approach : nearest);
     // The chapel carriageway bends bring neighboring vehicle footprints together
     // even on through movements. Keep one bus or conflicting movement in its box.
-    const chapel = approaches.some(isChapelTrafficJunction);
     const exclusive = aligned.unsignalized || turn > .48 || chapel;
     const movement = { distance: (first + last) / 2, stop, clear, phase: aligned.phase,
       junctions: [...new Set(junctions)], exclusive, walkLinks,

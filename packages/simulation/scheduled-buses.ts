@@ -228,11 +228,20 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         return traffic;
       };
       if (!agent.live) {
+        // An approaching car can occupy the entry before a dispatched bus has accelerated.
+        const approaching = dispatch && !originStaged(agent) ? external.flatMap(body => {
+          if (Math.abs(body.x - pose.x) > 82 || Math.abs(body.z - pose.z) > 82) return [];
+          const velocity = body.trafficMotion;
+          if (!velocity || Math.hypot(velocity.x, velocity.z) < .5) return [];
+          return [.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map(seconds => ({ ...body,
+            x: body.x + velocity.x * seconds, z: body.z + velocity.z * seconds }));
+        }) : [];
         const clear = [0, 2.5, 5].every(ahead => {
           const entry = at(agent, Math.min(path.length, agent.distance + ahead));
           return busSpaceOpen(entry, blocked, obstacles) &&
             peers.every(other => busBodyGap(entry, other.pose) >= busBodyClearance);
-        });
+        }) && (!approaching.length || [0, 2.5, 5, 8, 12, 16].every(ahead =>
+          !overlapping(busFootprint(at(agent, Math.min(path.length, agent.distance + ahead))), approaching)));
         if (!clear) {
           agent.wait = { reason: 'entry' };
           continue;
@@ -263,7 +272,10 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         if (busyDoor) agent.occupiedSeconds += dt;
         if (!busyDoor && servedStop(agent) !== protectedStop)
           agent.dwell = Math.max(0, agent.dwell - dt);
-        if (physics?.guide(id, registration, { ...nominal, speed: 0 }, 'bus')) agent.pending = undefined;
+        // An open passenger stop must hold even when the bay slopes. A
+        // speed target alone leaves the service brake proportional to drift.
+        if (physics?.drive(id, registration, { throttle: 0, steer: 0, brake: 1 }, 'bus', undefined, true, true))
+          agent.pending = undefined;
         else advance(agent.distance);
         continue;
       }
