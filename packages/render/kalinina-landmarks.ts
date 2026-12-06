@@ -1,3 +1,4 @@
+import { photoLighting, photoInstance } from './photo-window-lighting';
 import { kalininaIsland as island } from '../world/kalinina-island';
 import * as T from 'three';
 import { aperture } from './frontage-glazing';
@@ -33,9 +34,10 @@ function envelope(b:Building) {
 function box(batch:DetailBatch,f:Face,m:T.Material,u:number,y:number,d:number,w:number,h:number,t:number){
   batch.box(m,f.at(u,y,d),[w,h,t],f.yaw);
 }
-function skin(batch:DetailBatch,f:Face,m:T.Material,u:number,y:number,d:number,w:number,h:number,uv?:number[]){
+function skin(batch:DetailBatch,f:Face,m:T.Material,u:number,y:number,d:number,w:number,h:number,uv?:number[],floor?:number){
   const geo=new T.PlaneGeometry(w,h);
   if(uv)geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  if(floor!==undefined)photoInstance(m,geo,'floor/'+floor);
   batch.add(m,geo,f.at(u,y,d),f.yaw);
 }
 function footprint(b:Building,mat:T.Material,top:T.Material,batch:DetailBatch) {
@@ -48,7 +50,7 @@ function footprint(b:Building,mat:T.Material,top:T.Material,batch:DetailBatch) {
 function photograph(loader:T.TextureLoader,file:string) {
   const map=loader.load((import.meta.env?.BASE_URL??'./')+'scenery/'+file);
   map.colorSpace=T.SRGBColorSpace; map.anisotropy=8;
-  return new T.MeshStandardMaterial({name:file,map,roughness:.64});
+  return photoLighting(new T.MeshStandardMaterial({name:file,map,roughness:.64}),file);
 }
 const square:Point=[-565,-3367];
 export function makeKalininaLandmarks(world:Square,loader:T.TextureLoader) {
@@ -79,7 +81,7 @@ export function makeKalininaLandmarks(world:Square,loader:T.TextureLoader) {
           // crop changes across the bend; the rectified image needs no skew.
           for(let floor=0;floor<10;floor++){
             const y=4.9+floor*3.01;
-            skin(mass,f,photo,centre,y,.075,width,glassWidth/12,[u0,1,u1,1,u0,0,u1,0]);
+            skin(mass,f,photo,centre,y,.075,width,glassWidth/12,[u0,1,u1,1,u0,0,u1,0],floor);
             box(detail,f,crown,0,y-glassWidth/24-.04,.13,f.width,.12,.27);
           }
           box(mass,f,crown,0,34.86,.13,f.width,.5,.32);

@@ -636,11 +636,12 @@ export class RigidWorld {
     return clear;
   }
 
-  private escapeSpace(p: RigidPedestrian, position: Vector3, ground: number, clearance: number) {
+  private escapeSpace(p: RigidPedestrian, position: Vector3, ground: number, clearance: number, heading?: number) {
     let nearest: Vector3 | undefined;
     for (const radius of [.46, .76, 1.18, 1.68, 2.2, 2.8]) {
-      for (let edge = 0; edge < 12; edge++) {
-        const turn = p.yaw + edge * Math.PI / 6;
+      for (let edge = 0; edge < (heading === undefined ? 12 : 5); edge++) {
+        const delta = Math.ceil(edge / 2) * (edge % 2 === 0 ? -1 : 1);
+        const turn = (heading ?? p.yaw) + (heading === undefined ? edge : delta) * Math.PI / 6;
         const probe = { x: position.x + Math.sin(turn) * radius, y: position.y + .45,
           z: position.z + Math.cos(turn) * radius };
         const floor = this.floor(probe, 2);
@@ -688,8 +689,11 @@ export class RigidWorld {
         p.moveBeforeRise = false;
       if ((!clear || p.moveBeforeRise || !grounded && floor.timeOfImpact < 1.6) && p.age > .9 && magnitude(velocity) < 2) {
         const still = magnitude(velocity) < .12;
-        if ((!p.escape || still && !p.moveBeforeRise) && Math.round(p.age / rigidStep) % 28 === 0)
-          p.escape = this.escapeSpace(p, position, ground, clearance) ?? p.escape;
+        const steer = grounded && Math.hypot(p.target.x, p.target.z) > .5;
+        if ((steer || !p.escape || still && !p.moveBeforeRise) && Math.round(p.age / rigidStep) % 28 === 0) {
+          const heading = steer ? Math.atan2(p.target.x, p.target.z) : undefined;
+          p.escape = this.escapeSpace(p, position, ground, clearance, heading) ?? p.escape;
+        }
         if (p.escape) {
           const pull = subtract(p.escape, position);
           const planar = Math.hypot(pull.x, pull.z);
@@ -869,7 +873,8 @@ export class RigidWorld {
       if (pedestrian.ragdoll) {
         const crawling = !pedestrian.getUp && !!pedestrian.escape && !pedestrian.flightPose;
         driveHumanRagdoll(pedestrian.ragdoll, pedestrian.getUp ? getUpPose(pedestrian.age, pedestrian.getUp.prone)
-          : crawling ? crawlPose(pedestrian.age) : undefined, crawling && pedestrian.quiet > .65);
+          : crawling ? crawlPose(pedestrian.age, pedestrian.quiet > 1.25) : undefined,
+        crawling && pedestrian.quiet > .65);
       }
       pedestrian.before = pedestrian.body.linvel();
     }

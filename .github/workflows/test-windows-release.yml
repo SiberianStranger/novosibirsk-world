@@ -32,7 +32,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if ($env:TAG -cnotmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid version' }
+          if ($env:TAG -cnotmatch '^v\d+\.\d+\.\d+(-p\d+)?$') { throw 'Invalid version' }
           $name = "Siberian-Kino-$env:TAG-windows-x64.zip"
           $release = gh release view $env:TAG --json assets,isDraft | ConvertFrom-Json
           $zip = $release.assets | Where-Object name -ceq $name

@@ -179,11 +179,11 @@ jobs:
     if: ${{ needs.web.result == 'success' }}
     needs: web
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ startsWith(matrix.scenario, 'rail-passenger-') && 48 || startsWith(matrix.scenario, 'people-') && 38 || contains(fromJSON('["metro","metro-extension","surfaces","aerial-surfaces","tram-13","city-hall-traffic","vehicle-motion","ob-bridges","waterfront"]'), matrix.scenario) && 30 || 18 }}
+    timeout-minutes: ${{ startsWith(matrix.scenario, 'rail-passenger-') && 48 || startsWith(matrix.scenario, 'people-') && 38 || contains(fromJSON('["metro","metro-extension","surfaces","aerial-surfaces","tram-13","city-hall-traffic","vehicle-motion","ob-bridges","waterfront","photo-night"]'), matrix.scenario) && 30 || 18 }}
     strategy:
       fail-fast: false
       matrix:
-        scenario: [walking, diagnostics, settings-058, seating, people-bus, people-metro, people-spawn, p2, p3, metro, metro-extension, survey, streaming-survey, architecture-survey, facade-walk, station-corridor, north-corridor, loading, region, oblast, aircraft, surfaces, aerial-surfaces, motion, vehicle-motion, tram-13, tram-network, rail-passenger-city, rail-passenger-south, ob-bridges, waterfront, vaz-righting, city-hall-traffic, gosbank-buses, city-physics, car-takeover, car-takeover-natural]
+        scenario: [walking, diagnostics, settings-058, seating, people-bus, people-metro, people-spawn, p2, p3, metro, metro-extension, survey, streaming-survey, architecture-survey, photo-night, facade-walk, station-corridor, north-corridor, loading, region, oblast, aircraft, surfaces, aerial-surfaces, motion, vehicle-motion, tram-13, tram-network, rail-passenger-city, rail-passenger-south, ob-bridges, waterfront, vaz-righting, city-hall-traffic, gosbank-buses, city-physics, car-takeover, car-takeover-natural, parked-vehicles]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -199,7 +199,7 @@ jobs:
           path: ${{ runner.temp }}/tested-web
       - name: Verify the built web artifact
         run: GITHUB_SHA="$(git rev-parse HEAD)" node tools/lab/ci-web-files.cjs verify "$RUNNER_TEMP/tested-web/play" "$RUNNER_TEMP/tested-web/web-manifest.json"
-      - run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" ${{ matrix.scenario }}
+      - run: node tools/lab/ci-browser.cjs "$RUNNER_TEMP/tested-web/play" ${{ matrix.scenario == 'photo-night' && 'architecture-survey photo-night-poses.json' || matrix.scenario }}
         env:
           NSK_BROWSER_CAPTURES: ${{ runner.temp }}/browser-captures
           NSK_TITLE_TIMEOUT_MS: 150000
@@ -298,7 +298,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Save integrated diagnostics, aircraft and architecture evidence
-        if: contains(fromJSON('["diagnostics","settings-058","aircraft","architecture-survey","streaming-survey","facade-walk","station-corridor","north-corridor","metro-extension","surfaces","aerial-surfaces","motion","vehicle-motion","tram-13","tram-network","rail-passenger-city","rail-passenger-south","ob-bridges","waterfront","vaz-righting","city-hall-traffic","gosbank-buses"]'), matrix.scenario) && !cancelled()
+        if: contains(fromJSON('["diagnostics","settings-058","aircraft","architecture-survey","photo-night","streaming-survey","facade-walk","station-corridor","north-corridor","metro-extension","surfaces","aerial-surfaces","motion","vehicle-motion","tram-13","tram-network","rail-passenger-city","rail-passenger-south","ob-bridges","waterfront","vaz-righting","city-hall-traffic","gosbank-buses"]'), matrix.scenario) && !cancelled()
         uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.scenario }}-${{ github.sha }}
@@ -330,7 +330,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Save driver takeover captures
-        if: startsWith(matrix.scenario, 'car-takeover') && !cancelled()
+        if: (startsWith(matrix.scenario, 'car-takeover') || matrix.scenario == 'parked-vehicles') && !cancelled()
         uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.scenario }}-${{ github.sha }}
@@ -430,9 +430,9 @@ jobs:
                 'Browser scenario (walking)', 'Browser scenario (p2)', 'Browser scenario (p3)',
                 'Browser scenario (metro)', 'Browser scenario (survey)', 'Browser scenario (loading)', 'Browser scenario (region)',
                 'Browser scenario (oblast)', 'Browser scenario (city-physics)', 'Browser scenario (car-takeover)',
-                'Browser scenario (car-takeover-natural)', 'Browser scenario (seating)',
+                'Browser scenario (car-takeover-natural)', 'Browser scenario (parked-vehicles)', 'Browser scenario (seating)',
                 'Browser scenario (people-bus)', 'Browser scenario (people-metro)', 'Browser scenario (people-spawn)',
-                'Browser scenario (diagnostics)', 'Browser scenario (settings-058)', 'Browser scenario (aircraft)', 'Browser scenario (architecture-survey)',
+                'Browser scenario (diagnostics)', 'Browser scenario (settings-058)', 'Browser scenario (aircraft)', 'Browser scenario (architecture-survey)', 'Browser scenario (photo-night)',
                 'Browser scenario (streaming-survey)', 'Browser scenario (facade-walk)',
                 'Browser scenario (station-corridor)', 'Browser scenario (north-corridor)', 'Browser scenario (metro-extension)',
                 'Browser scenario (surfaces)', 'Browser scenario (aerial-surfaces)', 'Browser scenario (motion)',

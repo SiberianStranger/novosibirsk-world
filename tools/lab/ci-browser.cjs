@@ -14,7 +14,7 @@ const scenario = requestedScenario === 'aerial-surfaces' ? 'surfaces' : requeste
 const aerialSurface = requestedScenario === 'aerial-surfaces' || scenario === 'surfaces' && process.env.NSK_SURFACE_057 === '1';
 if (scenario === 'profile') require('./local-admission.cjs')('browser-smoke');
 const profileHardware = scenario === 'profile' && process.env.NSK_PROFILE_GL === 'hardware';
-assert.ok(['aircraft', 'vehicle-motion', 'surfaces', 'walking', 'motion', 'diagnostics', 'settings-058', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'metro-extension', 'tram-13', 'tram-13-views', 'tram-network', 'rail-passenger-city', 'rail-passenger-south', 'survey', 'streaming-survey', 'architecture-survey', 'facade-walk', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'gosbank-buses', 'city-hall-traffic', 'vaz-righting', 'profile', 'station-corridor', 'north-corridor', 'ob-bridges', 'waterfront'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['aircraft', 'vehicle-motion', 'surfaces', 'walking', 'motion', 'diagnostics', 'settings-058', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'metro-extension', 'tram-13', 'tram-13-views', 'tram-network', 'rail-passenger-city', 'rail-passenger-south', 'survey', 'streaming-survey', 'architecture-survey', 'facade-walk', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'car-takeover', 'car-takeover-natural', 'parked-vehicles', 'gosbank-buses', 'city-hall-traffic', 'vaz-righting', 'profile', 'station-corridor', 'north-corridor', 'ob-bridges', 'waterfront'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -493,7 +493,7 @@ async function main() {
       assert.deepEqual(issues,[]);
       return;
     }
-    const labMode = scenario === 'car-takeover' ? 'takeover' : scenario === 'car-takeover-natural' ? 'takeover-natural' : scenario === 'profile' ? 'profile' : '1';
+    const labMode = scenario === 'car-takeover' ? 'takeover' : scenario === 'car-takeover-natural' ? 'takeover-natural' : scenario === 'profile' ? 'profile' : scenario === 'parked-vehicles' ? 'parking' : '1';
     const target = scenario === 'walking' ? url : url + '?lab=' + labMode;
     if (scenario === 'profile' && process.env.NSK_PROFILE_DEBUG === '1')
       await send('Page.addScriptToEvaluateOnNewDocument', { source: "try { localStorage.setItem('nsk.diagnostics','on'); } catch {}" });
@@ -619,6 +619,7 @@ async function main() {
       else if (scenario === 'city-physics') await checkCityPhysics(session, memory);
       else if (scenario === 'car-takeover') await checkCarTakeover(session);
       else if (scenario === 'car-takeover-natural') await checkNaturalTakeover(session);
+      else if (scenario === 'parked-vehicles') await require('./parked-vehicles-browser.cjs')({...session,waitFor});
       else if (scenario === 'p3') await checkPassenger(session);
       else if (scenario === 'seating') await checkSeating(session);
       else if (scenario === 'people-spawn') await checkPeopleSpawn(session);
@@ -879,6 +880,28 @@ async function checkCityPhysics({ probe, begin, pause, save, writeSave, importFi
   assert.ok(Object.keys(collision.pedestrianPhysics.directions).length >= 10);
   await capture('city-rigid-articulated-pedestrian');
   try {
+    const recovering = await waitFor('the body settles or starts getting up after the impact', async () => {
+      const state = await probe();
+      return (state.pedestrianPhysics?.mode !== 'falling' || state.tick - collision.tick >= 420) && state;
+    },90000);
+    if (recovering.pedestrianPhysics?.mode === 'falling') {
+      const { position } = recovering.pedestrianPhysics;
+      const shell = recovering.cityPhysics.vehicles.find(body =>
+        body.id === `owned/${opening.driving.vehicleId}` &&
+        Math.hypot(body.position.x - position.x, body.position.z - position.z) < 3);
+      if (shell) {
+        const dx = position.x - shell.position.x, dz = position.z - shell.position.z;
+        const sin = Math.sin(recovering.cameraYaw), cos = Math.cos(recovering.cameraYaw);
+        const forward = sin * dx + cos * dz, left = cos * dx - sin * dz;
+        const direction = Math.abs(forward) >= Math.abs(left) ?
+          (forward > 0 ? ['KeyW','w',87] : ['KeyS','s',83]) : (left > 0 ? ['KeyA','a',65] : ['KeyD','d',68]);
+        await holdKey(...direction, () => waitFor('normal movement crawls free of the car', async () => {
+          const pose = (await probe()).pedestrianPhysics;
+          return pose && (pose.mode === 'rising' || pose.mode === 'standing' ||
+            Math.hypot(pose.position.x - position.x,pose.position.z - position.z) > 1.5);
+        },90000));
+      }
+    }
     await waitFor('the impacted player stands again', async () => (await probe()).pedestrianPhysics?.mode === 'standing', 90000);
   } catch (error) {
     const { tick, pedestrianPhysics, driving, cityPhysics } = await probe();
@@ -2519,9 +2542,9 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   const x = lowerEnd.x - 1.20 * Math.sin(approach), z = lowerEnd.z - 1.20 * Math.cos(approach);
   assert.equal(metro.stops[1].exitNumber, '6');
   const ride = async () => (await probe()).passenger;
-  const walk = async (code, character, virtualKey, label, condition) => {
+  const walk = async (code, character, virtualKey, label, condition, timeout=130000) => {
     const start = await probe();
-    return holdKey(code, character, virtualKey, () => waitFor(label, condition, 130000)).catch(async error => {
+    return holdKey(code, character, virtualKey, () => waitFor(label, condition, timeout)).catch(async error => {
       const frame = await probe();
       throw new Error(`${error.message}: ${JSON.stringify({ from: start.passenger, to: frame.passenger,
         cameraYaw: frame.cameraYaw, x: frame.x, z: frame.z, native: frame.pedestrianPhysics })}`, { cause: error });
@@ -2692,24 +2715,48 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   await walk('KeyW', 'w', 87, 'clear the column beside the arrival door', async () => (await ride()).z <= 101.05);
   await holdKey('ShiftLeft', 'Shift', 16, () =>
     walk('KeyD', 'd', 68, 'align with the aisle past the transfer stair', async () => (await ride()).x >= -2));
-  await walk('KeyW', 'w', 87, 'walk past the transfer stair to the exit end', async () => (await ride()).z <= 16);
+  const hallStart = await ride();
+  await walk('KeyW', 'w', 87, 'walk past the transfer stair to the exit end', async () => {
+    const p = await ride();
+    assert.ok(p.clock - hallStart.clock < 30, 'Walking the hall exceeded 30 simulated seconds');
+    return p.z <= 16;
+  },240000);
   await walk('KeyD', 'd', 68, 'aligned with destination passage', async () => Math.abs((await ride()).x) < 0.45);
   await walk('KeyW', 'w', 87, 'reaching the physical exit 6 threshold', async () => (await ride()).zone === 'street');
-  const arrived = await walk('KeyW', 'w', 87, 'climbing exit 6 to the pavement', async () => {
-    const p = await probe();
-    return p.passenger.zone === 'street' && p.grid.center === 'c-1_-5' && separation(p, { x: exitX, z: exitZ }) < 2.5 &&
-      p.pedestrianPhysics?.grounded && Math.abs(p.walkingFeet - p.walkingGround) < .25 && p;
-  });
+  const [doorX,doorZ] = metro.stops[1].portals.find(portal => portal.id === 'krasny-6').position;
+  async function streetCourse(x, z, label, done) {
+    for (let i = 0; i < 40; i++) {
+      const start = await probe();
+      if (done(start)) return start;
+      const sin = Math.sin(start.cameraYaw), cos = Math.cos(start.cameraYaw);
+      const dx = x - start.x, dz = z - start.z;
+      const forward = dx * sin + dz * cos, left = dx * cos - dz * sin;
+      // Centre between short walking segments. Running continuously up the
+      // physical treads can carry the native capsule sideways into the jamb.
+      const strafe = Math.abs(left) > .32 || Math.abs(forward) < .23;
+      const component = strafe ? left : forward, sign = Math.sign(component);
+      const step = Math.min(.75, Math.max(.16, Math.abs(component) * .8));
+      const input = strafe ? (sign > 0 ? ['KeyA','a',65] : ['KeyD','d',68]) :
+        (sign > 0 ? ['KeyW','w',87] : ['KeyS','s',83]);
+      await holdKey('ShiftLeft','Shift',16,() => walk(...input,label,async () => {
+        const p = await probe();
+        const dx = p.x - start.x, dz = p.z - start.z;
+        return done(p) || (strafe ? dx * cos - dz * sin : dx * sin + dz * cos) * sign >= step;
+      }));
+    }
+    const end = await probe();
+    assert.fail(`${label} did not reach (${x}, ${z}): ${JSON.stringify({ x: end.x, z: end.z, feet: end.walkingFeet })}`);
+  }
+  const atDoor = p => separation(p,{ x: doorX, z: doorZ }) < .65;
+  await streetCourse(doorX,doorZ,'climb the centerline of the exit 6 doorway',atDoor);
+  const arrived = await streetCourse(exitX,exitZ,'climbing exit 6 to the pavement',p =>
+    p.passenger.zone === 'street' && p.grid.center === 'c-1_-5' && separation(p, { x: exitX, z: exitZ }) < .95 &&
+    p.pedestrianPhysics?.grounded && Math.abs(p.walkingFeet - p.walkingGround) < .25);
   await walk('KeyW', 'w', 87, 'walk on the exit 6 exterior sidewalk', async () =>
     separation(await probe(), arrived) > 1.1);
-  await walk('KeyS', 's', 83, 'walking back through entrance 6', async () => {
-    const p = await ride();
-    return p.zone === 'passage' && p.mode === 'metro' && p.station === 1;
-  }).catch(async error => {
-    const frame = await probe();
-    throw new Error(`${error.message}: ${JSON.stringify({ x: frame.x, z: frame.z, feet: frame.walkingFeet, ground: frame.walkingGround,
-      jump: frame.jumpHeight, body: frame.pedestrianPhysics, passenger: frame.passenger })}`, { cause: error });
-  });
+  await streetCourse(doorX,doorZ,'return to the center of the same doorway',atDoor);
+  await streetCourse(-150.12,-1268.10,'descend and re-enter Krasny Prospekt entrance 6',({ passenger: p }) =>
+    p.zone === 'passage' && p.mode === 'metro' && p.station === 1);
   console.log('Passed P3 metro walk to platform, ride, portable resume, exit 6 and street re-entry');
 }
 

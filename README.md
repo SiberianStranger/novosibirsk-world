@@ -1,6 +1,6 @@
 # Novosibirsk 1:1 — Siberian Kino
 
-[Play the 0.5.8 browser preview](https://siberianstranger.github.io/novosibirsk-world/play/) · [Download the 0.5.8 Windows preview](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.8) · [Download 0.5.7 for Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/download/v0.5.7/Siberian-Kino-v0.5.7-windows-x64.zip)
+[Play the 0.5.8-p1 browser update](https://siberianstranger.github.io/novosibirsk-world/play/) · [Download 0.5.8-p1 for Windows](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.8-p1) · [Download the 0.5.8 Windows preview](https://github.com/SiberianStranger/novosibirsk-world/releases/tag/v0.5.8) · [Download 0.5.7 for Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/download/v0.5.7/Siberian-Kino-v0.5.7-windows-x64.zip)
 
 Siberian Kino is a third-person 1:1 game set in Novosibirsk Oblast. Start beside the monument on Lenin Square and explore the detailed original city centre. Beyond it, 43,443 independently addressed terrain tiles cover the oblast, the Ob Reservoir shore and the mapped approach to Kamen-na-Obi. The regional roads and buildings use OpenStreetMap geometry with general-purpose facades and Copernicus relief.
 
@@ -25,6 +25,10 @@ Version 0.5.4 extends the detailed city north from Lenin Square through Kalinina
 ## Run locally
 
 From the repository root, run `npm ci` and then `npm run dev`. Run `npm run build` to write the browser build to `docs/play`. Run `npm test` to check saves, walking, driving, and passenger states.
+
+## 0.5.8-p1
+
+This checked update adds illumination to 13 photo-textured façades, fixes pedestrian motion pacing and recovery, and restores the ordinary city train journey across the Ob through alighting at Жилмассив. The game still displays 0.5.8. The reported performance and driver-position issues are under investigation. [Checked source run](https://github.com/SiberianStranger/novosibirsk-world/actions/runs/47647283544).
 
 ## 0.5.8 preview
 

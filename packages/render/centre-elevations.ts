@@ -1,3 +1,4 @@
+import { photoInstance } from './photo-window-lighting';
 import * as T from 'three';
 import {DetailBatch} from './district-batch';
 import {bankConnectorEave} from '../world/bank-structure';
@@ -11,9 +12,10 @@ export interface CentreWork {mass:DetailBatch;detail:DetailBatch;h:number;m:{
   universitySign:T.Material;roof:T.Material
 };centre:(name:string)=>T.MeshStandardMaterial}
 
-export function quad(batch:DetailBatch,mat:T.Material,positions:Vec[],uv=[0,1,1,1,0,0,1,0]){
+export function quad(batch:DetailBatch,mat:T.Material,positions:Vec[],uv=[0,1,1,1,0,0,1,0],instance?:string){
   const mesh=new T.BufferGeometry();
   mesh.setAttribute('position',new T.Float32BufferAttribute(positions.flat(),3));mesh.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  if(instance)photoInstance(mat,mesh,instance);
   mesh.setIndex([0,2,1,2,3,1]);mesh.computeVertexNormals();batch.add(mat,mesh,[0,0,0]);
 }
 export function box(w:CentreWork,f:CentreFace,mat:T.Material,u:number,y:number,d:number,width:number,height:number,depth:number){

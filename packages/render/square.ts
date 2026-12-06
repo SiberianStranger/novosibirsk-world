@@ -1095,10 +1095,10 @@ export async function createSquare(
       admitWalkers(streetPlayer);
       physicalPeople = activity.streetCharacters ?? new Map();
       managedPeople.setPlayerSeat(activity.passenger,seatAnchor);
-      if (dt > 0) {
+      if (simulated > 0) {
         const streetCrowd=activeWalkerObstacles();
         managedPeople.seed(root.visible ? shelters.placements : [],focus,activity.passenger,streetCrowd);
-        managedPeople.step(dt,{ passenger:activity.passenger,buses:activity.scheduledBuses,observer:focus,
+        managedPeople.step(simulated,{ passenger:activity.passenger,buses:activity.scheduledBuses,observer:focus,
           streetCrowd,streetCharacters:physicalPeople });
       }
     }

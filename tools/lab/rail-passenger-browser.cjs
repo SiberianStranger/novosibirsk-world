@@ -1,8 +1,8 @@
 const assert = require('node:assert/strict');
 const southDispatch = require('../../tests/fixtures/rail-south-dispatch-177.json');
 
-const city = { run: 'city-emu', to: 'Пригородный Простор', point: [-1634.3593, -689.4636], yaw: 2.03831 };
-const south = { run: 'south-emu', to: 'Черепаново', point: [-1655.9930, -732.4906], yaw: 2.02050 };
+const city = { run: 'city-emu', carId: 'city-emu/7', to: 'Пригородный Простор', point: [-1672.6241, -769.0616], yaw: 2.02050 };
+const south = { run: 'south-emu', carId: 'south-emu/3', to: 'Черепаново', point: [-1655.9930, -732.4906], yaw: 2.02050 };
 const walk = [['KeyW','w',87],['KeyS','s',83],['KeyA','a',65],['KeyD','d',68]];
 
 module.exports = async function checkRailPassenger({ begin, pause, save, writeSave, importFile, probe, holdKey,
@@ -48,7 +48,7 @@ module.exports = async function checkRailPassenger({ begin, pause, save, writeSa
   const dwelling = await observe('released ED4M door at the historic berth',(state,train) => {
     assert.equal(state.railRide,undefined,'the checkpoint starts outside the train');
     return train?.stop?.name === 'Новосибирск-Главный' && train.speed < .05 && train.cars.some(car =>
-      car.id === route.run + '/3' && Object.values(car.doors).some(open => open > .9)) && train;
+      car.id === route.carId && Object.values(car.doors).some(open => open > .9)) && train;
   }, 300_000);
   assert.equal(dwelling.destination,route.to);
   const firstDistance = dwelling.distance;
@@ -67,24 +67,29 @@ module.exports = async function checkRailPassenger({ begin, pause, save, writeSa
     const state = await probe();
     return state.railRide && !state.railRide.rider.transition && state.railCarVisible && state;
   }, 90_000);
-  assert.equal(boarded.railRide.car.id, route.run + '/3');
+  assert.equal(boarded.railRide.car.id, route.carId);
   await capture(direction + '-vestibule');
 
   // Route movement through the ordinary camera-relative WASD controls.
-  async function toward(x, z) {
+  async function toward(x, z, ready) {
     let last;
     for (let i = 0; i < 38; ++i) {
-      const state = await probe(), { rider } = state.railRide;
+      const state = await probe();
+      if (ready?.(state)) return state;
+      const { rider } = state.railRide;
       const dx = x-rider.x, dz = z-rider.z, distance = Math.hypot(dx,dz);
       // One slow frame can consume .2 simulated seconds (31 cm of walking).
       // The aisle and door allow this clearance on both sides of the target.
-      if (distance < .18) return;
+      if (!ready && distance < .18) return;
       last = { x: rider.x, z: rider.z, yaw: state.cameraYaw, distance };
       const s = Math.sin(state.cameraYaw), c = Math.cos(state.cameraYaw);
       const forward = dx*s + dz*c, left = dx*c - dz*s;
       const index = Math.abs(forward) >= Math.abs(left) ? (forward > 0 ? 0 : 1) : left > 0 ? 2 : 3;
       await holdKey(...walk[index], () => waitFor('rail aisle movement', async () => {
-        const p = (await probe()).railRide.rider;
+        const state = await probe();
+        if (ready?.(state)) return true;
+        const p = state.railRide?.rider;
+        if (!p) return false;
         return Math.hypot(p.x-rider.x,p.z-rider.z) >= Math.min(.17,distance*.32);
       }, 15_000));
     }
@@ -141,21 +146,26 @@ module.exports = async function checkRailPassenger({ begin, pause, save, writeSa
       const state = await probe();
       return state.railRide?.car.id === saved.rider.carId && !state.railRide.rider.seat && state;
     });
-    const end = upright.railRide.rider.z > 0 ? 'front' : 'rear';
-    const vestibule = end === 'front' ? 9.05 : -9.05;
+    assert.equal(upright.railRide.car.id, city.carId);
+    // Only this carriage's front right vestibule reaches the mapped deck at Zhilmassiv.
+    const vestibule = 9.05;
     await toward(0, vestibule);
     const afterBridge = await observe('this carriage opens its vestibule at a platform beyond the bridge', state => {
       assert.equal(state.railRide?.car.id, saved.rider.carId);
       const { train, car } = state.railRide;
       return train.stop?.name === 'Жилмассив' && train.speed < .05 &&
-        Object.entries(car.doors).some(([id, open]) => id.startsWith(end) && open > .9) && state;
+        car.doors['front-right'] > .9 && state;
     },720_000);
-    const side = afterBridge.railRide.car.doors[`${end}-right`] > .9 ? 1 : -1;
-    await toward(1.141 * side,vestibule);
-    await key('KeyE','e',69);
-    const alighted = await waitFor('E alights onto the platform from the same train', async () => {
+    const atDoor = await toward(1.141,vestibule,state => {
+      const ride = state.railRide;
+      return !ride || (ride.car.id === saved.rider.carId && ride.train.stop?.name === 'Жилмассив' &&
+        (ride.canExit || ride.rider.transition?.alighting));
+    });
+    if (atDoor.railRide?.canExit && !atDoor.railRide.rider.transition) await key('KeyE','e',69);
+    const alighted = await waitFor('ordinary alighting lands on the platform from the same train', async () => {
       const state = await probe();
-      return !state.railRide && state.pedestrianPhysics?.grounded && state;
+      return !state.railRide && state.pedestrianPhysics?.grounded &&
+        Math.hypot(state.x-afterBridge.x,state.z-afterBridge.z) < 4 && state;
     },60_000);
     await capture('rail-west-bank-alighted');
     await pause();
