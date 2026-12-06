@@ -1737,6 +1737,7 @@ async function boot() {
           const activity = city.activity(actor);
           const railInfra = city.surface.railway, bridge = railInfra?.ways.get(25770565);
           const bridgePoint = bridge && activity.railRide && railInfra?.project(bridge,activity.railRide.car.x,activity.railRide.car.z);
+          const deck = !activity.railRide && railInfra?.platformAt(actor.x,actor.z,(actor.rigidFeet??Infinity)+.04);
           const fixture = labMode === 'takeover' && view?.trafficCars().at(-1);
           const takeover = fixture && view ? {
             fixture: { ...fromTrafficLocal(fixture, -1.65, 0.28), yaw: fixture.yaw, index: view.trafficCars().length - 1 },
@@ -1788,7 +1789,7 @@ async function boot() {
               bridgePoint.s > .07 * bridge.length && bridgePoint.s < .93 * bridge.length,
             railTrains: activity.railTrains,
             railBoarding: city.railBoardingHint(actor),
-            railStandingPlatform: !activity.railRide && railInfra?.platformAt(actor.x,actor.z,actor.rigidFeet??Infinity)?.platform.id,
+            railStandingPlatform: deck && Math.abs((actor.rigidFeet??deck.y)-deck.y)<=.04 ? deck.platform.id : undefined,
 
             trams: activity.trams.map(frame => ({ ...frame, usableDoors: tramBoarding(frame, {
               height: (x,z) => city.surface.elevation(x,z), covered: (x,z) => city.surface.covered(x,z),

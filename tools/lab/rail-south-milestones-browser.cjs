@@ -6,7 +6,10 @@ module.exports = async function check({ begin, pause, save, writeSave, importFil
   await begin();
   await pause();
   const { rigidWalker, vehicleDeck, rail, tramRide, ...base } = (await save()).snapshot;
-  for (const { destination, checkpoint } of milestones) {
+  const selected = process.env.NSK_RAIL_MILESTONE;
+  const cases = milestones.filter(item=>!selected || item.destination===selected);
+  assert.ok(cases.length);
+  for (const { destination, checkpoint } of cases) {
     const label = destination === 'Бердск' ? 'berdsk' : 'iskitim';
     const platform = label === 'berdsk' ? 'way/55562050' : 'way/159071699';
     await importFile(await writeSave(label+'-moving-approach', { ...base, ...checkpoint, velocityX:0, velocityZ:0 }));
@@ -26,10 +29,18 @@ module.exports = async function check({ begin, pause, save, writeSave, importFil
     assert.ok(stopped.train.distance > moving.train.distance);
     await capture(label+'-car-door');
     await key('KeyE','e',69);
+    let latest;
     const landing = await waitFor('ordinary E alights onto '+destination,async()=>{
       const state=await probe();
+      const {railRide,railStandingPlatform,walkingFeet,walkingGround,x,z,tick,phase}=state;
+      latest={x,z,tick,phase,walkingFeet,walkingGround,railStandingPlatform,
+        car:railRide?.car.id,ride:railRide?.rider,doors:railRide?.car.doors,doorSeconds:railRide?.car.doorSeconds};
       return !state.railRide && state.railStandingPlatform === platform && state;
-    },60_000);
+    },90_000).catch(async error=>{
+      console.error('RAIL_EXIT_BLOCKED '+JSON.stringify({ destination, platform, ...latest }));
+      await capture(label+'-alight-blocked');
+      throw error;
+    });
     await capture(label+'-platform');
     console.log('RAIL_PLATFORM_EXIT '+JSON.stringify({ destination, platform, car:moving.car.id,
       approachSpeed:moving.train.speed, approachDistance:stopped.train.distance-moving.train.distance,

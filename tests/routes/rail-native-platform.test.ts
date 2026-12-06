@@ -115,6 +115,11 @@ for (const trip of [
     const landing = map.railway.platformAt(actor.x,actor.z);
     assert.equal(landing?.platform.id,stop.platformId);
     assert.ok(Math.abs(landing!.y-actor.rigidFeet!) < .01);
+    for(let tick=0;tick<60;tick++) city.tick(actor,{side:0,forward:0,turn:0,run:false},controls,1/60,traffic);
+    const foot = city.physics?.pedestrianFrame()?.foot;
+    assert.ok(foot, destination+' native capsule spawns on the deck');
+    assert.equal(map.railway.platformAt(foot.x,foot.z,foot.y)?.platform.id, stop.platformId,
+      JSON.stringify({ destination,foot,landing:{x:actor.x,z:actor.z,y:landing?.y} }));
     if (destination === 'Бердск') {
       city.interact(actor,traffic);
       for (let tick=0;tick<360 && city.activity(actor).railRide?.rider.transition;tick++)
