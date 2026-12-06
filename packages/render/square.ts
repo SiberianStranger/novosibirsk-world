@@ -1289,7 +1289,7 @@ export async function createSquare(
     });
     frameProfile.record('residentPresentation', residentPresentationAt);
     const activeCamera = survey?.span && surveyOrtho ? surveyOrtho : camera;
-    if (root.visible) syncCityDetail(activeCamera.position,camera.far);
+    if (root.visible) syncCityDetail(activeCamera.position,activeCamera.far);
     const altitude=options.region?.flightView?.height ?? 0;
     // At long slant range the rims cover less than half an output pixel.
     // Leave a gap between the thresholds so hovering does not toggle the mesh.

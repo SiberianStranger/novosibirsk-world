@@ -279,4 +279,12 @@ test('ordinary city movement joins the Sibirskaya street, central passage, Krasn
   const threshold=metroPortalStreetGate(exit,exits)!;
   assert.ok(Math.hypot(actor.x-threshold.x,actor.z-threshold.z)<.22,
     JSON.stringify({actor:[actor.x,actor.z],threshold}));
+  const [streetX,streetZ] = exit.streetSpawn!;
+  move(streetX,streetZ);
+  assert.ok(Math.hypot(actor.x-streetX,actor.z-streetZ)<.12);
+  assert.ok(city.physics?.pedestrianFrame()?.grounded);
+  assert.ok(Math.abs((actor.rigidFeet ?? Infinity)-map.elevation(actor.x,actor.z))<.25);
+  move(threshold.x+Math.sin(threshold.yaw)*.36,threshold.z+Math.cos(threshold.yaw)*.36,
+    ()=>city.passenger().zone==='passage');
+  assert.equal(city.passenger().zone,'passage');
 });
