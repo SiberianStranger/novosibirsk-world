@@ -65,4 +65,35 @@ module.exports = async function checkSettings({begin,pause,mouse,key,probe,evalu
   assert.equal(await evaluate("document.getElementById('turbo').getAttribute('aria-pressed')"),'false');
   console.log('SETTINGS_058 '+JSON.stringify({portable:exported.snapshot.environment,quality:weather.quality,
     night:weather.nightLighting}));
+
+  const x = -39.5, z = -182, yaw = Math.PI;
+  for (const [label, minuteOfDay] of [['noon',720], ['late-evening',1380]]) {
+    await pause();
+    await importFile(await writeSave('ordinary-coop-' + label, {
+      ...street, x, z, yaw, cameraYaw:yaw, cameraPitch:.10, velocityX:0, velocityZ:0, jumpElapsed:0,
+      driving:{...car,speed:0,occupied:false}, environment:{minuteOfDay,mode:'clear',running:false},
+    }));
+    const lit = await waitFor('normal Co-operative streetscape at ' + label,async()=>{
+      const state=await probe(), windows=state.environment.photoLighting;
+      return state.environment.outdoor && windows?.materials > 0 && state.environment.minuteOfDay === minuteOfDay &&
+        (label === 'noon' ? windows.strength === 0 : windows.strength > .45) &&
+        state.pedestrianPhysics?.grounded && Math.hypot(state.x-x,state.z-z) < 1 && windows;
+    });
+    const frameIntervals = await evaluate(`new Promise(resolve => {
+      const intervals = [];
+      let previous;
+      function frame(time) {
+        if (previous !== undefined) intervals.push(time - previous);
+        previous = time;
+        if (intervals.length < 8) requestAnimationFrame(frame);
+        else resolve(intervals);
+      }
+      requestAnimationFrame(frame);
+    })`,60000);
+    const sorted = [...frameIntervals].sort((a,b)=>a-b);
+    const {calls,triangles} = await probe();
+    console.log('ORDINARY_COOP_LIGHTING ' + JSON.stringify({label,...lit,calls,triangles,
+      medianFrameMs:(sorted[3]+sorted[4])/2,frameIntervals}));
+    await capture('ordinary-coop-' + label);
+  }
 };

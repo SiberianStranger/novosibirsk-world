@@ -2399,8 +2399,8 @@ async function walkIntoServiceBus(bus, probe, holdKey) {
 
 async function turnBusCamera(probe, key, heading, label, tolerance=.15) {
   await waitFor(label, async () => {
-    const state = await probe();
-    const delta = state.cameraYaw - heading(state.passenger,state);
+    const { cameraYaw, passenger } = await probe();
+    const delta = cameraYaw - heading(passenger);
     const difference = Math.atan2(Math.sin(delta), Math.cos(delta));
     if (Math.abs(difference) < tolerance) return true;
     const turn = difference > 0 ? ['ArrowRight', 'ArrowRight', 39] : ['ArrowLeft', 'ArrowLeft', 37];
@@ -2723,26 +2723,39 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
   await walk('KeyD', 'd', 68, 'aligned with destination passage', async () => Math.abs((await ride()).x) < 0.45);
   await walk('KeyW', 'w', 87, 'reaching the physical exit 6 threshold', async () => (await ride()).zone === 'street');
   const [doorX,doorZ] = metro.stops[1].portals.find(portal => portal.id === 'krasny-6').position;
-  const aimAt = (x,z,label) => turnBusCamera(probe,key,(_passenger,state) => Math.atan2(x-state.x,z-state.z),label,.075);
-  await aimAt(doorX,doorZ,'face the center of the physical exit 6 doorway');
-  await walk('KeyW', 'w', 87, 'climb to the center of the exit 6 doorway', async () =>
-    separation(await probe(), { x: doorX, z: doorZ }) < 1.05);
-  await aimAt(exitX,exitZ,'face the exterior sidewalk from the doorway');
-  const arrived = await walk('KeyW', 'w', 87, 'climbing exit 6 to the pavement', async () => {
-    const p = await probe();
-    return p.passenger.zone === 'street' && p.grid.center === 'c-1_-5' && separation(p, { x: exitX, z: exitZ }) < 2.5 &&
-      p.pedestrianPhysics?.grounded && Math.abs(p.walkingFeet - p.walkingGround) < .25 && p;
-  });
+  async function streetCourse(x, z, label, done) {
+    for (let i = 0; i < 40; i++) {
+      const start = await probe();
+      if (done(start)) return start;
+      const sin = Math.sin(start.cameraYaw), cos = Math.cos(start.cameraYaw);
+      const dx = x - start.x, dz = z - start.z;
+      const forward = dx * sin + dz * cos, left = dx * cos - dz * sin;
+      // Centre between short walking segments. Running continuously up the
+      // physical treads can carry the native capsule sideways into the jamb.
+      const strafe = Math.abs(left) > .32 || Math.abs(forward) < .23;
+      const component = strafe ? left : forward, sign = Math.sign(component);
+      const step = Math.min(.75, Math.max(.16, Math.abs(component) * .8));
+      const input = strafe ? (sign > 0 ? ['KeyA','a',65] : ['KeyD','d',68]) :
+        (sign > 0 ? ['KeyW','w',87] : ['KeyS','s',83]);
+      await holdKey('ShiftLeft','Shift',16,() => walk(...input,label,async () => {
+        const p = await probe();
+        const dx = p.x - start.x, dz = p.z - start.z;
+        return done(p) || (strafe ? dx * cos - dz * sin : dx * sin + dz * cos) * sign >= step;
+      }));
+    }
+    const end = await probe();
+    assert.fail(`${label} did not reach (${x}, ${z}): ${JSON.stringify({ x: end.x, z: end.z, feet: end.walkingFeet })}`);
+  }
+  const atDoor = p => separation(p,{ x: doorX, z: doorZ }) < .65;
+  await streetCourse(doorX,doorZ,'climb the centerline of the exit 6 doorway',atDoor);
+  const arrived = await streetCourse(exitX,exitZ,'climbing exit 6 to the pavement',p =>
+    p.passenger.zone === 'street' && p.grid.center === 'c-1_-5' && separation(p, { x: exitX, z: exitZ }) < .95 &&
+    p.pedestrianPhysics?.grounded && Math.abs(p.walkingFeet - p.walkingGround) < .25);
   await walk('KeyW', 'w', 87, 'walk on the exit 6 exterior sidewalk', async () =>
     separation(await probe(), arrived) > 1.1);
-  await walk('KeyS', 's', 83, 'walking back through entrance 6', async () => {
-    const p = await ride();
-    return p.zone === 'passage' && p.mode === 'metro' && p.station === 1;
-  }).catch(async error => {
-    const frame = await probe();
-    throw new Error(`${error.message}: ${JSON.stringify({ x: frame.x, z: frame.z, feet: frame.walkingFeet, ground: frame.walkingGround,
-      jump: frame.jumpHeight, body: frame.pedestrianPhysics, passenger: frame.passenger })}`, { cause: error });
-  });
+  await streetCourse(doorX,doorZ,'return to the center of the same doorway',atDoor);
+  await streetCourse(-150.12,-1268.10,'descend and re-enter Krasny Prospekt entrance 6',({ passenger: p }) =>
+    p.zone === 'passage' && p.mode === 'metro' && p.station === 1);
   console.log('Passed P3 metro walk to platform, ride, portable resume, exit 6 and street re-entry');
 }
 
