@@ -1,0 +1,30 @@
+name: 058 NPC gait handoff evidence
+on:
+  push:
+    branches: [qa/058-walk-resume]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - run: node tools/lab/ci-browser.cjs docs/play character-recovery
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/character-frames
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: recovery-${{ github.sha }}
+          path: ${{ runner.temp }}/character-frames
+          if-no-files-found: ignore
+          retention-days: 7
