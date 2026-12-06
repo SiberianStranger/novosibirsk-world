@@ -22,7 +22,7 @@ module.exports = async function checkSouthAtlas({begin,pause,save,writeSave,impo
     window.nskAtlasPaintedLabels = () => labels;
   })()`);
   for (const [label,x,z,pattern] of [
-    ['bolshevistskaya',1600,2675,/Большевистская/i],
+    ['bolshevistskaya',1610,2660,/Большевистская/i],
     ['berdsk',10450,16222,/Бердское/i],
   ]) {
     await importFile(await writeSave('atlas-'+label,{
