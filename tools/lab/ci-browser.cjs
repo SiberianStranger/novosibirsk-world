@@ -1401,15 +1401,22 @@ async function checkOblast({probe,begin,pause,save,writeSave,importFile,holdKey,
       const frame=await capture('oblast-'+id);
       frames.add(frame.sha256);
       assert.ok(state.regional.resident.length<=4 && state.regional.failures===0);
+      assert.equal(state.centralDetail,false,'distant checkpoints must release the central scene');
       await holdKey('KeyW','w',87,()=>waitFor('walking in '+id,async()=>separation(await probe(),pose)>1,60000));
       await pause();
     }
     const state=await probe();
     assert.ok(state.regional.oblast.rangeResponses>0 && state.regional.oblast.peakIndexPages<=8);
     assert.equal(frames.size,Object.keys(controls).length);
+    await importFile(await writeSave('oblast-return-to-city',template));
+    await waitFor('return to the native city detail',async()=>{
+      const current=await probe();
+      return current.centralDetail && separation(current,template)<.3 && current.pedestrianPhysics?.grounded;
+    });
+    await capture('oblast-return-to-city');
     const {peakKiB:peak,samples}=await memory.report();
-    if(process.platform==='linux')assert.ok(peak>0 && peak<=2*1024*1024,'Chrome tree PSS KiB '+peak);
     console.log(JSON.stringify({scenario:'oblast',chromeTreePeakSampledPssMiB:peak/1024,memorySamples:samples,regional:state.regional}));
+    if(process.platform==='linux')assert.ok(peak>0 && peak<=2*1024*1024,'Chrome tree PSS KiB '+peak);
 }
 
 async function checkDiagnostics({ probe, begin, key, pause, save, writeSave, importFile, selectFile,
@@ -2687,14 +2694,11 @@ async function checkMetro({ probe, begin, key, holdKey, pause, save, writeSave, 
     walk('KeyD', 'd', 68, 'align with the aisle past the transfer stair', async () => (await ride()).x >= -2));
   await walk('KeyW', 'w', 87, 'walk past the transfer stair to the exit end', async () => (await ride()).z <= 16);
   await walk('KeyD', 'd', 68, 'aligned with destination passage', async () => Math.abs((await ride()).x) < 0.45);
-  await walk('KeyW', 'w', 87, 'walking out of Krasny Prospekt exit 6', async () => (await ride()).zone === 'street');
-  const arrived = await waitFor('outside Krasny Prospekt exit 6', async () => {
+  await walk('KeyW', 'w', 87, 'reaching the physical exit 6 threshold', async () => (await ride()).zone === 'street');
+  const arrived = await walk('KeyW', 'w', 87, 'climbing exit 6 to the pavement', async () => {
     const p = await probe();
-    return p.passenger.zone === 'street' && p.grid.center === 'c-1_-5' && separation(p, { x: exitX, z: exitZ }) < 2.5 && p;
-  }).catch(async error => {
-    const p = await probe();
-    throw new Error(error.message + ' ' + JSON.stringify({ x: p.x, z: p.z, center: p.grid.center,
-      expected: { x: exitX, z: exitZ }, passenger: p.passenger, feet: p.walkingFeet }), { cause: error });
+    return p.passenger.zone === 'street' && p.grid.center === 'c-1_-5' && separation(p, { x: exitX, z: exitZ }) < 2.5 &&
+      p.pedestrianPhysics?.grounded && Math.abs(p.walkingFeet - p.walkingGround) < .25 && p;
   });
   await walk('KeyW', 'w', 87, 'walk on the exit 6 exterior sidewalk', async () =>
     separation(await probe(), arrived) > 1.1);

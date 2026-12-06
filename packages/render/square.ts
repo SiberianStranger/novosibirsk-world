@@ -680,7 +680,9 @@ export async function createSquare(
   scene.backgroundIntensity = 1.04;
   const environment = createEnvironment(scene, renderer);
   const root = new T.Group();
+  const cityDetail = new T.Group();
   scene.add(root);
+  root.add(cityDetail);
   const streetTextures={grass:photo(loader,'grass.jpg',true),asphalt:photo(loader,'asphalt.jpg',true),paving:photo(loader,'paving.jpg',true)};
   const regionalFacade = options.region && facade(731, '#bdb09c');
   const regional = options.region && regionalFacade && regionalScene(options.region, regionalFacade, streetTextures,
@@ -691,23 +693,23 @@ export async function createSquare(
   const railway=map.railway && makeRailInfrastructure(map.railway,ownsCityRailTrack);
   if (railway) root.add(railway.root);
   await assembledStep('renderer');
-  const curbRims=await addGround(root, world, loader, yieldIfBusy,streetTextures);
+  const curbRims=await addGround(cityDetail, world, loader, yieldIfBusy,streetTextures);
   const bankPaving=map.waterfront ? photo(loader,'waterfront-paving.webp',true) : streetTextures.paving;
   const shoreTerrain=map.waterfront ? await makeWaterfrontTerrain(world,map.waterfront,streetTextures.grass,
     bankPaving,yieldIfBusy) : undefined;
-  if(shoreTerrain)root.add(shoreTerrain.root);
+  if(shoreTerrain)cityDetail.add(shoreTerrain.root);
   await assembledStep('district-ground');
-  root.add(makeRoadscape(world, environment.addLamp));
+  cityDetail.add(makeRoadscape(world, environment.addLamp));
   await assembledStep('roadscape');
   const detail = makeDistrictDetail(world, loader);
-  root.add(detail.root, makePlazaLandscape(world), makeOperaStreetDetails(world, map));
+  cityDetail.add(detail.root, makePlazaLandscape(world), makeOperaStreetDetails(world, map));
   const station = hasStationCorridor(world) ? await makeStationArchitecture(world, map, yieldIfBusy, detail.replacedIds) : undefined;
-  if (station) root.add(station.root,makeStationStreet(world,map,photo(loader,'station-court-stone.webp',true),streetTextures.paving,environment.addLamp));
-  if (map.waterfront) root.add(makeWaterfrontBuildings(world,map),makeWaterfrontPark(map.waterfront,map,bankPaving));
+  if (station) cityDetail.add(station.root,makeStationStreet(world,map,photo(loader,'station-court-stone.webp',true),streetTextures.paving,environment.addLamp));
+  if (map.waterfront) cityDetail.add(makeWaterfrontBuildings(world,map),makeWaterfrontPark(map.waterfront,map,bankPaving));
   await assembledStep('district-detail');
   const replacedBuildings = new Set([...detail.replacedIds, ...metroRebuiltBuildingIds, ...(station?.replacedIds ?? [])]);
   if(map.waterfront)for(const id of [...waterfrontBuildingIds,...winterWaterfrontBuildingIds])replacedBuildings.add(id);
-  await addBuildings(root, world, loader, yieldIfBusy, replacedBuildings);
+  await addBuildings(cityDetail, world, loader, yieldIfBusy, replacedBuildings);
   await assembledStep('district-buildings');
   const pocketRoot = new T.Group();
   await addGround(pocketRoot, options.pocket.data, loader, yieldIfBusy,streetTextures);
@@ -730,11 +732,11 @@ export async function createSquare(
   const opera = makeOpera(photo(loader, 'opera-sheet-roofs.webp'));
   opera.position.set(operaPlacement.x, operaPlacement.y, operaPlacement.z);
   opera.rotation.y = operaPlacement.yaw;
-  root.add(opera);
+  cityDetail.add(opera);
   const monument = makeMonument();
   monument.position.set(memorialPlacement.x, memorialPlacement.y, memorialPlacement.z);
   monument.rotation.y = memorialPlacement.yaw;
-  root.add(monument);
+  cityDetail.add(monument);
   for (const g of [opera, monument])
     g.traverse((o) => {
       if (o instanceof T.Mesh) {
@@ -1009,6 +1011,30 @@ export async function createSquare(
   let gpuTimer: ReturnType<typeof createGpuTimer> | null | undefined;
   let lastW = 0,
     lastH = 0;
+  function syncCityDetail(position: T.Vector3, far: number) {
+    const { minX, maxX, minZ, maxZ } = world.bounds;
+    const distance = Math.hypot(Math.max(minX - position.x, position.x - maxX, 0),
+      Math.max(minZ - position.z, position.z - maxZ, 0));
+    const visible = distance <= Math.max(8_000, far + 1_000);
+    if (visible === cityDetail.visible) return;
+    cityDetail.visible = visible;
+    if (visible) return;
+    // Three can reupload the CPU copies on a return to the city. Release
+    // the central scene's GPU resources once it is beyond any drawn view.
+    const geometries = new Set<T.BufferGeometry>(), textures = new Set<T.Texture>();
+    cityDetail.traverse(node => {
+      if (!(node instanceof T.Mesh)) return;
+      geometries.add(node.geometry);
+      for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+        for (const slot of ['map','normalMap','roughnessMap','emissiveMap','alphaMap','aoMap','lightMap']) {
+          const texture = material[slot];
+          if (texture instanceof T.Texture) textures.add(texture);
+        }
+      }
+    });
+    for (const geometry of geometries) geometry.dispose();
+    for (const texture of textures) texture.dispose();
+  }
   function draw(
     p: Walker,
     speed: number,
@@ -1263,6 +1289,7 @@ export async function createSquare(
     });
     frameProfile.record('residentPresentation', residentPresentationAt);
     const activeCamera = survey?.span && surveyOrtho ? surveyOrtho : camera;
+    if (root.visible) syncCityDetail(activeCamera.position,camera.far);
     const altitude=options.region?.flightView?.height ?? 0;
     // At long slant range the rims cover less than half an output pixel.
     // Leave a gap between the thresholds so hovering does not toggle the mesh.
@@ -1393,6 +1420,7 @@ export async function createSquare(
     },
     stats: () => ({
       environment: environment.stats(),
+      centralDetail: cityDetail.visible,
       playerPresentation: { visible: actor.root.visible, cockpit: actor.cockpitErrors(), fall: actor.fallPose() },
       people: { ...managedPeople.stats(), ...peopleRenderer.stats(), crossingAndAmbient: pedestrians.length },
       northFurniture: northFurniture?.stats(),

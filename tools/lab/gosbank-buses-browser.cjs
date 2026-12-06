@@ -111,7 +111,7 @@ module.exports = async ({ begin, pause, save, writeSave, importFile, probe, capt
   if (atCityHall) return;
   // Driver side of the first published route 8 curb. The bus must arrive and settle normally.
   await pause();
-  await importFile(await writeSave('scheduled-bus-driver-side', { ...standing, x: -107.10, z: -197.15,
+  await importFile(await writeSave('scheduled-bus-driver-side', { ...standing, x: -95.89, z: -192.84,
     yaw: -0.35, cameraYaw: -0.35, velocityX: 0, velocityZ: 0, cameraPitch: .1 }));
   const offered = await waitFor('the ordinary driver door of a stopped route 8 bus offers control', async () => {
     const state = await probe();
