@@ -26,8 +26,16 @@ export function buildReferenceRailVehicle(spec: RailStockSpec, batch: () => Shel
   const top = loco ? 4.12 : 3.86;
   const crown = loco ? 4.55 : 4.253;
   const round = (target: ShellBatch, mat: THREE.Material, x: number, y: number, z: number,
-    radius: number, length: number, axis: 'x' | 'y' | 'z', segments = 12) => {
-    const mesh = new THREE.CylinderGeometry(radius, radius, length, segments);
+    radius: number, length: number, axis: 'x' | 'y' | 'z', segments = 12, outerCap?: number) => {
+    const mesh = new THREE.CylinderGeometry(radius, radius, length, segments, 1, outerCap === 0);
+    // The wheel web overlaps the tyre. Keep its outward cap only. After the
+    // Z rotation the cylinder's positive Y cap points along negative X.
+    if (outerCap) {
+      const indices = mesh.index!.array;
+      const side = mesh.groups[0]!, cap = mesh.groups[outerCap < 0 ? 1 : 2]!;
+      mesh.setIndex([...indices.slice(side.start, side.start + side.count), ...indices.slice(cap.start, cap.start + cap.count)]);
+      mesh.clearGroups();
+    }
     if (axis === 'x') mesh.rotateZ(Math.PI / 2);
     if (axis === 'z') mesh.rotateX(Math.PI / 2);
     mesh.translate(x, y, z);
@@ -119,6 +127,14 @@ export function buildReferenceRailVehicle(spec: RailStockSpec, batch: () => Shel
         body.box(mat, 0, y, z + sign * d, width * w, h, .035);
       // Fill all the way to the side walls and bridge the roof cap setback.
       body.box(red, 0, (1.10 + top) / 2, z - sign * .055, width, top - 1.10, .11);
+      // Lens faces sit on opaque backing. A single outward disk avoids
+      // drawing the hidden rear cap and barrel at either end of the engine.
+      const lens = (target: ShellBatch, mat: THREE.Material, x: number, y: number, d: number, r: number) => {
+        const disk = new THREE.CircleGeometry(r, 12);
+        if (sign < 0) disk.rotateY(Math.PI);
+        disk.translate(x, y, z + d * sign);
+        target.addGeometry(mat, disk);
+      };
       const lampY = loco ? 1.52 : 1.88;
       const highLamp = loco ? 4.04 : 3.86;
       if (loco) {
@@ -153,10 +169,9 @@ export function buildReferenceRailVehicle(spec: RailStockSpec, batch: () => Shel
         body.box(black, x, lampY, lampZ, .34, radius * 2, .085);
         for (const offset of [-1,1]) {
           const lampX = x + side * offset * .17;
-          round(body, black, lampX, lampY, lampZ, radius, .086, 'z');
+          lens(body, black, lampX, lampY, .139, radius);
           const white = loco ? offset < 0 : offset > 0;
-          round(fittings, white ? whiteLamp : marker, lampX, lampY, z + .15 * sign,
-            white ? .103 : .081, .038, 'z');
+          lens(fittings, white ? whiteLamp : marker, lampX, lampY, .144, white ? .103 : .081);
         }
         const wiperY = loco ? 2.72 : 2.39;
         bar(fittings, black, new THREE.Vector3(side*.51,wiperY,z+.107*sign),
@@ -175,7 +190,7 @@ export function buildReferenceRailVehicle(spec: RailStockSpec, batch: () => Shel
       body.addGeometry(loco ? dark : orange, guard);
       body.box(dark, 0, .98, z + .13 * sign, .87, .38, .25);
       round(fittings, black, 0,highLamp,z+.093*sign,loco ? .211 : .135,.10,'z',16);
-      round(fittings, whiteLamp, 0,highLamp,z+.157*sign,loco ? .158 : .083,.034,'z',16);
+      lens(fittings, whiteLamp, 0, highLamp, .146, loco ? .158 : .083);
     } else {
       body.box(roof, 0, (top + floor) / 2, z, width, top-floor,.11);
       body.box(black, 0, floor+1.04,z+sign*.14,1.58,2.08,.28);
@@ -209,11 +224,11 @@ export function buildReferenceRailVehicle(spec: RailStockSpec, batch: () => Shel
     }
     bogie.box(dark,side*.90,r+.235,0,.19,.25,spec.axlesZ.at(-1)!-spec.axlesZ[0]!+.76);
     round(axle,metal,side*.78,0,0,r,.106,'x',24);
-    round(axle,dark,side*.842,0,0,r*.79,.042,'x',20);
+    round(axle,dark,side*.842,0,0,r*.79,.042,'x',20,side);
     round(axle,roof,side*.877,0,0,r*.23,.042,'x');
   }
   bogie.box(dark,0,spec.wheelRadiusM+.21,0,1.7,.24,2.15);
-  round(axle,dark,0,0,0,.108,1.64,'x');
+  round(axle,dark,0,0,0,.108,1.64,'x',12,0);
   coupling.box(dark,0,0,-.24,.28,.21,.56);
   coupling.box(dark,-.11,.052,-.06,.28,.29,.26);
   coupling.box(dark,.13,-.045,-.026,.19,.19,.19);
