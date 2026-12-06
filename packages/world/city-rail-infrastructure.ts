@@ -1,4 +1,4 @@
-import { obBridgeLength, obBridgeProbe, obBridgeSection, obBridges } from './ob-bridges';
+import { obBridgeLength, obBridgeProbe, obBridgeSection, obBridges, transsibEastGrade, transsibWestGrade } from './ob-bridges';
 import { loadRailInfrastructure, type RailGround, type RailInfrastructure, type RailXZ } from './rail-infrastructure';
 
 const coreWays = new Set([25770563, 25770565, 26026821]);
@@ -6,6 +6,19 @@ const westWays = new Set([100704944, 313826824, 323672127]);
 const bridgeApproachWays = new Set([...coreWays, ...westWays]);
 const bridge = obBridges.find(span => String(span.id) === 'transsib');
 const railAboveDeck = .2225;
+
+function smoothMaximum(a:number,b:number,width:number) {
+  const remainder=Math.max(0,width-Math.abs(a-b));
+  return Math.max(a,b)+remainder*remainder/(4*width);
+}
+
+function approachDistance(x:number,z:number,origin:RailXZ,tangentX:number,tangentZ:number) {
+  const dx=x-origin.x,dz=z-origin.z;
+  const along=dx*tangentX+dz*tangentZ;
+  if(along<0)return;
+  const u=Math.min(1,along/220);
+  return along+(Math.hypot(dx,dz)-along)*u*u*(3-2*u);
+}
 
 function modeledDeck(wayId: number, x: number, z: number) {
   if (!bridge || !bridgeApproachWays.has(wayId)) return;
@@ -45,13 +58,9 @@ function connectedWays(infra: RailInfrastructure, anchor: RailXZ, node: number, 
 export function attachCityRailBridge(infra: RailInfrastructure) {
   if (!bridge) return infra;
   const start = obBridgeSection(bridge, 0), end = obBridgeSection(bridge, obBridgeLength(bridge));
-  const west = infra.ways.get(100704944), east = infra.ways.get(26026821);
-  const westAt = west && infra.project(west, start.x, start.z)?.s;
-  const westBase = westAt === undefined ? undefined : infra.fittedHeadAt(100704944, westAt);
-  const eastBase = east && infra.fittedHeadAt(26026821, east.length);
   const approaches = [
-    { point: start, correction: start.y + railAboveDeck - (westBase ?? start.y), node: 3471802058, radius: 440 },
-    { point: end, correction: end.y + railAboveDeck - (eastBase ?? end.y), node: 278013977, radius: 290 },
+    { point: start, dx: -start.nz, dz: start.nx, grade: -transsibWestGrade, node: 3471802058, radius: 3350 },
+    { point: end, dx: end.nz, dz: -end.nx, grade: transsibEastGrade, node: 278013977, radius: 840 },
   ].map(a => ({ ...a, ways: connectedWays(infra, a.point, a.node, a.radius) }));
   // The legacy right-bank bench is higher than the regional DEM along this
   // short approach. Lift the connected formation while retaining the deck and
@@ -69,37 +78,13 @@ export function attachCityRailBridge(infra: RailInfrastructure) {
     }
     return { ...bed, ways: node === undefined ? new Set<number>() : connectedWays(infra, bed, node, bed.radius) };
   });
-  const westApproach = approaches[0];
   const westStation = (x: number, z: number) => (x - start.x) * start.nz - (z - start.z) * start.nx;
-  const westCorrections = new Map<number, number>();
-  for (const id of westWays) {
-    const way = infra.ways.get(id);
-    if (!way) continue;
-    for (let i = 1; i < way.points.length; i++) {
-      const a = way.points[i - 1], b = way.points[i];
-      const p = westStation(a.x, a.z), q = westStation(b.x, b.z);
-      if (p * q >= 0) continue;
-      const base = infra.fittedHeadAt(id, a.s + (b.s - a.s) * -p / (q - p));
-      if (base !== undefined) westCorrections.set(id, start.y + railAboveDeck - base);
-      break;
-    }
-  }
   infra.setBridgeProfile((id, x, z, fitted) => {
     const deck = modeledDeck(id, x, z);
     if (coreWays.has(id) && deck) return deck.y + railAboveDeck;
-    const applyApproach = (a: typeof westApproach) => {
-      const t = Math.max(0, 1 - Math.hypot(x - a.point.x, z - a.point.z) / a.radius);
-      return a.correction * t * t * (3 - 2 * t);
-    };
-    if (westWays.has(id)) {
-      const station = westStation(x, z);
-      if (station >= 0) {
-        const probe = obBridgeProbe(bridge, x, z, 38);
-        if (probe && probe.distance < 38) return obBridgeSection(bridge, probe.s).y + railAboveDeck;
-      } else if (fitted !== undefined) {
-        const t = Math.max(0, 1 + station / westApproach.radius);
-        return fitted + (westCorrections.get(id) ?? westApproach.correction) * t * t * (3 - 2 * t);
-      }
+    if (westWays.has(id) && westStation(x, z) >= 0) {
+      const probe = obBridgeProbe(bridge, x, z, 38);
+      if (probe && probe.distance < 38) return obBridgeSection(bridge, probe.s).y + railAboveDeck;
     }
     if (fitted === undefined) return;
     let level = fitted;
@@ -110,7 +95,11 @@ export function attachCityRailBridge(infra: RailInfrastructure) {
     }
     for (const a of approaches) {
       if (!a.ways.has(id)) continue;
-      level += applyApproach(a);
+      const distance=approachDistance(x,z,a.point,a.dx,a.dz);
+      if(distance!==undefined && distance<a.radius) {
+        const target=a.point.y+railAboveDeck+a.grade*distance;
+        level=smoothMaximum(level,target,1.6);
+      }
     }
     return level === fitted ? undefined : level;
   });

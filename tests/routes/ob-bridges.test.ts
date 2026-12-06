@@ -12,7 +12,7 @@ import { readRigidCheckpoint } from '../../packages/simulation/rigid-checkpoint'
 import { initRigidPhysics, rigidVazProfiles } from '../../packages/simulation/rigid-world';
 import { createSnapshot, exportSave, parseSave } from '../../packages/simulation/save';
 import { spawnWalker } from '../../packages/simulation/walk';
-import { insideSurface, StreetMap, type Point } from '../../packages/world/area';
+import { insideSurface, segmentDistance, StreetMap, type Point } from '../../packages/world/area';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { historicBridgeExcluded, obBridgeLength, obBridgeProbe, obBridgeSamples, obBridgeSection,
   obBridgeUnderside, obBridges, obDeckAt, obRoadBridges, waterfrontBridgeCrossings, type BridgeRoad } from '../../packages/world/ob-bridges';
@@ -283,17 +283,65 @@ test('the active rail deck clears the locally rendered river through all river s
   const legacyWater=district.world.surfaces.filter(surface=>surface.kind==='water');
   try{
     await region.prepare(samples);
-    let clearance=Infinity,wet=0;
+    let clearance=Infinity,undersideClearance=Infinity,wet=0,maxGrade=0;
+    const profile=obBridgeSamples(rail,0,obBridgeLength(rail),1);
+    for(let i=1;i<profile.length;i++){
+      const a=profile[i-1],b=profile[i];
+      maxGrade=Math.max(maxGrade,Math.abs(b.y-a.y)/(b.s-a.s));
+    }
     for(const p of samples){
       const tile=region.tileAt(p.x,p.z);
       const legacy=map.legacyCovered(p.x,p.z)&&legacyWater.some(surface=>insideSurface(p.x,p.z,surface));
       const water=legacy?0:tile?.data.surfaces.some(surface=>surface.kind==='water'&&insideSurface(p.x,p.z,surface))
         ?tile.terrain(p.x,p.z):undefined;
-      if(water!==undefined){wet++;clearance=Math.min(clearance,p.y-water);}
+      if(water!==undefined){
+        wet++;
+        clearance=Math.min(clearance,p.y-water);
+        undersideClearance=Math.min(undersideClearance,p.y-obBridgeUnderside(rail,p.s)-water);
+      }
     }
     assert.ok(wet>40&&clearance>5,JSON.stringify({wet,clearance}));
-    t.diagnostic(JSON.stringify({wet,clearance}));
+    assert.ok(undersideClearance>4.3&&maxGrade<=.018,JSON.stringify({undersideClearance,maxGrade}));
+    t.diagnostic(JSON.stringify({wet,clearance,undersideClearance,maxGrade}));
   } finally{physics.engine.dispose();}
+});
+
+test('the western railway approach leaves the mapped lower track open in Rapier',async t=>{
+  await initRigidPhysics();
+  const {region,physics}=create();
+  const rail=obBridges.find(bridge=>bridge.id==='transsib')!;
+  const witness=obBridgeSection(rail,53);
+  try{
+    await region.prepare([witness]);
+    const tile=region.tileAt(witness.x,witness.z)!;
+    const road=tile.data.roads.find(road=>road.id.startsWith('way/339984002@'))!;
+    assert.ok(road);
+    let crossing:{x:number;z:number;distance:number;s:number}|undefined;
+    for(let i=1;i<road.points.length;i++){
+      const [a,b]=[road.points[i-1],road.points[i]];
+      const n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1]));
+      for(let j=0;j<=n;j++){
+        const x=a[0]+(b[0]-a[0])*j/n,z=a[1]+(b[1]-a[1])*j/n;
+        const hit=obBridgeProbe(rail,x,z);
+        if(hit&&hit.s<rail.abutments[0]&&(!crossing||hit.distance<crossing.distance)) crossing={x,z,...hit};
+      }
+    }
+    assert.ok(crossing&&crossing.distance<.8);
+    const {x,z,s}=crossing,y=tile.elevation(x,z);
+    const lowerClearance=obBridgeSection(rail,s).y-obBridgeUnderside(rail,s)-y;
+    let pierClearance=Infinity;
+    for(const pier of rail.piers.filter(p=>p.s<rail.abutments[0])){
+      const p=obBridgeSection(rail,pier.s);
+      for(let i=1;i<road.points.length;i++)pierClearance=Math.min(pierClearance,
+        segmentDistance(p.x,p.z,road.points[i-1],road.points[i]) - Math.hypot(pier.width,pier.depth)/2 - road.width/2);
+    }
+    physics.begin({x,y,z});physics.step(1/60);
+    const o=physics.report().origin;
+    const support=physics.engine.world.castRay(new Rapier.Ray({x:x-o.x,y:y+1-o.y,z:z-o.z},{x:0,y:-1,z:0}),2,true);
+    assert.ok(lowerClearance>5&&pierClearance>.5&&support&&Math.abs(support.timeOfImpact-1)<.20,
+      JSON.stringify({lowerClearance,pierClearance,support:support?.timeOfImpact}));
+    t.diagnostic(JSON.stringify({lowerClearance,pierClearance,support:support.timeOfImpact}));
+  }finally{physics.engine.dispose();}
 });
 
 for(const ramp of obBridges.filter(bridge=>bridge.ramp)){

@@ -219,9 +219,8 @@ export function makeObBridges(asphaltTexture:T.Texture) {
           }else{
             ribbon(mesh,iron,a,b,-edge,edge);
             for(const side of [-1,1])ribbon(mesh,concrete,a,b,side*1.4,side*edge,.02);
-            if(!bridgeBody)for(const side of [-1,1]){
-              const leftBank=shaft<from;
-              const rise=(p:BridgeSection)=>leftBank?7+13*Math.min(1,p.s/from):Math.max(.15,p.y+.13);
+            if(!bridgeBody&&shaft>to)for(const side of [-1,1]){
+              const rise=(p:BridgeSection)=>Math.max(.15,p.y+.13);
               const run=(p:BridgeSection)=>side*(edge+rise(p)*1.42);
               mesh.quad(embankment,face(a,side*edge,-.28),face(a,run(a),-rise(a)),
                 face(b,run(b),-rise(b)),face(b,side*edge,-.28));

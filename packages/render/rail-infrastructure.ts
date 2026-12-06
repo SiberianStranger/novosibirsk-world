@@ -125,10 +125,16 @@ function geometry(infra: RailInfrastructure, key: string, near: boolean, ownsTra
   const wall = new Surface(x, z), border = new Surface(x, z);
   const ties: T.Matrix4[] = [], poles: T.Matrix4[] = [], wire: T.Matrix4[] = [], shelters: T.Matrix4[] = [];
   const fencePosts: T.Matrix4[] = [], fenceRails: T.Matrix4[] = [], switches: SwitchBlade[] = [];
+  const approachPiers: T.Matrix4[] = [];
   for (const span of infra.tiles.get(key) ?? []) {
     const { way } = span;
     if (way.structure === 'tunnel') continue;
     const sample = (s: number) => infra.frame(way.id, s)!;
+    const approachLift = (p: RailSample) => {
+      if(p.x < -3200 || p.x > 300 || p.z < 950 || p.z > 4400)return 0;
+      const fitted=infra.fittedHeadAt(way.id,p.s);
+      return fitted===undefined?0:p.y-fitted;
+    };
     const cuts = trackCuts(span, near ? 3 : 10);
     let a = sample(cuts[0]);
     for (let i = 1; i < cuts.length; i++) {
@@ -147,7 +153,7 @@ function geometry(infra: RailInfrastructure, key: string, near: boolean, ownsTra
         strip(bed, a, b, -edge, edge, -.19);
         strip(bed, a, b, -toe, -edge, -.45, -.19);
         strip(bed, a, b, edge, toe, -.19, -.45);
-        const raised = way.structure === 'bridge';
+        const raised = way.structure === 'bridge' || Math.min(approachLift(a),approachLift(b))>1.9;
         if (raised) {
           strip(wall, a, b, -edge, -edge, -.18, -.86);
           strip(wall, a, b, edge, edge, -.86, -.18);
@@ -155,6 +161,20 @@ function geometry(infra: RailInfrastructure, key: string, near: boolean, ownsTra
         }
       }
       a = b;
+    }
+    if(way.structure==='ground'){
+      const interval=36;
+      for(let i=Math.ceil(span.from/interval);i*interval<span.to;i++){
+        const p=sample(i*interval),lift=approachLift(p);
+        if(lift<2.3||!ownsTrack(way.id,p.x,p.z))continue;
+        const ground=infra.terrainElevationAt(p.x,p.z);
+        const foot=Number.isFinite(ground)?Math.min(ground-.4,p.y-2):p.y-lift-.45;
+        const height=p.y-.76-foot;
+        if(height<.4)continue;
+        const yaw=Math.atan2(-p.dx,-p.dz);
+        approachPiers.push(boxMatrix(p.x,foot+height/2,p.z,1.72,height,1.25,yaw),
+          boxMatrix(p.x,p.y-.96,p.z,3.18,.41,1.75,yaw));
+      }
     }
     if (near) {
       const spacing = way.gauge < 1 ? .68 : .60;
@@ -288,6 +308,7 @@ function geometry(infra: RailInfrastructure, key: string, near: boolean, ownsTra
   instances(group, shelters, unitBox, steel);
   instances(group, fencePosts, unitBox, whitePaint);
   instances(group, fenceRails, unitTube, redPaint);
+  instances(group, approachPiers, unitBox, concrete);
   const blades = instances(group, switches.map(sw => sw.resting), unitTube, rail);
   const updateSwitches = () => {
     if (!blades) return;

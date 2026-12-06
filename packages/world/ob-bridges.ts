@@ -79,16 +79,14 @@ const definitions: BaseBridge[] = [
   },
   {
     id:'transsib',name:'Железнодорожный мост через Обь',width:6.5,lanes:0,carriageway:0,girderDepth:1.7,
-    // OSM way 25770565 v17, surveyed plan ends. Vertical ordinates are in the
-    // game datum. Approach pieces continue onto 25770563 and 26026821.
+    // Plan from OSM 25770565 v17 and adjoining ways. The vertical profile is
+    // calculated from stationing once the two abutments are registered.
     line:[
-      [-497.53,2825.42,-35.7],[-387.71,2663.05,-26.1],[-303.29,2536.50,-19.0],
-      [-289.22,2513.02,-17.8],[-136.8,2279.51,-8.4],[-68.5,2174.90,1.1],
-      [-12.4,2088.94,6.93],[93.4,1926.86,7.56],[175.49,1801.11,6.25],
-      [208.71,1750.35,4.72],[215.79,1735.50,4.13],[220.66,1722.97,3.59],
-      [226.08,1706.92,2.86],[230.81,1689.34,2.10],[233.23,1676.17,1.55],
-      [235.65,1659.63,.87],[238.66,1627.13,.03],
-    ],
+      [-497.53,2825.42],[-387.71,2663.05],[-303.29,2536.50],[-289.22,2513.02],
+      [-136.8,2279.51],[-68.5,2174.90],[-12.4,2088.94],[93.4,1926.86],[175.49,1801.11],
+      [208.71,1750.35],[215.79,1735.50],[220.66,1722.97],[226.08,1706.92],
+      [230.81,1689.34],[233.23,1676.17],[235.65,1659.63],[238.66,1627.13],
+    ].map(([x,z]):Node=>[x,z,0]),
     abutments:[3,8],supports:[0,74.9,174.9,274.9,374.9,474.9,574.9,674.9,774.9,850.05],
     footing:-54,columnWidth:10.65,columnDepth:5.15,
   },
@@ -195,6 +193,21 @@ function stationing(line:readonly Node[]) {
   return along;
 }
 
+export const transsibWestGrade=.0168;
+export const transsibEastGrade=-.014;
+
+/** Integral of a linear change in gradient across the vertical curve. */
+function verticalCurve(s:number,start:number,length:number) {
+  const d=Math.max(0,s-start),curved=Math.min(d,length);
+  return curved*curved/(2*length)+Math.max(0,d-length);
+}
+
+function transsibDeckHeight(s:number,west:number,east:number) {
+  const river=s-west;
+  return 6.30+transsibWestGrade*(river-550-verticalCurve(river,550,258))
+    +transsibEastGrade*verticalCurve(s,east-40,216);
+}
+
 // The street crosses this viaduct below its track. A regular pier cannot
 // occupy either ninety-degree road crossing. Reserve a longer clear span
 // using the centre lines of the two independently surveyed carriageways.
@@ -224,6 +237,9 @@ function approachProfile(config:BaseBridge) {
     const edge=i===0||i===supports.length-1;
     return [{s:at,width:edge?config.width-1.2:columnWidth,depth:edge?columnDepth*1.25:columnDepth,foot:footing}];
   });
+  if(config.id==='transsib')for(let at=19;at<west-26;at+=39) {
+    piers.push({s:at,width:4.1,depth:2.55,foot:footing});
+  }
   if(config.id==='oktyabrsky'||config.id==='metro'){
     const spacing=config.id==='metro'?33:45;
     for(let at=east+22;at<Math.min(s.at(-1)!-65,east+235);at+=spacing)
@@ -236,7 +252,8 @@ function approachProfile(config:BaseBridge) {
     config.id==='zyryanovskaya-off'?[s[1],s.at(-1)!]:
     config.id==='voskhod-on'?[s[0],s[5]]:
     config.id==='voskhod-off'?[s[2],s.at(-1)!]:undefined;
-  return { ...rest,abutments:[west,east] as const,piers,surfaceRange,arch:arch&&[west+arch[0],west+arch[1]] as const };
+  const line=config.id==='transsib' ? rest.line.map(([x,z],i):Node=>[x,z,transsibDeckHeight(s[i],west,east)]) : rest.line;
+  return { ...rest,line,abutments:[west,east] as const,piers,surfaceRange,arch:arch&&[west+arch[0],west+arch[1]] as const };
 }
 export const obBridges: readonly BridgeRoad[]=definitions.map(approachProfile);
 export const obRoadBridges=obBridges.filter(bridge=>bridge.lanes>0&&!bridge.ramp);
@@ -267,6 +284,7 @@ export const obBridgeBounds=(bridge:BridgeRoad)=>domains.get(bridge)!.bounds;
 
 function heightAt(bridge:BridgeRoad, domain:Domain,i:number,t:number) {
   const a=bridge.line[i][2],b=bridge.line[i+1][2],dx=domain.along[i+1]-domain.along[i];
+  if(bridge.id==='transsib')return transsibDeckHeight(domain.along[i]+t*dx,...bridge.abutments);
   const square=t*t,cube=square*t;
   return (2*cube-3*square+1)*a+(cube-2*square+t)*dx*domain.slopes[i]+
     (-2*cube+3*square)*b+(cube-square)*dx*domain.slopes[i+1];

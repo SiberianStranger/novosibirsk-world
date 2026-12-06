@@ -123,13 +123,13 @@ test('dated services move complete consists through the Ob and southern routes',
   const routeBridgeRange = new Map(routes.filter(route => route.id !== south.id && route.id !== 'south-cherepanovo')
     .map(route => [route.id,route.blocks.filter(block => block.id.startsWith('25770565/'))]));
   for (const ranges of routeBridgeRange.values()) assert.ok(ranges.length > 2);
-  const bridgeApproaches = new Set([323672127, 313826824, 100704944, 25770563, 26026821, 26026820, 130590261]);
+  const bridgeApproaches = new Set([25770565, 323672127, 313826824, 100704944, 25770563, 26026821, 26026820, 130590261]);
   for (const route of routes) {
     for (let s = 10; s < route.length - 10; s += 10) {
       const a = route.sample(s - 6), b = route.sample(s + 6);
-      const steepDeck = a.wayId === 25770565 || b.wayId === 25770565;
-      const approach = bridgeApproaches.has(a.wayId) || bridgeApproaches.has(b.wayId);
-      assert.ok(Math.abs(b.y - a.y) <= (steepDeck ? 1.10 : approach ? .85 : .77), route.id + ' at ' + s + ' has a discontinuous vertical profile');
+      const local = bridgeApproaches.has(a.wayId) && bridgeApproaches.has(b.wayId);
+      const grade = Math.abs(b.y-a.y)/12;
+      assert.ok(grade <= (local ? .018 : .77/12), JSON.stringify({route:route.id,s,grade,from:a.wayId,to:b.wayId}));
     }
   }
 
