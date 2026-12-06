@@ -1,0 +1,92 @@
+name: Package the verified 0.5.8-p2 maintenance client
+
+on:
+  push:
+    branches: [qa/058-p2-windows]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  portable:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      SOURCE_SHA: b47fd74e81cf7fd10e67ed293f9c2f3e25bfa31c
+      WEB_RUN_ID: '47654052333'
+      RELEASE_TAG: v0.5.8-p2
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: b47fd74e81cf7fd10e67ed293f9c2f3e25bfa31c
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Validate the exact maintenance build and completed core checks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:WEB_RUN_ID" | ConvertFrom-Json
+          if ($run.head_sha -cne $env:SOURCE_SHA -or $run.path -cne '.github/workflows/game.yml' -or
+              $run.head_repository.full_name -cne $env:GITHUB_REPOSITORY) { throw 'Unexpected web build source' }
+          $jobs = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:WEB_RUN_ID/jobs?per_page=100" | ConvertFrom-Json
+          $required = @('Web build', 'Map and unit tests', 'Browser scenario (walking)', 'Browser scenario (p2)',
+              'Browser scenario (p3)', 'Browser scenario (settings-058)', 'Browser scenario (vehicle-motion)',
+              'Browser scenario (car-takeover)', 'Browser scenario (car-takeover-natural)',
+              'Browser scenario (parked-vehicles)', 'Browser scenario (city-physics)',
+              'Browser scenario (rail-passenger-south)', 'Browser scenario (tram-network)')
+          foreach ($name in $required) {
+            if (-not ($jobs.jobs | Where-Object { $_.name -ceq $name -and $_.conclusion -ceq 'success' })) {
+              throw "Required maintenance check missing: $name"
+            }
+          }
+          $failed = @($jobs.jobs | Where-Object { $_.conclusion -in @('failure','cancelled','timed_out') })
+          if ($failed.Count) { throw "Game checks reported failures: $($failed.name -join ', ')" }
+          $profile = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/47654938844" | ConvertFrom-Json
+          if ($profile.head_sha -cne '0c0383e1434f9442f675ff2eeb2cbef039c3b098' -or
+              $profile.path -cne '.github/workflows/lagfix-proof-profile.yml' -or $profile.conclusion -cne 'success') {
+            throw 'Paired profile does not match the verified maintenance build'
+          }
+          $traffic = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/47654052243" | ConvertFrom-Json
+          if ($traffic.head_sha -cne $env:SOURCE_SHA -or $traffic.conclusion -cne 'success') {
+            throw 'Native traffic checks have not passed for this maintenance build'
+          }
+          $pending = @($jobs.jobs | Where-Object { $_.status -cne 'completed' })
+          foreach ($job in $pending) { Write-Host "Full matrix continues: $($job.name)" }
+          $tag = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$env:RELEASE_TAG" | ConvertFrom-Json
+          $release = gh release view $env:RELEASE_TAG --json isDraft,isPrerelease | ConvertFrom-Json
+          if ($tag.object.sha -cne $env:SOURCE_SHA -or -not $release.isDraft -or -not $release.isPrerelease) {
+            throw 'Expected the source tag and the approved maintenance draft'
+          }
+      - uses: actions/download-artifact@v7
+        with:
+          name: web-b47fd74e81cf7fd10e67ed293f9c2f3e25bfa31c
+          path: ${{ runner.temp }}/tested-web
+          run-id: '47654052333'
+          github-token: ${{ github.token }}
+      - name: Verify, package and test the exact offline client
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:GITHUB_SHA = $env:SOURCE_SHA
+          $release = Join-Path $env:RUNNER_TEMP 'tested-web'
+          $manifest = Join-Path $release 'web-manifest.json'
+          $play = Join-Path $release 'play'
+          node tools/lab/ci-web-files.cjs verify $play $manifest
+          ./apps/desktop/Build-Portable.ps1 -WebDist $play -Version $env:RELEASE_TAG
+          $zip = "local/desktop/Siberian-Kino-$env:RELEASE_TAG-windows-x64.zip"
+          $payload = Join-Path $env:RUNNER_TEMP 'portable-payload'
+          New-Item -ItemType Directory -Path $payload | Out-Null
+          tar.exe -xf $zip -C $payload 'Siberian Kino/content'
+          node tools/lab/ci-web-files.cjs verify (Join-Path $payload 'Siberian Kino/content') $manifest
+          ./tools/lab/ci-desktop.ps1 -Archive $zip
+          gh release upload $env:RELEASE_TAG $zip "$zip.sha256"
