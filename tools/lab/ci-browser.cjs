@@ -194,7 +194,7 @@ async function main() {
     const simulatedTime = (milliseconds) => evaluate(`new Promise((resolve) => {
       let previous, elapsed = 0;
       function frame(time) {
-        if (previous !== undefined) elapsed += Math.min(200, time - previous);
+        if (previous !== undefined) elapsed += Math.min(100, time - previous);
         previous = time;
         if (elapsed >= ${milliseconds}) resolve(true);
         else requestAnimationFrame(frame);
