@@ -370,15 +370,17 @@ jobs:
           $manifest = Join-Path $inputPath 'web-manifest.json'
           $web = Join-Path $inputPath 'play'
           node tools/lab/ci-web-files.cjs verify $web $manifest
-          ./apps/desktop/Build-Portable.ps1 -WebDist $web -Version 'v0.5.8'
-          $archive = 'local/desktop/Siberian-Kino-v0.5.8-windows-x64.zip'
+          $version = 'v' + (Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
+          ./apps/desktop/Build-Portable.ps1 -WebDist $web -Version $version
+          $archive = "local/desktop/Siberian-Kino-$version-windows-x64.zip"
           $output = Join-Path $env:RUNNER_TEMP 'portable-payload'
           New-Item -ItemType Directory -Path $output | Out-Null
           tar.exe -xf $archive -C $output 'Siberian Kino/content'
           node tools/lab/ci-web-files.cjs verify (Join-Path $output 'Siberian Kino/content') $manifest
           Get-Content -LiteralPath "$archive.sha256"
+          "CANDIDATE_ARCHIVE=$archive" >> $env:GITHUB_ENV
       - name: Verify offline Windows startup and native file dialogs
-        run: ./tools/lab/ci-desktop.ps1 -Archive 'local/desktop/Siberian-Kino-v0.5.8-windows-x64.zip'
+        run: ./tools/lab/ci-desktop.ps1 -Archive $env:CANDIDATE_ARCHIVE
 
   windows:
     name: Windows portable
