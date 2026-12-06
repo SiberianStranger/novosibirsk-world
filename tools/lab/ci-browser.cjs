@@ -14,7 +14,7 @@ const scenario = requestedScenario === 'aerial-surfaces' ? 'surfaces' : requeste
 const aerialSurface = requestedScenario === 'aerial-surfaces' || scenario === 'surfaces' && process.env.NSK_SURFACE_057 === '1';
 if (scenario === 'profile') require('./local-admission.cjs')('browser-smoke');
 const profileHardware = scenario === 'profile' && process.env.NSK_PROFILE_GL === 'hardware';
-assert.ok(['aircraft', 'vehicle-motion', 'surfaces', 'walking', 'motion', 'diagnostics', 'settings-058', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'metro-extension', 'tram-13', 'tram-13-views', 'tram-network', 'rail-passenger-city', 'rail-passenger-south', 'rail-passenger-south-stops', 'survey', 'streaming-survey', 'architecture-survey', 'facade-walk', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'character-recovery', 'car-takeover', 'car-takeover-natural', 'parked-vehicles', 'debug-turbo', 'south-atlas', 'gosbank-buses', 'city-hall-traffic', 'vaz-righting', 'profile', 'station-corridor', 'north-corridor', 'ob-bridges', 'waterfront'].includes(scenario), `Unknown scenario ${scenario}`);
+assert.ok(['aircraft', 'vehicle-motion', 'surfaces', 'walking', 'motion', 'diagnostics', 'settings-058', 'night-driving', 'seating', 'people-bus', 'people-metro', 'people-spawn', 'p2', 'p3', 'metro', 'metro-extension', 'tram-13', 'tram-13-views', 'tram-network', 'rail-passenger-city', 'rail-passenger-south', 'rail-passenger-south-stops', 'survey', 'streaming-survey', 'architecture-survey', 'facade-walk', 'loading', 'region', 'oblast', 'rigid', 'city-physics', 'character-recovery', 'car-takeover', 'car-takeover-natural', 'parked-vehicles', 'debug-turbo', 'south-atlas', 'gosbank-buses', 'city-hall-traffic', 'vaz-righting', 'profile', 'station-corridor', 'north-corridor', 'ob-bridges', 'waterfront'].includes(scenario), `Unknown scenario ${scenario}`);
 const mime = {
   '.bin': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -614,6 +614,7 @@ async function main() {
         return;
       }
       if (scenario === 'diagnostics') await checkDiagnostics(session);
+      else if (scenario === 'night-driving') await require('./night-driving-browser.cjs')({...session,waitFor});
       else if (scenario === 'settings-058') await require('./settings-058-browser.cjs')({...session,waitFor});
       else if (scenario === 'p2') await checkDriving(session);
       else if (scenario === 'city-physics') await checkCityPhysics(session, memory);
