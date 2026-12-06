@@ -1,0 +1,35 @@
+name: 058 Atlas and debug turbo proof
+on:
+  push:
+    branches: [qa/058-atlas-turbo]
+permissions:
+  contents: read
+jobs:
+  replay:
+    name: Ordinary client (${{ matrix.scenario }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [south-atlas, debug-turbo]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - run: node tools/lab/ci-browser.cjs docs/play ${{ matrix.scenario }}
+        env:
+          NSK_BROWSER_CAPTURES: ${{ runner.temp }}/proof
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: proof-${{ matrix.scenario }}-${{ github.sha }}
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: ignore
+          retention-days: 7
