@@ -1,0 +1,58 @@
+name: 058 lag fix paired profile
+
+on:
+  push:
+    branches: [qa/058-p1-lag-profile]
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    env:
+      NSK_PROFILE_BASE: '9fabf0bd2820d72ac4a5018bc359bf0cdb606445'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Profile the instrumentation-only baseline on this runner
+        working-directory: ${{ runner.temp }}
+        env:
+          NSK_PROFILE_MS: 24000
+          NSK_PROFILE_NORTH: ${{ github.ref_name != 'work/054-profile' && '1' || '0' }}
+          NSK_PROFILE_OUTPUT: ${{ runner.temp }}/baseline-frame-profile.json
+        run: |
+          git -C "$GITHUB_WORKSPACE" worktree add --detach "$RUNNER_TEMP/game-baseline" "$NSK_PROFILE_BASE"
+          cd "$RUNNER_TEMP/game-baseline"
+          npm ci
+          npm run build
+          node "$GITHUB_WORKSPACE/tools/lab/ci-browser.cjs" docs/play profile
+      - run: npm ci
+      - run: npm run build
+      - run: node tools/lab/ci-browser.cjs docs/play profile
+        env:
+          NSK_PROFILE_MS: 24000
+          NSK_PROFILE_NORTH: ${{ github.ref_name != 'work/054-profile' && '1' || '0' }}
+          NSK_PROFILE_OUTPUT: ${{ runner.temp }}/frame-profile.json
+      - name: Profile the candidate with the journal and debug overlay
+        if: github.ref_name == 'work/055-integration'
+        run: node tools/lab/ci-browser.cjs docs/play profile
+        env:
+          NSK_PROFILE_MS: 24000
+          NSK_PROFILE_NORTH: '1'
+          NSK_PROFILE_DEBUG: '1'
+          NSK_PROFILE_OUTPUT: ${{ runner.temp }}/debug-frame-profile.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: frame-profile-${{ github.sha }}
+          path: ${{ runner.temp }}/*frame-profile.json
+          if-no-files-found: error
+          retention-days: 7

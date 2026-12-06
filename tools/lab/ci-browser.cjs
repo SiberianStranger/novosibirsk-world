@@ -1742,7 +1742,7 @@ async function checkFrameProfile({ probe, begin, key, holdKey, pause, save, writ
     ['station-platform', -1633.18, -719.33, 68.75],
   ]) {
     await pause();
-    const yaw = bearing * Math.PI / 180;
+    const yaw = ((bearing + 180) % 360 - 180) * Math.PI / 180;
     const pose = { ...street, x: stationX, z: stationZ, yaw, cameraYaw: yaw, cameraPitch: .04 };
     await importFile(await writeSave('profile-' + label, pose));
     assert.ok(separation(await probe(), pose) < 2, 'Profile did not reach ' + label);
