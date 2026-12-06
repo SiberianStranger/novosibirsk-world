@@ -362,9 +362,10 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
         const gap = line - agent.distance;
         if (gap < (physics ? -.15 : 0) || gap > reach || line >= signal) continue;
         if (crossing.turnPriorityAfter !== undefined && gap < 3.2 && agent.speed < .35) waitingTurn = crossing;
-        const occupant = crossingOccupant(crossing, external) ?? crossingOccupant(crossing, obstacles);
+        const red = !crossing.unsignalized && isGreen && !isGreen(crossing.phase);
+        const occupant = red ? undefined : crossingOccupant(crossing, external) ?? crossingOccupant(crossing, obstacles);
         let wait: TrafficWait | undefined;
-        if (!crossing.unsignalized && isGreen && !isGreen(crossing.phase)) {
+        if (red) {
           wait = { reason: 'signal' };
         } else if (occupant) {
           wait = { reason: 'junction', blocker: occupant.trafficId };
@@ -409,7 +410,8 @@ export function createScheduledBusTraffic(routes: readonly ScheduledBusRoute[], 
       const horizon = headway + 1.5 + movement ** 2 / (2 * deceleration);
       const yawError = Math.atan2(Math.sin(pose.yaw - nominal.yaw), Math.cos(pose.yaw - nominal.yaw));
       const currentFootprint = busFootprint(pose);
-      for (let ahead = .5; obstacles.length && ahead < horizon && agent.distance + ahead < path.length; ahead++) {
+      // An existing stop already requests the lowest possible speed.
+      for (let ahead = .5; target > 0 && obstacles.length && ahead < horizon && agent.distance + ahead < path.length; ahead++) {
         const guide = at(agent, agent.distance + ahead);
         const residual = current ? Math.max(0, 1 - ahead / 7) : 0;
         const predicted = { x: guide.x + (pose.x - nominal.x) * residual,
