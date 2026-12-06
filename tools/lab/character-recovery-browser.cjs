@@ -5,7 +5,7 @@ const { join } = require('node:path');
 const gap = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 const zero = { x:0, y:0, z:0 };
 
-module.exports = async ({ probe, begin, pause, save, writeSave, importFile, holdKey, capture, waitFor }) => {
+module.exports = async ({ probe, begin, pause, save, writeSave, importFile, key, holdKey, capture, waitFor }) => {
   const output = process.env.NSK_BROWSER_CAPTURES;
   await begin();
   await pause();
@@ -73,23 +73,27 @@ module.exports = async ({ probe, begin, pause, save, writeSave, importFile, hold
       const yaw = target.yaw + turn, dx = Math.sin(yaw), dz = Math.cos(yaw);
       await pause();
       const shot = moving({ x:target.x-dx*4.6,z:target.z-dz*4.6,yaw },9);
-      const observer = { x:target.x+dz*5.2, z:target.z-dx*5.2, yaw:yaw-Math.PI/2,
-        cameraYaw:yaw-Math.PI/2,cameraPitch:.24,cameraDistance:5.1 };
+      const seated = { x:shot.x,z:shot.z,yaw,cameraYaw:yaw,cameraPitch:.28,cameraDistance:5.1 };
       await importFile(await writeSave('observe-native-npc-'+target.id.replace('/','-'),{
-        ...opening,...observer,driving:shot,parkedCars:[]
+        ...opening,...seated,driving:{...shot,speed:9,occupied:true,coasting:undefined},parkedCars:[]
       }));
-      const hit = await waitFor('a live NPC enters native articulated motion',async () => {
+      const hit = await holdKey('KeyW','w',87,() => waitFor('a live NPC falls while the player is driving',async () => {
         const state = await probe();
-        if (state.tick > opening.tick+450) return {miss:true,state:state.streetCharacterTrace};
+        if (state.tick > opening.tick+240) return {miss:true,state:state.streetCharacterTrace};
         const frame = state.streetCharacterTrace.find(item => item.fall?.orientations);
-        return frame && {frame,tick:state.tick};
-      },50000);
+        return state.driving.occupied && frame && {frame,tick:state.tick,vehicle:state.driving.vehicleId};
+      },50000));
       if (hit.miss) {
-        console.log('NPC_MISS '+JSON.stringify({target,observer,shot:shot.rigid,state:hit.state}));
+        console.log('NPC_MISS '+JSON.stringify({target,seated,shot:shot.rigid,state:hit.state}));
         continue;
       }
       await capture('04-npc-articulated-impact');
       const id = hit.frame.id;
+      await holdKey('Space',' ',32,() => waitFor('the player brakes after the NPC impact',async () => {
+        const frame = (await probe()).physicalDrive;
+        return frame && Math.abs(frame.speed)<.8;
+      },45000));
+      await key('KeyE','e',69);
       const rising = await waitFor('same NPC physically rises',async () => {
         const state = await probe();
         const frame = state.streetCharacterTrace.find(item => item.id === id && item.fall?.recovering);
@@ -98,7 +102,8 @@ module.exports = async ({ probe, begin, pause, save, writeSave, importFile, hold
       await capture('05-npc-active-rise');
       const resumed = await waitFor('same NPC resumes its street identity',async () => {
         const state = await probe(), person = state.peopleTrace.find(item => item.id === id);
-        return person && !state.streetCharacterTrace.some(item => item.id === id) && {person,tick:state.tick};
+        return person?.speed > .25 && !person.fall && !person.rotation &&
+          !state.streetCharacterTrace.some(item => item.id === id) && {person,tick:state.tick};
       },75000);
       await capture('06-npc-standing-and-route-resumed');
       witness = {id,hit,rising,resumed};
