@@ -8,7 +8,7 @@ export const plazaEntranceWalk:Point[]=[
 /** Numbered public street mouths. #1 has two mapped branches, #3 is a building doorway. */
 export const streetMetroMouths: {
   id:string;number:string;station:0|1;kind:'stair'|'building';line:Point[];width:number;
-  dzerzhinsky?:boolean; facade?:'granite'|'dark-granite'|'silver-pavilion'|'station-glass';
+  dzerzhinsky?:boolean; facade?:'granite'|'dark-granite'|'silver-pavilion'|'marble-pavilion'|'station-glass';
   entry?:'stone-pavilion'|'glazed-pavilion'|'stone-doorway'; drop?:number;
 }[]=[
   {id:'lenin-1-bank',number:'1',station:0,kind:'stair',line:[[-58.48,-156.49],[-59.74,-164.18]],width:3.05},
@@ -28,19 +28,19 @@ export const streetMetroMouths: {
   {id:'sibirskaya-2',number:'2',station:0,kind:'stair',line:[[13.10,-1457.44],[-10.74,-1453.34]],width:3.5,dzerzhinsky:true},
   {id:'garina-1',number:'1',station:1,kind:'stair',line:[[-1360.71,-776.20],[-1352.66,-781.38]],width:4.8,dzerzhinsky:true,facade:'granite'},
   {id:'garina-2',number:'2',station:1,kind:'building',line:[[-1314.32,-742.60]],width:4.6,dzerzhinsky:true,facade:'station-glass'},
-  {id:'garina-3',number:'3',station:1,kind:'stair',line:[[-1416.64,-595.61],[-1429.24,-589.06]],width:5.6,dzerzhinsky:true,facade:'dark-granite'},
-  {id:'garina-4',number:'4',station:1,kind:'stair',line:[[-1362.57,-586.87],[-1372.64,-581.62],[-1379.1,-590.9]],width:5.0,dzerzhinsky:true,facade:'silver-pavilion'},
+  {id:'garina-3',number:'3',station:1,kind:'stair',line:[[-1427.42,-625.96],[-1421.44,-613.77]],width:5.2,dzerzhinsky:true,facade:'dark-granite'},
+  {id:'garina-4',number:'4',station:1,kind:'stair',line:[[-1362.57,-586.87],[-1376.77,-579.49]],width:5.0,dzerzhinsky:true,facade:'marble-pavilion'},
 ];
 export type StreetMouth=typeof streetMetroMouths[number];
 export type MetroStreetGate = { x: number; z: number; yaw: number; height: number; halfWidth: number };
 export const metroDoorSpan=(site:StreetMouth)=>site.entry==='stone-doorway'?1.88:site.width;
-// The footprints are represented by the walkable stair models, including their parapets.
-export const metroRebuiltBuildingIds = new Set(['way/332226838','way/453519252',
-  'way/1255699241','way/1255699242','way/91275219']);
+// Footprints represented by walkable stair/pavilion or multi-level concourse models rather than blind extruded boxes.
+export const metroRebuiltBuildingIds = new Set([
+  'way/332226838','way/453519252','way/91275219',
+  'way/52078520','way/1255699239','way/1255699240','way/1255699241','way/1255699242','way/453032359',
+]);
 
 export const garinaSecondStreetSpawn: Point = [-1322.02, -737.49];
-const suburbanMouth = streetMetroMouths.find(site => site.id === 'garina-3')!;
-const [suburbanStair] = entranceRuns(suburbanMouth);
 const plazaMouth = streetMetroMouths.find(site => site.id === 'garina-2')!;
 const plazaOrigin = plazaMouth.line[0];
 const plazaApproach = entranceRuns({ ...plazaMouth, line: [garinaSecondStreetSpawn, plazaOrigin] })[0];
@@ -54,8 +54,6 @@ function krasnyOpening(id:string):BuildingOpening {
 export const metroBuildingOpenings: ReadonlyMap<string, BuildingOpening> = new Map([
   ['way/226082645', { origin: plazaOrigin, tx: plazaApproach.tx, tz: plazaApproach.tz,
     from: -1.6, to: 2.8, halfWidth: plazaMouth.width / 2, top: 2.75 }],
-  ['way/52078520', { origin: suburbanStair.a, tx: suburbanStair.tx, tz: suburbanStair.tz,
-    from: -1.6, to: suburbanStair.length + .9, halfWidth: suburbanMouth.width / 2, top: 2.8 }],
   ...([
     ['way/347504186','krasny-1'],['way/54256635','krasny-2-south'],
     ['way/347504192','krasny-4'],['way/29314282','krasny-5'],['way/29188099','krasny-6'],
@@ -152,20 +150,21 @@ export function streetStairHeight(site:StreetMouth,x:number,z:number){
     return -.15*Math.min(stepCount,Math.floor(Math.max(0,progress-landing)/(length-2*w-landing)*stepCount));
   }
   if(!Number.isFinite(best))return;
-  const landing=site.entry?1.05:.18;
+  const landing=site.entry?1.05:site.facade==='marble-pavilion'?1.85:.18;
   return -.15*Math.min(stepCount,Math.floor(Math.max(0,travel-landing)/(length-landing)*stepCount));
 }
 
 export function metroEntrancePosts(site:StreetMouth) {
   const [run]=entranceRuns(site);
-  const enclosed=site.facade==='silver-pavilion'||site.id.startsWith('sibirskaya-');
+  const enclosed=site.facade==='silver-pavilion'||site.facade==='marble-pavilion'||site.id.startsWith('sibirskaya-');
   if(!run||!site.id.startsWith('krasny-')&&!enclosed)return [];
   const half=metroDoorSpan(site)/2;
   const frame=Boolean(site.entry||enclosed);
+  const depthOffset=site.facade==='marble-pavilion'?.55:-.20;
   const centers=site.entry==='stone-doorway'?[-.60,.60]:site.width>4.5?[-half+.14,-1.74,-.60,.60,1.74,half-.14]:
     frame?[-half+.13,-.59,.59,half-.13]:[-half+.03,-.64,.64,half-.03];
-  return centers.map(offset=>({x:run.a[0]-run.tz*offset-run.tx*.20,
-    z:run.a[1]+run.tx*offset-run.tz*.20,y:frame?1.18:.49,
+  return centers.map(offset=>({x:run.a[0]-run.tz*offset+run.tx*depthOffset,
+    z:run.a[1]+run.tx*offset+run.tz*depthOffset,y:frame?1.18:.49,
     width:frame?.17:.18,height:frame?2.36:.98,depth:frame?.30:.22,
     yaw:Math.atan2(run.tx,run.tz)}));
 }
@@ -244,6 +243,13 @@ export const metroParapets=streetMetroMouths.flatMap(site=>{
       walls.push({a:point(from,side*(hw+.13)),b:point(to,side*(hw+.13))});
     }
     if(j===runs.length-1)walls.push({a:point(length+.15,-hw),b:point(length+.15,hw),lintel:true});
+  }
+  if(site.facade==='marble-pavilion'&&runs[0]){
+    const {a,tx,tz}=runs[0];
+    const p=(u:number,v:number):Point=>[a[0]+tx*u-tz*v,a[1]+tz*u+tx*v];
+    const w=6.18,l=23.75;
+    walls.push({a:p(-.12,-w),b:p(l,-w)},{a:p(-.12,w),b:p(l,w)},{a:p(l,-w),b:p(l,w)},
+      {a:p(-.12,-w),b:p(-.12,-(hw+.13))},{a:p(-.12,hw+.13),b:p(-.12,w)});
   }
   return walls;
 }).map(w=>({...w,minX:Math.min(w.a[0],w.b[0]),maxX:Math.max(w.a[0],w.b[0]),minZ:Math.min(w.a[1],w.b[1]),maxZ:Math.max(w.a[1],w.b[1])}));

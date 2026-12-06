@@ -504,7 +504,7 @@ export class CityPhysicalTerrain {
     const atMetro = ({ x, z }: Vector3) => streetMetroMouths.some(({line:[[mx,mz]]})=>
       Math.abs(x-mx)<105&&Math.abs(z-mz)<105);
     const metro = atMetro(focus) || vehicles.some(atMetro);
-    const atCourt = ({x,z}: Vector3) => Math.hypot(x+1493,z+703)<163;
+    const atCourt = ({x,z}: Vector3) => Math.hypot(x+1493,z+703)<163 || Math.hypot(x+1535,z+545)<145;
     const court = this.hasRailwayCourt && (atCourt(focus) || vehicles.some(atCourt));
     const chunks=obBridgeChunks.filter(chunk=>{
       const near=({x,z}:Vector3,r:number)=>x>=chunk.bounds.minX-r&&x<=chunk.bounds.maxX+r&&z>=chunk.bounds.minZ-r&&z<=chunk.bounds.maxZ+r;

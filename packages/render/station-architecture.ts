@@ -4,7 +4,7 @@ import { metroBuildingOpenings, metroStationOpeningEdge } from '../world/metro-e
 import { mainRailwayStationId, suburbanRailwayStationId } from '../world/station-corridor';
 import { genericBuildingSurfaces, type WallStrip } from './generic-buildings';
 import { facadeProject, stationGrain, StationLettering, StationMesh, wallRect, type FaceProject } from './station-mesh';
-import { makeRailwayArchitecture, railStationFront } from './station-railway';
+import { buildSuburbanStationComplex, makeRailwayArchitecture, railStationFront } from './station-railway';
 import { measuredStationElevation, type StationElevation } from './station-facade-measurements';
 
 type Style = 'ribbon' | 'pilasters' | 'residence' | 'brick' | 'panel' | 'hotel' | 'shop' | 'glazed' | 'corner' | 'masonry' | 'railway';
@@ -51,8 +51,8 @@ const frontages: Frontage[] = [
   { ids:[mainRailwayStationId.slice(4),'1255637747','1255637748','1255637749','120279400','91275201','91275241','91275225','91275217',
     '1256577495','1256577494','1257367801','1257367802'],name:'Novosibirsk-Glavny main building',
     style:'railway',wall:0x70bdb3,trim:0xe5e2d4,base:0x696d69,pitch:3.95,road:[-1450,-703] },
-  { ids:[suburbanRailwayStationId.slice(4),'1255699238','1255699239','1255699240','1255699243','1255699244','1255699639'],
-    name:'Novosibirsk-Glavny suburban terminal',style:'railway',wall:0x70b9b2,trim:0xeeeee4,base:0x8e5245,pitch:3.15,road:[-1457,-624] },
+  { ids:[suburbanRailwayStationId.slice(4),'1255699238','1255699239','1255699240','1255699241','1255699242','1255699243','1255699244','1255699639','453032359','457377350'],
+    name:'Novosibirsk-Glavny suburban terminal',style:'railway',wall:0x67bfb2,trim:0xefede4,base:0x363b3e,pitch:3.4,road:[-1457,-624] },
 ];
 const byId = new Map(frontages.flatMap(f => f.ids.map(id => ['way/'+id,f] as const)));
 export const stationArchitectureIds: ReadonlySet<string> = new Set(byId.keys());
@@ -360,12 +360,16 @@ export async function makeStationArchitecture(world: Square, map: StreetMap, yie
     if (!buildings.length) continue;
     const pause = yieldIfBusy(); if (pause) await pause;
     buildings.forEach(b=>replacedIds.add(b.id));
-    const { walls, roofs } = genericBuildingSurfaces(buildings);
     const skin = new StationMesh(), body = new StationMesh(), near = new StationMesh(), top = new StationMesh(), distant = new StationMesh();
     const grade = buildings.map(b=>map.elevation(...b.rings[0][0]));
-    for (const w of walls) streetElevations(body,near,distant,lettering,skin,buildings[w.index],grade[w.index],f,w);
-    if (f.style==='railway') buildings.forEach((b,i)=>makeRailwayArchitecture(body,near,lettering,b,grade[i]));
-    for (const r of roofs) roofSurface(top,r.rings,r.height+grade[r.index],f.style==='railway' ? 0x5b7774 : 0x666965);
+    if (f.ids.includes(suburbanRailwayStationId.slice(4))) {
+      buildSuburbanStationComplex(skin, body, near, top, distant, lettering);
+    } else {
+      const { walls, roofs } = genericBuildingSurfaces(buildings);
+      for (const w of walls) streetElevations(body,near,distant,lettering,skin,buildings[w.index],grade[w.index],f,w);
+      if (f.style==='railway') buildings.forEach((b,i)=>makeRailwayArchitecture(body,near,lettering,b,grade[i]));
+      for (const r of roofs) roofSurface(top,r.rings,r.height+grade[r.index],f.style==='railway' ? 0x5b7774 : 0x666965);
+    }
     const shell = skin.finish(f.name+' exterior',f.style==='brick' ? brick : stone);
     const structures = body.finish(f.name+' windows and structure');
     const fine = near.finish(f.name+' close details');

@@ -1,18 +1,25 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import Rapier from 'rapier-rigid';
 import * as T from 'three';
+import { attachCityRailBridge } from '../../packages/world/city-rail-infrastructure';
+import { RailInfrastructure } from '../../packages/world/rail-infrastructure';
 import { loadStreamedSquare } from '../../packages/world/streamed-square';
 import { northStreetFurniture } from '../../packages/render/north-street-furniture';
 import { makeStationArchitecture } from '../../packages/render/station-architecture';
 import { facadeProject } from '../../packages/render/station-mesh';
+import { makeStationStreet } from '../../packages/render/station-street';
 import { measuredStationElevation, stationElevationMeasurements } from '../../packages/render/station-facade-measurements';
 import { CityPhysicalTerrain } from '../../packages/simulation/city-physical-terrain';
 import { initRigidPhysics, RigidWorld, rigidVehicleFrame } from '../../packages/simulation/rigid-world';
 import { insideSurface, type Point } from '../../packages/world/area';
-import { metroBuildingOpenings, metroStationOpeningEdge } from '../../packages/world/metro-entrances';
-import { stationCourtDimensions, stationCourtHeight, stationWorld, stationLocal, vokzalRoadLanes } from '../../packages/world/station-corridor';
+import { metroBuildingOpenings, metroStationOpeningEdge, streetMetroMouths } from '../../packages/world/metro-entrances';
+import {
+  stationCourtDimensions, stationCourtHeight, stationWorld, stationLocal,
+  suburbanRailwayStationId, suburbanStationLayout, vokzalRoadLanes,
+} from '../../packages/world/station-corridor';
 
 await initRigidPhysics();
 const base = new URL('https://game.test/world/p2/manifest.json');
@@ -123,7 +130,7 @@ test('native courtyard support matches the model from four positions across each
       samples++;
     }
     assert.ok(error<.003,'Max support residual: '+error);
-    for (const reference of [[-1360.71,-776.20],[-1314.32,-742.60],[-1416.64,-595.61],[-1383.76,-575.85],[-1362.57,-586.87]] as const)
+    for (const reference of [[-1360.71,-776.20],[-1314.32,-742.60],[-1427.42,-625.96],[-1383.76,-575.85],[-1362.57,-586.87]] as const)
       assert.equal(stationCourtHeight(...reference),undefined);
     assert.ok(district.world.buildings.find(b=>b.id==='way/124087636')!.height>20);
     t.diagnostic(JSON.stringify({samples,maxSupportResidualM:error,clip:stationCourtDimensions}));
@@ -233,4 +240,147 @@ test('a native sedan crosses the complete named approach into Garin-Mikhailovsky
     assert.ok(airborne<6,'The native car retained actual wheel support along the street');
     t.diagnostic(JSON.stringify({distance,seconds,position:car.body.translation(),airborneSamples:airborne}));
   } finally { terrain.clear();physics.dispose(); }
+});
+
+test('suburban station has no metro cut and separates standalone metro entrances #3 and #4', () => {
+  assert.equal(metroBuildingOpenings.has(suburbanRailwayStationId), false, 'Suburban Station must not have a metro opening');
+  const suburban = district.world.buildings.find(b => b.id === suburbanRailwayStationId)!;
+  const pavilion4 = district.world.buildings.find(b => b.id === 'way/91275219')!;
+  assert.ok(suburban && pavilion4);
+  const g3 = streetMetroMouths.find(e => e.id === 'garina-3')!;
+  const g4 = streetMetroMouths.find(e => e.id === 'garina-4')!;
+  assert.equal(g3.facade, 'dark-granite');
+  assert.equal(g4.facade, 'marble-pavilion');
+  for (const pt of g3.line) {
+    assert.ok(!insideSurface(pt[0], pt[1], suburban), 'Metro Entrance #3 must stand outside Suburban Station');
+  }
+  for (const pt of g4.line) {
+    assert.ok(!insideSurface(pt[0], pt[1], suburban), 'Metro Entrance #4 must stand outside Suburban Station');
+  }
+  for (const t of [0.1, 0.5, 0.95]) {
+    const px = g4.line[0][0] + (g4.line[1][0] - g4.line[0][0]) * t;
+    const pz = g4.line[0][1] + (g4.line[1][1] - g4.line[0][1]) * t;
+    assert.ok(insideSurface(px, pz, pavilion4), `Metro Entrance #4 stair sample t=${t} must stay inside way/91275219`);
+  }
+});
+
+test('suburban skybridge clears lower driveway vehicles while pedestrians walk from plaza over tracks onto platform 2', t => {
+  const tracks = JSON.parse(gunzipSync(readFileSync('apps/web/public/world/rail-058/network.json.gz')).toString('utf8'));
+  const priorRail = map.railway;
+  map.railway = attachCityRailBridge(new RailInfrastructure(tracks, (x, z) => map.terrainElevation(x, z)));
+  const { physics, terrain } = nativeScene();
+  try {
+    // 1. Lower parking loop / service driveway under the glass skybridge (way/457378033).
+    const [driveX, driveZ] = stationWorld(147.6, 11.7);
+    const driveY = map.elevation(driveX, driveZ);
+    terrain.sync({ x: driveX, y: driveY, z: driveZ }, origin, []);
+    physics.step();
+    assert.equal(stationCourtHeight(driveX, driveZ), undefined);
+    assert.ok(map.drivingOpen(driveX, driveZ, 0.9), 'Driveway under Suburban Skybridge must stay open for cars');
+    assert.ok(map.walkingOpen(driveX, driveZ, driveY, 0.28), 'Driveway under Suburban Skybridge must stay open at grade');
+    const soffitHit = physics.world.castRay(new Rapier.Ray({ x: driveX, y: 1.0, z: driveZ }, { x: 0, y: 1, z: 0 }), 5.0, true);
+    assert.ok(soffitHit, 'Skybridge soffit collider must exist above driveway');
+    const soffitY = 1.0 + soffitHit!.timeOfImpact;
+    assert.ok(soffitY >= 4.15 && soffitY <= 4.30, `Expected ~4.20 m skybridge soffit, got ${soffitY}`);
+    const deckHit = physics.world.castRay(new Rapier.Ray({ x: driveX, y: 6.0, z: driveZ }, { x: 0, y: -1, z: 0 }), 3.0, true);
+    assert.ok(deckHit, 'Skybridge deck collider must exist above soffit');
+    const deckY = 6.0 - deckHit!.timeOfImpact;
+    assert.ok(Math.abs(deckY - suburbanStationLayout.skybridgeDeckY) < 0.05, `Expected 4.65 m deck, got ${deckY}`);
+
+    // 2. Full pedestrian traversal: Upper Plaza -> Approach Stairs -> Upper Pavilion -> Skybridge ->
+    //    Main Suburban Hall -> Open-Air Concourse Overpass -> Platform 2 Stairway -> Railway Platform 2.
+    const [sx, sz] = stationWorld(147.7, 50.0), sy = map.elevation(sx, sz);
+    const walker = physics.addPedestrian('suburban-commuter', { x: sx, y: sy, z: sz, yaw: Math.PI });
+    terrain.sync({ x: sx, y: sy, z: sz }, origin, []);
+    const waypoints: readonly [number, number, number, number][] = [
+      [147.7, 38.5, 4.55, 5.80],   // Top of 28 granite approach steps / Upper Entrance Pavilion porch
+      [147.6, 25.0, 4.55, 5.80],   // Upper Pavilion concourse entering Glass Skybridge
+      [147.6, 11.7, 4.55, 5.80],   // Mid-span of Glass Skybridge over way/457378033 driveway
+      [146.4, -2.0, 4.55, 5.80],   // Entering Main Suburban Station Hall
+      [145.6, -24.0, 6.50, 7.80],  // Top of indoor concourse ramp inside Main Hall
+      [145.6, -68.75, 6.50, 7.80], // Open-air Overpass Concourse above Platform 1
+      [145.6, -91.75, 6.50, 7.80], // Open-air Overpass Concourse above Platform 2 (past v = -82)
+      [151.6, -91.75, 6.30, 7.80], // Platform 2 SE stairway head
+      [168.6, -91.75, 1.05, 2.25], // Foot of two-flight stairway on mapped Railway Platform 2
+      [171.5, -91.75, 1.05, 2.25], // Walking along mapped Railway Platform 2 (way/100948335)
+    ];
+    let maxBodyY = -Infinity, stepsTaken = 0;
+    for (const [u, v, minFootY, maxBodyLimit] of waypoints) {
+      const [tx, tz] = stationWorld(u, v);
+      let reached = false;
+      for (let i = 0; i < 4800; i++) {
+        const p = walker.body.translation();
+        if (i % 12 === 0) terrain.sync(p, origin, []);
+        maxBodyY = Math.max(maxBodyY, p.y);
+        const gap = Math.hypot(tx - p.x, tz - p.z);
+        if (gap < 0.32) { reached = true; break; }
+        walker.target = { x: ((tx - p.x) / gap) * 1.55, y: 0, z: ((tz - p.z) / gap) * 1.55 };
+        physics.step();
+        stepsTaken++;
+      }
+      const here = walker.body.translation();
+      const footY = here.y - 0.87;
+      assert.ok(reached, `Failed to reach suburban waypoint (${u}, ${v}): at ${JSON.stringify({ local: stationLocal(here.x, here.z), y: here.y, footY })}`);
+      assert.equal(walker.mode, 'standing');
+      assert.ok(footY >= minFootY && here.y <= maxBodyLimit,
+        `Unexpected elevation at (${u}, ${v}): footY=${footY.toFixed(3)}, bodyY=${here.y.toFixed(3)}`);
+    }
+    walker.target = { x: 0, y: 0, z: 0 };
+    for (let i = 0; i < 30; i++) physics.step();
+    const finalPos = walker.body.translation();
+    const finalFootY = finalPos.y - 0.87;
+    assert.ok(walker.grounded, 'Pedestrian must stand grounded on Railway Platform 2');
+    assert.ok(Math.abs(finalFootY - suburbanStationLayout.platformY) < 0.12,
+      `Expected Platform 2 foot elevation ~1.12 m, got ${finalFootY.toFixed(3)}`);
+    t.diagnostic(JSON.stringify({ stepsTaken, maxBodyY, finalFootY, finalLocal: stationLocal(finalPos.x, finalPos.z) }));
+  } finally {
+    terrain.clear();
+    physics.dispose();
+    map.railway = priorRail;
+  }
+});
+
+test('suburban station architecture and street courtyard build within lean integrated-GPU mesh budgets', async t => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const context = {
+    createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    putImageData: () => {}, measureText: (s: string) => ({ width: s.length * 18 }), fillText: () => {},
+  };
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => ({ getContext: () => context }) } });
+  try {
+    const architecture = await makeStationArchitecture(district.world, map, () => undefined, new Set());
+    const street = makeStationStreet(district.world, map, new T.Texture());
+    const subShell = architecture.root.getObjectByName('Novosibirsk-Glavny suburban terminal exterior') as T.Mesh;
+    const subBody = architecture.root.getObjectByName('Novosibirsk-Glavny suburban terminal windows and structure') as T.Mesh;
+    const subNear = architecture.root.getObjectByName('Novosibirsk-Glavny suburban terminal close details') as T.Mesh;
+    const subTop = architecture.root.getObjectByName('Novosibirsk-Glavny suburban terminal roof') as T.Mesh;
+    const subFar = architecture.root.getObjectByName('Novosibirsk-Glavny suburban terminal distant windows') as T.Mesh;
+    const subSign = architecture.root.getObjectByName('Station corridor attached lettering') as T.Mesh;
+    assert.ok(subShell && subBody && subNear && subTop && subFar && subSign, 'Suburban Station merged LOD meshes must exist');
+    const tris = (m: T.Mesh) => {
+      const g = m.geometry;
+      return g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+    };
+    const subTriangles = tris(subShell) + tris(subBody) + tris(subNear) + tris(subTop) + tris(subFar);
+    assert.ok(subTriangles > 2000 && subTriangles < 32000, `Suburban terminal triangle budget out of range: ${subTriangles}`);
+    let streetMeshes = 0, streetTriangles = 0;
+    street.traverse(obj => {
+      if (obj instanceof T.Mesh) {
+        streetMeshes++;
+        streetTriangles += tris(obj);
+      }
+    });
+    assert.ok(streetMeshes <= 10, `Expected lean merged street draw calls (<=10), got ${streetMeshes}`);
+    t.diagnostic(JSON.stringify({
+      suburbanTriangles: {
+        exterior: tris(subShell), windowsAndStructure: tris(subBody),
+        closeDetails: tris(subNear), roof: tris(subTop), distant: tris(subFar), total: subTriangles,
+      },
+      corridorLetteringTriangles: tris(subSign),
+      streetMeshes, streetTriangles,
+    }));
+  } finally {
+    if (prior) Object.defineProperty(globalThis, 'document', prior);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
 });

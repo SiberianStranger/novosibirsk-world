@@ -218,10 +218,86 @@ export function makeMetroMouth(site:StreetMouth){
     const first=runs[0];
     sx=startX-first.tz*(cut+.39);sz=startZ+first.tx*(cut+.39);
     signYaw=Math.atan2(-first.tx,-first.tz);
-    if(site.number==='2'||site.number==='4'){
+    if(site.number==='2'||site.number==='4'&&site.facade!=='marble-pavilion'){
       const x=startX+first.tz*(cut+.52),z=startZ-first.tx*(cut+.52);
       m.add(iron,new T.CylinderGeometry(.19,.15,.65,12),[x,.34,z]);
       m.add(dark,new T.CircleGeometry(.155,12).rotateX(-Math.PI/2),[x,.669,z]);
+    }
+    if(site.id==='garina-3'){
+      const bx=startX-first.tz*(cut+.46)+first.tx*.42,bz=startZ+first.tx*(cut+.46)+first.tz*.42;
+      m.box(iron,bx,.36,bz,.38,.72,.38,Math.atan2(first.tx,first.tz));
+      m.box(dark,bx,.73,bz,.32,.04,.32,Math.atan2(first.tx,first.tz));
+    }
+    if(site.facade==='marble-pavilion'){
+      const marble=stone('Garina marble pavilion slabs',[216,211,199],.74,true);
+      const plinth=stone('Garina marble pavilion plinth',[154,151,145],.65,true);
+      const whiteFrame=finish(0xeeece4,.08,.08,.55);
+      const silver=finish(0xaab0b0,.09,.48,.34);
+      const trim=finish(0x3f4547,.10,.40,.42);
+      const redCrest=finish(0xc6352c,.18,.15,.42);
+      const glass=new T.MeshStandardMaterial({color:0x3d4d54,transparent:true,opacity:.68,roughness:.17,metalness:.14,side:T.DoubleSide});
+      const width=12.58,length=23.88,roofY=3.34,fasciaH=.76,wallTop=2.92;
+      const point=(u:number,v:number):[number,number]=>[startX+first.tx*u-first.tz*v,startZ+first.tz*u+first.tx*v];
+      const roofYaw=Math.atan2(first.tx,first.tz);
+      const box=(u:number,v:number,y:number,w:number,h:number,d:number,mat:T.Material)=>{
+        const [x,z]=point(u,v);m.box(mat,x,y,z,w,h,d,roofYaw);
+      };
+      // Overhanging pale veined-marble roof fascia and ceiling slab (owner reference #63).
+      box(length/2-.18,0,roofY,width+.36,fasciaH,length+.44,marble);
+      box(length/2-.18,0,wallTop+.02,width+.42,.07,length+.50,trim);
+      // Recessed NE entrance porch soffit and floor apron.
+      box(.78,0,wallTop-.04,site.width+.40,.10,2.24,whiteFrame);
+      // Long NW/SE marble side walls, plinths, and recessed side service bays.
+      for(const side of [-1,1]){
+        box(length/2-.18,side*(width/2-.14),1.46,.28,wallTop,length,marble);
+        box(length/2-.18,side*(width/2-.08),.16,.34,.32,length+.08,plinth);
+        for(const u of [6.4,11.8,17.2]){
+          box(u,side*(width/2+.01),1.82,.06,1.16,1.52,whiteFrame);
+          box(u,side*(width/2+.03),1.82,.04,.96,1.32,glass);
+        }
+        // Symmetrical white-framed corner utility/kiosk bays flanking the recessed NE porch.
+        const wingW=(width-site.width)/2;
+        const wingV=side*(site.width/2+wingW/2);
+        box(.72,wingV,1.46,wingW,wallTop,1.88,marble);
+        box(-.16,wingV,1.38,1.52,2.56,.12,whiteFrame);
+        box(-.21,wingV-side*.06,1.34,.82,2.32,.06,marble);
+        for(const pane of [-.54,.54])box(-.20,wingV+pane,1.44,.22,2.08,.06,glass);
+        // Porch side marble cheeks.
+        box(.72,side*(site.width/2+.12),1.46,.26,wallTop,1.88,marble);
+      }
+      // Four silver-framed glass swing doors with yellow eye-level safety decals inside the recessed NE porch.
+      const doorOffsets=[-1.86,-.62,.62,1.86];
+      for(const dv of doorOffsets){
+        box(.55,dv,1.19,1.06,2.28,.045,glass);
+        box(.55,dv,2.33,1.14,.07,.08,silver);
+        box(.55,dv,.08,1.14,.10,.08,silver);
+        box(.52,dv,1.42,.26,.22,.02,yellow);
+      }
+      box(.55,0,2.62,site.width,.48,.05,glass);
+      // SW facade facing Shamshurina / 41k1 with matching glazed vestibule bay.
+      box(length-.18,0,1.46,width,wallTop,.28,marble);
+      for(const dv of [-1.65,-.55,.55,1.65]){
+        box(length-.02,dv,1.22,.96,2.24,.06,glass);
+        box(length,dv,1.22,1.04,2.32,.08,silver);
+      }
+      // Rooftop bold red 3D «М» emblem on NE and SW marble fascias (owner reference #63).
+      const crest=new T.Shape([
+        new T.Vector2(-.48,-.38),new T.Vector2(-.23,.42),new T.Vector2(0,.04),
+        new T.Vector2(.23,.42),new T.Vector2(.48,-.38),new T.Vector2(.27,-.38),
+        new T.Vector2(.16,-.06),new T.Vector2(0,-.28),new T.Vector2(-.16,-.06),new T.Vector2(-.27,-.38),
+      ]);
+      const crestGeom=new T.ExtrudeGeometry(crest,{depth:.14,bevelEnabled:false});
+      for(const [cu,cyaw] of [[-.28,signYaw],[length-.06,signYaw+Math.PI]] as const){
+        const [cx,cz]=point(cu,0);
+        m.add(redCrest,crestGeom.clone(),[cx,roofY+fasciaH/2+.38,cz],cyaw);
+      }
+      const sideTitle=lettering(name,name,'rgba(0,0,0,0)','#4a4843');
+      sideTitle.alphaTest=.28;
+      for(const side of [-1,1]){
+        const [tx,tz]=point(6.5,side*(width/2+.03));
+        m.add(sideTitle,new T.PlaneGeometry(5.6,.26).rotateY(roofYaw+(side>0?-Math.PI/2:Math.PI/2)),[tx,roofY,tz]);
+      }
+      return m.finish('Metro entrance '+site.id);
     }
     if(site.facade==='silver-pavilion' || site.id.startsWith('sibirskaya-')) {
       const silver=finish(site.station===1?0xb1b7b7:0xbbc0b7,.08,.51,.30);

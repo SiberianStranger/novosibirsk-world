@@ -3,7 +3,7 @@ import * as T from 'three';
 import type { Point, Square, StreetMap, Way } from '../world/area';
 import { insideSurface } from '../world/area';
 import { stationCourtDimensions, stationCourtQuads, stationCourtRailLines, stationParkingIds,
-  stationPlazaRailLines, stationRampInnerRail, stationWorld, vokzalRoadLanes, type StationVector } from '../world/station-corridor';
+  stationPlazaRailLines, stationRampInnerRail, stationWorld, suburbanStationLayout, vokzalRoadLanes, type StationVector } from '../world/station-corridor';
 import { streetLevels } from '../world/street-levels';
 import { railwayProject } from './station-railway';
 import { facadeProject, StationLettering, StationMesh, wallRect, type FaceProject } from './station-mesh';
@@ -159,9 +159,10 @@ function advertisement(mesh: StationMesh,letters: StationLettering,p: FaceProjec
   letters.place(caption,'#f3ead7',f,u,y+h+.48,w*.85,wide?.76:.48,depth*.75);
 }
 
-function stationCourtyard(root: T.Group,pavingTexture: T.Texture, addLamp?: (source: StreetLamp) => void) {
+function stationCourtyard(root: T.Group,map: StreetMap,green: StationMesh,pavingTexture: T.Texture, addLamp?: (source: StreetLamp) => void) {
   const ground=new StationMesh(),walls=new StationMesh(),rails=new StationMesh();
   for (const {kind,points} of stationCourtQuads()) {
+    if(kind==='suburban') continue;
     if(kind==='paving') ground.face(points,0xa5a29b);
     else walls.face(points,kind==='riser'?0x85827e:0x656963,
       [[0,0],[.25,0],[.25,1],[0,1]]);
@@ -202,11 +203,184 @@ function stationCourtyard(root: T.Group,pavingTexture: T.Texture, addLamp?: (sou
       rod(rails,railwayProject(u,y,v),railwayProject(u,y+.91,v),.027,galvanized);
     }
   }
+  // Main Station pedestrian granite arch bridges (OSM way/45056112 & way/45056114, owner ref #12).
+  for (const bridge of [
+    { uOuter: -0.25, uInner: d.left, sign: 1 },
+    { uOuter: 42.30, uInner: d.right, sign: -1 },
+  ] as const) {
+    const uMin = Math.min(bridge.uOuter, bridge.uInner), uMax = Math.max(bridge.uOuter, bridge.uInner);
+    const deckY = d.top + 0.008;
+    ground.face([
+      railwayProject(uMin, deckY, 0.20), railwayProject(uMax, deckY, 0.20),
+      railwayProject(uMax, deckY, 27.50), railwayProject(uMin, deckY, 27.50),
+    ], 0x96938b, [[0, 0], [1.2, 0], [1.2, 6.8], [0, 6.8]]);
+    rails.box(railwayProject, (uMin + uMax) / 2, d.top + 0.045, 0.32, uMax - uMin, 0.09, 0.24, 0x828078);
+    rails.box(railwayProject, (uMin + uMax) / 2, d.top + 0.045, 27.38, uMax - uMin, 0.09, 0.24, 0x828078);
+    // Outer railing, turquoise piers, and bridge-head twin-globe lanterns.
+    const outerP: FaceProject = (v, h, n) => railwayProject(bridge.uOuter - bridge.sign * n, h, v);
+    fence(rails, outerP, 0.25, 27.45, 0, d.top, 'ornate', 0x2c3234);
+    for (const v of [0.65, 9.40, 18.30, 27.05]) {
+      rails.box(outerP, v, d.top + 0.38, 0, 0.84, 0.76, 0.84, mint);
+      rails.box(outerP, v, d.top + 0.76, 0, 1.00, 0.16, 0.98, 0x8dcfc7);
+      if (v < 2 || v > 26) lamp(rails, outerP, v, 0, d.top + 0.82, true, true, addLamp);
+      else globe(rails, outerP, v, d.top + 0.98, 0, 0.165);
+    }
+    // Court-facing sculpted segmental grey-granite arch fascia & abutment portals (ref #12).
+    const innerP: FaceProject = (v, h, n) => railwayProject(bridge.uInner + bridge.sign * n, h, v);
+    const rampY = (v: number) => v <= d.rampStart ? d.floor : Math.min(d.top, ramp.floorAt(v));
+    rails.box(innerP, 13.85, d.top - 0.07, 0.06, 27.10, 0.20, 0.14, 0xa9a69e);
+    for (const [pv0, pv1] of [[0.30, 5.40], [22.00, 27.20]] as const) {
+      const vc = (pv0 + pv1) / 2, base = rampY(vc) + 0.04, h = Math.max(0.6, d.top - 0.16 - base);
+      rails.box(innerP, vc, base + h / 2, 0.05, pv1 - pv0, h, 0.12, 0x7b7d78);
+      if (h > 1.75) {
+        wallRect(rails, innerP, vc - 0.92, base, vc + 0.92, base + Math.min(h - 0.42, 2.05), 0.122, 0x2c3133);
+        rails.box(innerP, vc, base + Math.min(h - 0.34, 2.13), 0.09, 2.12, 0.18, 0.18, 0x9b9890);
+      }
+    }
+    const archSegs = 8, av0 = 5.40, av1 = 22.00, springY = -2.18, crownY = -0.52;
+    for (let i = 0; i < archSegs; i++) {
+      const t0 = i / archSegs, t1 = (i + 1) / archSegs;
+      const v0 = av0 + (av1 - av0) * t0, v1 = av0 + (av1 - av0) * t1;
+      const u0 = t0 * 2 - 1, u1 = t1 * 2 - 1;
+      const ay0 = crownY - (crownY - springY) * u0 * u0;
+      const ay1 = crownY - (crownY - springY) * u1 * u1;
+      const by0 = Math.min(ay0 - 0.06, rampY(v0) + 0.05), by1 = Math.min(ay1 - 0.06, rampY(v1) + 0.05);
+      // Granite spandrel above arch ring.
+      rails.face([innerP(v0, ay0, 0.055), innerP(v1, ay1, 0.055),
+        innerP(v1, d.top - 0.16, 0.055), innerP(v0, d.top - 0.16, 0.055)], 0x878882);
+      // Moulded granite voussoir ring.
+      rails.face([innerP(v0, ay0 - 0.22, 0.095), innerP(v1, ay1 - 0.22, 0.095),
+        innerP(v1, ay1 + 0.04, 0.095), innerP(v0, ay0 + 0.04, 0.095)], i === 3 || i === 4 ? 0xb4b1a8 : 0x9e9c94);
+      // Shadowed under-arch recess above the ramp line.
+      if (ay0 - 0.22 > by0 + 0.05 || ay1 - 0.22 > by1 + 0.05) {
+        rails.face([innerP(v0, by0, 0.03), innerP(v1, by1, 0.03),
+          innerP(v1, Math.max(by1 + 0.04, ay1 - 0.22), 0.03), innerP(v0, Math.max(by0 + 0.04, ay0 - 0.22), 0.03)], 0x33383a);
+      }
+    }
+    rails.box(innerP, (av0 + av1) / 2, crownY - 0.04, 0.11, 0.72, 0.44, 0.20, 0xbab7ae);
+  }
   // The lower court island leaves the centre axis and both ramps clear.
   for(const u of [12.6,27.6]) {
     rails.box(railwayProject,u,d.floor+.19,9.1,3.35,.38,1.52,granite);
     rails.box(railwayProject,u,d.floor+.40,9.1,3.09,.055,1.25,0x657754);
     bench(rails,railwayProject,u,7.84,d.floor);
+  }
+  for (const [u0, u1] of [[9.2, 14.6], [25.6, 31.0]] as const) {
+    fence(rails, railwayProject, u0, u1, 6.75, d.floor, 'ornate', 0x2c3234);
+  }
+  // Upper pedestrian terrace turquoise balustrade & retaining wall overlooking lower parking (refs #5, #6, #9, #11).
+  const terraceBalustrade = (u0: number, v0: number, u1: number, v1: number, outSign = 1) => {
+    const len = Math.hypot(u1 - u0, v1 - v0);
+    if (len < 1) return;
+    const du = (u1 - u0) / len, dv = (v1 - v0) / len, nu = dv * outSign, nv = -du * outSign;
+    const p: FaceProject = (s, y, off) => railwayProject(u0 + du * s + nu * off, y, v0 + dv * s + nv * off);
+    const spans = Math.max(1, Math.round(len / 6.4));
+    for (let i = 0; i <= spans; i++) {
+      const s = (len * i) / spans;
+      const [px, , pz] = p(s, 0, 0);
+      if (map.ground(px, pz) === 'asphalt') continue;
+      const py = d.top;
+      rails.box(p, s, py + 0.09, 0, 0.76, 0.18, 0.76, 0x3b4043);
+      rails.box(p, s, py + 0.50, 0, 0.68, 0.66, 0.68, mint);
+      rails.box(p, s, py + 0.88, 0, 0.82, 0.11, 0.82, 0xeae7da);
+      globe(rails, p, s, py + 1.07, 0, 0.155);
+      if (i === 0) continue;
+      const sPrev = (len * (i - 1)) / spans;
+      const [mx, , mz] = p((sPrev + s) / 2, 0, 0);
+      if (map.ground(mx, mz) === 'asphalt') continue;
+      const segLen = s - sPrev - 0.68;
+      if (segLen > 0.4) {
+        rails.box(p, (sPrev + s) / 2, py + 0.08, 0, segLen, 0.16, 0.44, 0x3b4043);
+        rails.box(p, (sPrev + s) / 2, py + 0.34, 0, segLen, 0.38, 0.38, 0x67bfb2);
+        rails.box(p, (sPrev + s) / 2, py + 0.56, 0, segLen + 0.04, 0.07, 0.46, 0xeae7da);
+        fence(rails, p, sPrev + 0.36, s - 0.36, 0, py + 0.22, 'pickets', 0x343b3e);
+      }
+    }
+  };
+  const S = suburbanStationLayout;
+  terraceBalustrade(87.30, 24.80, S.pavilionU0, 24.80, -1);
+  terraceBalustrade(87.30, 0.40, 87.30, 24.80, -1);
+  terraceBalustrade(S.pavilionU1, 24.80, 173.50, 24.80, -1);
+
+  // Fountain Square («Фонтанный сквер», OSM way/457377346, owner ref #13) & ornate trackside iron fence.
+  {
+    const fu = 102.0, fv = -21.8, fy = d.top;
+    const segs = 12, apronR = 9.4, outerR = 5.45, innerR = 4.75, waterY = fy + 0.44, rimY = fy + 0.56;
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i * Math.PI * 2) / segs, a1 = ((i + 1) * Math.PI * 2) / segs;
+      const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+      // Radial pink/grey granite plaza apron.
+      ground.face([
+        railwayProject(fu + c0 * outerR, fy + 0.012, fv + s0 * outerR),
+        railwayProject(fu + c1 * outerR, fy + 0.012, fv + s1 * outerR),
+        railwayProject(fu + c1 * apronR, fy + 0.012, fv + s1 * apronR),
+        railwayProject(fu + c0 * apronR, fy + 0.012, fv + s0 * apronR),
+      ], i % 2 === 0 ? 0xa78e84 : 0x9b9992, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+      // Moulded granite pool wall, coping, and turquoise-slate water disk.
+      rails.face([
+        railwayProject(fu + c0 * outerR, fy, fv + s0 * outerR),
+        railwayProject(fu + c1 * outerR, fy, fv + s1 * outerR),
+        railwayProject(fu + c1 * outerR, rimY, fv + s1 * outerR),
+        railwayProject(fu + c0 * outerR, rimY, fv + s0 * outerR),
+      ], 0x5c5f61);
+      rails.face([
+        railwayProject(fu + c1 * innerR, waterY, fv + s1 * innerR),
+        railwayProject(fu + c0 * innerR, waterY, fv + s0 * innerR),
+        railwayProject(fu + c0 * innerR, rimY, fv + s0 * innerR),
+        railwayProject(fu + c1 * innerR, rimY, fv + s1 * innerR),
+      ], 0x4d5254);
+      rails.face([
+        railwayProject(fu + c0 * innerR, rimY, fv + s0 * innerR),
+        railwayProject(fu + c1 * innerR, rimY, fv + s1 * innerR),
+        railwayProject(fu + c1 * outerR, rimY, fv + s1 * outerR),
+        railwayProject(fu + c0 * outerR, rimY, fv + s0 * outerR),
+      ], 0xb6b2a7);
+      rails.face([
+        railwayProject(fu, waterY, fv),
+        railwayProject(fu + c0 * innerR, waterY, fv + s0 * innerR),
+        railwayProject(fu + c1 * innerR, waterY, fv + s1 * innerR),
+      ], i % 2 === 0 ? 0x366973 : 0x3d737d);
+      // Classical 3-tier bronze/copper fountain bowls.
+      for (const [br, by, bh] of [[2.05, fy + 1.32, 0.22], [1.18, fy + 2.18, 0.18], [0.54, fy + 2.88, 0.14]] as const) {
+        rails.face([
+          railwayProject(fu + c0 * br * 0.55, by - bh, fv + s0 * br * 0.55),
+          railwayProject(fu + c1 * br * 0.55, by - bh, fv + s1 * br * 0.55),
+          railwayProject(fu + c1 * br, by, fv + s1 * br),
+          railwayProject(fu + c0 * br, by, fv + s0 * br),
+        ], copper);
+        rails.face([
+          railwayProject(fu, by + 0.02, fv),
+          railwayProject(fu + c0 * br * 0.92, by + 0.02, fv + s0 * br * 0.92),
+          railwayProject(fu + c1 * br * 0.92, by + 0.02, fv + s1 * br * 0.92),
+        ], 0x90bbc2);
+      }
+      if (i % 2 === 0) {
+        rod(rails, railwayProject(fu + c0 * 0.38, fy + 2.95, fv + s0 * 0.38),
+          railwayProject(fu + c0 * 1.65, waterY + 0.06, fv + s0 * 1.65), 0.024, 0xcbe0e3, 4);
+      }
+    }
+    rod(rails, railwayProject(fu, waterY - 0.1, fv), railwayProject(fu, fy + 3.32, fv), 0.32, 0x5f4538, 8);
+    globe(rails, railwayProject, fu, fy + 3.42, fv, 0.18);
+    for (const [bu, bv] of [[93.4, -14.8], [110.6, -14.8], [93.4, -28.8], [110.6, -28.8]] as const) {
+      bench(rails, railwayProject, bu, bv, fy);
+    }
+    for (const [lu, lv] of [[91.8, -13.0], [112.2, -13.0], [91.8, -30.6], [112.2, -30.6]] as const) {
+      lamp(rails, railwayProject, lu, lv, fy, true, false, addLamp);
+    }
+    for (const [su, sv, k] of [[89.6, -10.8, 0], [114.4, -10.8, 1], [89.6, -32.6, 2], [114.4, -32.6, 3]] as const) {
+      spruce(green, railwayProject, su, sv, fy, 5.4 + (k % 2) * 0.5, k);
+    }
+    // Ornate black-and-gold wrought-iron fence with granite piers along Track 1 (ref #13).
+    for (const [u0, u1] of [[86.5, 99.8], [104.2, 121.5]] as const) {
+      fence(rails, railwayProject, u0, u1, -38.8, fy, 'ornate', 0x262c2e);
+      const nPiers = Math.max(1, Math.round((u1 - u0) / 5.6));
+      for (let i = 0; i <= nPiers; i++) {
+        const pu = u0 + ((u1 - u0) * i) / nPiers;
+        rails.box(railwayProject, pu, fy + 0.56, -38.8, 0.48, 1.12, 0.48, 0x45494c);
+        rails.box(railwayProject, pu, fy + 1.16, -38.8, 0.58, 0.10, 0.58, 0xb8b4a8);
+        if (pu === 99.8 || pu === 104.2) globe(rails, railwayProject, pu, fy + 1.38, -38.8, 0.16);
+      }
+    }
   }
   root.add(ground.finish('Railway lower court paving',pavingTexture),
     walls.finish('Railway court retaining walls and stair risers',pavingTexture),rails.finish('Railway court railings and lanterns'));
@@ -329,7 +503,7 @@ export function makeStationStreet(world:Square,map:StreetMap,paving:T.Texture,si
   const root=new T.Group(),metal=new StationMesh(),green=new StationMesh(),paint=new StationMesh(),letters=new StationLettering();
   const wires:number[]=[];
   root.name='Station square and Vokzalnaya Magistral street furniture';
-  stationCourtyard(root,paving,addLamp);
+  stationCourtyard(root,map,green,paving,addLamp);
   parkingPaint(paint,world,map);
   alongStreet(metal,paint,green,letters,wires,world,map,addLamp);
   for(const [u,v] of [[-41,32],[-28,32],[52,31],[65,31],[77,31],[92,34],[105,35],[119,36]] as Location[]){
