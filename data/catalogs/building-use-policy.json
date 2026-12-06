@@ -1,0 +1,327 @@
+{
+  "epoch": "2022-01-31T16:59:59Z",
+  "profiles": {
+    "home": [
+      "apartments",
+      "residential",
+      "house",
+      "detached",
+      "terrace",
+      "semidetached_house",
+      "bungalow",
+      "houseboat"
+    ],
+    "dormitory": [
+      "dormitory"
+    ],
+    "office": [
+      "office",
+      "government",
+      "civic",
+      "commercial"
+    ],
+    "school": [
+      "school",
+      "university",
+      "college",
+      "kindergarten"
+    ],
+    "retail": [
+      "retail",
+      "supermarket",
+      "kiosk",
+      "shop",
+      "store",
+      "fast_food",
+      "mall"
+    ],
+    "lodging": [
+      "hotel",
+      "hostel"
+    ],
+    "shift": [
+      "hospital",
+      "fire_station",
+      "train_station",
+      "transportation",
+      "data_center",
+      "police"
+    ],
+    "industrial": [
+      "industrial",
+      "warehouse",
+      "hangar",
+      "manufacture",
+      "stable",
+      "farm_auxiliary",
+      "service"
+    ],
+    "dark": [
+      "garage",
+      "garages",
+      "storage_tank",
+      "tank",
+      "shed",
+      "greenhouse",
+      "roof",
+      "carport",
+      "silo",
+      "substation",
+      "bunker",
+      "barn",
+      "cellar",
+      "construction",
+      "ruins"
+    ]
+  },
+  "known": {
+    "way/53454472": [
+      "nonresidential",
+      "school",
+      "school",
+      "north"
+    ],
+    "way/53145573": [
+      "nonresidential",
+      "office",
+      "office",
+      "north"
+    ],
+    "way/48119768": [
+      "nonresidential",
+      "office",
+      "office",
+      "north"
+    ],
+    "way/51871646": [
+      "nonresidential",
+      "office",
+      "office",
+      "north"
+    ],
+    "way/52078698": [
+      "mixed",
+      "home",
+      "retail",
+      "station"
+    ],
+    "way/121153866": [
+      "mixed",
+      "home",
+      "retail",
+      "station"
+    ],
+    "way/29110432": [
+      "mixed",
+      "home",
+      "retail",
+      "station"
+    ],
+    "way/29110344": [
+      "nonresidential",
+      "office",
+      "office",
+      "station"
+    ],
+    "way/52078726": [
+      "nonresidential",
+      "office",
+      "office",
+      "station"
+    ],
+    "way/52078722": [
+      "nonresidential",
+      "office",
+      "office",
+      "station"
+    ],
+    "way/52078535": [
+      "residential",
+      "home",
+      "home",
+      "station"
+    ],
+    "way/52498754": [
+      "nonresidential",
+      "school",
+      "school",
+      "north"
+    ],
+    "way/48119780": [
+      "nonresidential",
+      "school",
+      "school",
+      "north"
+    ],
+    "way/474129844": [
+      "nonresidential",
+      "school",
+      "school",
+      "south"
+    ],
+    "way/474129845": [
+      "nonresidential",
+      "school",
+      "school",
+      "south"
+    ],
+    "way/474129846": [
+      "nonresidential",
+      "school",
+      "school",
+      "south"
+    ],
+    "way/474129848": [
+      "nonresidential",
+      "school",
+      "school",
+      "south"
+    ],
+    "way/474129849": [
+      "nonresidential",
+      "school",
+      "school",
+      "south"
+    ],
+    "way/474337659": [
+      "nonresidential",
+      "school",
+      "school",
+      "south"
+    ],
+    "way/463266525": [
+      "nonresidential",
+      "school",
+      "school",
+      "south"
+    ],
+    "way/474377233": [
+      "nonresidential",
+      "school",
+      "school",
+      "south"
+    ],
+    "way/474377234": [
+      "nonresidential",
+      "school",
+      "school",
+      "south"
+    ],
+    "way/474377235": [
+      "nonresidential",
+      "school",
+      "school",
+      "south"
+    ],
+    "way/474377236": [
+      "nonresidential",
+      "school",
+      "school",
+      "south"
+    ],
+    "way/474377237": [
+      "nonresidential",
+      "school",
+      "school",
+      "south"
+    ],
+    "way/474377238": [
+      "nonresidential",
+      "school",
+      "school",
+      "south"
+    ],
+    "way/474129851": [
+      "nonresidential",
+      "office",
+      "office",
+      "south"
+    ],
+    "way/474129852": [
+      "nonresidential",
+      "office",
+      "office",
+      "south"
+    ],
+    "way/474129853": [
+      "nonresidential",
+      "office",
+      "office",
+      "south"
+    ],
+    "way/474129854": [
+      "nonresidential",
+      "office",
+      "office",
+      "south"
+    ],
+    "way/474129855": [
+      "nonresidential",
+      "office",
+      "office",
+      "south"
+    ],
+    "way/474129856": [
+      "nonresidential",
+      "office",
+      "office",
+      "south"
+    ],
+    "way/474129857": [
+      "nonresidential",
+      "office",
+      "office",
+      "south"
+    ],
+    "way/474129858": [
+      "nonresidential",
+      "office",
+      "office",
+      "south"
+    ],
+    "way/474129859": [
+      "nonresidential",
+      "office",
+      "office",
+      "south"
+    ],
+    "way/79883844": [
+      "residential",
+      "dormitory",
+      "dormitory",
+      "south"
+    ],
+    "way/141914493": [
+      "residential",
+      "dormitory",
+      "dormitory",
+      "south"
+    ],
+    "way/48175090": [
+      "nonresidential",
+      "shift",
+      "shift",
+      "south"
+    ],
+    "way/48180073": [
+      "nonresidential",
+      "shift",
+      "shift",
+      "south"
+    ],
+    "way/29110441": [
+      "nonresidential",
+      "office",
+      "retail",
+      "coop"
+    ]
+  },
+  "sources": {
+    "north": "docs/research/northern-landmarks-058.md",
+    "station": "docs/research/station-corridor-056.md",
+    "south": "docs/research/south-corridor-058.md",
+    "osm": "https://www.openstreetmap.org/copyright",
+    "coop": "docs/research/facade-measurements-058.md",
+    "repair": "https://www.fondgkh-nso.ru/category/general/reg-prog/reg-programma-na-2014-2043-gody/"
+  }
+}

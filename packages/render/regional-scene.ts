@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { windowSeed } from './weather/window-occupancy';
+import { genericWindowAddress, markGenericWindowMaterial, type GenericWindowAddress } from './weather/generic-window-lighting';
 import {jubileeShopFront} from './jubilee-shop';
 import { northArchitecture } from './north-architecture';
 import { southArchitecture } from './south-campus';
@@ -159,10 +161,13 @@ class Faces {
   private vertices:number[]=[];
   private uvs:number[]=[];
   private colors:number[]=[];
+  private roomAddresses:number[]=[];
+  room?:GenericWindowAddress;
   tint?:readonly number[];
   private indices:number[]=[];
   vertex(x:number,y:number,z:number,u:number,v:number) {
     if (this.tint) this.colors.push(...this.tint);
+    if (this.room) this.roomAddresses.push(...this.room);
     this.uvs.push(u,v);this.vertices.push(x-this.origin[0],y,z-this.origin[1]);return this.vertices.length/3-1;
   }
   triangle(a:number,b:number,c:number) { this.indices.push(a,b,c); }
@@ -172,6 +177,7 @@ class Faces {
     const g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute(this.vertices,3));g.setAttribute('uv',new T.Float32BufferAttribute(this.uvs,2));
     if(this.colors.length)g.setAttribute('color',new T.Float32BufferAttribute(this.colors,3));
+    if(this.roomAddresses.length)g.setAttribute('buildingWindow',new T.Float32BufferAttribute(this.roomAddresses,3));
     g.setIndex(this.indices);g.computeVertexNormals();group.add(new T.Mesh(g,material));
   }
 }
@@ -187,10 +193,10 @@ function laneTexture(lanes:number) {
   return texture;
 }
 
-function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],group:T.Group,wall:T.Material,roof:T.Material,dachaWall:T.Material,dachaRoof:T.Material){
+function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],group:T.Group,wall:T.Material,roof:T.Material,dachaWall:T.Material,dachaRoof:T.Material,dachaGlass:T.Material){
   const origin:Point=[tile.data.bounds.minX,tile.data.bounds.minZ];
   const walls=new Faces(origin),plinths=new Faces(origin),roofs=new Faces(origin);
-  const cabinWalls=new Faces(origin), cabinRoofs=new Faces(origin), cabinDetails=new Faces(origin);
+  const cabinWalls=new Faces(origin), cabinRoofs=new Faces(origin), cabinDetails=new Faces(origin), cabinLights=new Faces(origin);
   const allotments=lowRiseSites({id:tile.id,surfaces:tile.data.surfaces});
   const footprint = (x: number, z: number) => tile.footprintHeight(x,z);
   for (const house of houses) {
@@ -228,23 +234,29 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
         const length=a.distanceTo(c), dx=(c.x-a.x)/length, dz=(c.y-a.y)/length;
         const sign=insideSurface((a.x+c.x)/2+dz*.1,(a.y+c.y)/2-dx*.1,house)?-1:1;
         const nx=dz*.035*sign,nz=-dx*.035*sign;
-        const opening=(u:number,y:number,w:number,h:number,color:number[],depth:number)=>{
-          cabinDetails.tint=color;
-          const v=(l:number,h:number)=>cabinDetails.vertex(a.x+dx*l+nx*depth,h,a.y+dz*l+nz*depth,0,0);
-          cabinDetails.quad(v(u-w/2,y),v(u+w/2,y),v(u+w/2,y+h),v(u-w/2,y+h));
+        const opening=(u:number,y:number,w:number,h:number,color:number[],depth:number,glass=false)=>{
+          const faces = glass ? cabinLights : cabinDetails;
+          faces.tint=color;
+          if (glass) {
+            const [upper,ground,seed] = genericWindowAddress(house.id,house.kind,Boolean(house.part),[a.x,a.y],[c.x,c.y]);
+            faces.room = [upper, ground, windowSeed(seed + '/' + u + '/' + Math.round(y-firstFloor))];
+          }
+          const v=(l:number,h:number)=>faces.vertex(a.x+dx*l+nx*depth,h,a.y+dz*l+nz*depth,.11,glass&&y-firstFloor>2?.75:.25);
+          faces.quad(v(u-w/2,y),v(u+w/2,y),v(u+w/2,y+h),v(u-w/2,y+h));
         };
         const door=i===0;
         for(const u of length>7?[length*.31,length*.69]:[length*.46]){
           const entry=door && u<length*.5, y=firstFloor+(entry?0:.74), h=entry?1.73:.83, w=entry?.83:1.02;
           opening(u,y-.035,w+.15,h+.07,[.77,.74,.65],1);
-          opening(u,y,w,h,entry?[.33,.24,.17]:[.29,.39,.42],1.4);
+          opening(u,y,w,h,entry?[.33,.24,.17]:[.29,.39,.42],1.4,!entry);
           if(!entry) opening(u,y,.056,h,[.77,.74,.65],1.8);
           if(!entry && top-firstFloor>4.1) {
             opening(u,y+2.55,w+.15,h+.07,[.77,.74,.65],1);
-            opening(u,y+2.585,w,h,[.29,.39,.42],1.4);
+            opening(u,y+2.585,w,h,[.29,.39,.42],1.4,true);
           }
         }
       }
+      if(!cabin && !landmark) walls.room=genericWindowAddress(house.id,house.kind,Boolean(house.part),[a.x,a.y],[c.x,c.y]);
       if(!landmark) wallFaces.quad(wallFaces.vertex(a.x,firstFloor,a.y,0,0),wallFaces.vertex(c.x,firstFloor,c.y,scale,0),
         wallFaces.vertex(c.x,top,c.y,scale,cabin?1:floors/2),wallFaces.vertex(a.x,top,a.y,0,cabin?1:floors/2));
     }
@@ -266,7 +278,7 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
     for (const [i,j,k] of triangles) roofFaces.triangle(points[k],points[j],points[i]);
   }
   plinths.add(group,roof);walls.add(group,wall);roofs.add(group,roof);
-  cabinWalls.add(group,dachaWall);cabinRoofs.add(group,dachaRoof);cabinDetails.add(group,dachaRoof);
+  cabinWalls.add(group,dachaWall);cabinRoofs.add(group,dachaRoof);cabinDetails.add(group,dachaRoof);cabinLights.add(group,dachaGlass);
 }
 const facadeTints=[[1.0,1.0,1.0],[.91,.88,.82],[1.06,.96,.89],[.91,.97,1.04],[.84,.91,.88],[1.13,1.07,1.00]];
 
@@ -295,7 +307,7 @@ function streets(tile:RegionalTile,group:T.Group,ways:GroundWays,
   for(const [material,faces] of roadGroups) faces.add(group,material);
 }
 
-function structures(tile:RegionalTile,group:T.Group,wall:T.Material,roof:T.Material,deck:T.Material,dachaWall:T.Material,dachaRoof:T.Material) {
+function structures(tile:RegionalTile,group:T.Group,wall:T.Material,roof:T.Material,deck:T.Material,dachaWall:T.Material,dachaRoof:T.Material,dachaGlass:T.Material) {
   const b=tile.data.bounds,bridges=new Faces([b.minX,b.minZ]);
   for (const way of tile.data.roads) {
     if(!way.bridge || !way.deckHeightsM || rebuiltObSpan(way.id)) continue;
@@ -321,7 +333,7 @@ function structures(tile:RegionalTile,group:T.Group,wall:T.Material,roof:T.Mater
       (a,b,c,d)=>bridges.quad(bridges.vertex(...a,0,0),bridges.vertex(...b,0,0),bridges.vertex(...c,0,0),bridges.vertex(...d,0,0)),b);
   }
   bridges.add(group,deck);
-  buildingMeshes(tile,tile.localBuildings,group,wall,roof,dachaWall,dachaRoof);
+  buildingMeshes(tile,tile.localBuildings,group,wall,roof,dachaWall,dachaRoof,dachaGlass);
 }
 
 export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:StreetGroundTextures,
@@ -337,13 +349,20 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
   };
   const aerial=aerialTerrain(world,city);
   root.add(aerial.root);
-  const wall=new T.MeshLambertMaterial({map:facade,side:T.DoubleSide,vertexColors:true,
-    emissiveMap:weather?.facadeLight, emissive:0xffe6c8, emissiveIntensity:0, userData:{nightEmission:.61}});
+  const wall=markGenericWindowMaterial(new T.MeshLambertMaterial({map:facade,side:T.DoubleSide,vertexColors:true,
+    emissiveMap:weather?.facadeLight, emissiveIntensity:0}));
 
-  const distantWall=new T.MeshLambertMaterial({color:0xbdb09c,side:T.DoubleSide,vertexColors:true});
+  const distantWall=markGenericWindowMaterial(new T.MeshLambertMaterial({
+    color:0xbdb09c,side:T.DoubleSide,vertexColors:true,emissiveMap:weather?.facadeLight,
+  }));
   const roof=new T.MeshLambertMaterial({color:0x97948d,side:T.DoubleSide});
   const dachaWall=withGroundGrain(new T.MeshLambertMaterial({ color:0xe6dcc1,side:T.DoubleSide,vertexColors:true }),textures.paving);
   const dachaRoof=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true});
+  const dachaPane=new T.DataTexture(new Uint8Array([212,212,212,255]),1,1);
+  dachaPane.needsUpdate=true;
+  const dachaGlass=markGenericWindowMaterial(new T.MeshLambertMaterial({
+    side:T.DoubleSide,vertexColors:true,emissiveMap:dachaPane,emissiveIntensity:0,
+  }));
   const deck=new T.MeshLambertMaterial({color:0x848887,side:T.DoubleSide});
   const surfaceMaterial=(color:number,map?:T.Texture)=>new T.MeshLambertMaterial({color,side:T.DoubleSide,map});
   const cover={
@@ -353,7 +372,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
     grass:withGroundGrain(surfaceMaterial(streetGroundColors.grass),textures.grass),
   };
   const trunk=new T.MeshLambertMaterial({color:0x665745}),crown=new T.MeshLambertMaterial();
-  const shared=new Set<T.Material>([wall,distantWall,roof,deck,dachaWall,dachaRoof,...Object.values(cover),trunk,crown]);
+  const shared=new Set<T.Material>([wall,distantWall,roof,deck,dachaWall,dachaRoof,dachaGlass,...Object.values(cover),trunk,crown]);
   cover.asphalt.userData.wetDarkening=.26;
   for(const material of shared)weather?.register(material);
   const laneMaterials=new Map<number,T.MeshLambertMaterial>();
@@ -373,7 +392,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
     const previous=seamGroups.get(tile.id);
     if(previous?.signature===tile.footprintSignature)return;
     const group=new T.Group();
-    buildingMeshes(tile,tile.seamBuildings,group,wallMaterial,roof,dachaWall,dachaRoof);
+    buildingMeshes(tile,tile.seamBuildings,group,wallMaterial,roof,dachaWall,dachaRoof,dachaGlass);
     if(previous){
       parent.remove(previous.group);
       dispose(previous.group);
@@ -458,7 +477,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
       weather?.register(terrain.material);
       for (const patch of terrain.group.children) patch.onAfterRender=()=>{drawn.add(id);};
       group.add(terrain.group);
-      structures(tile,group,close ? wall : distantWall,roof,deck,dachaWall,dachaRoof);
+      structures(tile,group,close ? wall : distantWall,roof,deck,dachaWall,dachaRoof,dachaGlass);
       syncBuildings(tile,group,close ? wall : distantWall);
       const item={group,terrain,aprons,roadSignature};
       setNear(tile,item,close,ways);

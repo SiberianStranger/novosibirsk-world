@@ -1,3 +1,4 @@
+import { windowSeed } from './weather/window-occupancy';
 import polygonClipping from 'polygon-clipping';
 import { insideRing, insideSurface, OPERA_ID, polyBounds, type Building, type Point } from '../world/area';
 import { metroBuildingOpenings, metroStationOpeningEdge } from '../world/metro-entrances';
@@ -15,6 +16,8 @@ type Volume = {
 };
 export type WallStrip = {
   index: number;
+  id: string;
+  part: boolean;
   kind: string;
   a: Point;
   b: Point;
@@ -196,7 +199,7 @@ function clippedWalls(owner: Volume, a: Point, b: Point, sign: number, ringIndex
       const sill=segment.arch?Math.max(low,entrance!.top):low;
       if(to-from<=tiny||top-sill<=tiny)continue;
       out.push({
-        index: owner.index, kind: owner.building.kind, a, b, length, start: from, end: to,
+        index: owner.index, id: owner.building.id, part: Boolean(owner.building.part), kind: owner.building.kind, a, b, length, start: from, end: to,
         low:sill, top, base: owner.low, height: owner.height
       });
     }
@@ -251,7 +254,7 @@ export function* buildGenericSurfaces(buildings: Building[], hidden: ReadonlySet
   return { walls, roofs };
 }
 export function facadeBands(w: WallStrip) {
-  const plinth = (w.kind === 'garage' || w.index % 5 === 2) && w.base === 0 ? Math.min(.82, w.height) : w.base;
+  const plinth = (w.kind === 'garage' || windowSeed(w.id) < .2) && w.base === 0 ? Math.min(.82, w.height) : w.base;
   const cornice = Math.max(plinth, w.height - .35);
   const wallU = Math.max(.25, Math.round(w.length / 3.15) / 4);
   const wallV = Math.max(.5, (w.height - w.base) / 6.4) / Math.max(tiny, w.height - plinth);

@@ -31,6 +31,7 @@ import type { RegionalWorld } from '../world/regional-world';
 import { loadStreamedSquare, type DistrictZone } from '../world/streamed-square';
 import { curbExtraWidth, memorialPlacement, operaApproach, operaApproachRing, operaPlacement, plazaPavingId, streetLevels } from '../world/street-levels';
 import { makeDistrictDetail, setDistrictDetailVisibility } from './district-detail';
+import { genericWindowAddress, markGenericWindowMaterial, type GenericWindowAddress } from './weather/generic-window-lighting';
 import { buildGenericSurfaces, facadeBands, hiddenGenericBuildingIds } from './generic-buildings';
 import { makePlazaLandscape } from './plaza-landscape';
 import { makeCrownCaps, parkIds, parkPlanting } from './park-canopy';
@@ -137,31 +138,33 @@ function photo(loader: T.TextureLoader, name: string, repeat = false) {
 const batchCellSize = 512;
 
 class Batch {
-  private readonly cells = new Map<string, { positions: number[]; uv: number[] }>();
+  private readonly cells = new Map<string, { positions: number[]; uv: number[]; rooms: number[] }>();
   cutouts: {ring:Point[];bounds:ReturnType<typeof polyBounds>}[] = [];
   constructor(public material: T.Material) {}
-  tri(a: number[], b: number[], c: number[], u: number[], v: number[], w: number[]) {
+  tri(a: number[], b: number[], c: number[], u: number[], v: number[], w: number[], room?: GenericWindowAddress) {
     // Assign the whole triangle to one spatial batch. Its complete bounds are
     // retained, even when an edge extends across the nominal cell boundary.
     const x = Math.floor((a[0] + b[0] + c[0]) / (3 * batchCellSize));
     const z = Math.floor((a[2] + b[2] + c[2]) / (3 * batchCellSize));
     const id = x + '/' + z;
     let cell = this.cells.get(id);
-    if (!cell) this.cells.set(id, cell = { positions: [], uv: [] });
+    if (!cell) this.cells.set(id, cell = { positions: [], uv: [], rooms: [] });
     cell.positions.push(...a, ...b, ...c);
     cell.uv.push(...u, ...v, ...w);
+    if (room) cell.rooms.push(...room, ...room, ...room);
   }
   quad(a: number[], b: number[], c: number[], d: number[], width: number, height: number) {
     this.tri(a, b, c, [0, 0], [width, 0], [width, height]);
     this.tri(a, c, d, [0, 0], [width, height], [0, height]);
   }
   async finish(group: T.Group, name: string, yieldIfBusy: YieldIfBusy, shadow = false) {
-    for (const { positions, uv } of this.cells.values()) {
+    for (const { positions, uv, rooms } of this.cells.values()) {
       const pause = yieldIfBusy();
       if (pause) await pause;
       const geometry = new T.BufferGeometry();
       geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
       geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+      if (rooms.length) geometry.setAttribute('buildingWindow', new T.Float32BufferAttribute(rooms, 3));
       geometry.computeVertexNormals();
       geometry.computeBoundingSphere();
       const mesh = new T.Mesh(geometry, this.material);
@@ -272,14 +275,11 @@ function facade(seed: number, base: string): T.CanvasTexture {
       ctx.fillStyle = random() > 0.5 ? '#bbb8ad' : '#e0d6bc';
       ctx.fillRect(x + 27, y + 22, 3, 73);
       ctx.fillRect(x, y + 44, 58, 3);
-      const occupied = (seed + floor * 13 + bay * 11) % 9;
-      if (occupied < 5) {
-        mask.fillStyle = occupied < 2 ? '#9a9b8a' : occupied < 4 ? '#f0c585' : '#d89a5d';
-        mask.fillRect(x, y + 22, 58, 73);
-        mask.fillStyle = 'black';
-        mask.fillRect(x + 27, y + 22, 3, 73);
-        mask.fillRect(x, y + 44, 58, 3);
-      }
+      mask.fillStyle = '#d4d4d4';
+      mask.fillRect(x, y + 22, 58, 73);
+      mask.fillStyle = 'black';
+      mask.fillRect(x + 27, y + 22, 3, 73);
+      mask.fillRect(x, y + 44, 58, 3);
       ctx.fillStyle = '#5e625c';
       ctx.fillRect(x - 6, y + 100, 70, 3);
     }
@@ -304,8 +304,8 @@ async function addBuildings(group: T.Group, world: Square, loader: T.TextureLoad
   const walls = ['#c6ad87', '#c1bbaa', '#ae8672', '#bcc0bc', '#cbae92'].map(
     (col, i) => {
       const map = facade(i + 729, col);
-      return new Batch(new T.MeshLambertMaterial({ map, side: T.DoubleSide, emissiveMap: facadeLightMaps.get(map),
-        emissive: 0xffe6c8, emissiveIntensity: 0, userData: { nightEmission: .63 } }));
+      return new Batch(markGenericWindowMaterial(new T.MeshLambertMaterial({ map, side: T.DoubleSide,
+        emissiveMap: facadeLightMaps.get(map), emissiveIntensity: 0 })));
     },
   );
   const roofs = new Batch(new T.MeshLambertMaterial({ color: 0x858982, side: T.DoubleSide }));
@@ -324,11 +324,12 @@ async function addBuildings(group: T.Group, world: Square, loader: T.TextureLoad
     if (pause) await pause;
     const [ax,az]=w.a,[bx,bz]=w.b,dx=bx-ax,dz=bz-az;
     const x0=ax+w.start*dx,z0=az+w.start*dz,x1=ax+w.end*dx,z1=az+w.end*dz;
+    const room = genericWindowAddress(w.id, w.kind, w.part, w.a, w.b);
     for(const band of facadeBands(w)){
       const target=band.kind==='brick'?brick:band.kind==='trim'?trim:walls[w.index%walls.length];
       const {lo,hi,u0,u1,v0,v1}=band;
-      target.tri([x0,lo,z0],[x1,lo,z1],[x1,hi,z1],[u0,v0],[u1,v0],[u1,v1]);
-      target.tri([x0,lo,z0],[x1,hi,z1],[x0,hi,z0],[u0,v0],[u1,v1],[u0,v1]);
+      target.tri([x0,lo,z0],[x1,lo,z1],[x1,hi,z1],[u0,v0],[u1,v0],[u1,v1],band.kind === 'wall' ? room : undefined);
+      target.tri([x0,lo,z0],[x1,hi,z1],[x0,hi,z0],[u0,v0],[u1,v1],[u0,v1],band.kind === 'wall' ? room : undefined);
     }
   }
   for (const roof of surfaces.roofs) {

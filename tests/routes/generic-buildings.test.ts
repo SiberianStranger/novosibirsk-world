@@ -86,7 +86,7 @@ test('every published generic facade and horizontal roof has exclusive coverage'
       for (let i = 1; i < r.length; i++) {
         const a = r[i - 1], end = r[i], length = Math.hypot(end[0] - a[0], end[1] - a[1]);
         if (length)
-          raw.push({ a, b: end, length, index, kind: b.kind, start: 0, end: 1, low: b.baseHeight, top: b.height + .17, base: b.baseHeight, height: b.height });
+          raw.push({ a, b: end, length, index, id: b.id, part: Boolean(b.part), kind: b.kind, start: 0, end: 1, low: b.baseHeight, top: b.height + .17, base: b.baseHeight, height: b.height });
       }
   }
   const previous = coincident(raw), after = coincident(actual.walls);
