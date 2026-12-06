@@ -14,10 +14,13 @@ module.exports = async function checkRailPassenger({ begin, pause, save, writeSa
   if (direction === 'city') {
     // Use the shipped low tier on a SwiftShader runner for the long continuous trip.
     await mouse('settings');
+    await evaluate("document.getElementById('environment-label').scrollIntoView({block:'nearest'})");
+    await mouse('environment-label');
     await evaluate("document.getElementById('weather-quality').focus()");
     await key('Home','Home',36);
     await waitFor('the browser uses low lighting quality for the continuous journey', async () =>
       (await probe()).environment.quality === 'low');
+    await evaluate("document.getElementById('settings').scrollIntoView({block:'nearest'})");
     await mouse('settings');
   }
   const { rigidWalker, vehicleDeck, rail, tramRide, ...street } = (await save()).snapshot;
