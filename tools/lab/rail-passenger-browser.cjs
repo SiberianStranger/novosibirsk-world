@@ -129,6 +129,29 @@ module.exports = async function checkRailPassenger({ begin, pause, save, writeSa
   assert.ok(Math.hypot(restored.railRide.world.x-checkpoint.snapshot.x,restored.railRide.world.z-checkpoint.snapshot.z) < 18);
   await capture(direction + '-moving-restore');
 
+  if (direction === 'south') {
+    await key('KeyF','f',70);
+    const standing = await waitFor('stand in the moving southbound carriage', async () => {
+      const {railRide} = await probe();
+      return railRide?.car.id === saved.rider.carId && !railRide.rider.seat && railRide;
+    });
+    const {rider,car,train} = standing;
+    const index = train.cars.findIndex(item=>item.id===car.id);
+    const adjacent = [train.cars[index-1]?.id,train.cars[index+1]?.id].filter(Boolean);
+    await toward(0,rider.z);
+    const end = rider.z < 0 ? -11.1 : 11.1;
+    const crossed = await toward(0,end,state=>Boolean(state.railRide && state.railRide.car.id!==car.id));
+    assert.equal(crossed.railRide.train.id,train.id);
+    assert.ok(adjacent.includes(crossed.railRide.car.id));
+    assert.ok(crossed.railRide.train.speed>2 && crossed.railRide.train.distance>train.distance);
+    assert.equal(crossed.railRide.rider.gangway,undefined);
+    await capture('south-moving-adjacent-carriage');
+    console.log('RAIL_GANGWAY '+JSON.stringify({
+      run:train.id,from:car.id,to:crossed.railRide.car.id,speed:crossed.railRide.train.speed,
+      distance:crossed.railRide.train.distance-train.distance,
+    }));
+  }
+
   if (direction === 'city') {
     const witnessed = await observe('the same moving carriage crosses the active Ob railway bridge',state => {
       assert.equal(state.railRide?.car.id,saved.rider.carId);
