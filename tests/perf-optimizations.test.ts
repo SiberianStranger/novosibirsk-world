@@ -6,7 +6,8 @@ import { createScheduledBusTraffic } from '../packages/simulation/scheduled-buse
 import { makeNetworkBusRoutes, type PublicTransitNetwork } from '../packages/simulation/network-bus-routes';
 import { environmentQuality } from '../packages/render/weather/environment-state';
 import { CityRigidPhysics } from '../packages/simulation/city-rigid-physics';
-import { initRigidPhysics } from '../packages/simulation/rigid-world';
+import { initRigidPhysics, RigidWorld } from '../packages/simulation/rigid-world';
+import { RailInfrastructure, type RailNetworkData } from '../packages/world/rail-infrastructure';
 import { StreetMap, type Point, type Square } from '../packages/world/area';
 import type { ScheduledBusRoute } from '../packages/simulation/city-traffic';
 
@@ -227,4 +228,62 @@ test('CityRigidPhysics frame cache reuses identical snapshots and invalidates on
   } finally {
     physics.engine.dispose();
   }
+});
+
+test('interrupted ragdoll rise with continuous steering clears moveBeforeRise and stands up', async () => {
+  await initRigidPhysics();
+  const world = new RigidWorld();
+  try {
+    world.addGround({ center: { x: 0, y: -0.5, z: 0 }, size: { x: 80, y: 1, z: 80 } });
+    const ped = world.addPedestrian('player', { x: 0, y: 0, z: 0, yaw: Math.PI / 2 });
+    ped.mode = 'falling';
+    for (let i = 0; i < 60; i++) world.step(1 / 60);
+    // Simulate an interrupted rise while the player holds forward steering continuously.
+    ped.mode = 'falling';
+    ped.age = 0.5;
+    ped.quiet = 0;
+    ped.getUp = undefined;
+    ped.moveBeforeRise = true;
+    const pos = ped.body.translation();
+    ped.escapeOrigin = { x: pos.x, y: pos.y, z: pos.z };
+    let sawRising = false, sawStanding = false;
+    for (let i = 0; i < 600; i++) {
+      ped.target = { x: 4, y: 0, z: 0 };
+      world.step(1 / 60);
+      if (ped.mode === 'rising') sawRising = true;
+      if (sawRising && ped.mode === 'standing') { sawStanding = true; break; }
+    }
+    assert.ok(sawRising, `expected ragdoll to enter rising under continuous steering, stuck in ${ped.mode}`);
+    assert.ok(sawStanding, 'expected ragdoll to complete recovery to standing');
+  } finally {
+    world.dispose();
+  }
+});
+
+test('polyline rail platform triangulation stays planar across curved sloped segments', () => {
+  const data: RailNetworkData = {
+    schemaVersion: 1,
+    epoch: 'test',
+    nodes: {
+      '1': [0, 0],
+      '2': [0, 150],
+      '3': [2, 170],
+      '4': [4, 210],
+    },
+    ways: [[100, 1520, 'contact', 3000, 'ground', 0, [1, 2, 3, 4]]],
+    platforms: [['way/test-strip', null, null, '0.8', null, [[2.5, 0], [2.5, 150], [4.5, 170], [6.5, 210]]]],
+    stations: [],
+    switches: [],
+    crossings: [],
+  };
+  // Non-linear longitudinal grade with a crest at z=150 (matching Berdsk geometry).
+  const ground = (_x: number, z: number) => z <= 150 ? -15 + (z / 150) * 1.5 : -13.5 - ((z - 150) / 60) * 0.4;
+  const infra = new RailInfrastructure(data, ground);
+  const plat = infra.platforms.get('way/test-strip')!;
+  const left = infra.platformAt(1.5, 80);
+  const mid = infra.platformAt(2.5, 80);
+  const right = infra.platformAt(3.5, 80);
+  assert.ok(left && mid && right && left.platform === plat);
+  assert.ok(Math.abs(left.y - mid.y) < 0.01, `expected flat cross-section, got left=${left.y} mid=${mid.y}`);
+  assert.ok(Math.abs(right.y - mid.y) < 0.01, `expected flat cross-section, got right=${right.y} mid=${mid.y}`);
 });
