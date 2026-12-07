@@ -711,7 +711,9 @@ export class RigidWorld {
         const still = magnitude(velocity) < .12;
         const steer = grounded && Math.hypot(p.target.x, p.target.z) > .5;
         if ((steer || !p.escape || still && !p.moveBeforeRise) && Math.round(p.age / rigidStep) % 28 === 0) {
-          const heading = steer ? Math.atan2(p.target.x, p.target.z) : undefined;
+          // If steering directly into an obstacle leaves the ragdoll wedged for > 2 s,
+          // open the escape search to all 360 degrees so it can crawl sideways out from under a wheel.
+          const heading = steer && !(!clear && p.quiet > 2.0) ? Math.atan2(p.target.x, p.target.z) : undefined;
           p.escape = this.escapeSpace(p, position, ground, clearance, heading) ?? p.escape;
         }
         if (p.escape) {

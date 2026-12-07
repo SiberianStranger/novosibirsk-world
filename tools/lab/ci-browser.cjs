@@ -1417,9 +1417,11 @@ async function checkOblast({probe,begin,pause,save,writeSave,importFile,holdKey,
   const opening=await probe();
   assert.equal(opening.regional.oblast.indexesFetched,0,'fresh start fetched a province index');
   await begin();await pause();
+  await memory.mark('startup');
   const { rigidWalker: _nativeWalker, ...template }=(await save()).snapshot;
   const frames=new Set();
   for (const [id,control] of Object.entries(controls)) {
+      await memory.mark(id);
       const [x,z]=control.position, pose={...template,x,z,yaw:control.yaw,cameraYaw:control.yaw,velocityX:0,velocityZ:0};
       await importFile(await writeSave(id,pose));
       const state=await waitFor('rendered oblast '+id,async()=>{
@@ -1436,14 +1438,17 @@ async function checkOblast({probe,begin,pause,save,writeSave,importFile,holdKey,
     const state=await probe();
     assert.ok(state.regional.oblast.rangeResponses>0 && state.regional.oblast.peakIndexPages<=8);
     assert.equal(frames.size,Object.keys(controls).length);
+    await memory.mark('return-to-city');
     await importFile(await writeSave('oblast-return-to-city',template));
     await waitFor('return to the native city detail',async()=>{
       const current=await probe();
       return current.centralDetail && separation(current,template)<.3 && current.pedestrianPhysics?.grounded;
     });
     await capture('oblast-return-to-city');
-    const {peakKiB:peak,samples}=await memory.report();
-    console.log(JSON.stringify({scenario:'oblast',chromeTreePeakSampledPssMiB:peak/1024,memorySamples:samples,regional:state.regional}));
+    const {peakKiB:peak,samples,peakStage,peakByRoleKiB,stages}=await memory.report();
+    const peakByRoleMiB = Object.fromEntries(Object.entries(peakByRoleKiB ?? {}).map(([k,v]) => [k, +(v/1024).toFixed(1)]));
+    const stagesMiB = Object.fromEntries(Object.entries(stages ?? {}).map(([k,v]) => [k, +(v/1024).toFixed(1)]));
+    console.log(JSON.stringify({scenario:'oblast',chromeTreePeakSampledPssMiB:peak/1024,memorySamples:samples,peakStage,peakByRoleMiB,stagesMiB,regional:state.regional}));
     if(process.platform==='linux')assert.ok(peak>0 && peak<=2*1024*1024,'Chrome tree PSS KiB '+peak);
 }
 
