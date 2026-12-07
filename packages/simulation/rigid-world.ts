@@ -97,6 +97,7 @@ export type RigidPedestrian = {
   interruptedRise?: number;
   moveBeforeRise?: boolean;
   escape?: Vector3;
+  escapeOrigin?: Vector3;
 };
 type Route = { points: readonly { x: number; z: number }[]; speed: number; next: number };
 export const pedestrianHalfHeight = 0.82;
@@ -630,6 +631,7 @@ export class RigidWorld {
     p.interruptedRise = undefined;
     p.moveBeforeRise = undefined;
     p.escape = undefined;
+    p.escapeOrigin = undefined;
     p.bailoutSeed = undefined;
     p.mode = 'standing';
     p.age = 0;
@@ -694,12 +696,17 @@ export class RigidWorld {
       p.getUp = undefined;
       p.interruptedRise = (p.interruptedRise ?? 0) + 1;
       p.moveBeforeRise = true;
+      p.escapeOrigin = { x: position.x, y: position.y, z: position.z };
     }
     if (p.mode === 'falling') {
       p.quiet = grounded && magnitude(velocity) < .8 ? p.quiet + rigidStep : 0;
       if (!floor || ground === undefined || p.age < .72) return;
-      if (p.moveBeforeRise && p.escape && Math.hypot(p.escape.x-position.x,p.escape.z-position.z) < .17 && clear)
+      const movedClear = p.escapeOrigin !== undefined &&
+        Math.hypot(position.x - p.escapeOrigin.x, position.z - p.escapeOrigin.z) >= .68;
+      if (p.moveBeforeRise && clear && (movedClear || p.escape && Math.hypot(p.escape.x - position.x, p.escape.z - position.z) < .17)) {
         p.moveBeforeRise = false;
+        p.escapeOrigin = undefined;
+      }
       if ((!clear || p.moveBeforeRise || !grounded && floor.timeOfImpact < 1.6) && p.age > .9 && magnitude(velocity) < 2) {
         const still = magnitude(velocity) < .12;
         const steer = grounded && Math.hypot(p.target.x, p.target.z) > .5;
