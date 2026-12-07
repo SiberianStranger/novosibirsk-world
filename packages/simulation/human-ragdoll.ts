@@ -1,4 +1,4 @@
-import R, { type RigidBody, type World, type RevoluteImpulseJoint } from 'rapier-rigid';
+import R, { type RigidBody, type World, type RevoluteImpulseJoint, type SphericalImpulseJoint } from 'rapier-rigid';
 import { rotate, type Quaternion, type Vector3 } from './rigid-world';
 import { bailoutJoint, type BailoutPose } from './bailout';
 import type { HumanJointPose } from './street-character';
@@ -7,6 +7,12 @@ type Range = readonly [number, number];
 type Angles = readonly [number, number, number];
 type Joint = { hinge: Range } | { swing: readonly [Range, Range, Range] };
 type Segment = { name: string; parent: string; start: Vector3; end: Vector3; mass: number; radius: number; joint?: Joint };
+type DrivenJoint = { kind: 'hinge'; joint: RevoluteImpulseJoint } | { kind: 'swing'; joint: SphericalImpulseJoint };
+type RawJointSet = {
+  jointSetLimits(handle: number, axis: number, min: number, max: number): void;
+  jointSetMotorMaxForce(handle: number, axis: number, maxForce: number): void;
+  jointConfigureMotorPosition(handle: number, axis: number, targetPos: number, stiffness: number, damping: number): void;
+};
 const v = (x: number, y: number, z = 0) => ({ x, y, z });
 const radians = (degrees: number) => degrees * Math.PI / 180;
 const range = (lo: number, hi: number): Range => [radians(lo), radians(hi)];
@@ -42,10 +48,8 @@ function compose(a: Quaternion, b: Quaternion): Quaternion {
 }
 
 const inverse = ({ x, y, z, w }: Quaternion): Quaternion => ({ x: -x, y: -y, z: -z, w });
-const neutral: Quaternion = { x: 0, y: 0, z: 0, w: 1 };
 const jointAxes = [v(1,0,0), v(0,1,0), v(0,0,1)] as const;
-const frameMass = .52;
-const lumbarStopReach = .25;
+const sphericalAxes = [R.JointAxis.AngX, R.JointAxis.AngY, R.JointAxis.AngZ] as const;
 const clamp = (value: number, [lo, hi]: Range) => Math.min(hi, Math.max(lo, value));
 const ranges = (joint: Joint): readonly [Range, Range, Range] =>
   'hinge' in joint ? [joint.hinge, [0, 0], [0, 0]] : joint.swing;
@@ -57,35 +61,6 @@ function anatomyRotation(angles: Angles) {
   const yaw = { x: 0, y: Math.sin(y), z: 0, w: Math.cos(y) };
   const roll = { x: 0, y: 0, z: Math.sin(z), w: Math.cos(z) };
   return compose(pitch, compose(yaw, roll));
-}
-
-function addLumbarStops(world: World, pelvis: RigidBody, torso: RigidBody,
-  pelvisAnchor: Vector3, torsoAnchor: Vector3, [pitch, twist, spread]: readonly [Range, Range, Range], fastRelease: boolean) {
-  const lever = v(0, lumbarStopReach);
-  const tether = (first: Vector3, second: Vector3, minCosine: number) => {
-    const limit = lumbarStopReach * Math.sqrt(2 - 2 * minCosine) + .002;
-    const stop = R.JointData.rope(limit, sum(pelvisAnchor,first), sum(torsoAnchor,second));
-    world.createImpulseJoint(stop,pelvis,torso,true).setContactsEnabled(false);
-  };
-  const maxSpread = Math.max(Math.abs(spread[0]), Math.abs(spread[1]));
-  const maxTwist = Math.max(Math.abs(twist[0]), Math.abs(twist[1]));
-  // A second constraint across the spine distributes the wall-contact load
-  // directly between the two skin bodies instead of through both internal frames.
-  for (const [reference, extreme] of [[radians(-30),pitch[1]], [radians(60),pitch[0]]]) {
-    const difference = Math.abs(extreme - reference);
-    const minCosine = Math.cos(difference)*Math.cos(maxSpread) -
-      Math.sin(difference)*Math.sin(maxTwist)*Math.sin(maxSpread);
-    const frame = rotate(anatomyRotation([reference,0,0]), lever);
-    tether(frame,lever,minCosine);
-  }
-  if (!fastRelease) return;
-  // For Rx * Ry * Rz the rotated forward lever's X component is sin(twist).
-  // Leave clearance beyond the revolute limit so this second load path only
-  // engages when a contact transient saturates the primary constraint.
-  const forward = v(0,0,lumbarStopReach);
-  const twistClearance = radians(6);
-  tether(v(lumbarStopReach,0),forward,Math.sin(twist[0] - twistClearance));
-  tether(v(-lumbarStopReach,0),forward,-Math.sin(twist[1] + twistClearance));
 }
 
 function anatomyAngles(q: Quaternion): Angles {
@@ -134,14 +109,13 @@ export function bailoutOrientations(rotation: Quaternion, pose: BailoutPose): Re
 
 export function createHumanRagdoll(world: World, capsule: RigidBody, bailout?: BailoutPose, restored?: HumanJointPose) {
   const origin = capsule.translation(), rotation = capsule.rotation(), spin = capsule.angvel();
-  const incoming = capsule.linvel();
-  const fastRelease = Math.hypot(incoming.x,incoming.y,incoming.z) >= 19;
+  const rawJoints = (world.impulseJoints as unknown as { raw: RawJointSet }).raw;
   const bodies = new Map<string,RigidBody>();
-  const hinges = new Map<string, RevoluteImpulseJoint[]>();
+  const joints = new Map<string, DrivenJoint>();
   const frames: RigidBody[] = [];
   const parents = new Map<number, number>();
   const seed = (restored || bailout) && posedSkeleton(origin, rotation, restored ? undefined : bailout, restored);
-    // Body axes remain anatomical. Only the capsule geometry rotates to the segment.
+  // Body axes remain anatomical. Only the capsule geometry rotates to the segment.
   for (const part of parts) {
     const center = mid(part), offset = rotate(rotation,diff(center,v(0,.82)));
     const initial = seed?.get(part.name);
@@ -162,8 +136,7 @@ export function createHumanRagdoll(world: World, capsule: RigidBody, bailout?: B
         shape.setRotation({ x: direction.z * sine, y: 0, z: -direction.x * sine, w: Math.cos(angle) });
       }
     }
-    const gimbal = part.joint && 'swing' in part.joint;
-    world.createCollider(shape.setMass(part.mass - (gimbal ? 2 * frameMass : 0)).setFriction(.74).setRestitution(.035)
+    world.createCollider(shape.setMass(part.mass).setFriction(.74).setRestitution(.035)
       .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setActiveHooks(R.ActiveHooks.FILTER_CONTACT_PAIRS),body);
     bodies.set(part.name,body);
     if (part.parent && part.joint) {
@@ -171,44 +144,81 @@ export function createHumanRagdoll(world: World, capsule: RigidBody, bailout?: B
       const a = diff(part.start,mid(parent)), b = diff(part.start,center);
       const parentBody = bodies.get(part.parent)!;
       parents.set(body.collider(0).handle,parentBody.collider(0).handle);
-      function connect(first: RigidBody, second: RigidBody, anchor1: Vector3, anchor2: Vector3, axis: Vector3, limit: Range) {
-        const data = R.JointData.revolute(anchor1, anchor2, axis);
-        const joint = world.createImpulseJoint(data, first, second, true) as RevoluteImpulseJoint;
-        joint.setContactsEnabled(false);
-        joint.setLimits(...limit);
-        return joint;
-      }
       if ('hinge' in part.joint) {
-        hinges.set(part.name, [connect(parentBody, body, a, b, jointAxes[0], part.joint.hinge)]);
+        const data = R.JointData.revolute(a, b, jointAxes[0]);
+        const joint = world.createImpulseJoint(data, parentBody, body, true) as RevoluteImpulseJoint;
+        joint.setContactsEnabled(false);
+        joint.setLimits(...part.joint.hinge);
+        joints.set(part.name, { kind: 'hinge', joint });
       } else {
-        // Three colocated hinge axes form Rx * Ry * Rz. The two internal frames have
-        // inertia but no skin contacts. Their mass is deducted from the child segment.
-        const parentQ = parentBody.rotation();
-        const [x,y] = anatomyAngles(compose(inverse(parentQ),initial?.rotation ?? rotation));
-        const pivot = sum(parentBody.translation(), rotate(parentQ,a));
-        const velocity = capsule.velocityAtPoint(pivot);
-        const makeFrame = (rotation: Quaternion) => {
-          const frame = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(pivot.x,pivot.y,pivot.z)
-            .setRotation(rotation).setLinvel(velocity.x,velocity.y,velocity.z).setAngvel(spin)
-            .setAdditionalMassProperties(frameMass, v(0,0), v(.010,.010,.010), neutral).setAdditionalSolverIterations(12));
-          frames.push(frame);
-          return frame;
-        };
-        const pitch = makeFrame(compose(parentQ,anatomyRotation([x,0,0])));
-        const twist = makeFrame(compose(parentQ,anatomyRotation([x,y,0])));
-        const [pitchLimit, twistLimit, spreadLimit] = part.joint.swing;
-        const zero = v(0,0);
-        hinges.set(part.name, [connect(parentBody,pitch,a,zero,jointAxes[0],pitchLimit),
-          connect(pitch,twist,zero,zero,jointAxes[1],twistLimit),
-          connect(twist,body,zero,b,jointAxes[2],spreadLimit)]);
-        if (part.name === 'torso') addLumbarStops(world,parentBody,body,a,b,part.joint.swing,fastRelease);
+        // Native 3-DOF spherical joint directly links parent and child masses without 0.52 kg gimbal frames,
+        // locking all 3 linear axes bilaterally (eliminating 44:1 mass ratio and axial lumbar compression slack).
+        const data = R.JointData.spherical(a, b);
+        const joint = world.createImpulseJoint(data, parentBody, body, true) as SphericalImpulseJoint;
+        joint.setContactsEnabled(false);
+        part.joint.swing.forEach(([lo, hi], axis) => {
+          rawJoints.jointSetLimits(joint.handle, sphericalAxes[axis], lo, hi);
+        });
+        joints.set(part.name, { kind: 'swing', joint });
       }
     }
   }
   capsule.setEnabled(false);
-  return { bodies, frames, hinges, parents, driven: false, crawling: false, capsule, pelvis: bodies.get('pelvis')! };
+  return { bodies, frames, joints, rawJoints, parents, driven: false, crawling: false, capsule, pelvis: bodies.get('pelvis')! };
 }
 export type HumanRagdoll = ReturnType<typeof createHumanRagdoll>;
+
+/** Clamp coupled 3-axis swing-twist excursions, anchor separation, and distal angular rates after extreme impacts. */
+export function stabilizeHumanRagdoll(rig: HumanRagdoll) {
+  const adjusted = new Set<string>();
+  for (const part of parts) {
+    const body = rig.bodies.get(part.name)!;
+    const maxSpin = part.name === 'pelvis' ? 9 : 22;
+    const spin = body.angvel(), rate = Math.hypot(spin.x, spin.y, spin.z);
+    if (rate > maxSpin) {
+      const k = maxSpin / rate;
+      body.setAngvel({ x: spin.x * k, y: spin.y * k, z: spin.z * k }, false);
+    }
+    if (!part.joint) continue;
+    const parent = rig.bodies.get(part.parent)!;
+    const parentPart = segments.get(part.parent)!;
+    const parentQ = parent.rotation(), childQ = body.rotation();
+    const parentAnchor = sum(parent.translation(), rotate(parentQ, diff(part.start, mid(parentPart))));
+    const childOffset = rotate(childQ, diff(part.start, mid(part)));
+    const childAnchor = sum(body.translation(), childOffset);
+    const gap = diff(parentAnchor, childAnchor);
+    const drift = Math.hypot(gap.x, gap.y, gap.z);
+    const angles = anatomyAngles(compose(inverse(parentQ), childQ));
+    const limits = ranges(part.joint);
+    const margin = part.name === 'torso' ? .018 : .03;
+    const clamped: Angles = [
+      clamp(angles[0], [limits[0][0] - margin, limits[0][1] + margin]),
+      clamp(angles[1], [limits[1][0] - margin, limits[1][1] + margin]),
+      clamp(angles[2], [limits[2][0] - margin, limits[2][1] + margin]),
+    ];
+    const angleExceeded = clamped[0] !== angles[0] || clamped[1] !== angles[1] || clamped[2] !== angles[2];
+    const maxDrift = .030;
+    if (angleExceeded || drift > maxDrift || adjusted.has(part.parent)) {
+      const nextQ = angleExceeded || adjusted.has(part.parent) ? compose(parentQ, anatomyRotation(clamped)) : childQ;
+      const residual = drift > maxDrift ? maxDrift / drift : 1;
+      const targetAnchor = drift > maxDrift
+        ? { x: parentAnchor.x - gap.x * residual, y: parentAnchor.y - gap.y * residual, z: parentAnchor.z - gap.z * residual }
+        : adjusted.has(part.parent) ? parentAnchor : childAnchor;
+      const nextPos = diff(targetAnchor, rotate(nextQ, diff(part.start, mid(part))));
+      body.setRotation(nextQ, false);
+      body.setTranslation(nextPos, false);
+      if (angleExceeded && !rig.driven) {
+        const pSpin = parent.angvel(), cSpin = body.angvel();
+        body.setAngvel({
+          x: pSpin.x + (cSpin.x - pSpin.x) * .72,
+          y: pSpin.y + (cSpin.y - pSpin.y) * .72,
+          z: pSpin.z + (cSpin.z - pSpin.z) * .72,
+        }, false);
+      }
+      adjusted.add(part.name);
+    }
+  }
+}
 
 /** The same joints carry passive impacts and the active bracing / standing targets. */
 export function driveHumanRagdoll(rig: HumanRagdoll, pose?: Readonly<Record<string, Angles>>, crawling = false) {
@@ -220,12 +230,19 @@ export function driveHumanRagdoll(rig: HumanRagdoll, pose?: Readonly<Record<stri
   }
   if (!pose && !rig.driven) return;
   rig.driven = Boolean(pose);
-  for (const [name, hinges] of rig.hinges) {
+  for (const [name, entry] of rig.joints) {
     const request = pose?.[name];
     const range = ranges(segments.get(name)!.joint!);
-    for (const [axis, hinge] of hinges.entries()) {
-      hinge.setMotorMaxForce(axis === 0 ? 110 : 48);
-      hinge.configureMotorPosition(request ? clamp(request[axis],range[axis]) : 0, request ? 165 : 0, request ? 22 : 0);
+    if (entry.kind === 'hinge') {
+      entry.joint.setMotorMaxForce(110);
+      entry.joint.configureMotorPosition(request ? clamp(request[0], range[0]) : 0, request ? 165 : 0, request ? 22 : 0);
+    } else {
+      for (let axis = 0; axis < 3; axis++) {
+        const rawAxis = sphericalAxes[axis];
+        rig.rawJoints.jointSetMotorMaxForce(entry.joint.handle, rawAxis, 110);
+        rig.rawJoints.jointConfigureMotorPosition(entry.joint.handle, rawAxis,
+          request ? clamp(request[axis], range[axis]) : 0, request ? 165 : 0, request ? 22 : 0);
+      }
     }
   }
 }

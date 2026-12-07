@@ -440,7 +440,8 @@ test('a physical pedestrian changes position and rotates on contact then rises w
         if (!ragdollFrames++) {
           assert.equal(rig.capsule.isEnabled(),false);
           assert.equal(rig.bodies.size,13);
-          assert.equal(world.world.impulseJoints.len(),26);
+          assert.equal(rig.frames.length,0);
+          assert.equal(world.world.impulseJoints.len(),12);
           assert.ok(Math.abs([...rig.bodies.values(),...rig.frames].reduce((mass,b) => mass+b.mass(),0) - 78) < .01);
         }
       }
