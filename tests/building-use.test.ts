@@ -107,3 +107,27 @@ test('compact shipped footprint inventory accounts for every canonical object', 
   assert.equal(counters.reduce((a, b) => a + b, 0), report.objects);
   assert.deepEqual(counters, ['unknown', 'residential', 'nonresidential', 'mixed'].map(k => report.historicalUsage[k] ?? 0));
 });
+
+test('2GIS directory and ground-floor retail enrich visual profiles while keeping historical usage unknown', () => {
+  const mixedStorefront = classifyBuilding('way/860290499', 'apartments');
+  assert.equal(mixedStorefront.usage, 'unknown');
+  assert.equal(mixedStorefront.upper, 'home');
+  assert.equal(mixedStorefront.ground, 'retail');
+  assert.equal(mixedStorefront.epoch, null);
+
+  const dirOffice = classifyBuilding('way/487629733', 'yes');
+  assert.equal(dirOffice.usage, 'unknown');
+  assert.equal(dirOffice.upper, 'office');
+
+  const partRetained = classifyBuilding('way/860290499', 'apartments', true);
+  assert.equal(partRetained.upper, 'unknown');
+  assert.equal(partRetained.ground, 'unknown');
+
+  const report = JSON.parse(readFileSync('data/catalogs/building-use-coverage.json', 'utf-8'));
+  assert.ok(report.mixedVisualStorefrontCount >= 3000);
+  assert.ok(report.estimatedOrHistoricalGroundProfile.retail >= 10000);
+  assert.ok(report.corroboratedVisualEvidence.directoryUpper >= 50000);
+
+  const tsSource = readFileSync('packages/world/building-use.ts', 'utf-8');
+  assert.equal(/[А-Яа-яЁё]/.test(tsSource), false, 'building-use.ts must contain zero Cyrillic raw 2GIS strings');
+});

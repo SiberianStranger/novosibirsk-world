@@ -13,6 +13,12 @@ ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / "data/catalogs/building-use-policy.json"
 PROFILES = ("unknown", "home", "dormitory", "office", "school", "retail", "lodging", "shift", "industrial", "dark")
 USAGES = ("unknown", "residential", "nonresidential", "mixed")
+DARK_KINDS = {
+    "garage", "garages", "storage_tank", "tank", "shed", "greenhouse",
+    "roof", "carport", "silo", "substation", "bunker", "barn", "cellar",
+    "construction", "ruins",
+}
+RETAIL_ELIGIBLE_UPPER = {"home", "dormitory", "office", "lodging", "unknown"}
 OSM_ID = re.compile(r"^(way|relation)/(\d+)")
 
 
@@ -93,6 +99,8 @@ def main():
     cli.add_argument("--world", type=Path, required=True)
     cli.add_argument("--out", type=Path, required=True)
     cli.add_argument("--housing-db", type=Path, help="Regenerate public-source visual leads from the local typology DB")
+    cli.add_argument("--reconcile-json", type=Path, help="Optional local 2GIS reconciliation JSON from reconcile_2gis_osm.py")
+    cli.add_argument("--emit-delta", type=Path, help="Optional output path for NSKVL1 base64 runtime delta string")
     a = cli.parse_args()
     policy = read(POLICY)
     profiles = {kind: key for key, kinds in policy["profiles"].items() for kind in kinds}
@@ -129,24 +137,61 @@ def main():
         leads_path.write_text(json.dumps(leads, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf8")
     else:
         leads = read(leads_path) if leads_path.exists() else {}
+    reconcile = read(a.reconcile_json) if a.reconcile_json else {}
+    dir_profiles = reconcile.get("directoryProfiles", {})
+    retail_flags = reconcile.get("retailFlags", {})
+
     records = {"way": [], "relation": []}
     synthetic = {}
-    usages, visual, kinds = Counter(), Counter(), Counter()
+    runtime_overrides = {}
+    usages, visual, ground_visual, kinds = Counter(), Counter(), Counter(), Counter()
+    corroborated_counts = Counter()
     for identifier, (kind, part) in entries.items():
         known = policy["known"].get(identifier)
         if known:
             use, upper, ground, evidence = known
+        elif part or identifier in conflicts:
+            use = "unknown"
+            upper = ground = "unknown"
         else:
             use = "unknown"
-            upper = ground = "unknown" if part or identifier in conflicts else profiles.get(kind, leads.get(identifier, ["unknown"])[0])
+            base_upper = profiles.get(kind) or leads.get(identifier, ["unknown"])[0]
+            upper = base_upper
+            if upper == "unknown":
+                if dir_prof := dir_profiles.get(identifier):
+                    upper = dir_prof
+                    corroborated_counts["directoryUpper"] += 1
+                elif (flags := retail_flags.get(identifier)) and kind not in DARK_KINDS and flags.get("retailCount", 0) > 0:
+                    upper = "office" if flags.get("officeCount", 0) > flags.get("retailCount", 0) else "retail"
+                    corroborated_counts["retailUpper"] += 1
+            ground = upper
+            flags = retail_flags.get(identifier)
+            if (
+                flags
+                and flags.get("retailCount", 0) > 0
+                and kind not in DARK_KINDS
+                and kind not in ("house", "detached")
+                and upper in RETAIL_ELIGIBLE_UPPER
+            ):
+                ground = "retail"
+                corroborated_counts["groundRetail"] += 1
+            if (upper, ground) != (base_upper, base_upper):
+                runtime_overrides[identifier] = (upper, ground)
         usages[use] += 1
         visual[upper] += 1
+        ground_visual[ground] += 1
         kinds[kind] += 1
         code = USAGES.index(use) | (PROFILES.index(upper) << 2) | (PROFILES.index(ground) << 6)
         if m := OSM_ID.fullmatch(identifier):
             records[m[1]].append((int(m[2]), code))
         else:
             synthetic[identifier] = code
+
+    if a.emit_delta:
+        import importlib
+        rec_mod = importlib.import_module("reconcile_2gis_osm")
+        a.emit_delta.parent.mkdir(parents=True, exist_ok=True)
+        a.emit_delta.write_text(rec_mod.encode_visual_delta_b64(runtime_overrides), encoding="utf-8")
 
     # IDs are sorted and delta-coded. Class lives in bits 0-1, upper and ground
     # art profiles occupy the two following nibbles.
@@ -170,8 +215,9 @@ def main():
     report = {
         "schemaVersion": 1,
         "epoch": policy["epoch"],
-        "sources": policy["sources"],
+        "sources": {**policy["sources"], **({"twogis": "local/2GIS-derived-numeric-profiles"} if reconcile else {})},
         "addedVisualEvidence": dict(Counter(source for _, source in leads.values())),
+        "corroboratedVisualEvidence": dict(corroborated_counts),
         "worldManifestHashes": {f: sha256((a.world / f).read_bytes()).hexdigest() for f in
                                 ("p2/manifest.json", "region/manifest.json", "oblast/catalog.json")},
         "binary": {"file": "building-use-index.bin.gz", "sha256": sha256(packed).hexdigest(), "bytes": len(packed)},
@@ -182,6 +228,8 @@ def main():
         "duplicateIdKindConflicts": len(conflicts),
         "historicalUsage": dict(usages),
         "estimatedOrHistoricalVisualProfile": dict(visual),
+        "estimatedOrHistoricalGroundProfile": dict(ground_visual),
+        "mixedVisualStorefrontCount": sum(1 for u, g in runtime_overrides.values() if u == "home" and g == "retail"),
         "osmKind": dict(kinds),
         "evidenceOverridesOutsideInventory": sorted(set(policy["known"]) - entries.keys()),
     }

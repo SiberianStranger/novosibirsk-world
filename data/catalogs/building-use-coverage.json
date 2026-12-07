@@ -7,11 +7,17 @@
     "south": "docs/research/south-corridor-058.md",
     "osm": "https://www.openstreetmap.org/copyright",
     "coop": "docs/research/facade-measurements-058.md",
-    "repair": "https://www.fondgkh-nso.ru/category/general/reg-prog/reg-programma-na-2014-2043-gody/"
+    "repair": "https://www.fondgkh-nso.ru/category/general/reg-prog/reg-programma-na-2014-2043-gody/",
+    "twogis": "local/2GIS-derived-numeric-profiles"
   },
   "addedVisualEvidence": {
     "repair": 2029,
     "osm": 345
+  },
+  "corroboratedVisualEvidence": {
+    "directoryUpper": 70923,
+    "groundRetail": 9051,
+    "retailUpper": 116
   },
   "worldManifestHashes": {
     "p2/manifest.json": "9bdc46755d9ceb6a65eb830ea75e20ea6f8a24fea0c1e1e10aba2230db3bb0b1",
@@ -20,8 +26,8 @@
   },
   "binary": {
     "file": "building-use-index.bin.gz",
-    "sha256": "87d1735be5aa28e28d968446a914b933ef8e0cc21e9ab0fe10b51feb11403094",
-    "bytes": 163154
+    "sha256": "d7194ed01dfaa04ccc241b5d0caed379c7b1c50ef793857a5759ea81ecb60ebe",
+    "bytes": 198213
   },
   "objects": 405329,
   "distinctRawGeometryIds": 405523,
@@ -40,17 +46,30 @@
     "residential": 3
   },
   "estimatedOrHistoricalVisualProfile": {
-    "unknown": 286301,
-    "home": 106107,
-    "office": 880,
-    "retail": 1437,
-    "industrial": 2843,
-    "dark": 6466,
-    "school": 924,
-    "shift": 225,
-    "lodging": 26,
-    "dormitory": 120
+    "office": 6972,
+    "home": 163438,
+    "unknown": 215262,
+    "retail": 3345,
+    "industrial": 4669,
+    "school": 1501,
+    "dark": 9223,
+    "shift": 555,
+    "lodging": 158,
+    "dormitory": 206
   },
+  "estimatedOrHistoricalGroundProfile": {
+    "retail": 12400,
+    "unknown": 215262,
+    "office": 2638,
+    "home": 158945,
+    "industrial": 4669,
+    "school": 1501,
+    "dark": 9223,
+    "shift": 555,
+    "dormitory": 96,
+    "lodging": 40
+  },
+  "mixedVisualStorefrontCount": 4490,
   "osmKind": {
     "yes": 287506,
     "apartments": 8902,
