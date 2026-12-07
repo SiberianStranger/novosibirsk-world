@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import polygonClipping from 'polygon-clipping';
-import { facadeBands, genericBuildingSurfaces, hiddenGenericBuildingIds, type WallStrip } from '../../packages/render/generic-buildings';
+import { facadeBands, genericBuildingSurfaces, hiddenGenericBuildingIds, pitchedRoofGeometry, seriesFacadeDetails, type WallStrip } from '../../packages/render/generic-buildings';
 import { districtCoverage } from '../../packages/render/district-detail';
 import { polyBounds, type Building, type Point } from '../../packages/world/area';
+import { HOUSING_SERIES, resolveBuildingArchetype, type EnrichedBuilding, type HousingSeriesId } from '../../packages/world/housing-series';
 function packagedBuildings() {
   const dir = 'apps/web/public/world/p2';
   const read = (name: string) => JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
@@ -138,4 +139,51 @@ test('legacy square and metro-exit pocket also emit one exterior skin', () => {
     assert.equal(coincident(result.walls).count, 0, name);
     assert.equal(roofOverlap(result.roofs).pairs, 0, name);
   }
+});
+
+test('housing series archetypes, OSM roof shapes, materials, colours, and procedural details resolve cleanly', () => {
+  const slab: Point[] = [[0, 0], [45, 0], [45, 14], [0, 14], [0, 0]];
+  const expectedSeries: HousingSeriesId[] = [
+    '1-468', '1-447', '1-464', '111-97', 'stalinka', 'khrushchyovka', 'brezhnevka', 'modern-monolith',
+  ];
+  for (const id of expectedSeries) {
+    assert.ok(HOUSING_SERIES[id]);
+    const b: EnrichedBuilding = {
+      id: 'way/999001', kind: 'apartments', rings: [slab], height: 16, baseHeight: 0, levels: 5, seriesGroup: id,
+    };
+    const arch = resolveBuildingArchetype(b);
+    assert.equal(arch.series, id);
+    const details = seriesFacadeDetails(b, arch, 0, 16);
+    assert.ok(details.length > 0, `expected facade details for ${id}`);
+  }
+
+  // Era + material + levels inference when seriesGroup is omitted
+  const stalinka = resolveBuildingArchetype({
+    id: 'way/999002', kind: 'apartments', rings: [slab], height: 14, baseHeight: 0, levels: 4, startDate: '1952',
+  });
+  assert.equal(stalinka.series, 'stalinka');
+  assert.equal(stalinka.roofShape, 'hipped');
+
+  const brickKhrush = resolveBuildingArchetype({
+    id: 'way/999003', kind: 'apartments', rings: [slab], height: 14, baseHeight: 0, levels: 5,
+    startDate: '1965', buildingMaterial: 'brick',
+  });
+  assert.equal(brickKhrush.series, '1-447');
+  assert.equal(brickKhrush.material, 'brick');
+
+  const explicitOverrides = resolveBuildingArchetype({
+    id: 'way/999004', kind: 'house', rings: [slab], height: 7, baseHeight: 0, levels: 2,
+    roofShape: 'gabled', buildingColour: '#cc8866', buildingMaterial: 'plaster',
+  });
+  assert.equal(explicitOverrides.roofShape, 'gabled');
+  assert.equal(explicitOverrides.material, 'plaster');
+  assert.ok(Math.abs(explicitOverrides.wallTint[0] - 0xcc / 255) < .005);
+
+  const gabled = pitchedRoofGeometry([slab], 14, explicitOverrides.roofRiseM, 'gabled');
+  assert.equal(gabled.roofTris.length, 4);
+  assert.equal(gabled.gableTris.length, 2);
+
+  const hipped = pitchedRoofGeometry([slab], 14, 2.5, 'hipped');
+  assert.equal(hipped.roofTris.length, 6);
+  assert.equal(hipped.gableTris.length, 0);
 });

@@ -24,6 +24,9 @@ import { aerialTerrainGeometry } from '../../packages/render/aerial-terrain';
 import { RegionalTile } from '../../packages/world/regional-tile';
 import { avenueInfill, groundRectangle, roadStripRing } from '../../packages/render/surface-partition';
 import { centralAvenuePavement } from '../../packages/render/roadscape';
+import { groundOrder, terrainColors } from '../../packages/render/regional-scene';
+import { regionalGreen } from '../../packages/render/regional-green';
+import * as T from 'three';
 
 const base = new URL('https://regression.test/world/');
 const manifest = JSON.parse(readFileSync('apps/web/public/world/region/manifest.json','utf8')) as RegionalManifest;
@@ -1234,4 +1237,54 @@ test('late adjoining terrain replaces the physical wall at the off-tile industri
     assert.ok(Math.abs(wall()!-1)<.03,'cached ground nodes retain the wall after neighbor geometry eviction');
     t.diagnostic(JSON.stringify({building:house.id,oldGroundOverestimateM:gap,physicalRayContactM:hit,x,z}));
   }finally{physics.engine.dispose();}
+});
+
+test('regional terrain colors and green biomes cover cemetery, farmyard, heath, beach, sand, orchard, scrub, and allotments', () => {
+  for (const kind of ['cemetery', 'farmyard', 'heath', 'beach', 'sand', 'orchard', 'scrub', 'allotments']) {
+    assert.ok(terrainColors[kind], `missing terrainColors entry for ${kind}`);
+    assert.ok(groundOrder.includes(kind), `missing groundOrder entry for ${kind}`);
+  }
+  const bounds = { minX: 0, minZ: 0, maxX: 2048, maxZ: 2048 };
+  const rect = (x0: number, z0: number, x1: number, z1: number): Point[] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1], [x0, z0]];
+  const tile = new RegionalTile({
+    id: 'r0_0',
+    schemaVersion: 1,
+    bounds,
+    coverage: [groundRectangle(0, 0, 2048, 2048)],
+    buildings: [],
+    surfaces: [
+      { id: 'way/1', kind: 'orchard', rings: [rect(60, 60, 420, 420)] },
+      { id: 'way/2', kind: 'scrub', rings: [rect(500, 60, 920, 420)] },
+      { id: 'way/3', kind: 'allotments', rings: [rect(1000, 60, 1600, 560)] },
+    ],
+    roads: [],
+    paths: [],
+    rail: [],
+    points: [{ id: 'node/99', kind: 'tree', position: [1750, 250] }],
+  }, new Uint16Array(65 * 65).fill(15000), 150, () => 1);
+  const legacy = new StreetMap({
+    id: 'test',
+    schemaVersion: 1,
+    bounds: { minX: -256, maxX: 0, minZ: -256, maxZ: 0 },
+    spawn: { position: [-128, -128], headingDeg: 0 },
+    buildings: [],
+    roads: [],
+    paths: [],
+    surfaces: [],
+    landmarks: {
+      monument: { position: [-128, -128], label: 'm' },
+      novat: { position: [-128, -128], label: 'n' },
+      metro: { position: [-128, -128], label: 't' },
+    },
+    points: [],
+  });
+  const trunk = new T.MeshLambertMaterial();
+  const crown = new T.MeshLambertMaterial();
+  const green = regionalGreen(tile, legacy, trunk, crown);
+  const instanced = green.children.filter((c): c is T.InstancedMesh => c instanceof T.InstancedMesh);
+  assert.ok(instanced.length >= 2, 'expected instanced trunk and foliage meshes');
+  assert.ok(instanced[0].count >= 40, `expected >= 40 planted trees/shrubs across orchard/scrub/allotments, got ${instanced[0].count}`);
+  for (const m of instanced) m.geometry.dispose();
+  trunk.dispose();
+  crown.dispose();
 });

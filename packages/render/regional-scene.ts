@@ -19,17 +19,20 @@ import { regionalGreen } from './regional-green';
 import { streetGroundColors, streetWaterColor, withGroundGrain, withLanePaint, withWaterShading,
   type StreetGroundTextures } from './street-ground-material';
 import { frontagePaving, wayCover } from './street-cover';
+import { resolveBuildingArchetype, type EnrichedBuilding } from '../world/housing-series';
+import { pitchedRoofGeometry, seriesFacadeDetails } from './generic-buildings';
 
 const hex=(color:number)=>'#'+color.toString(16).padStart(6,'0');
 
-const terrainColors: Record<string,string> = {
+export const terrainColors: Record<string,string> = {
   water:hex(streetWaterColor), wood:hex(streetGroundColors.wood), park:hex(streetGroundColors.park),
-  grass:hex(streetGroundColors.grass), farmland:'#b3ad82',
+  grass:hex(streetGroundColors.grass), farmland:'#b3ad82', farmyard:'#9f937a', heath:'#9b9e76',
   paving:'#bbb7ab', parking:'#999b97', residential:'#b5b1a1', industrial:'#aaa69d', meadow:'#a3ae79',
-  commercial:'#b0a997', allotments:'#87946b', 'rail-yard':'#9e988a', wetland:'#959f82', scrub:'#929976',
+  commercial:'#b0a997', allotments:'#87946b', orchard:'#849964', cemetery:'#7d8a68',
+  'rail-yard':'#9e988a', wetland:'#959f82', scrub:'#929976', sand:'#cfc39f', beach:'#d8cca8',
 };
-const groundOrder=['residential','allotments','commercial','industrial','rail-yard','farmland','scrub','wetland','meadow',
-  'grass','park','wood','parking','paving','water'];
+export const groundOrder=['residential','allotments','commercial','industrial','rail-yard','farmland','farmyard','heath',
+  'scrub','orchard','cemetery','wetland','meadow','grass','park','wood','sand','beach','parking','paving','water'];
 
 const coverColors={asphalt:'#5a5b59',paving:'#9e9789',soil:'#8e7f67',grass:terrainColors.grass};
 
@@ -197,18 +200,28 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
   const origin:Point=[tile.data.bounds.minX,tile.data.bounds.minZ];
   const walls=new Faces(origin),plinths=new Faces(origin),roofs=new Faces(origin);
   const cabinWalls=new Faces(origin), cabinRoofs=new Faces(origin), cabinDetails=new Faces(origin), cabinLights=new Faces(origin);
+  plinths.tint=[.62,.60,.57];
+  roofs.tint=[.59,.58,.55];
   const allotments=lowRiseSites({id:tile.id,surfaces:tile.data.surfaces});
   const footprint = (x: number, z: number) => tile.footprintHeight(x,z);
   for (const house of houses) {
+    const enriched=house as EnrichedBuilding;
+    const archetype=resolveBuildingArchetype(enriched);
     const ring=house.rings[0];
     const cabin=dachaProfile(house,allotments);
     const base=buildingDatum(ring,(x,z)=>tile.footprintHeight(x,z),Math.min(32,tile.spacing),house.id);
     const top=base+(cabin ? cabin.shape === 'gable' ? cabin.eave : cabin.ridge : Math.max(house.height,house.baseHeight+.1));
     const selected=Math.abs(Math.round(ring[0][0]*3+ring[0][1]*7))%facadeTints.length;
-    walls.tint=house.kind==='industrial' || house.kind==='warehouse' ? [.83,.88,.90] : facadeTints[selected];
+    const baseTint=facadeTints[selected];
+    walls.tint=enriched.buildingColour
+      ? archetype.wallTint
+      : archetype.series || enriched.buildingMaterial
+        ? [archetype.wallTint[0]*(.94+.12*baseTint[0]), archetype.wallTint[1]*(.94+.12*baseTint[1]), archetype.wallTint[2]*(.94+.12*baseTint[2])]
+        : house.kind==='industrial' || house.kind==='warehouse' ? [.83,.88,.90] : baseTint;
     const wallFaces=cabin ? cabinWalls : walls;
     const roofFaces=cabin ? cabinRoofs : roofs;
     if (cabin) { cabinWalls.tint=cabin.wall; cabinRoofs.tint=cabin.roof; }
+    else { roofs.tint=archetype.roofTint; }
     if(house.id==='way/51916603')group.add(jubileeShopFront(base,top-base,origin));
     const landmark=southArchitecture(house,base,origin,footprint) ?? northArchitecture(house,base,origin,footprint);
     if(landmark)group.add(landmark);
@@ -217,11 +230,12 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
       if (pts.length>2 && pts[0].equals(pts[pts.length-1])) pts.pop();
       return pts;
     });
+    const firstFloor=house.baseHeight>0 ? base+house.baseHeight : Math.min(top,base+.42);
     for (const loop of loops) for (let i=0;i<loop.length;i++) {
-      const a=loop[i],c=loop[(i+1)%loop.length],u=a.distanceTo(c)/14;
-      const firstFloor=house.baseHeight>0 ? base+house.baseHeight : Math.min(top,base+.42);
+      const a=loop[i],c=loop[(i+1)%loop.length],u=a.distanceTo(c)/(archetype.bayWidthM*4.4);
       const floors=house.levels ?? Math.max(1,Math.round((top-firstFloor)/3.2));
       if(house.baseHeight<=0){
+        plinths.tint=[.62,.60,.57];
         const edge=foundationEdge([a.x,a.y],[c.x,c.y],Math.min(32,tile.spacing));
         for(let j=1;j<edge.length;j++){
           const [px,pz]=edge[j-1],[qx,qz]=edge[j];
@@ -261,6 +275,16 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
         wallFaces.vertex(c.x,top,c.y,scale,cabin?1:floors/2),wallFaces.vertex(a.x,top,a.y,0,cabin?1:floors/2));
     }
     if(landmark)continue;
+    if (!cabin && archetype.series) {
+      for (const q of seriesFacadeDetails(enriched, archetype, firstFloor, top)) {
+        plinths.tint=q.tint;
+        const [p0,p1,p2,p3]=q.corners;
+        plinths.quad(
+          plinths.vertex(...p0,0,0),plinths.vertex(...p1,0,0),
+          plinths.vertex(...p2,0,0),plinths.vertex(...p3,0,0),
+        );
+      }
+    }
     if (cabin?.shape === 'gable' && loops[0].length === 4) {
       const gable=dachaGable(house.rings[0]);
       const [a,b,c,d]=gable.corners,[m,n]=gable.ridge;
@@ -272,6 +296,28 @@ function buildingMeshes(tile:RegionalTile,houses:RegionalTile['localBuildings'],
         wallFaces.triangle(wallFaces.vertex(left[0],top,left[1],0,1),wallFaces.vertex(right[0],top,right[1],.19,1),
           wallFaces.vertex(peak[0],base+cabin.ridge,peak[1],.095,1.35));
       continue;
+    }
+    if (!cabin && archetype.roofShape !== 'flat' && archetype.roofRiseM > .05) {
+      const { roofTris, gableTris } = pitchedRoofGeometry(house.rings, top, archetype.roofRiseM, archetype.roofShape);
+      if (roofTris.length) {
+        roofFaces.tint=archetype.roofTint;
+        for (const [p0,p1,p2] of roofTris) {
+          roofFaces.triangle(
+            roofFaces.vertex(p0[0],p0[1],p0[2],p0[0]/6,p0[2]/6),
+            roofFaces.vertex(p1[0],p1[1],p1[2],p1[0]/6,p1[2]/6),
+            roofFaces.vertex(p2[0],p2[1],p2[2],p2[0]/6,p2[2]/6),
+          );
+        }
+        walls.room=[9,9,0];
+        for (const [p0,p1,p2] of gableTris) {
+          wallFaces.triangle(
+            wallFaces.vertex(p0[0],p0[1],p0[2],0,0),
+            wallFaces.vertex(p1[0],p1[1],p1[2],.2,0),
+            wallFaces.vertex(p2[0],p2[1],p2[2],.1,.1),
+          );
+        }
+        continue;
+      }
     }
     const triangles=T.ShapeUtils.triangulateShape(loops[0],loops.slice(1));
     const points=loops.flat().map(p=>roofFaces.vertex(p.x,top,p.y,p.x/8,p.y/8));
@@ -355,7 +401,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
   const distantWall=markGenericWindowMaterial(new T.MeshLambertMaterial({
     color:0xbdb09c,side:T.DoubleSide,vertexColors:true,emissiveMap:weather?.facadeLight,
   }));
-  const roof=new T.MeshLambertMaterial({color:0x97948d,side:T.DoubleSide});
+  const roof=new T.MeshLambertMaterial({color:0xffffff,side:T.DoubleSide,vertexColors:true});
   const dachaWall=withGroundGrain(new T.MeshLambertMaterial({ color:0xe6dcc1,side:T.DoubleSide,vertexColors:true }),textures.paving);
   const dachaRoof=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true});
   const dachaPane=new T.DataTexture(new Uint8Array([212,212,212,255]),1,1);
