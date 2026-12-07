@@ -2,6 +2,27 @@ import { MetroAudio } from './metro-audio';
 import { TramAudio } from './tram-audio';
 import type { TramFrame } from './tram';
 import type { PassengerPresentation } from './passenger';
+import {
+  HelicopterAudio,
+  MAX_PROCEDURAL_TRANSIENT_VOICES,
+  RailwayAudio,
+  TransientVoiceLimiter,
+  WeatherAmbienceAudio,
+  canPlayAmbientBird,
+  createPinkNoiseBuffer,
+  finiteClamp,
+  setTargetSafe,
+  type HelicopterSoundFrame,
+  type RailwaySoundFrame,
+  type StreetAudioAmbient,
+} from '../audio/procedural-layers';
+
+export {
+  canPlayAmbientBird,
+  type HelicopterSoundFrame,
+  type RailwaySoundFrame,
+  type StreetAudioAmbient,
+} from '../audio/procedural-layers';
 
 type Ground = 'paving' | 'grass' | 'asphalt';
 
@@ -59,7 +80,11 @@ export class StreetAudio {
   private rustleLevel?: GainNode;
   private metro?: MetroAudio;
   private tram?: TramAudio;
+  private weatherAudio?: WeatherAmbienceAudio;
+  private helicopterAudio?: HelicopterAudio;
+  private railwayAudio?: RailwayAudio;
   private bed?: AudioBufferSourceNode;
+  private pinkBed?: AudioBufferSourceNode;
   private tireFilter?: BiquadFilterNode;
   private tireGain?: GainNode;
   private engineWave?: PeriodicWave;
@@ -68,6 +93,8 @@ export class StreetAudio {
   private brake = 0;
   private impactUntil = 0;
   private steps?: Record<Ground, AudioBuffer>;
+  private readonly voiceLimiter = new TransientVoiceLimiter(MAX_PROCEDURAL_TRANSIENT_VOICES);
+  private ambientState: StreetAudioAmbient = {};
   private enabled = true;
   private volume = 1;
   private unavailable = false;
@@ -75,6 +102,7 @@ export class StreetAudio {
   private disposed = false;
   private elapsed = 0;
   private birdIn = 14;
+  private birdCalls = 0;
   private stepDistance = 0;
   private walking = false;
   private foot = 1;
@@ -88,6 +116,20 @@ export class StreetAudio {
     if (!this.enabled || !this.volume) return 'off';
     if (this.unavailable) return 'unavailable';
     return this.context?.state === 'running' && !this.paused ? 'playing' : 'waiting';
+  }
+
+  /** Updates climate, wind, Mi-2, and railway audio couplings without altering legacy call sites. */
+  setAmbient(ambient: StreetAudioAmbient): void {
+    this.ambientState = { ...this.ambientState, ...ambient };
+  }
+
+  /** Attach an injected/mock AudioContext directly (used by deterministic headless unit tests). */
+  attachContextForTesting(context: AudioContext): void {
+    if (this.disposed || this.context) return;
+    this.prepare(context);
+    this.context = context;
+    this.unavailable = false;
+    this.applyPlaybackState();
   }
 
   // Call directly from a user gesture so autoplay policies can unlock audio.
@@ -143,24 +185,62 @@ export class StreetAudio {
   update(
     dt: number, speed: number, ground: Ground, interior = false, nearbyCars = 0,
     vehicle?: VehicleSound, impact = 0, ride?: PassengerPresentation, tram?: TramFrame, tramDistance = 0,
+    ambient?: StreetAudioAmbient,
   ): void {
+    if (ambient) this.ambientState = ambient;
     const context = this.context;
     if (!context || context.state !== 'running' || this.paused || !this.enabled || !this.volume) return;
     if (!Number.isFinite(dt) || dt <= 0) return;
     const delta = Math.min(dt, 0.1);
     this.elapsed += delta;
     const underground = ride?.scene === 'station' || ride?.scene === 'metro';
+    const env = this.ambientState;
+    const rainIntensity = finiteClamp(env.rainIntensity, 0, 1, 0);
+    const wetness = finiteClamp(env.wetness, 0, 1, rainIntensity);
+    const windSpeedMps = finiteClamp(env.windSpeedMps, 0, 50, 2.5);
+    const windGustMps = finiteClamp(env.windGustMps, 0, 35, 0);
+    const altitudeAgl = finiteClamp(env.altitudeAgl, 0, 2000, 0);
+
     this.metro?.update(delta, ride);
     this.tram?.update(underground ? undefined : tram, tramDistance);
-    if (!interior) this.birdIn -= delta;
-    if (!interior && this.birdIn <= 0) {
-      this.playBird(context);
-      this.birdIn = 14 + Math.random() * 23;
+    this.weatherAudio?.update({
+      rainIntensity,
+      wetness,
+      vehicleSpeedMps: vehicle?.speed ?? (ride?.scene === 'bus' ? ride.busSpeed : 0),
+      nearbyTraffic: nearbyCars,
+      windSpeedMps,
+      windGustMps,
+      altitudeAgl,
+      interior,
+      underground,
+    });
+    this.helicopterAudio?.update(env.helicopter, underground);
+    this.railwayAudio?.update(delta, env.rail, underground);
+
+    // Silence birds indoors, underground, at night (22:00-04:30), during rain, and at flight altitudes.
+    const birdsAllowed = canPlayAmbientBird({
+      interior,
+      underground,
+      minuteOfDay: env.minuteOfDay,
+      solarAltitudeDeg: env.solarAltitudeDeg,
+      rainIntensity,
+      altitudeAgl,
+    });
+    if (birdsAllowed) {
+      this.birdIn -= delta;
+      if (this.birdIn <= 0) {
+        this.playBird(context);
+        this.birdIn = 14 + Math.random() * 23;
+      }
+    } else if (this.birdIn < 4) {
+      this.birdIn = 4;
     }
+
     if (this.traffic && Math.floor(this.elapsed * 8) !== Math.floor((this.elapsed - delta) * 8)) {
-      const volume = underground ? 0 : interior ? 0.006 : 0.018 + 0.048 * Math.min(1, nearbyCars);
-      this.rustleLevel?.gain.setTargetAtTime(underground ? 0 : 0.009, context.currentTime, 0.3);
-      this.traffic.gain.setTargetAtTime(volume, context.currentTime, 0.6);
+      const volume = underground ? 0 : interior ? 0.006 : 0.018 + 0.048 * Math.min(1, finiteClamp(nearbyCars, 0, 1, 0));
+      const rustle = underground ? 0 : interior ? 0.003 : Math.min(0.032, 0.006 + 0.0022 * (windSpeedMps + windGustMps));
+      setTargetSafe(this.rustleLevel?.gain, rustle, context.currentTime, 0.3);
+      setTargetSafe(this.traffic.gain, volume, context.currentTime, 0.6);
     }
 
     if (vehicle) this.updateVehicle(context, vehicle, impact);
@@ -180,25 +260,46 @@ export class StreetAudio {
     }
   }
 
+  stats() {
+    return {
+      status: this.status,
+      birdCalls: this.birdCalls,
+      activeTransientVoices: this.voiceLimiter.activeCount(this.context?.currentTime ?? 0),
+      maxTransientVoices: this.voiceLimiter.maxVoices,
+      weather: this.weatherAudio?.stats() ?? { rainGain: 0, wetTyreGain: 0, windGain: 0 },
+      helicopter: this.helicopterAudio?.stats() ?? { rotorGain: 0, turbineGain: 0 },
+      railway: this.railwayAudio?.stats() ?? { rollGain: 0, jointHits: 0, horns: 0, bells: 0 },
+    };
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     if (this.context) this.stopVehicle(this.context);
     this.metro?.dispose();
     this.tram?.dispose();
+    this.weatherAudio?.reset();
+    this.helicopterAudio?.dispose();
+    this.railwayAudio?.dispose();
+    this.voiceLimiter.reset();
     this.bed?.stop();
+    this.pinkBed?.stop();
     this.master?.disconnect();
     if (this.context) {
-      this.context.removeEventListener('statechange', this.onStateChange);
+      this.context.removeEventListener?.('statechange', this.onStateChange);
       void this.context.close().catch(() => {});
     }
     this.context = undefined;
     this.master = undefined;
     this.bed = undefined;
+    this.pinkBed = undefined;
     this.traffic = undefined;
     this.rustleLevel = undefined;
     this.metro = undefined;
     this.tram = undefined;
+    this.weatherAudio = undefined;
+    this.helicopterAudio = undefined;
+    this.railwayAudio = undefined;
     this.tireFilter = undefined;
     this.tireGain = undefined;
     this.engineWave = undefined;
@@ -223,6 +324,11 @@ export class StreetAudio {
     bed.buffer = air;
     bed.loop = true;
     this.bed = bed;
+
+    const pinkBed = context.createBufferSource();
+    pinkBed.buffer = createPinkNoiseBuffer(context);
+    pinkBed.loop = true;
+    this.pinkBed = pinkBed;
 
     const rustle = context.createBiquadFilter();
     rustle.type = 'bandpass';
@@ -249,9 +355,15 @@ export class StreetAudio {
     this.tireGain = context.createGain();
     this.tireGain.gain.value = 0;
     bed.connect(tires).connect(this.tireGain).connect(master);
+
     this.metro = new MetroAudio(context, bed, master);
     this.tram = new TramAudio(context, master);
+    this.weatherAudio = new WeatherAmbienceAudio(context, pinkBed, bed, master);
+    this.helicopterAudio = new HelicopterAudio(context, pinkBed, master);
+    this.railwayAudio = new RailwayAudio(context, pinkBed, master, this.voiceLimiter);
+
     bed.start();
+    pinkBed.start();
   }
 
   private applyPlaybackState(): void {
@@ -259,11 +371,14 @@ export class StreetAudio {
     const audible = this.enabled && !this.paused && this.volume > 0;
     const time = this.context.currentTime;
     this.master.gain.cancelScheduledValues(time);
-    this.master.gain.setTargetAtTime(audible ? 0.9 * this.volume : 0, time, 0.025);
+    setTargetSafe(this.master.gain, audible ? 0.9 * this.volume : 0, time, 0.025);
     if (!audible) {
       this.stopVehicle(this.context);
       this.metro?.reset();
       this.tram?.reset();
+      this.weatherAudio?.reset();
+      this.helicopterAudio?.reset();
+      this.railwayAudio?.reset();
       this.walking = false;
       this.stepDistance = 0;
     }
@@ -271,29 +386,41 @@ export class StreetAudio {
 
   private updateVehicle(context: AudioContext, vehicle: VehicleSound, impact: number): void {
     const time = context.currentTime;
-    const { rpm, gear, engineLoad, brake, tireSlip, surface } = vehicle;
-    const speed = Math.abs(vehicle.speed);
+    const rpm = finiteClamp(vehicle.rpm, 0, 12000, 800);
+    const gear = finiteClamp(vehicle.gear, -1, 6, 0);
+    const engineLoad = finiteClamp(vehicle.engineLoad, 0, 1.5, 0);
+    const brake = finiteClamp(vehicle.brake, 0, 1, 0);
+    const tireSlip = finiteClamp(vehicle.tireSlip, 0, 4, 0);
+    const surface = vehicle.surface;
+    const speed = Math.abs(finiteClamp(vehicle.speed, -120, 120, 0));
+    const safeImpact = finiteClamp(impact, 0, 100, 0);
     const motor = this.engine ?? this.startEngine(context);
     if (motor) {
       // A four-cylinder, four-stroke engine fires twice per crankshaft revolution.
-      motor.motor.frequency.setTargetAtTime(Math.max(650, rpm) / 30, time, 0.065);
-      motor.filter.frequency.setTargetAtTime(260 + rpm * 0.085 + engineLoad * 670, time, 0.09);
-      motor.gain.gain.setTargetAtTime(0.095 + engineLoad * 0.12 + rpm * 0.000008, time, 0.06);
+      setTargetSafe(motor.motor.frequency, Math.max(650, rpm) / 30, time, 0.065);
+      setTargetSafe(motor.filter.frequency, 260 + rpm * 0.085 + engineLoad * 670, time, 0.09);
+      setTargetSafe(motor.gain.gain, 0.095 + engineLoad * 0.12 + rpm * 0.000008, time, 0.06);
     }
     const skid = Math.min(1, tireSlip * Math.min(1, speed / 3 + engineLoad * 0.45));
     const braking = brake * Math.min(1, speed / 8);
     const gravel = surface === 'loose';
-    this.tireGain?.gain.setTargetAtTime(
-      Math.min(0.21, speed * (gravel ? 0.0034 : 0.0016) + skid * 0.15 + braking * 0.036), time, 0.076,
+    setTargetSafe(
+      this.tireGain?.gain,
+      Math.min(0.21, speed * (gravel ? 0.0034 : 0.0016) + skid * 0.15 + braking * 0.036),
+      time,
+      0.076,
     );
-    this.tireFilter?.frequency.setTargetAtTime(
-      (gravel ? 450 : surface === 'paving' ? 320 : 235) + 87 * speed / (speed + 4) + 880 * skid, time, 0.11,
+    setTargetSafe(
+      this.tireFilter?.frequency,
+      (gravel ? 450 : surface === 'paving' ? 320 : 235) + 87 * speed / (speed + 4) + 880 * skid,
+      time,
+      0.11,
     );
-    this.tireFilter?.Q.setTargetAtTime(0.65 + skid * (gravel ? 1.3 : 4.2), time, 0.11);
+    setTargetSafe(this.tireFilter?.Q, 0.65 + skid * (gravel ? 1.3 : 4.2), time, 0.11);
     if (this.gear !== undefined && gear !== this.gear) this.playTransient(context, 680, 0.045, 0.075);
     if (brake > 0.5 && this.brake <= 0.5 && speed > 4) this.playTransient(context, 1180, 0.095, 0.085);
-    if (impact > 1.35 && time >= this.impactUntil) {
-      this.playTransient(context, 280, 0.21, Math.min(0.55, impact * 0.049));
+    if (safeImpact > 1.35 && time >= this.impactUntil) {
+      this.playTransient(context, 280, 0.21, Math.min(0.55, safeImpact * 0.049));
       this.impactUntil = time + 0.16;
     }
     this.gear = gear;
@@ -323,7 +450,7 @@ export class StreetAudio {
     const time = context.currentTime;
     const engine = this.engine;
     if (engine) {
-      engine.gain.gain.setTargetAtTime(0, time, 0.02);
+      setTargetSafe(engine.gain.gain, 0, time, 0.02);
       engine.motor.stop(time + 0.12);
       engine.motor.onended = () => {
         engine.motor.disconnect();
@@ -332,7 +459,7 @@ export class StreetAudio {
       };
       this.engine = undefined;
     }
-    this.tireGain?.gain.setTargetAtTime(0, time, 0.02);
+    setTargetSafe(this.tireGain?.gain, 0, time, 0.02);
     this.gear = undefined;
     this.brake = 0;
     this.impactUntil = 0;
@@ -342,46 +469,60 @@ export class StreetAudio {
     const buffer = this.bed?.buffer;
     if (!this.master || !buffer) return;
     const time = context.currentTime;
+    const safeLevel = finiteClamp(level, 0.001, 0.75, 0.05);
+    const release = this.voiceLimiter.acquire(time, duration);
+    if (!release) return;
     const source = context.createBufferSource();
     source.buffer = buffer;
     const filter = context.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.value = frequency;
+    filter.frequency.value = finiteClamp(frequency, 40, 12000, 440);
     const gain = context.createGain();
     gain.gain.setValueAtTime(0, time);
-    gain.gain.linearRampToValueAtTime(level, time + 0.004);
+    gain.gain.linearRampToValueAtTime(safeLevel, time + 0.004);
     gain.gain.exponentialRampToValueAtTime(0.001, time + duration);
     source.connect(filter).connect(gain).connect(this.master);
-    source.start(time, Math.random() * (buffer.duration - duration), duration);
+    source.start(time, Math.random() * Math.max(0, buffer.duration - duration), duration);
     source.onended = () => {
       source.disconnect();
       filter.disconnect();
       gain.disconnect();
+      release();
     };
   }
 
   private playStep(context: AudioContext, ground: Ground, speed: number): void {
     if (!this.steps || !this.master) return;
+    const buf = this.steps[ground];
+    const release = this.voiceLimiter.acquire(context.currentTime, buf.duration);
+    if (!release) return;
     const source = context.createBufferSource();
     const gain = context.createGain();
     const stereo = context.createStereoPanner();
-    source.buffer = this.steps[ground];
+    source.buffer = buf;
     source.playbackRate.value = 0.9 + Math.random() * 0.22;
     gain.gain.value = 0.34 + Math.min(speed, 4) * 0.045;
     stereo.pan.value = this.foot * 0.16;
     this.foot *= -1;
     source.connect(gain).connect(stereo).connect(this.master);
     source.start();
-    source.onended = () => stereo.disconnect();
+    source.onended = () => {
+      stereo.disconnect();
+      release();
+    };
   }
 
   private playBird(context: AudioContext): void {
     if (!this.master) return;
+    const notes = 2 + Math.floor(Math.random() * 3);
+    const totalDuration = notes * 0.12 + 0.10;
+    const release = this.voiceLimiter.acquire(context.currentTime, totalDuration);
+    if (!release) return;
+    this.birdCalls++;
     const stereo = context.createStereoPanner();
     stereo.pan.value = noise() * 0.7;
     stereo.connect(this.master);
     const pitch = 1680 + Math.random() * 470;
-    const notes = 2 + Math.floor(Math.random() * 3);
     for (let i = 0; i < notes; i += 1) {
       const start = context.currentTime + i * 0.12;
       const oscillator = context.createOscillator();
@@ -395,7 +536,12 @@ export class StreetAudio {
       oscillator.connect(envelope).connect(stereo);
       oscillator.start(start);
       oscillator.stop(start + 0.09);
-      if (i === notes - 1) oscillator.onended = () => stereo.disconnect();
+      if (i === notes - 1) {
+        oscillator.onended = () => {
+          stereo.disconnect();
+          release();
+        };
+      }
     }
   }
 }
