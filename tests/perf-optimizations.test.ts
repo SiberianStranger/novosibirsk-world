@@ -45,6 +45,12 @@ test('AttachedDisc tracks live body movement, preserves metadata, and maintains 
   assert.equal(discs[1].z, 24.5);
   assert.equal(discs[0].yieldMargin, 0.4);
   assert.equal(discs[0].trafficId, 'car/1');
+  discs[0].trafficId = 'tagged';
+  body.x = 14.0;
+  assert.equal(discs[0].x, 14.0);
+  assert.equal(discs[0].trafficId, 'tagged');
+  body.x = 12.5;
+  discs[0].trafficId = 'car/1';
 
   const staticWall = [{ x: 12.5, z: 26.0, radius: 0.9 }];
   const overlappingBefore = [{ x: 12.5, z: 24.5, radius: 0.9 }];

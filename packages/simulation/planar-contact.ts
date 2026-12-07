@@ -32,7 +32,11 @@ class AttachedDisc {
   get z() { return this.body.z + this.dz; }
 }
 
-/** Keep a sampled footprint valid when another controller separates its body in the same tick. */
+/**
+ * Keep a sampled footprint valid when another controller separates its body in the same tick.
+ * Note: `x` and `z` are prototype getters on `AttachedDisc`; read them directly or tag properties
+ * in place instead of object-spreading `{ ...disc }` (which only copies own enumerable properties).
+ */
 export function attachContactBody<T extends ContactDisc>(discs: readonly T[], body: DrivingContactBody): T[] {
   const originX = body.x, originZ = body.z;
   const out = new Array<T>(discs.length);
