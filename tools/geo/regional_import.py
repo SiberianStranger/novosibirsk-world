@@ -31,7 +31,9 @@ RADIAL_ROADS = {"motorway": 12.8, "trunk": 10.5, "motorway_link": 5.6, "trunk_li
 EXTRA_PATHS = {"bridleway": 2.2}
 AREA_KEYS = ("building", "building:part", "landuse", "landcover", "natural", "water", "waterway", "leisure",
              "area:highway", "highway", "amenity", "aeroway", "historic")
-FILTER_KEYS = (*AREA_KEYS, "railway", "public_transport", "place")
+FILTER_KEYS = (*AREA_KEYS, "railway", "public_transport", "place", "barrier", "entrance")
+BARRIER_LINE_KINDS = {"fence", "wall", "retaining_wall", "hedge"}
+BARRIER_NODE_KINDS = {"gate", "lift_gate", "swing_gate", "wicket_gate", "bollard", "block", "chain"}
 EXTRA_SURFACES = {
     "farmland": "farmland", "farmyard": "farmyard", "orchard": "orchard", "allotments": "allotments",
     "industrial": "industrial", "commercial": "commercial", "residential": "residential",
@@ -83,8 +85,9 @@ def encoded(value):
 
 
 class RegionalTiles:
-    def __init__(self, store, tiles, footprint, size):
+    def __init__(self, store, tiles, footprint, size, corroborated=None):
         self.store, self.tiles, self.footprint, self.size = store, tiles, footprint, size
+        self.corroborated = corroborated or {}
         self.bounds = footprint.bounds
         self.summary = Counter()
         prepare(footprint)
@@ -136,7 +139,7 @@ class RegionalTiles:
                 if polygon.area < 0.25:
                     continue
                 identifier = source_id if len(pieces) == 1 else f"{source_id}:{index + 1}"
-                row = building_record(identifier, kind, tags, polygon_rings(polygon))
+                row = building_record(identifier, kind, tags, polygon_rings(polygon), self.corroborated.get(source_id))
                 row["osmId"] = source_id
                 for key in self.candidates(polygon):
                     self.add(key, "buildings", row)
@@ -167,12 +170,27 @@ class RegionalTiles:
                 identifier = f"{source_id}@{tile_id(*key)}:{index + 1}"
                 row = record(identifier, kind, tags)
                 row.update(osmId=source_id, points=points, width=round(width, 2), widthSource=width_source)
-                row.update({key: tags[key] for key in ("lanes", "lanes:forward", "lanes:backward", "maxspeed", "junction", "ref") if key in tags})
+                row.update({key: tags[key] for key in ("lanes", "lanes:forward", "lanes:backward", "maxspeed", "junction", "ref", "lit") if key in tags})
                 if tags.get("bridge", "no") != "no":
                     row["bridge"] = True
                 if tags.get("tunnel", "no") != "no":
                     row["tunnel"] = True
                 self.add(key, layer, row)
+
+    def linear_point(self, source_id, geometry, tags, kind):
+        if not self.footprint.intersects(geometry):
+            return
+        for key in self.candidates(geometry):
+            clipped = intersection(geometry, self.tiles[key][0], grid_size=0.01)
+            for index, points in enumerate(line_parts(clipped)):
+                if len(points) < 2:
+                    continue
+                mid = [round((points[0][0] + points[1][0]) / 2, 2), round((points[0][1] + points[1][1]) / 2, 2)] if len(points) == 2 else points[len(points) // 2]
+                identifier = f"{source_id}@{tile_id(*key)}:{index + 1}"
+                row = {"id": identifier, "osmId": source_id, "kind": kind, "position": mid, "points": points}
+                if kind == "barrier" and "barrier" in tags:
+                    row["barrier"] = tags["barrier"]
+                self.add(key, "points", row)
 
     def point(self, source_id, location, tags):
         if tags.get("natural") == "tree":
@@ -183,6 +201,14 @@ class RegionalTiles:
             kind = "place"
         elif tags.get("historic") in {"memorial", "monument"}:
             kind = "memorial"
+        elif tags.get("highway") == "crossing":
+            kind = "crossing"
+        elif "entrance" in tags and tags["entrance"] != "no":
+            kind = "entrance"
+        elif tags.get("amenity") == "bench":
+            kind = "bench"
+        elif tags.get("barrier") in BARRIER_NODE_KINDS:
+            kind = "barrier"
         else:
             return
         position = tuple(float(value) for value in xy(location.lon, location.lat))
@@ -190,7 +216,7 @@ class RegionalTiles:
         if key not in self.tiles or not self.tiles[key][0].covers(Point(position)):
             return
         row = {**record(source_id, kind, tags), "position": position}
-        row.update({key: tags[key] for key in ("public_transport", "railway", "bus", "tram", "subway", "ref", "name:en") if key in tags})
+        row.update({key: tags[key] for key in ("public_transport", "railway", "bus", "tram", "subway", "ref", "name:en", "crossing", "entrance", "barrier") if key in tags})
         self.add(key, "points", row)
 
 
@@ -246,6 +272,11 @@ def ingest(path, location_path, region, explicit_relation, *, location_index=Non
         elif kind == "w":
             tags = dict(obj.tags)
             match = classify_way(tags)
+            linear_kind = (
+                "tree_row" if tags.get("natural") == "tree_row"
+                else "barrier" if tags.get("barrier") in BARRIER_LINE_KINDS
+                else None
+            )
             if match:
                 try:
                     geometry = geometry_location(OSM_GEOMETRY.create_linestring(obj))
@@ -254,6 +285,14 @@ def ingest(path, location_path, region, explicit_relation, *, location_index=Non
                     continue
                 if geometry is not None:
                     region.line(f"way/{obj.id}", geometry, tags, *match)
+            elif linear_kind and ground(tags) and not (building_type(tags) or area_kind(tags)):
+                try:
+                    geometry = geometry_location(OSM_GEOMETRY.create_linestring(obj))
+                except (osmium.InvalidLocationError, RuntimeError, ValueError):
+                    region.summary["incomplete_line_source"] += 1
+                    continue
+                if geometry is not None:
+                    region.linear_point(f"way/{obj.id}", geometry, tags, linear_kind)
         elif kind == "a":
             if not obj.from_way() and obj.orig_id() == explicit_relation:
                 continue
@@ -320,7 +359,7 @@ def write_mask_review(output, report, zones, footprint):
     })
 
 
-def run(source_dir, sources_path, plan_path, output, mask_only, staging=None, review=None):
+def run(source_dir, sources_path, plan_path, output, mask_only, staging=None, review=None, corroborated_path=None):
     pinned = json.loads(sources_path.read_bytes())
     input_paths, inputs = [], []
     for item in pinned:
@@ -347,8 +386,9 @@ def run(source_dir, sources_path, plan_path, output, mask_only, staging=None, re
         write_mask_review(output, report, zones, footprint)
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return
+    corroborated = json.loads(corroborated_path.read_bytes()) if corroborated_path else None
     with closing(sqlite3.connect(staging / "features.sqlite")) as store:
-        region = RegionalTiles(store, tiles, footprint, plan["tileSize"])
+        region = RegionalTiles(store, tiles, footprint, plan["tileSize"], corroborated=corroborated)
         region.area(f"relation/{plan['reservoirRelation']}", water, {"natural": "water", "water": "reservoir", "name": "Новосибирское водохранилище"})
         for path, entry in zip(input_paths, inputs):
             if path.suffix == ".pbf":
@@ -368,10 +408,11 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--mask-only", action="store_true")
     parser.add_argument("--review", type=Path, help="Save the reviewed mask before importing the geometry")
+    parser.add_argument("--corroborated", type=Path, default=None, help="Optional corroborated height/series lookup JSON")
     parser.add_argument("--staging", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.mask_only or args.staging is not None:
-        run(args.source_dir, args.sources, args.plan, args.output, args.mask_only, args.staging, args.review)
+        run(args.source_dir, args.sources, args.plan, args.output, args.mask_only, args.staging, args.review, args.corroborated)
     else:
         if args.output.exists():
             parser.error(f"Select a new output path: {args.output}")

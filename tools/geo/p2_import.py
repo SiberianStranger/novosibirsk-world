@@ -317,20 +317,40 @@ def record(identifier, kind, t):
     return result
 
 
-def building_record(identifier, kind, t, rings):
+def building_record(identifier, kind, t, rings, corroborated=None):
     result = record(identifier, kind, t)
     height = number(t.get("height"))
     levels = number(t.get("building:levels"))
     source = "osm-height"
     if not height:
-        source = "osm-levels-estimate" if levels else "default-estimate"
-        height = levels * 3.2 if levels else (3.4 if kind in {"garage", "garages", "service", "shed"} else 8)
+        if levels:
+            source = "osm-levels-estimate"
+            height = levels * 3.2
+        elif corroborated and corroborated.get("height"):
+            source = corroborated.get("heightSource", "corroborated-storey-estimate")
+            height = float(corroborated["height"])
+            if levels is None and corroborated.get("levels"):
+                levels = corroborated["levels"]
+        else:
+            source = "default-estimate"
+            height = 3.4 if kind in {"garage", "garages", "service", "shed"} else 8
     base = number(t.get("min_height"))
     if base is None:
         base = (number(t.get("building:min_level")) or 0) * 3.2
     result.update(rings=rings, height=round(height, 2), levels=levels, baseHeight=round(min(base, height-0.1), 2), heightSource=source)
     if t.get("building:part") not in (None, "no"):
         result["part"] = True
+    for osm_key, out_key in (
+        ("roof:shape", "roofShape"),
+        ("building:colour", "buildingColour"),
+        ("building:material", "buildingMaterial"),
+        ("start_date", "startDate"),
+    ):
+        if osm_key in t:
+            result[out_key] = t[osm_key]
+    series = t.get("building:series") or (corroborated or {}).get("seriesGroup")
+    if series:
+        result["seriesGroup"] = series
     return result
 
 
@@ -394,10 +414,16 @@ def clip_ring(ring, bounds):
     return [*result,result[0]] if len(result)>=3 else []
 
 
-def osm_geometry(nodes, ways, relations, bounds, way_splits=None):
+def osm_geometry(nodes, ways, relations, bounds, way_splits=None, corroborated=None):
     result = {key: [] for key in ("buildings", "surfaces", "roads", "paths", "points")}
     omitted = Counter()
     claimed = set()
+    corroborated = corroborated or {}
+
+    def line_midpoint(part):
+        if len(part) == 2:
+            return (round((part[0][0] + part[1][0]) / 2, 2), round((part[0][1] + part[1][1]) / 2, 2))
+        return tuple(part[len(part) // 2])
 
     def append_polygon(identifier, t, outer, holes):
         river = t.get("water") == "river"
@@ -409,7 +435,8 @@ def osm_geometry(nodes, ways, relations, bounds, way_splits=None):
         kind = building_type(t)
         rings = [orient(outer), *(orient(hole, False) for hole in holes)]
         if kind:
-            result["buildings"].append(building_record(identifier, kind, t, rings))
+            base_id = identifier.split(":", 1)[0]
+            result["buildings"].append(building_record(identifier, kind, t, rings, corroborated.get(identifier) or corroborated.get(base_id)))
         elif surface_type(t):
             row={**record(identifier, surface_type(t), t), "rings": rings}
             if river:
@@ -437,33 +464,44 @@ def osm_geometry(nodes, ways, relations, bounds, way_splits=None):
     for identifier, (refs, t) in ways.items():
         if not ground(t) or len(refs) < 2:
             continue
-        if not (building_type(t) or surface_type(t) or t.get("highway") in ROAD_WIDTH or t.get("highway") in PATH_WIDTH):
+        is_barrier_line = t.get("barrier") in {"fence", "wall", "retaining_wall", "hedge"}
+        is_tree_row = t.get("natural") == "tree_row" and refs[0] != refs[-1]
+        if not (building_type(t) or surface_type(t) or t.get("highway") in ROAD_WIDTH or t.get("highway") in PATH_WIDTH or is_barrier_line or is_tree_row):
             continue
         if any(ref not in nodes for ref in refs):
             omitted["incomplete_render_ways"] += 1
             continue
         points = [nodes[ref] for ref in refs]
         feature_id = f"way/{identifier}"
+        emitted_poly = False
         if refs[0] == refs[-1] and identifier not in claimed and (building_type(t) or surface_type(t)):
             append_polygon(feature_id, t, points, [])
+            emitted_poly = True
         kind = t.get("highway")
-        if t.get("area") == "yes" or (kind not in ROAD_WIDTH and kind not in PATH_WIDTH):
-            continue
-        split = (way_splits or {}).get(identifier)
-        if split:
-            offset = refs.index(split)
-            parts = [*clip_line(points[:offset + 1], bounds), *clip_line(points[offset:], bounds)]
-        else:
+        if t.get("area") != "yes" and (kind in ROAD_WIDTH or kind in PATH_WIDTH):
+            split = (way_splits or {}).get(identifier)
+            if split:
+                offset = refs.index(split)
+                parts = [*clip_line(points[:offset + 1], bounds), *clip_line(points[offset:], bounds)]
+            else:
+                parts = clip_line(points, bounds)
+            for i, part in enumerate(parts):
+                suffix = f":{i+1}" if len(parts)>1 else ""
+                width, width_source = line_width(kind, t)
+                row = record(feature_id+suffix, kind, t)
+                row.update(osmId=feature_id, points=part, width=round(width, 2), widthSource=width_source)
+                row.update({key: t[key] for key in ("lanes", "lanes:forward", "lanes:backward", "maxspeed", "junction", "lit") if key in t})
+                if "bridge" in t and t["bridge"] != "no":
+                    row["bridge"] = True
+                result["roads" if kind in ROAD_WIDTH else "paths"].append(row)
+        elif not emitted_poly and (is_barrier_line or is_tree_row):
             parts = clip_line(points, bounds)
-        for i, part in enumerate(parts):
-            suffix = f":{i+1}" if len(parts)>1 else ""
-            width, width_source = line_width(kind, t)
-            row = record(feature_id+suffix, kind, t)
-            row.update(osmId=feature_id, points=part, width=round(width, 2), widthSource=width_source)
-            row.update({key: t[key] for key in ("lanes", "lanes:forward", "lanes:backward", "maxspeed", "junction") if key in t})
-            if "bridge" in t and t["bridge"] != "no":
-                row["bridge"] = True
-            result["roads" if kind in ROAD_WIDTH else "paths"].append(row)
+            for i, part in enumerate(parts):
+                suffix = f":{i+1}" if len(parts) > 1 else ""
+                if is_tree_row:
+                    result["points"].append({"id": feature_id + suffix, "kind": "tree_row", "position": line_midpoint(part), "points": part})
+                else:
+                    result["points"].append({"id": feature_id + suffix, "kind": "barrier", "barrier": t["barrier"], "position": line_midpoint(part), "points": part})
     return result, dict(omitted)
 
 
@@ -773,19 +811,38 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source",type=Path,default=SOURCE)
     parser.add_argument("--output",type=Path,default=OUTPUT)
+    parser.add_argument("--corroborated",type=Path,default=None,help="Optional corroborated height/series lookup JSON")
     args=parser.parse_args()
     p1=json.loads(P1.read_bytes())
     if p1["crs"]!="EPSG:32644" or p1["origin"]!=ORIGIN:
         raise ValueError("P1 origin changed")
+    corroborated=json.loads(args.corroborated.read_bytes()) if args.corroborated else None
     nodes,tagged_nodes,ways,relations,inputs,source_sha,latest=read_snapshot_set(args.source)
-    features,omitted=osm_geometry(nodes,ways,relations,BOUNDS,LEGACY_WAY_SPLITS)
+    features,omitted=osm_geometry(nodes,ways,relations,BOUNDS,LEGACY_WAY_SPLITS,corroborated)
     cells={}
     for ix,iz in playable_cells():
         cells[ix,iz]={"bounds":(ix*SIZE,iz*SIZE,(ix+1)*SIZE,(iz+1)*SIZE),"portals":[],
                       **{name:[] for name in features}}
     for identifier,t in tagged_nodes.items():
-        if t.get("natural")=="tree" and cell_at(nodes[identifier]) in cells:
-            features["points"].append({"id":f"node/{identifier}","kind":"tree","position":nodes[identifier]})
+        if cell_at(nodes[identifier]) not in cells:
+            continue
+        pos=nodes[identifier]
+        if t.get("natural")=="tree":
+            features["points"].append({"id":f"node/{identifier}","kind":"tree","position":pos})
+        elif t.get("highway")=="crossing":
+            row={"id":f"node/{identifier}","kind":"crossing","position":pos}
+            if "crossing" in t:
+                row["crossing"]=t["crossing"]
+            features["points"].append(row)
+        elif "entrance" in t and t["entrance"]!="no":
+            features["points"].append({"id":f"node/{identifier}","kind":"entrance","entrance":t["entrance"],"position":pos})
+        elif t.get("amenity")=="bench":
+            features["points"].append({"id":f"node/{identifier}","kind":"bench","position":pos})
+        elif t.get("barrier") in {"gate","lift_gate","swing_gate","wicket_gate","bollard","block","chain"}:
+            row={"id":f"node/{identifier}","kind":"barrier","barrier":t["barrier"],"position":pos}
+            if "access" in t:
+                row["access"]=t["access"]
+            features["points"].append(row)
     expanded_graph,edges,restrictions,expanded_restrictions,signals=road_graph(nodes,tagged_nodes,ways,relations,BOUNDS,cells)
     graph,circuit_edges,circuit_restrictions,complex_restrictions,_=road_graph(
         nodes,tagged_nodes,ways,relations,LEGACY_CIRCUIT_BOUNDS,
