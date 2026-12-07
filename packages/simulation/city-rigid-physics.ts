@@ -1,5 +1,6 @@
 import Rapier, { type RigidBody } from 'rapier-rigid';
 import type { StreetMap } from '../world/area';
+import { obDeckAt } from '../world/ob-bridges';
 import { tramModels, type TramFrame } from './tram';
 import { railStock } from '../world/rail-stock';
 import type { RailCarFrame } from './rail-service';
@@ -11,7 +12,7 @@ import { JUMP_APEX, walkerFeetHeight, walkerVerticalSpeed, type Walker } from '.
 import { bailoutDirections, bailoutOrientations, ragdollDirections, ragdollLocalPose, ragdollOrientations } from './human-ragdoll';
 import type { BailoutPose } from './bailout';
 import { RigidWorld, rigidBus, rigidSedan, rigidVazProfiles, pedestrianHalfHeight, rigidVehicleFrame, rotate, zeroDrive,
-  type RigidPedestrian, type RigidVehicle, type RigidVehicleFrame, type Vector3 } from './rigid-world';
+  type Quaternion, type RigidPedestrian, type RigidVehicle, type RigidVehicleFrame, type Vector3 } from './rigid-world';
 import type { VazModel } from './vaz-profiles';
 import { streetCharacterBudget, type StreetCharacterFrame, type StreetCharacterIntent } from './street-character';
 
@@ -28,7 +29,31 @@ type CityRigidVehicleFrame = RigidVehicleFrame & {
 export type CityRigidFrame = CityRigidVehicleFrame | undefined;
 export const rigidTrafficRadius = 86;
 const rebaseDistance = 256;
+const gateRaisedLift = 2.35;
 const vector = (x: number, y: number, z: number) => ({ x, y, z });
+type RailKinematicMotion = {
+  body: RigidBody;
+  prevPos: Vector3;
+  prevRot: Quaternion;
+  targetPos: Vector3;
+  targetRot: Quaternion;
+};
+type GateColliderState = {
+  box: StreetFurnitureBox;
+  closed: boolean;
+  progress: number;
+  collider: ReturnType<RigidWorld['addGround']>;
+};
+function lerpQuaternion(a: Quaternion, b: Quaternion, t: number): Quaternion {
+  const sign = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0 ? -1 : 1;
+  const x = a.x + (b.x * sign - a.x) * t;
+  const y = a.y + (b.y * sign - a.y) * t;
+  const z = a.z + (b.z * sign - a.z) * t;
+  const w = a.w + (b.w * sign - a.w) * t;
+  const len = Math.hypot(x, y, z, w) || 1;
+  return { x: x / len, y: y / len, z: z / len, w: w / len };
+}
+const gateKey = (b: StreetFurnitureBox) => `${Math.round(b.x * 50)}:${Math.round(b.z * 50)}:${Math.round(b.yaw * 1000)}`;
 
 /** One world for all interactive traffic. Route and seat code supplies intent. */
 export class CityRigidPhysics {
@@ -36,12 +61,14 @@ export class CityRigidPhysics {
   readonly terrain: CityPhysicalTerrain;
   private readonly vehicles = new Map<string, RigidVehicle>();
   private readonly railBodies = new Map<string, RigidBody>();
+  private readonly railMotions = new Map<string, RailKinematicMotion>();
   private origin = vector(0, 0, 0);
   private focus?: Vector3;
   private aircraftCollider?: ReturnType<RigidWorld['addGround']>;
   private aircraftPlacement?: {x:number;y:number;z:number;yaw:number};
   private streetFurniture: readonly StreetFurnitureBox[] = [];
   private railwayGates: readonly StreetFurnitureBox[] = [];
+  private readonly gateStates = new Map<string, GateColliderState>();
   private readonly furnitureColliders = new Map<StreetFurnitureBox, ReturnType<RigidWorld['addGround']>>();
   private person?: RigidPedestrian;
   private readonly streetCharacters = new Map<string, { actor: RigidPedestrian; held: number }>();
@@ -50,13 +77,30 @@ export class CityRigidPhysics {
   private frameCache = new Map<string, CityRigidVehicleFrame>();
   readonly stats = { promotions: 0, evictions: 0, rebases: 0, peakVehicles: 0 };
 
-  constructor(private map: StreetMap, legacy: TerrainOptions[2], region: TerrainOptions[3],
+  constructor(private map: StreetMap, legacy: TerrainOptions[2], private region: TerrainOptions[3],
     surface: (x: number, z: number) => DrivingSurface) {
     this.terrain = new CityPhysicalTerrain(this.engine, map, legacy, region);
     this.engine.wheelGrip = point => {
       const state = this.absolute(point);
       const grip = surface(state.x, state.z);
       return grip === 'asphalt' ? 0.96 : grip === 'paving' ? 0.77 : 0.53;
+    };
+    this.engine.waterLevel = point => {
+      const state = this.absolute(point);
+      const level = this.terrain.waterLevelAt(state.x, state.z);
+      return level === undefined ? undefined : level - this.origin.y;
+    };
+    this.engine.beforeSubstep = (substep, total) => {
+      if (!this.railMotions.size) return;
+      const alpha = substep / total;
+      for (const { body, prevPos, prevRot, targetPos, targetRot } of this.railMotions.values()) {
+        body.setNextKinematicTranslation({
+          x: prevPos.x + (targetPos.x - prevPos.x) * alpha,
+          y: prevPos.y + (targetPos.y - prevPos.y) * alpha,
+          z: prevPos.z + (targetPos.z - prevPos.z) * alpha,
+        });
+        body.setNextKinematicRotation(lerpQuaternion(prevRot, targetRot, alpha));
+      }
     };
   }
 
@@ -78,26 +122,49 @@ export class CityRigidPhysics {
     const y = this.map.elevation(x, z);
     if (!this.focus || Math.hypot(x - this.origin.x, z - this.origin.z) > rebaseDistance || Math.abs(y - this.origin.y) > 96) {
       const next = vector(Math.round(x / 32) * 32, Math.round(y / 32) * 32, Math.round(z / 32) * 32);
-      // Translate all native frames together. Velocities and local orientations remain invariant.
+      const dx = this.origin.x - next.x, dy = this.origin.y - next.y, dz = this.origin.z - next.z;
+      // Translate all native frames together. Velocities, local orientations, and contact manifolds remain invariant.
       const bodies = [...this.engine.vehicles.map(car => car.body), ...this.railBodies.values()];
       for (const car of this.engine.vehicles) {
         const anchor = car.parkingAnchor?.position;
-        if (!anchor) continue;
-        anchor.x += this.origin.x - next.x;
-        anchor.y += this.origin.y - next.y;
-        anchor.z += this.origin.z - next.z;
+        if (anchor) {
+          anchor.x += dx;
+          anchor.y += dy;
+          anchor.z += dz;
+        }
+        if (car.lastDryPose) {
+          car.lastDryPose.x += dx;
+          car.lastDryPose.y += dy;
+          car.lastDryPose.z += dz;
+        }
+        if (car.wheelGripCache) {
+          for (const entry of car.wheelGripCache) {
+            entry.x += dx;
+            entry.z += dz;
+          }
+        }
+      }
+      for (const motion of this.railMotions.values()) {
+        motion.prevPos = vector(motion.prevPos.x + dx, motion.prevPos.y + dy, motion.prevPos.z + dz);
+        motion.targetPos = vector(motion.targetPos.x + dx, motion.targetPos.y + dy, motion.targetPos.z + dz);
       }
       for (const person of this.engine.pedestrians) {
-        if (person.jumpStart) person.jumpStart.y += this.origin.y-next.y;
+        if (person.jumpStart) person.jumpStart.y += dy;
         if (person.mantle) for (const pt of [person.mantle.start,person.mantle.edge,person.mantle.landing]) {
-          pt.x += this.origin.x-next.x; pt.y += this.origin.y-next.y; pt.z += this.origin.z-next.z;
+          pt.x += dx; pt.y += dy; pt.z += dz;
         }
-        if (person.recoveryFloor !== undefined) person.recoveryFloor += this.origin.y - next.y;
-        if (person.escape) person.escape = vector(person.escape.x + this.origin.x - next.x,
-          person.escape.y + this.origin.y - next.y, person.escape.z + this.origin.z - next.z);
+        if (person.recoveryFloor !== undefined) person.recoveryFloor += dy;
+        if (person.escape) person.escape = vector(person.escape.x + dx, person.escape.y + dy, person.escape.z + dz);
+        if (person.pinnedOrigin) person.pinnedOrigin = vector(person.pinnedOrigin.x + dx, person.pinnedOrigin.y + dy, person.pinnedOrigin.z + dz);
+        if (person.interruptedAt) person.interruptedAt = vector(person.interruptedAt.x + dx, person.interruptedAt.y + dy, person.interruptedAt.z + dz);
+        if (person.lastDryPose) {
+          person.lastDryPose.x += dx;
+          person.lastDryPose.y += dy;
+          person.lastDryPose.z += dz;
+        }
         if (person.getUp) {
-          const { x, y, z } = person.getUp.anchor;
-          person.getUp.anchor = vector(x + this.origin.x - next.x, y + this.origin.y - next.y, z + this.origin.z - next.z);
+          const { x: ax, y: ay, z: az } = person.getUp.anchor;
+          person.getUp.anchor = vector(ax + dx, ay + dy, az + dz);
         }
         if (person.ragdoll) bodies.push(person.ragdoll.capsule, ...person.ragdoll.bodies.values(), ...person.ragdoll.frames);
         else bodies.push(person.body);
@@ -106,17 +173,37 @@ export class CityRigidPhysics {
         const previous = this.absolute(body.translation());
         body.setTranslation(vector(previous.x - next.x, previous.y - next.y, previous.z - next.z), false);
       }
-      this.setParkedAircraft(undefined);
+      if (this.aircraftCollider) {
+        const t = this.aircraftCollider.translation();
+        this.aircraftCollider.setTranslation(vector(t.x + dx, t.y + dy, t.z + dz));
+      }
       this.origin = next;
       this.frameCache.clear();
-      this.terrain.clear();
-      for (const collider of this.furnitureColliders.values()) this.engine.removeTerrain(collider);
-      this.furnitureColliders.clear();
-      this.syncStreetFurniture(this.streetFurniture);
+      this.terrain.rebase(vector(dx, dy, dz));
+      for (const collider of this.furnitureColliders.values()) {
+        const t = collider.translation();
+        collider.setTranslation(vector(t.x + dx, t.y + dy, t.z + dz));
+      }
+      for (const gate of this.gateStates.values()) {
+        const t = gate.collider.translation();
+        gate.collider.setTranslation(vector(t.x + dx, t.y + dy, t.z + dz));
+      }
       this.stats.rebases++;
     }
     this.focus = vector(x, y, z);
-    const positions = Array.from(this.vehicles.values(), car => this.absolute(car.body.translation()));
+    const positions: Vector3[] = [];
+    const streamer = this.region as (typeof this.region & { update?(x: number, z: number): void }) | undefined;
+    for (const car of this.vehicles.values()) {
+      const pos = this.absolute(car.body.translation());
+      positions.push(pos);
+      const vel = car.body.linvel(), speed = Math.hypot(vel.x, vel.z);
+      if (speed > 15) {
+        const lookTime = Math.min(1.4, 84 / speed);
+        const ahead = vector(pos.x + vel.x * lookTime, pos.y, pos.z + vel.z * lookTime);
+        positions.push(ahead);
+        streamer?.update?.(ahead.x, ahead.z);
+      }
+    }
     this.terrain.sync(this.focus, this.origin, positions);
     this.present.clear();
   }
@@ -151,6 +238,7 @@ export class CityRigidPhysics {
       if (ids.has(id)) continue;
       this.engine.world.removeRigidBody(body);
       this.railBodies.delete(id);
+      this.railMotions.delete(id);
     }
     for (const frame of active) {
       const pose = this.local(vector(frame.x, frame.y, frame.z));
@@ -158,16 +246,76 @@ export class CityRigidPhysics {
       const sp = Math.sin(-frame.pitch / 2), cp = Math.cos(frame.pitch / 2);
       const rotation = { x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp };
       let body = this.railBodies.get(frame.id);
-      if (!body) {
+      const existingMotion = this.railMotions.get(frame.id);
+      if (!body || !existingMotion) {
         body = this.engine.world.createRigidBody(Rapier.RigidBodyDesc.kinematicPositionBased()
           .setTranslation(pose.x,pose.y,pose.z).setRotation(rotation));
         this.engine.world.createCollider(Rapier.ColliderDesc.cuboid(frame.width / 2 - .035,
           (frame.roof - .32) / 2, frame.length / 2 - .07).setTranslation(0, (frame.roof + .32) / 2, 0)
           .setFriction(.51).setRestitution(.05),body);
         this.railBodies.set(frame.id,body);
+        this.railMotions.set(frame.id, {
+          body,
+          prevPos: { ...pose },
+          prevRot: { ...rotation },
+          targetPos: { ...pose },
+          targetRot: { ...rotation },
+        });
+        body.setNextKinematicTranslation(pose);
+        body.setNextKinematicRotation(rotation);
+      } else {
+        const curPos = body.translation(), curRot = body.rotation();
+        existingMotion.prevPos = vector(curPos.x, curPos.y, curPos.z);
+        existingMotion.prevRot = { x: curRot.x, y: curRot.y, z: curRot.z, w: curRot.w };
+        existingMotion.targetPos = { ...pose };
+        existingMotion.targetRot = { ...rotation };
       }
-      body.setNextKinematicTranslation(pose);
-      body.setNextKinematicRotation(rotation);
+    }
+  }
+
+  private hasNearbyDynamicActor(x: number, z: number, radius = 18) {
+    for (const car of this.vehicles.values()) {
+      const p = this.absolute(car.body.translation());
+      if (Math.hypot(p.x - x, p.z - z) <= radius) return true;
+    }
+    if (this.person) {
+      const p = this.absolute(this.person.body.translation());
+      if (Math.hypot(p.x - x, p.z - z) <= radius) return true;
+    }
+    for (const { actor } of this.streetCharacters.values()) {
+      const p = this.absolute(actor.body.translation());
+      if (Math.hypot(p.x - x, p.z - z) <= radius) return true;
+    }
+    return false;
+  }
+
+  private gateZoneOccupied(box: StreetFurnitureBox) {
+    const center = this.local(vector(box.x, box.bottom + 0.65, box.z));
+    const rot = { x: 0, y: Math.sin(box.yaw / 2), z: 0, w: Math.cos(box.yaw / 2) };
+    const probe = new Rapier.Cuboid(box.width / 2 + 0.14, 0.85, box.depth / 2 + 0.30);
+    return Boolean(this.engine.world.intersectionWithShape(center, rot, probe, Rapier.QueryFilterFlags.ONLY_DYNAMIC));
+  }
+
+  private advanceRailwayGates(dt: number) {
+    if (!this.gateStates.size || !Number.isFinite(dt) || dt <= 0) return;
+    for (const [key, state] of [...this.gateStates]) {
+      const prev = state.progress;
+      if (state.closed) {
+        const cap = state.progress < 0.35 && this.gateZoneOccupied(state.box) ? 0.22 : 1;
+        state.progress = Math.min(cap, state.progress + dt / 1.8);
+      } else {
+        state.progress = Math.max(0, state.progress - dt / 1.1);
+      }
+      if (state.progress <= 0 && !state.closed) {
+        this.engine.removeTerrain(state.collider);
+        this.gateStates.delete(key);
+        continue;
+      }
+      if (Math.abs(state.progress - prev) > 1e-5) {
+        const lift = (1 - state.progress) * gateRaisedLift;
+        const b = state.box;
+        state.collider.setTranslation(this.local(vector(b.x, (b.top + b.bottom) / 2 + lift, b.z)));
+      }
     }
   }
 
@@ -178,12 +326,42 @@ export class CityRigidPhysics {
         prev.yaw === b.yaw && prev.bottom === b.bottom && prev.top === b.top;
     })) return;
     this.railwayGates = boxes;
-    this.syncStreetFurniture(this.streetFurniture);
+    const wanted = new Map<string, StreetFurnitureBox>();
+    for (const box of boxes) wanted.set(gateKey(box), box);
+    for (const [key, state] of [...this.gateStates]) {
+      if (!wanted.has(key)) {
+        if (!this.hasNearbyDynamicActor(state.box.x, state.box.z)) {
+          this.engine.removeTerrain(state.collider);
+          this.gateStates.delete(key);
+        } else {
+          state.closed = false;
+        }
+      }
+    }
+    for (const [key, box] of wanted) {
+      const existing = this.gateStates.get(key);
+      if (existing) {
+        existing.box = box;
+        existing.closed = true;
+        const lift = (1 - existing.progress) * gateRaisedLift;
+        existing.collider.setTranslation(this.local(vector(box.x, (box.top + box.bottom) / 2 + lift, box.z)));
+        continue;
+      }
+      const animate = this.hasNearbyDynamicActor(box.x, box.z);
+      const progress = animate ? 0.05 : 1;
+      const lift = (1 - progress) * gateRaisedLift;
+      const collider = this.engine.addGround({
+        center: this.local(vector(box.x, (box.top + box.bottom) / 2 + lift, box.z)),
+        size: vector(box.width, box.top - box.bottom, box.depth),
+        rotation: { x: 0, y: Math.sin(box.yaw / 2), z: 0, w: Math.cos(box.yaw / 2) },
+      });
+      this.gateStates.set(key, { box, closed: true, progress, collider });
+    }
   }
 
   syncStreetFurniture(boxes: readonly StreetFurnitureBox[]) {
     this.streetFurniture = boxes;
-    const current = new Set([...boxes, ...this.railwayGates]);
+    const current = new Set(boxes);
     for (const [box, collider] of this.furnitureColliders) {
       if (current.has(box)) continue;
       this.engine.removeTerrain(collider);
@@ -478,18 +656,48 @@ export class CityRigidPhysics {
   }
 
   step(dt: number) {
+    const streamer = this.region as (typeof this.region & { update?(x: number, z: number): void }) | undefined;
     for (const [id, car] of this.vehicles) {
-      if (this.present.has(id)) continue;
       const position = this.absolute(car.body.translation());
-      if (car.body.isSleeping() && !this.near(position)) {
-        this.engine.remove(car);
-        this.vehicles.delete(id);
-        this.stats.evictions++;
-      } else {
+      if (position.y < -350) {
+        const safeY = Math.max(-200, this.map.elevation(position.x, position.z)) + car.profile.centerHeight;
+        car.body.setTranslation(this.local(vector(position.x, safeY, position.z)), true);
+        const vel = car.body.linvel();
+        car.body.setLinvel(vector(vel.x * 0.25, Math.max(0, vel.y), vel.z * 0.25), true);
+      }
+      if (!this.present.has(id)) {
+        if (car.body.isSleeping() && !this.near(position)) {
+          this.engine.remove(car);
+          this.vehicles.delete(id);
+          this.stats.evictions++;
+          continue;
+        }
         car.input = zeroDrive;
         car.propulsion = undefined;
       }
+      const vel = car.body.linvel(), speed = Math.hypot(vel.x, vel.z);
+      if (speed > 20 && (this.map.covered(position.x, position.z) || Boolean(obDeckAt(position.x, position.z)))) {
+        const aheadX = position.x + vel.x * 0.65, aheadZ = position.z + vel.z * 0.65;
+        if (!this.map.covered(aheadX, aheadZ) && !obDeckAt(aheadX, aheadZ)) {
+          streamer?.update?.(aheadX, aheadZ);
+          car.input = { ...car.input, throttle: 0, brake: 1 };
+          car.propulsion = 0;
+          const nearX = position.x + vel.x * 0.22, nearZ = position.z + vel.z * 0.22;
+          if (!this.map.covered(nearX, nearZ) && !obDeckAt(nearX, nearZ)) {
+            car.body.setLinvel(vector(vel.x * 0.35, vel.y, vel.z * 0.35), true);
+          }
+        }
+      }
     }
+    if (this.person) {
+      const pPos = this.absolute(this.person.body.translation());
+      if (pPos.y < -350) {
+        const safeY = Math.max(-200, this.map.elevation(pPos.x, pPos.z)) + pedestrianHalfHeight + 0.05;
+        this.person.body.setTranslation(this.local(vector(pPos.x, safeY, pPos.z)), true);
+        this.person.body.setLinvel(vector(0, 0, 0), true);
+      }
+    }
+    this.advanceRailwayGates(dt);
     this.engine.step(dt);
     this.frameCache.clear();
     this.streetFrames = new Map([...this.streetCharacters].map(([id, { actor }]) => {
@@ -560,6 +768,8 @@ export class CityRigidPhysics {
     this.setParkedAircraft(undefined);
     this.syncTrams([]);
     this.syncRailwayGates([]);
+    for (const state of this.gateStates.values()) this.engine.removeTerrain(state.collider);
+    this.gateStates.clear();
     for (const id of this.vehicles.keys()) this.remove(id);
     this.removePedestrian();
     for (const { actor } of this.streetCharacters.values()) this.engine.remove(actor);

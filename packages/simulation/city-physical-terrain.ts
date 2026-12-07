@@ -19,8 +19,8 @@ import type { RigidWorld, Vector3 } from './rigid-world';
 import { parkMonument, winterWaterfrontBuildingIds } from '../world/waterfront';
 import { hasStationCorridor, stationCourtCut, stationCourtDimensions, stationCourtHeight,
   stationCourtQuads, stationCourtRailQuads } from '../world/station-corridor';
-import { closedObCrossingWater, historicBridgeExcluded, obBridgeChunks, obBridgeSection, obBridgeUnderside, obDeckAt, obMetroPortalCut, obRampHeight, obSideOpening, rebuiltObSpan,
-  type BridgeSection } from '../world/ob-bridges';
+import { closedObCrossingWater, historicBridgeExcluded, obBridgeChunks, obBridgeProbe, obBridgeSection, obBridgeUnderside, obBridges, obDeckAt, obMetroPortalCut, obRampHeight, obSideOpening, rebuiltObSpan,
+  type BridgeRoad, type BridgeSection } from '../world/ob-bridges';
 
 type RegionBridge = BridgeWay & Way & { deckHeightsM?: number[] };
 type PhysicalBuilding = StreetMap['data']['buildings'][number];
@@ -72,7 +72,8 @@ export class CityPhysicalTerrain {
   private platformCovered = new WeakMap<RailPlatform, boolean>();
   private oldSurfaceCache = new Map<string, {
     bx: number; bz: number;
-    ground?: { vertices: Float32Array; indices: Uint32Array; heightfield: boolean };
+    ground?: { vertices: Float32Array; indices: Uint32Array; heightfield: boolean | 'two-sided' };
+    riverbed?: { vertices: Float32Array; indices: Uint32Array };
     walls?: { vertices: Float32Array; indices: Uint32Array };
     monument?: { x: number; y: number; z: number };
   }>();
@@ -95,21 +96,73 @@ export class CityPhysicalTerrain {
     }
   }
 
-  private install(mesh: Mesh, region: BodyRegion, origin: Vector3) {
+  private install(mesh: Mesh, region: BodyRegion, origin: Vector3, heightfield: boolean | 'two-sided' = 'two-sided') {
     if (!mesh.indices.length) return;
     this.installArrays(Float32Array.from(mesh.vertices), Uint32Array.from(mesh.indices),
-      mesh.baseX, mesh.baseZ, region, origin);
+      mesh.baseX, mesh.baseZ, region, origin, heightfield);
   }
 
   private installArrays(vertices: Float32Array, indices: Uint32Array, x: number, z: number, region: BodyRegion, origin: Vector3,
-    heightfield = false) {
+    heightfield: boolean | 'two-sided' = false, grip?: number) {
     // A continuous ground grid has no physical curb at an internal triangle edge.
     const collider = this.physics.addTerrain(vertices, indices, { x: x - origin.x, y: -origin.y, z: z - origin.z },
-      undefined, heightfield);
+      grip, heightfield);
     if (collider) {
       region.colliders.push(collider);
       region.triangles += indices.length / 3;
     }
+  }
+
+  private buildRiverbed(grid: TerrainGrid, outOfDomain: (x: number, z: number) => boolean,
+    isWater: (x: number, z: number) => boolean, waterSurfaceAt: (index: number, x: number, z: number) => number) {
+    const { nodes, spacing, heights, data: { bounds } } = grid;
+    const wetNode = new Uint8Array(nodes * nodes);
+    let anyWet = false;
+    for (let row = 0; row < nodes; row++) for (let col = 0; col < nodes; col++) {
+      const idx = row * nodes + col;
+      const px = bounds.minX + col * spacing, pz = bounds.minZ + row * spacing;
+      if (!outOfDomain(px, pz) && isWater(px, pz)) {
+        wetNode[idx] = 1;
+        anyWet = true;
+      }
+    }
+    const bedHeights = new Float32Array(heights);
+    if (anyWet) {
+      for (let row = 0; row < nodes; row++) for (let col = 0; col < nodes; col++) {
+        const idx = row * nodes + col;
+        if (!wetNode[idx]) continue;
+        const px = bounds.minX + col * spacing, pz = bounds.minZ + row * spacing;
+        const nearBank = (col > 0 && !wetNode[idx - 1]) || (col + 1 < nodes && !wetNode[idx + 1]) ||
+          (row > 0 && !wetNode[idx - nodes]) || (row + 1 < nodes && !wetNode[idx + nodes]);
+        const surfaceY = waterSurfaceAt(idx, px, pz);
+        bedHeights[idx] = Math.min(heights[idx], surfaceY - (nearBank ? 1.15 : 2.65));
+      }
+    }
+    const bed = terrainTriangles({ nodes, spacing, heights: bedHeights, data: { bounds } },
+      (u, v) => outOfDomain(u, v) || !isWater(u, v));
+    return bed.indices.length ? bed : undefined;
+  }
+
+  waterLevelAt(x: number, z: number): number | undefined {
+    if (this.legacy(x, z)) {
+      if (closedObCrossingWater(x, z)) return 0;
+      const inWater = this.water.some(w => x >= w.bounds.minX && x <= w.bounds.maxX &&
+        z >= w.bounds.minZ && z <= w.bounds.maxZ && insideSurface(x, z, w.surface)) &&
+        (Boolean(obDeckAt(x, z)) || !this.map.drivingOpen(x, z, 0));
+      return inWater ? 0 : undefined;
+    }
+    const fastKey = `r${Math.floor(x / 2048)}_${Math.floor(z / 2048)}`;
+    let tile = this.tiles.get(fastKey);
+    if (!tile || !tile.covers(x, z)) {
+      tile = undefined;
+      for (const candidate of this.tiles.values()) {
+        if (candidate.covers(x, z)) { tile = candidate; break; }
+      }
+    }
+    if (!tile) return undefined;
+    if (closedObCrossingWater(x, z) || tile.data.surfaces.some(s => s.kind === 'water' && insideSurface(x, z, s)))
+      return tile.terrain(x, z);
+    return undefined;
   }
 
   private railPlatform(platform: RailPlatform, origin: Vector3) {
@@ -210,17 +263,21 @@ export class CityPhysicalTerrain {
         if(promenade!==undefined)return promenade;
         return metroStreetLevel(px, pz) === undefined ? Math.min(0.155, this.map.terrainElevation(px, pz)) : 0;
       });
-      const grid = terrainTriangles({ nodes, spacing, heights, data: { bounds: { minX: bx, minZ: bz } } },
-        (u, v) => !this.legacy(u, v) || closedObCrossingWater(u,v) || (cellWater.length > 0 &&
-          cellWater.some(w => u >= w.bounds.minX && u <= w.bounds.maxX && v >= w.bounds.minZ && v <= w.bounds.maxZ &&
-            insideSurface(u, v, w.surface)) && (Boolean(obDeckAt(u,v))||!this.map.drivingOpen(u,v,0))));
+      const isLegacyWater = (u: number, v: number) => closedObCrossingWater(u, v) || (cellWater.length > 0 &&
+        cellWater.some(w => u >= w.bounds.minX && u <= w.bounds.maxX && v >= w.bounds.minZ && v <= w.bounds.maxZ &&
+          insideSurface(u, v, w.surface)) && (Boolean(obDeckAt(u, v)) || !this.map.drivingOpen(u, v, 0)));
+      const gridSpec: TerrainGrid = { nodes, spacing, heights, data: { bounds: { minX: bx, minZ: bz } } };
+      const grid = terrainTriangles(gridSpec, (u, v) => !this.legacy(u, v) || isLegacyWater(u, v));
+      const riverbed = (cellWater.length > 0 || closedObCrossingWater(bx + cellSize / 2, bz + cellSize / 2, cellSize))
+        ? this.buildRiverbed(gridSpec, (u, v) => !this.legacy(u, v), isLegacyWater, () => 0)
+        : undefined;
       const cuts = metroCutouts.filter(cut => intersects(cut.bounds, bounds));
       if (this.hasRailwayCourt && intersects(stationCutout.bounds,bounds)) cuts.push(stationCutout);
-      let ground: { vertices: Float32Array; indices: Uint32Array; heightfield: boolean } | undefined;
+      let ground: { vertices: Float32Array; indices: Uint32Array; heightfield: boolean | 'two-sided' } | undefined;
       if (cuts.length) {
         const cutMesh = this.buildCutMetroOpenings(grid, cuts, bx, bz);
         if (cutMesh.indices.length)
-          ground = { vertices: Float32Array.from(cutMesh.vertices), indices: Uint32Array.from(cutMesh.indices), heightfield: false };
+          ground = { vertices: Float32Array.from(cutMesh.vertices), indices: Uint32Array.from(cutMesh.indices), heightfield: 'two-sided' };
       } else if (grid.indices.length) {
         ground = { vertices: grid.vertices, indices: grid.indices, heightfield: true };
       }
@@ -252,19 +309,21 @@ export class CityPhysicalTerrain {
         }
       }
       const walls = mesh.indices.length ? { vertices: Float32Array.from(mesh.vertices), indices: Uint32Array.from(mesh.indices) } : undefined;
-      cached = { bx, bz, ground, walls, monument };
+      cached = { bx, bz, ground, riverbed, walls, monument };
       if (this.oldSurfaceCache.size >= 64) this.oldSurfaceCache.clear();
       this.oldSurfaceCache.set(cacheKey, cached);
     }
     if (cached.ground)
       this.installArrays(cached.ground.vertices, cached.ground.indices, cached.bx, cached.bz, result, origin, cached.ground.heightfield);
+    if (cached.riverbed)
+      this.installArrays(cached.riverbed.vertices, cached.riverbed.indices, cached.bx, cached.bz, result, origin, true, 0.38);
     if (cached.monument) {
       const { x: mx, y: my, z: mz } = cached.monument;
       result.colliders.push(this.physics.addGround({center:{x:mx-origin.x,y:my+4-origin.y,z:mz-origin.z},
         size:{x:3.32,y:8,z:3.09},rotation:{x:0,y:Math.sin(-.41),z:0,w:Math.cos(-.41)}}));
     }
     if (cached.walls)
-      this.installArrays(cached.walls.vertices, cached.walls.indices, cached.bx, cached.bz, result, origin);
+      this.installArrays(cached.walls.vertices, cached.walls.indices, cached.bx, cached.bz, result, origin, false);
     return result;
   }
 
@@ -307,19 +366,27 @@ export class CityPhysicalTerrain {
     const result: BodyRegion = { colliders: [], triangles: 0 };
     const { minX, minZ, maxX, maxZ } = tile.data.bounds;
     const water = tile.data.surfaces.filter(surface => surface.kind === 'water');
-    const omit = (x: number, z: number) => this.legacy(x, z) || !tile.covers(x, z) || closedObCrossingWater(x,z) ||
+    const outOfTile = (x: number, z: number) => this.legacy(x, z) || !tile.covers(x, z);
+    const isTileWater = (x: number, z: number) => closedObCrossingWater(x, z) ||
       water.some(surface => insideSurface(x, z, surface));
+    const omit = (x: number, z: number) => outOfTile(x, z) || isTileWater(x, z);
     const grid = this.map.railway ? railEarthwork(tile,this.map.railway).triangles(omit) : terrainTriangles(tile,omit);
     const cuts = metroCutouts.filter(cut => intersects(cut.bounds, tile.data.bounds));
     if (intersects(obMetroPortalCut.bounds,tile.data.bounds)) cuts.push(obMetroPortalCut);
     if (cuts.length) this.cutMetroOpenings(grid, cuts, result, minX, minZ, origin);
     else this.installArrays(grid.vertices, grid.indices, minX, minZ, result, origin, true);
-    const mesh = new Mesh(minX, minZ);
+    if (water.length > 0 || closedObCrossingWater((minX + maxX) / 2, (minZ + maxZ) / 2, Math.max(maxX - minX, maxZ - minZ))) {
+      const riverbed = this.buildRiverbed(tile, outOfTile, isTileWater, (idx) => tile.heights[idx]);
+      if (riverbed) this.installArrays(riverbed.vertices, riverbed.indices, minX, minZ, result, origin, true, 0.38);
+    }
+    const wallMesh = new Mesh(minX, minZ);
     const houses = tile.localBuildings ?? tile.data.buildings.filter(house => {
       const [x, z] = house.rings[0][0];
       return x >= minX && x < maxX && z >= minZ && z < maxZ;
     });
-    this.walls(mesh, houses, (x, z) => tile.terrain(x, z), tile.spacing, lowRiseSites({id:tile.id,surfaces:tile.data.surfaces}));
+    this.walls(wallMesh, houses, (x, z) => tile.terrain(x, z), tile.spacing, lowRiseSites({id:tile.id,surfaces:tile.data.surfaces}));
+    this.install(wallMesh, result, origin, false);
+    const mesh = new Mesh(minX, minZ);
     for (const way of tile.data.roads) {
       if (!way.bridge || !way.deckHeightsM || rebuiltObSpan(way.id) || historicBridgeExcluded(way.id)) continue;
       let previous:number[]=[];
@@ -353,7 +420,7 @@ export class CityPhysicalTerrain {
     const mesh=new Mesh(b.minX,b.minZ);
     this.walls(mesh,tile.seamBuildings??[],(x,z)=>tile.footprintHeight?.(x,z)??tile.terrain(x,z),Math.min(32,tile.spacing),
       lowRiseSites({id:tile.id,surfaces:tile.data.surfaces}));
-    this.install(mesh,result,origin);return result;
+    this.install(mesh,result,origin,false);return result;
   }
 
   private landmarks(origin: Vector3) {
@@ -422,6 +489,22 @@ export class CityPhysicalTerrain {
     return result;
   }
 
+  private rampSideOpening(bridge: BridgeRoad, p: BridgeSection, side: number) {
+    const x = p.x + side * p.nx * bridge.width / 2, z = p.z + side * p.nz * bridge.width / 2;
+    const h = obRampHeight(x, z, p.y);
+    for (const other of obBridges) {
+      if (other === bridge || !other.lanes) continue;
+      const probe = obBridgeProbe(other, x, z, 2.6);
+      if (!probe) continue;
+      if (other.surfaceRange && (probe.s < other.surfaceRange[0] - 2.6 || probe.s > other.surfaceRange[1] + 2.6)) continue;
+      if (probe.distance >= other.width / 2 + 1.85) continue;
+      const sec = obBridgeSection(other, probe.s);
+      const otherY = other.ramp ? obRampHeight(x, z, sec.y) : sec.y;
+      if (Math.abs(otherY - h) < 2.6) return true;
+    }
+    return false;
+  }
+
   private obSpan(chunk:typeof obBridgeChunks[number],origin:Vector3) {
     const {bridge,sections,from,to}=chunk,result:BodyRegion={colliders:[],triangles:0};
     const mesh=new Mesh(sections[0].x,sections[0].z);
@@ -438,14 +521,25 @@ export class CityPhysicalTerrain {
       if(bridge.ramp&&a.y<=.065&&b.y<=.065)continue;
       if(bridge.lanes) {
         top(a,b,-road,road,0);
-        if(bridge.ramp)continue;
         if(a.s<from||b.s>to)continue;
-        for(const dir of [-1,1]){
-          if(bridge.ramp||obSideOpening(bridge,a,dir)||obSideOpening(bridge,b,dir))continue;
-          top(a,b,dir<0?-edge:road,dir<0?-road:edge,.115);
-          wall(a,b,dir*road,0,.115);
-          wall(a,b,dir*(edge-.14),.1,1.18);
-          if(bridge.median)wall(a,b,dir*(bridge.median/2-.12),0,.52);
+        if(bridge.ramp) {
+          if (a.y > .25 || b.y > .25) {
+            for (const dir of [-1, 1]) {
+              if (this.rampSideOpening(bridge, a, dir) || this.rampSideOpening(bridge, b, dir)) continue;
+              const inner = dir * (edge - .18), outer = dir * edge;
+              top(a, b, dir < 0 ? outer : inner, dir < 0 ? inner : outer, .18);
+              wall(a, b, inner, 0, .18);
+              wall(a, b, outer, -.45, 1.08);
+            }
+          }
+        } else {
+          for(const dir of [-1,1]){
+            if(obSideOpening(bridge,a,dir)||obSideOpening(bridge,b,dir))continue;
+            top(a,b,dir<0?-edge:road,dir<0?-road:edge,.115);
+            wall(a,b,dir*road,0,.115);
+            wall(a,b,dir*(edge-.14),.1,1.18);
+            if(bridge.median)wall(a,b,dir*(bridge.median/2-.12),0,.52);
+          }
         }
       }else if(bridge.id==='metro'){
         top(a,b,-edge,edge,0);
@@ -571,6 +665,16 @@ export class CityPhysicalTerrain {
     for (const data of this.active.values()) {
       this.stats.colliders += data.colliders.length;
       this.stats.triangles += data.triangles;
+    }
+  }
+
+  rebase(delta: Vector3) {
+    if (!delta.x && !delta.y && !delta.z) return;
+    for (const region of this.active.values()) {
+      for (const collider of region.colliders) {
+        const t = collider.translation();
+        collider.setTranslation({ x: t.x + delta.x, y: t.y + delta.y, z: t.z + delta.z });
+      }
     }
   }
 
