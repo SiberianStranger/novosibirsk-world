@@ -185,7 +185,8 @@ function run(name: string) {
       if (radians > 0.04) speed = Math.min(speed, Math.sqrt(1.7 * (2 * step / radians) + 4.6 * lead * step));
     }
     if (remaining > 1.05) speed = Math.max(1.15, speed);
-    const footprint = car.obstacles().map(disc => ({ ...disc, trafficId: state.vehicleId }));
+    const footprint = car.obstacles();
+    for (const disc of footprint) disc.trafficId = state.vehicleId;
     traffic.step(dt, footprint);
     const obstacles = traffic.obstacles();
     let queued = false;
