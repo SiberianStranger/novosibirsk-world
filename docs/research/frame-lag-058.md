@@ -49,7 +49,7 @@ Running real `CitySession` + Rapier WASM against the full streamed world (51 amb
 
 ### 3. Implemented optimizations
 
-- **`apps/web/src/main.ts`**: Restored fixed-step accumulator cap to `0.1 s` (6 ticks, aligned with `dt`).
+- **`apps/web/src/main.ts`**: Added CPU-budgeted fixed-step catch-up: allows up to `0.2 s` (12 ticks) on GPU-bound slow frames so gameplay stays near wall time, while capping simulation work at `100 ms` after 6 ticks so CPU-bound devices (`>16.7 ms/tick`) drop excess catch-up and cannot spiral.
 - **`packages/simulation/scheduled-buses.ts`**: Tracked active slots incrementally via `liveSlots` / `coreSlots` / `extraActive`; skipped dormant dispatch scan when `!observer || extraActive >= extraFleetLimit`; built a per-tick 64 m integer-keyed spatial grid for external obstacles; cached `trafficGates`; eliminated per-probe `busFootprint` and array allocations; added fast AABB reject (`11.2 m`) before `busBodyGap`.
 - **`packages/simulation/driving.ts`**: Built a per-tick 64 m `fixedGrid`; cached `gates`, `parkedFlat`, and `obstacles()`; replaced `occupiedTrafficZones` `flatMap` with zero-alloc loop; added lazy O(1) `junctionIndex` for `boxOccupant`; removed `{ ...body }` spread allocation in `receiving-space`; hoisted stop-line calculation before the probe loop and added exact 1-Lipschitz sphere-tracing skip on unit-speed boundary paths; guarded `parkedContacts` physics sync by `hasVehicle || near`.
 - **`packages/simulation/city-traffic.ts` & `network-bus-routes.ts`**: Precomputed segment `yaw`/`dx`/`dz` and added O(1) sequential segment hint with local walk before binary search.
@@ -74,5 +74,5 @@ Measured back-to-back on the same workstation using real `CitySession` + Rapier 
 ### 5. Caveats and follow-up notes
 
 - These numbers measure CPU simulation, Rapier physics, and scene-activity cost in Node + real Rapier WASM. GPU rasterization and WebGL draw-call time still need confirmation in CI `frame-profile.yml` (once merged into `work/058-integration`) and on the owner's hardware.
-- `tools/lab/ci-browser.cjs:197` still caps `simulatedTime` at `Math.min(200, ...)` from `538f3eb` to mirror `e0b3820`; it should be aligned back to `100` in integration if desired (outside `perf-opt` owned files).
+- `tools/lab/ci-browser.cjs:197` keeps `simulatedTime` capped at `Math.min(200, ...)` matching the CPU-budgeted `0.2 s` GPU-bound catch-up cap in `apps/web/src/main.ts`.
 - `tests/perf-optimizations.test.ts` adds 7 standalone regression tests; registering it in `tools/lab/test.mjs` can be done during integration (outside `perf-opt` owned files).
