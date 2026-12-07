@@ -400,15 +400,34 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
     parent.add(group);seamGroups.set(tile.id,{group,signature:tile.footprintSignature});
   }
   const drawn=new Set<string>();
+  function releaseTexture(texture?: T.Texture | null) {
+    if (!texture) return;
+    texture.dispose();
+    const image = texture.image as { width?: number; height?: number } | undefined;
+    if (typeof HTMLCanvasElement !== 'undefined' && image instanceof HTMLCanvasElement) {
+      image.width = 0;
+      image.height = 0;
+    }
+  }
   function dispose(group:T.Group) {
-    const owned = new Set<T.MeshLambertMaterial>();
+    const owned = new Set<T.Material>();
     group.traverse(o=>{
-      if (!(o instanceof T.Mesh)) return;
+      if (!(o instanceof T.Mesh || o instanceof T.LineSegments || o instanceof T.Line || o instanceof T.Points)) return;
       if (o instanceof T.InstancedMesh) o.dispose();
       o.geometry.dispose();
-      if (!shared.has(o.material)) owned.add(o.material);
+      for (const material of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (material && !shared.has(material)) owned.add(material);
+      }
     });
-    for (const material of owned) { material.map?.dispose(); material.dispose(); }
+    for (const material of owned) {
+      const mat = material as T.MeshLambertMaterial & { emissiveMap?: T.Texture | null; normalMap?: T.Texture | null; roughnessMap?: T.Texture | null; alphaMap?: T.Texture | null };
+      releaseTexture(mat.map);
+      releaseTexture(mat.emissiveMap);
+      releaseTexture(mat.normalMap);
+      releaseTexture(mat.roughnessMap);
+      releaseTexture(mat.alphaMap);
+      material.dispose();
+    }
   }
   function setNear(tile:RegionalTile,item:RegionMesh,close:boolean,ways:GroundWays) {
     if (close) {
@@ -457,7 +476,7 @@ export function regionalScene(world:RegionalWorld,facade:T.Texture,textures:Stre
           if (detailChanged || !close) {
             const old=existing.terrain.material.map;
             existing.terrain.material.map=groundTexture(tile,existing.aprons,close ? undefined : ways,ownsRailway);
-            old?.dispose();
+            releaseTexture(old);
           }
           setNear(tile,existing,close,ways);
           existing.roadSignature=roadSignature;

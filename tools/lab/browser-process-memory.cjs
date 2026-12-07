@@ -20,6 +20,7 @@ async function processTreeMemory(browserPid) {
     return false;
   };
   let pssKiB=0, rssKiB=0, count=0;
+  const byRoleKiB = {};
   for (const pid of parents.keys()) {
     if (!member(pid)) continue;
     try {
@@ -39,19 +40,39 @@ async function processTreeMemory(browserPid) {
       }
       const pss=/^Pss:\s+(\d+) kB$/m.exec(text), rss=/^Rss:\s+(\d+) kB$/m.exec(text);
       if (!pss || !rss) throw new Error('Missing Linux memory counters for '+pid);
-      pssKiB+=Number(pss[1]);rssKiB+=Number(rss[1]);count++;
+      const pidPss = Number(pss[1]);
+      pssKiB+=pidPss;rssKiB+=Number(rss[1]);count++;
+      let role = pid === browserPid ? 'browser' : 'other';
+      if (role === 'other') {
+        try {
+          const cmd = await fs.readFile('/proc/' + pid + '/cmdline', 'utf8');
+          const m = /--type=([^\0\s]+)/.exec(cmd);
+          role = m ? m[1] : 'child';
+        } catch {}
+      }
+      byRoleKiB[role] = (byRoleKiB[role] ?? 0) + pidPss;
     } catch (error) {
       if (!['ENOENT','ESRCH'].includes(error.code)) throw error;
     }
   }
-  return count ? {pssKiB,rssKiB,processes:count} : null;
+  return count ? {pssKiB,rssKiB,processes:count,byRoleKiB} : null;
 }
 
 function trackProcessTree(browserPid) {
-  let peak=0,samples=0,missedSamples=0,inflight,lastError;
+  let peak=0,samples=0,missedSamples=0,inflight,lastError,peakStage='startup',currentStage='startup';
+  let peakByRoleKiB={};
+  const stages={};
   function sample() {
     if (!inflight) inflight=processTreeMemory(browserPid).then(result=>{
-      if (result) {peak=Math.max(peak,result.pssKiB);samples++;}
+      if (result) {
+        if (result.pssKiB > peak) {
+          peak = result.pssKiB;
+          peakStage = currentStage;
+          peakByRoleKiB = result.byRoleKiB;
+        }
+        stages[currentStage] = Math.max(stages[currentStage] ?? 0, result.pssKiB);
+        samples++;
+      }
       else if (process.platform === 'linux') missedSamples++;
     }).catch(error=>{lastError=error;}).finally(()=>{inflight=undefined;});
     return inflight;
@@ -59,11 +80,15 @@ function trackProcessTree(browserPid) {
   const timer=setInterval(sample,1500);
   void sample();
   return {
+    async mark(stage) {
+      currentStage = stage;
+      await sample();
+    },
     async report() {
       await sample();
       if (lastError) throw lastError;
       if (process.platform === 'linux' && samples < 2) throw new Error('Insufficient browser process memory samples');
-      return {peakKiB:peak,samples,missedSamples};
+      return {peakKiB:peak,samples,missedSamples,peakStage,peakByRoleKiB,stages};
     },
     stop() {clearInterval(timer);},
   };

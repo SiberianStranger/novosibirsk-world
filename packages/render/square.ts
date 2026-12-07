@@ -299,13 +299,13 @@ function facade(seed: number, base: string): T.CanvasTexture {
 type YieldIfBusy = () => Promise<void> | undefined;
 
 async function addBuildings(group: T.Group, world: Square, loader: T.TextureLoader, yieldIfBusy: YieldIfBusy,
-  replacements: ReadonlySet<string> = new Set()) {
+  replacements: ReadonlySet<string> = new Set(), wallMaps?: readonly T.CanvasTexture[]) {
   const brick = new Batch(
     new T.MeshLambertMaterial({ map: photo(loader, 'nsk-brick.webp', true), side: T.DoubleSide }),
   );
   const walls = ['#c6ad87', '#c1bbaa', '#ae8672', '#bcc0bc', '#cbae92'].map(
     (col, i) => {
-      const map = facade(i + 729, col);
+      const map = wallMaps?.[i] ?? facade(i + 729, col);
       return new Batch(markGenericWindowMaterial(new T.MeshLambertMaterial({ map, side: T.DoubleSide,
         emissiveMap: facadeLightMaps.get(map), emissiveIntensity: 0 })));
     },
@@ -718,12 +718,13 @@ export async function createSquare(
   await assembledStep('district-detail');
   const replacedBuildings = new Set([...detail.replacedIds, ...metroRebuiltBuildingIds, ...(station?.replacedIds ?? [])]);
   if(map.waterfront)for(const id of [...waterfrontBuildingIds,...winterWaterfrontBuildingIds])replacedBuildings.add(id);
-  await addBuildings(cityDetail, world, loader, yieldIfBusy, replacedBuildings);
+  const sharedFacadeMaps = ['#c6ad87', '#c1bbaa', '#ae8672', '#bcc0bc', '#cbae92'].map((col, i) => facade(i + 729, col));
+  await addBuildings(cityDetail, world, loader, yieldIfBusy, replacedBuildings, sharedFacadeMaps);
   await assembledStep('district-buildings');
   const pocketRoot = new T.Group();
   await addGround(pocketRoot, options.pocket.data, loader, yieldIfBusy,streetTextures);
   await assembledStep('metro-neighborhood-ground');
-  await addBuildings(pocketRoot, options.pocket.data, loader, yieldIfBusy);
+  await addBuildings(pocketRoot, options.pocket.data, loader, yieldIfBusy, new Set(), sharedFacadeMaps);
   await assembledStep('metro-neighborhood-buildings');
   pocketRoot.visible = false;
   scene.add(pocketRoot);
@@ -1024,6 +1025,10 @@ export async function createSquare(
   let lastGrid: DistrictZone | undefined;
   let lastW = 0,
     lastH = 0;
+  const sharedRegionalTextures = new Set<T.Texture>([
+    sky, streetTextures.grass, streetTextures.asphalt, streetTextures.paving,
+    ...(regionalFacade ? [regionalFacade, ...(facadeLightMaps.get(regionalFacade) ? [facadeLightMaps.get(regionalFacade)!] : [])] : []),
+  ]);
   function syncCityDetail(position: T.Vector3, far: number) {
     const { minX, maxX, minZ, maxZ } = world.bounds;
     const distance = Math.hypot(Math.max(minX - position.x, position.x - maxX, 0),
@@ -1042,16 +1047,21 @@ export async function createSquare(
         if (!material) continue;
         for (const slot of ['map','normalMap','roughnessMap','emissiveMap','alphaMap','aoMap','lightMap']) {
           const texture = material[slot];
-          if (texture instanceof T.Texture) textures.add(texture);
+          if (texture instanceof T.Texture && !sharedRegionalTextures.has(texture)) textures.add(texture);
         }
         const uniforms = (material as T.ShaderMaterial).uniforms;
         if (uniforms) for (const entry of Object.values(uniforms)) {
-          if (entry?.value instanceof T.Texture) textures.add(entry.value);
+          if (entry?.value instanceof T.Texture && !sharedRegionalTextures.has(entry.value)) textures.add(entry.value);
         }
       }
     });
     collectGpu(cityDetail);
     if (!pocketRoot.visible) collectGpu(pocketRoot);
+    if (distance > 65_000) {
+      collectGpu(trams.root);
+      collectGpu(transport.root);
+      if (trainScene) collectGpu(trainScene.root);
+    }
     for (const geometry of geometries) geometry.dispose();
     for (const texture of textures) texture.dispose();
     renderer.renderLists.dispose();
