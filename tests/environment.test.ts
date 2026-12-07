@@ -44,12 +44,15 @@ test('moving car and bus poses feed a bounded pool and weather clears the right 
   for (let i = 0; i < 45; i++) update(0);
   const dry = particles.stats();
   assert.ok(dry.dustWisps > 0 && dry.exhaustWisps > 0);
+  assert.equal(dry.sprayWisps, 0);
   assert.ok(dry.wisps <= 80);
   for (let i = 0; i < 100; i++) update(1);
   const wet = particles.stats();
   assert.equal(wet.rainStrokes, 250);
   assert.equal(wet.dustWisps, 0);
+  assert.ok(wet.sprayWisps > 0);
   assert.ok(wet.exhaustWisps > 0);
+  assert.ok(wet.wisps <= 80);
   update(1, false);
-  assert.deepEqual(particles.stats(), { rainStrokes: 0, wisps: 0, dustWisps: 0, exhaustWisps: 0 });
+  assert.deepEqual(particles.stats(), { rainStrokes: 0, wisps: 0, dustWisps: 0, exhaustWisps: 0, sprayWisps: 0 });
 });

@@ -69,6 +69,22 @@ test('road projection keeps textured lanes and dynamic cloud shading in one prog
   for(const token of ['cloudDensity','lanePaint','roadField','outgoingLight+=pool'])assert.ok(shader.fragmentShader.includes(token),token);
   assert.equal(shader.fragmentShader.match(/uniform sampler2D roadField/g)?.length,1);
 });
+test('under-bridge streetlamps stay lit when map elevation reports the upper bridge deck',()=>{
+  const upperDeckY=24.6,lowerRoadY=0.065;
+  const road=createRoadLighting(new T.Scene(),{
+    ground:()=>upperDeckY,
+    ray:(p,d,r)=>d.y<-.95&&d.x===0&&d.z===0?Math.min(r,Math.max(0,p.y-lowerRoadY)):r,
+  });
+  const underBridgeLamp={x:6,y:8.25,z:4};
+  road.update(new T.Vector3(0,2.1,0),[],[underBridgeLamp],[],1,1,.4,.3,'medium');
+  assert.equal(road.stats().pools,1);
+  const idx=4*(Math.floor((4+72)/.75)*192+Math.floor((6+72)/.75));
+  const lampIrradiance=road.field.image.data[idx+1];
+  const encodedHeight=road.field.image.data[idx+3];
+  assert.ok(lampIrradiance>40,'expected under-bridge lamp pool irradiance, got '+lampIrradiance);
+  const decodedY=(encodedHeight/255-.5)*40;
+  assert.ok(Math.abs(decodedY-lowerRoadY)<.35,'expected lower street elevation in BA channel, got '+decodedY);
+});
 test('optical rays use the actual rebased Rapier geometry without stepping the simulation',async()=>{
   await initRigidPhysics();
   const data=JSON.parse(readFileSync('apps/web/public/world/lenin-square.json','utf8'));
