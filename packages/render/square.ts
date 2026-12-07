@@ -1395,8 +1395,15 @@ export async function createSquare(
       const lamps=southernLamps.update(eye.x,eye.z,eye.y);
       if(lamps)environment.setSouthernLamps(lamps);
     }
+    const cabinBounds = activity?.railRide
+      ? { x: activity.railRide.car.x, y: activity.railRide.car.y + 2.1, z: activity.railRide.car.z, yaw: activity.railRide.car.yaw, halfWidth: 1.68, halfHeight: 1.45, halfLength: 10.6 }
+      : activity?.tramRide
+        ? { x: activity.tramRide.frame.x, y: activity.tramRide.frame.y + 1.9, z: activity.tramRide.frame.z, yaw: activity.tramRide.frame.yaw, halfWidth: 1.28, halfHeight: 1.35, halfLength: 7.4 }
+        : activity?.aircraft?.occupied
+          ? { x: activity.aircraft.x, y: activity.aircraft.y + 1.25, z: activity.aircraft.z, yaw: activity.aircraft.yaw, halfWidth: 0.95, halfHeight: 0.95, halfLength: 2.3 }
+          : undefined;
     environment.draw({ camera: activeCamera, focus: environmentFocus, dt, simulationDt: simulated, outdoor: outdoors, advance: dt > 0 && (!title || !!survey),
-      survey: !!survey?.span, altitude, fogRange: airRange, canvasHeight: canvas.height, vehicles: effects });
+      survey: !!survey?.span, altitude, fogRange: airRange, canvasHeight: canvas.height, vehicles: effects, cabinBounds });
     frameProfile.record('environmentPresentation', weatherAt);
     const profile = frameProfile.current();
     if (profile) {

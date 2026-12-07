@@ -343,7 +343,7 @@ export class StreetMap {
   supportElevation(x:number,z:number,feet:number) {
     const deck=bridgeWalkDeck(x,z,feet);
     const surface=deck?obDeckHeight(deck):this.terrainElevation(x,z);
-    const platform=this.railway?.platformAt(x,z,feet);
+    const platform=this.railway?.platformAt(x,z,feet+.04);
     return platform ? Math.max(surface,platform.y) : surface;
   }
   terrainElevation(x: number, z: number) {

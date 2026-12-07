@@ -30,7 +30,7 @@ From the repository root, run `npm ci` and then `npm run dev`. Run `npm run buil
 
 The railway joins Novosibirsk-Glavny to the city terminals and the southern line through Seyatel, Berdsk, Iskitim and Cherepanovo. Board at an open platform-side door, use **F** for a seat, and use **Esc** to export a moving ride. The track, timetable and rolling-stock documentation describes the dated records and the parts reconstructed from available evidence. [Railway service](docs/research/regional-rail-service-058.md) · [Passenger controls](docs/research/rail-passenger-058.md).
 
-Pause and open **Settings** to change language, sound, time of day or weather. A portable save carries time and weather. Lighting quality belongs to each device. When debug mode is on, **T** toggles turbo behind the wheel of a car. [Lighting and weather](docs/research/weather-058.md) · [0.5.8 acceptance](ROADMAP.md#acceptance-for-058).
+Pause and open **Settings** to change language, sound, time of day or weather. A portable save carries time and weather. Lighting quality belongs to each device. Rain is masked inside vehicle cabins and beneath bridges, road wetness reduces tyre grip and adds spray and audio hiss, and procedural WebAudio drives wind, Mi-2 rotor/turbine, and rail-joint layers. When debug mode is on, **T** toggles turbo behind the wheel of a car. [Lighting and weather](docs/research/weather-058.md) · [Climate couplings](docs/research/climate-couplings-059.md) · [Suburban station](docs/research/suburban-station-058.md) · [Central detail](docs/research/center-detail-058.md) · [Physics fixes](docs/research/physics-p0-fixes-059.md) · [Geo enrichment](docs/research/geo-2gis-osm-enrichment-059.md) · [0.5.8 acceptance](ROADMAP.md#acceptance-for-058).
 
 ## 0.5.7
 

@@ -12,7 +12,12 @@ import sys
 import types
 import unittest
 
-from shapely.geometry import Polygon
+try:
+    from shapely.geometry import Polygon
+    HAS_SHAPELY = True
+except ModuleNotFoundError:
+    Polygon = None  # type: ignore[assignment]
+    HAS_SHAPELY = False
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/geo"))
@@ -27,9 +32,9 @@ if "osmium" not in sys.modules:
             filter=types.SimpleNamespace(KeyFilter=lambda *a: None),
         )
 
-reconcile = importlib.import_module("reconcile_2gis_osm")
 p2_import = importlib.import_module("p2_import")
-regional_import = importlib.import_module("regional_import")
+reconcile = importlib.import_module("reconcile_2gis_osm") if HAS_SHAPELY else None
+regional_import = importlib.import_module("regional_import") if HAS_SHAPELY else None
 
 
 def decode_nskvl1(b64: str) -> dict[str, tuple[str, str]]:
@@ -63,6 +68,7 @@ def decode_nskvl1(b64: str) -> dict[str, tuple[str, str]]:
 
 
 class ReconcileUnitTests(unittest.TestCase):
+    @unittest.skipUnless(HAS_SHAPELY, "shapely required")
     def test_purpose_mapping_covers_cp1251_variants(self):
         self.assertEqual(reconcile.map_purpose("Жилой дом"), "home")
         self.assertEqual(reconcile.map_purpose("Магазин"), "retail")
@@ -73,6 +79,7 @@ class ReconcileUnitTests(unittest.TestCase):
         self.assertEqual(reconcile.map_purpose("Гараж"), "dark")
         self.assertEqual(reconcile.map_purpose("Сооружение"), "unknown")
 
+    @unittest.skipUnless(HAS_SHAPELY, "shapely required")
     def test_parse_gpkg_geom_round_trip(self):
         poly = Polygon([(0, 0), (10, 0), (10, 10), (0, 10), (0, 0)])
         wkb = poly.wkb
@@ -82,6 +89,7 @@ class ReconcileUnitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             reconcile.parse_gpkg_geom(b"BAD\x00")
 
+    @unittest.skipUnless(HAS_SHAPELY, "shapely required")
     def test_encode_visual_delta_round_trip(self):
         sample = {
             "way/52078698": ("home", "retail"),
@@ -131,21 +139,22 @@ class ReconcileUnitTests(unittest.TestCase):
         self.assertEqual(kinds["barrier"]["barrier"], "fence")
         self.assertIn("tree_row", kinds)
 
-        # RegionalTiles preserves point kinds and line lit tag
-        from shapely.geometry import box
-        tile_poly = box(0, 0, 2048, 2048)
-        with sqlite3.connect(":memory:") as store:
-            rt = regional_import.RegionalTiles(store, {(0, 0): (tile_poly, None)}, tile_poly, 2048)
-            from shapely.geometry import LineString
-            rt.line("way/10", LineString([(10, 10), (50, 10)]), {"highway": "secondary", "lit": "yes"}, "roads", "secondary", 7.0, "class-estimate")
-            rt.linear_point("way/11", LineString([(10, 20), (30, 20)]), {"barrier": "wall"}, "barrier")
-            rt.linear_point("way/12", LineString([(10, 30), (30, 30)]), {"natural": "tree_row"}, "tree_row")
-            road_row = json.loads(store.execute("SELECT payload FROM features WHERE layer='roads'").fetchone()[0])
-            self.assertEqual(road_row["lit"], "yes")
-            point_rows = [json.loads(r[0]) for r in store.execute("SELECT payload FROM features WHERE layer='points'").fetchall()]
-            self.assertEqual({r["kind"] for r in point_rows}, {"barrier", "tree_row"})
+        if HAS_SHAPELY:
+            # RegionalTiles preserves point kinds and line lit tag
+            from shapely.geometry import LineString, box
+            tile_poly = box(0, 0, 2048, 2048)
+            with sqlite3.connect(":memory:") as store:
+                rt = regional_import.RegionalTiles(store, {(0, 0): (tile_poly, None)}, tile_poly, 2048)
+                rt.line("way/10", LineString([(10, 10), (50, 10)]), {"highway": "secondary", "lit": "yes"}, "roads", "secondary", 7.0, "class-estimate")
+                rt.linear_point("way/11", LineString([(10, 20), (30, 20)]), {"barrier": "wall"}, "barrier")
+                rt.linear_point("way/12", LineString([(10, 30), (30, 30)]), {"natural": "tree_row"}, "tree_row")
+                road_row = json.loads(store.execute("SELECT payload FROM features WHERE layer='roads'").fetchone()[0])
+                self.assertEqual(road_row["lit"], "yes")
+                point_rows = [json.loads(r[0]) for r in store.execute("SELECT payload FROM features WHERE layer='points'").fetchall()]
+                self.assertEqual({r["kind"] for r in point_rows}, {"barrier", "tree_row"})
 
 
+@unittest.skipUnless(HAS_SHAPELY, "shapely required")
 class LocalDatabaseReconciliationTests(unittest.TestCase):
     WORLD = Path(r"C:\!Claude\NovosibirskNext058\apps\web\public\world")
     GPKG = Path(r"C:\!Claude\2GIS-Novosibirsk\2GIS-Novosibirsk-buildings-2026-06.gpkg")

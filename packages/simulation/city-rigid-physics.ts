@@ -15,6 +15,7 @@ import { RigidWorld, rigidBus, rigidSedan, rigidVazProfiles, pedestrianHalfHeigh
   type Quaternion, type RigidPedestrian, type RigidVehicle, type RigidVehicleFrame, type Vector3 } from './rigid-world';
 import type { VazModel } from './vaz-profiles';
 import { streetCharacterBudget, type StreetCharacterFrame, type StreetCharacterIntent } from './street-character';
+import { computeEffectiveWheelGrip, type GripClimateInput } from './weather-coupling';
 
 type TerrainOptions = ConstructorParameters<typeof CityPhysicalTerrain>;
 type Registration = DrivePose & { speed: number; sideways?: number; yawRate?: number; rigid?: RigidCheckpoint; model?: VazModel; occupied?: boolean };
@@ -75,6 +76,8 @@ export class CityRigidPhysics {
   private streetFrames = new Map<string, StreetCharacterFrame>();
   private present = new Set<string>();
   private frameCache = new Map<string, CityRigidVehicleFrame>();
+  private climate?: GripClimateInput;
+  private lastGripWetness = 0;
   readonly stats = { promotions: 0, evictions: 0, rebases: 0, peakVehicles: 0 };
 
   constructor(private map: StreetMap, legacy: TerrainOptions[2], private region: TerrainOptions[3],
@@ -83,7 +86,10 @@ export class CityRigidPhysics {
     this.engine.wheelGrip = point => {
       const state = this.absolute(point);
       const grip = surface(state.x, state.z);
-      return grip === 'asphalt' ? 0.96 : grip === 'paving' ? 0.77 : 0.53;
+      const dry = grip === 'asphalt' ? 0.96 : grip === 'paving' ? 0.77 : 0.53;
+      return this.climate && ((this.climate.wetness ?? 0) > 0 || (this.climate.snowCover ?? 0) > 0 || (this.climate.roadIce ?? 0) > 0)
+        ? computeEffectiveWheelGrip(dry, this.climate, grip)
+        : dry;
     };
     this.engine.waterLevel = point => {
       const state = this.absolute(point);
@@ -102,6 +108,15 @@ export class CityRigidPhysics {
         body.setNextKinematicRotation(lerpQuaternion(prevRot, targetRot, alpha));
       }
     };
+  }
+
+  setClimate(climate?: GripClimateInput) {
+    this.climate = climate;
+    const wetness = (climate?.wetness ?? 0) + (climate?.snowCover ?? 0) + (climate?.roadIce ?? 0);
+    if (Math.abs(wetness - this.lastGripWetness) >= 0.015) {
+      this.lastGripWetness = wetness;
+      for (const car of this.vehicles.values()) car.wheelGripCache = undefined;
+    }
   }
 
   private local(position: Vector3) { return vector(position.x - this.origin.x, position.y - this.origin.y, position.z - this.origin.z); }

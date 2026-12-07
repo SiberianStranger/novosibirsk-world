@@ -1464,6 +1464,7 @@ function frame(time: number) {
         break;
       }
       ticksThisFrame++;
+      if (ticksThisFrame === 1) city.physics?.setClimate(view.environment.getClimate());
       let seatedStopRequest = false;
       if (seatQueued || seating.occupied) {
         const activity = city.activity(actor);
@@ -1571,9 +1572,30 @@ function frame(time: number) {
       const closestTram = activity.tramRide ? { frame: activity.tramRide.frame, distance: 0 } :
         activity.trams.map(frame => ({ frame, distance: Math.hypot(frame.x-actor.x,frame.z-actor.z) }))
           .filter(candidate => candidate.distance < 58).sort((a,b) => a.distance-b.distance)[0];
+      const envStats = view.environment.stats();
+      const air = activity.aircraft;
+      const airDist = air.occupied ? 0 : Math.hypot(air.x - actor.x, air.y - (actor.rigidFeet ?? 0), air.z - actor.z);
+      const nearestRail = activity.railRide
+        ? { speedMps: activity.railRide.train.speed, distanceM: 0, aboard: true, wheelDistanceM: activity.railRide.train.distance }
+        : activity.railTrains.flatMap(train => train.cars[0] ? [{
+            speedMps: train.speed,
+            distanceM: Math.hypot(train.cars[0].x - actor.x, train.cars[0].z - actor.z),
+            aboard: false,
+          }] : []).sort((a, b) => a.distanceM - b.distanceM)[0];
       audio.update(dt, actor.jumpElapsed > 0 || inVehicle ? 0 : speed, lastSoundGround,
         inVehicle || passenger.scene === 'station', streetTrafficProximity, vehicleSound, vehicleImpact,
-        passenger, closestTram?.frame, closestTram?.distance);
+        passenger, closestTram?.frame, closestTram?.distance, {
+          minuteOfDay: envStats.minuteOfDay,
+          solarAltitudeDeg: envStats.solarAltitude,
+          rainIntensity: envStats.rainIntensity,
+          wetness: envStats.wetness,
+          windSpeedMps: envStats.windVector.speedMps,
+          windGustMps: envStats.windVector.gustMps,
+          altitudeAgl: air.occupied ? Math.max(0, air.y - city.surface.elevation(air.x, air.z)) : 0,
+          helicopter: { rpm: air.rpm, running: air.running, occupied: air.occupied, distanceM: airDist,
+            velocityY: air.velocityY, speedMps: Math.hypot(air.velocityX, air.velocityZ) },
+          rail: nearestRail && (nearestRail.aboard || nearestRail.distanceM < 95) ? nearestRail : undefined,
+        });
     }
     const eligible = eligibleForSeat(activity);
     const seat = eligible ? seating.pose() : undefined;
