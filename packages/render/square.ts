@@ -756,7 +756,7 @@ export async function createSquare(
   await assembledStep('landmarks');
   const planting = parkPlanting(world);
   await assembledStep('park-planting');
-  const foliage = await trees(root, world, map, loader, planting, yieldIfBusy);
+  const foliage = await trees(cityDetail, world, map, loader, planting, yieldIfBusy);
   await assembledStep('trees');
   let takeoverFixture: DrivePose | undefined;
   if (options.takeoverFixture) {
@@ -868,7 +868,7 @@ export async function createSquare(
   for (const [x,z,height] of planting.firs) {
     // The aerial fixes the footprint more tightly than the height of a mature leader.
     const tree = makeFir(firPack, height, x > 0 ? .68 : 1);
-    tree.position.set(x,.08,z); tree.rotation.y=(x+z)*.71;root.add(tree);
+    tree.position.set(x,.08,z); tree.rotation.y=(x+z)*.71;cityDetail.add(tree);
   }
   scene.add(actor.root);
   const shadowMat = new T.MeshBasicMaterial({
@@ -1034,9 +1034,10 @@ export async function createSquare(
     // the central scene's GPU resources once it is beyond any drawn view.
     const geometries = new Set<T.BufferGeometry>(), textures = new Set<T.Texture>();
     cityDetail.traverse(node => {
-      if (!(node instanceof T.Mesh)) return;
+      if (!(node instanceof T.Mesh || node instanceof T.LineSegments || node instanceof T.Line || node instanceof T.Points)) return;
       geometries.add(node.geometry);
       for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+        if (!material) continue;
         for (const slot of ['map','normalMap','roughnessMap','emissiveMap','alphaMap','aoMap','lightMap']) {
           const texture = material[slot];
           if (texture instanceof T.Texture) textures.add(texture);
@@ -1290,7 +1291,7 @@ export async function createSquare(
       camera.position.x - (title ? 173 : p.x),
       camera.position.z - (title ? -169 : p.z),
     );
-    foliage.forEach((fn) => fn(survey ? -T.MathUtils.degToRad(survey.heading) : yaw));
+    if (cityDetail.visible) foliage.forEach((fn) => fn(survey ? -T.MathUtils.degToRad(survey.heading) : yaw));
     actor.setDistance(camera.position.distanceTo(actor.root.position));
     const residentPresentationAt = frameProfile.stamp();
     peopleRoot.visible = !survey && !title && !pocket;
