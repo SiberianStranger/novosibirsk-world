@@ -1,6 +1,6 @@
 # Novosibirsk 1:1 — Siberian Kino
 
-[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Download 0.5.7 for Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/download/v0.5.7/Siberian-Kino-v0.5.7-windows-x64.zip)
+[Play in your browser](https://siberianstranger.github.io/novosibirsk-world/play/) · [Download 0.5.8 for Windows x64](https://github.com/SiberianStranger/novosibirsk-world/releases/download/v0.5.8-p3/Siberian-Kino-v0.5.8-p3-windows-x64.zip)
 
 Siberian Kino is a third-person 1:1 game set in Novosibirsk Oblast. Start beside the monument on Lenin Square and explore the detailed original city centre. Beyond it, 43,443 independently addressed terrain tiles cover the oblast, the Ob Reservoir shore and the mapped approach to Kamen-na-Obi. The regional roads and buildings use OpenStreetMap geometry with general-purpose facades and Copernicus relief.
 
@@ -26,7 +26,7 @@ Version 0.5.4 extends the detailed city north from Lenin Square through Kalinina
 
 From the repository root, run `npm ci` and then `npm run dev`. Run `npm run build` to write the browser build to `docs/play`. Run `npm test` to check saves, walking, driving, and passenger states.
 
-## 0.5.8 development
+## 0.5.8
 
 The railway joins Novosibirsk-Glavny to the city terminals and the southern line through Seyatel, Berdsk, Iskitim and Cherepanovo. Board at an open platform-side door, use **F** for a seat, and use **Esc** to export a moving ride. The track, timetable and rolling-stock documentation describes the dated records and the parts reconstructed from available evidence. [Railway service](docs/research/regional-rail-service-058.md) · [Passenger controls](docs/research/rail-passenger-058.md).
 
