@@ -1425,10 +1425,18 @@ function frame(time: number) {
     streamRegion(focus);
     frameProfile.record('regionUpdate', streamAt);
     const simulationAt = frameProfile.stamp();
-    // Bound fixed-step catch-up to six ticks (0.1 s) matching dt so a slow
-    // frame cannot spiral into twelve-tick stalls or desync presentation.
-    accumulator = Math.min(accumulator + dt, .1);
+    const simStart = performance.now();
+    // Keep fixed-step gameplay near wall time during GPU-bound slow frames
+    // (up to 0.2 s / 12 ticks) while capping simulation CPU work after 6 ticks
+    // at 100 ms so CPU-bound devices cannot enter a catch-up spiral.
+    accumulator = Math.min(accumulator + Math.min(.2, elapsed), .2);
+    let ticksThisFrame = 0;
     while (accumulator >= tickLength) {
+      if (ticksThisFrame >= 6 && performance.now() - simStart >= 100) {
+        accumulator = 0;
+        break;
+      }
+      ticksThisFrame++;
       let seatedStopRequest = false;
       if (seatQueued || seating.occupied) {
         const activity = city.activity(actor);
