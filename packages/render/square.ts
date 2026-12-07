@@ -698,7 +698,7 @@ export async function createSquare(
     { facadeLight: facadeLightMaps.get(regionalFacade), register: environment.registerOutdoorMaterial });
   if (regional) root.add(regional.root);
   const obBridges=makeObBridges(streetTextures.asphalt);
-  root.add(obBridges.root);
+  cityDetail.add(obBridges.root);
   const railway=map.railway && makeRailInfrastructure(map.railway,ownsCityRailTrack);
   if (railway) root.add(railway.root);
   await assembledStep('renderer');
@@ -982,8 +982,10 @@ export async function createSquare(
       const next = onRoute && !contact.fall() ? advanceWalkLink(npc.route, npc.distance, npc.dir * npc.speed * dt,
         npc.phase === undefined || (props.isWalkGreen(npc.phase, npc.route.length / npc.speed) && crossingClear(npc.route, npc.distance, vehicles))) : npc.distance;
       const target = walkerPosition(npc, next);
+      const startOpen = map.open(contact.position.x, contact.position.z, contact.obstacle.radius);
       contact.advance(dt, target, onRoute ? npc.speed : 1.8, vehicles,
-        (x, z) => map.open(x,z,contact.obstacle.radius) &&
+        (x, z) => (map.open(x, z, contact.obstacle.radius) ||
+          (!startOpen && Math.hypot(x - target.x, z - target.z) < Math.hypot(contact.position.x - target.x, contact.position.z - target.z))) &&
           (!streetPlayer || personClear({x,z},[streetPlayer],.64,contact.position)));
       const { x: vx, z: vz } = contact.velocity;
       if (!contact.fall() && Math.hypot(vx, vz) > 0.1) npc.yaw = Math.atan2(vx, vz);
@@ -1033,7 +1035,7 @@ export async function createSquare(
     // Three can reupload the CPU copies on a return to the city. Release
     // the central scene's GPU resources once it is beyond any drawn view.
     const geometries = new Set<T.BufferGeometry>(), textures = new Set<T.Texture>();
-    cityDetail.traverse(node => {
+    const collectGpu = (group: T.Object3D) => group.traverse(node => {
       if (!(node instanceof T.Mesh || node instanceof T.LineSegments || node instanceof T.Line || node instanceof T.Points)) return;
       geometries.add(node.geometry);
       for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
@@ -1042,10 +1044,17 @@ export async function createSquare(
           const texture = material[slot];
           if (texture instanceof T.Texture) textures.add(texture);
         }
+        const uniforms = (material as T.ShaderMaterial).uniforms;
+        if (uniforms) for (const entry of Object.values(uniforms)) {
+          if (entry?.value instanceof T.Texture) textures.add(entry.value);
+        }
       }
     });
+    collectGpu(cityDetail);
+    if (!pocketRoot.visible) collectGpu(pocketRoot);
     for (const geometry of geometries) geometry.dispose();
     for (const texture of textures) texture.dispose();
+    renderer.renderLists.dispose();
   }
   function draw(
     p: Walker,
@@ -1386,7 +1395,7 @@ export async function createSquare(
     }
     const endCensus = observeDrawCalls(scene);
     const submitAt = frameProfile.stamp();
-    obBridges.update(activeCamera.position.x,activeCamera.position.y,activeCamera.position.z);
+    if (cityDetail.visible) obBridges.update(activeCamera.position.x,activeCamera.position.y,activeCamera.position.z);
     if (root.visible && railway) {
       const {x,y,z}=activeCamera.position;
       railway.update(x,y,z,options.region?.revision);

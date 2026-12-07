@@ -21,6 +21,20 @@ test('the pedestrian route takes only planar coordinates from a departing native
   assert.equal(walker.fall(),undefined);
 });
 
+test('a recovered pedestrian walks around a stopped car blocking the direct return to its route', () => {
+  const walker = createPedestrianContact();
+  walker.reset({ x: 0, z: 0 });
+  const parkedCar = [vehicle(1.2, 0, 0, 0)];
+  let moved = false;
+  for (let i = 0; i < 360; i++) {
+    walker.advance(dt, { x: 4, z: 0 }, 1.8, parkedCar, open);
+    if (Math.hypot(walker.velocity.x, walker.velocity.z) > 0.25) moved = true;
+  }
+  assert.ok(moved, 'pedestrian should sidestep around a stopped car instead of freezing');
+  assert.ok(Math.hypot(walker.position.x - 4, walker.position.z) < 0.2,
+    `pedestrian should reach target around stopped car, stopped at (${walker.position.x.toFixed(2)}, ${walker.position.z.toFixed(2)})`);
+});
+
 function vehicle(x: number, z: number, vx: number, vz: number): DrivingObstacle {
   return { x, z, radius: 1, body: {
     x, z, velocityX: vx, velocityZ: vz, yawRate: 0, inverseMass: 1 / 900, inverseInertia: 0, restitution: 0,

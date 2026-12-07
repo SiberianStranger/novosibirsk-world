@@ -61,6 +61,7 @@ export function createPedestrianContact() {
   let fall: PedestrianFall | undefined;
   let escape: DrivePoint | undefined;
   let escapeRemaining = 0;
+  let detourSide: 1 | -1 = 1;
   const obstacle: DrivingObstacle = {
     get x() { return position.x; },
     get z() { return position.z; },
@@ -97,12 +98,22 @@ export function createPedestrianContact() {
     velocity.x = velocity.z = 0;
     fall = escape = undefined;
     escapeRemaining = 0;
+    detourSide = 1;
   }
 
   function advance(dt: number, target: DrivePoint, routeSpeed: number, vehicles: readonly DrivingObstacle[],
     open: (x: number, z: number) => boolean) {
-    const clear = (x: number, z: number) => open(x, z) && !vehicles.some((vehicle) =>
-      (x - vehicle.x) ** 2 + (z - vehicle.z) ** 2 < (vehicle.radius + radius + 0.08) ** 2);
+    const pad = radius + 0.08;
+    const minClearance = (x: number, z: number) => {
+      let best = Infinity;
+      for (let i = 0; i < vehicles.length; i++) {
+        const vehicle = vehicles[i];
+        const gap = Math.hypot(x - vehicle.x, z - vehicle.z) - (vehicle.radius + pad);
+        if (gap < best) best = gap;
+      }
+      return best;
+    };
+    const clear = (x: number, z: number) => open(x, z) && minClearance(x, z) >= 0;
     const dx = target.x - position.x, dz = target.z - position.z;
     const distance = Math.hypot(dx, dz);
     const speed = Math.min(routeSpeed, distance / dt);
@@ -133,7 +144,33 @@ export function createPedestrianContact() {
     if (clear(x, z)) {
       Object.assign(position, { x, z });
       Object.assign(velocity, preferred);
-    } else velocity.x = velocity.z = 0;
+      return;
+    }
+    const moveSpeed = Math.hypot(preferred.x, preferred.z);
+    if (moveSpeed > 1e-5) {
+      const currentGap = minClearance(position.x, position.z);
+      const baseYaw = Math.atan2(preferred.x, preferred.z);
+      const angles = [0.55, 1.05, 1.57, 2.2];
+      for (let i = 0; i <= angles.length; i++) {
+        const signs: readonly (1 | -1)[] = i < angles.length ? [detourSide, (detourSide === 1 ? -1 : 1)] : [1];
+        const mag = i < angles.length ? angles[i] : Math.PI;
+        for (const side of signs) {
+          const vx = Math.sin(baseYaw + side * mag) * moveSpeed;
+          const vz = Math.cos(baseYaw + side * mag) * moveSpeed;
+          const nx = position.x + vx * dt, nz = position.z + vz * dt;
+          if (!open(nx, nz)) continue;
+          const nextGap = minClearance(nx, nz);
+          if (nextGap >= 0 || (currentGap < 0 && nextGap > currentGap + 1e-4)) {
+            if (i < angles.length) detourSide = side;
+            Object.assign(position, { x: nx, z: nz });
+            velocity.x = vx;
+            velocity.z = vz;
+            return;
+          }
+        }
+      }
+    }
+    velocity.x = velocity.z = 0;
   }
 
   return { position, velocity, obstacle, reset, advance, fall: () => fall };
