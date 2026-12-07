@@ -22,14 +22,16 @@ module.exports = async function checkDebugTurbo({begin,pause,save,writeSave,impo
     driving:{...car, x, z, yaw, speed:0, model:0, occupied:true},
   }));
   const supported = state => state.physicalDrive?.wheels.filter(wheel => wheel.planted).length >= 2;
-  const stopped = await waitFor('the normal vehicle settles on 01K-02', async () => {
+  const stopped = await holdKey('Space',' ',32, () => waitFor('the normal vehicle settles on 01K-02', async () => {
     const state = await probe();
-    return supported(state) && Math.abs(state.driving.speed) < .3 &&
+    return supported(state) && Math.abs(state.driving.speed) < .01 &&
       Math.hypot(state.driving.x-x,state.driving.z-z) < 2 && state;
-  }, 60000);
-  await key('KeyT','t',84);
-  await waitFor('T enables the normal turbo control',async()=>
-    await evaluate("document.getElementById('turbo').getAttribute('aria-pressed')") === 'true');
+  }, 60000));
+  await holdKey('Space',' ',32, async () => {
+    await key('KeyT','t',84);
+    await waitFor('T enables the normal turbo control',async()=>
+      await evaluate("document.getElementById('turbo').getAttribute('aria-pressed')") === 'true');
+  });
   let peak = 0;
   const moving = await holdKey('KeyW','w',87, () => waitFor('T and W accelerate along the mapped road', async () => {
     const state = await probe();
