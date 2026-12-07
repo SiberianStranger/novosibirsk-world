@@ -253,7 +253,7 @@ export class CityPhysicalTerrain {
       }
       const walls = mesh.indices.length ? { vertices: Float32Array.from(mesh.vertices), indices: Uint32Array.from(mesh.indices) } : undefined;
       cached = { bx, bz, ground, walls, monument };
-      if (this.oldSurfaceCache.size >= 160) this.oldSurfaceCache.clear();
+      if (this.oldSurfaceCache.size >= 64) this.oldSurfaceCache.clear();
       this.oldSurfaceCache.set(cacheKey, cached);
     }
     if (cached.ground)
@@ -577,6 +577,7 @@ export class CityPhysicalTerrain {
   clear() {
     for (const region of this.active.values()) region.colliders.forEach(collider => this.physics.removeTerrain(collider));
     this.active.clear();
+    this.oldSurfaceCache.clear();
     this.last = '';
   }
 }
