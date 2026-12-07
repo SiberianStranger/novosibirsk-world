@@ -95,11 +95,12 @@ function spring(position: number, velocity: number, target: number, hz: number, 
   return [position + velocity * dt, velocity] as const;
 }
 
-function closeConflict(pose: ReturnType<TramServiceRoute['sample']>, obstacles: readonly DrivingObstacle[]) {
+function closeConflict(pose: ReturnType<TramServiceRoute['sample']>, obstacles: readonly DrivingObstacle[],
+  halfDepth = 1.35) {
   return obstacles.some(other => {
-    if (!near(pose, other, other.radius + 4)) return false;
+    if (!near(pose, other, other.radius + halfDepth + 1.5)) return false;
     const [x, z] = tramLocal(pose, other.x, other.z);
-    return Math.abs(x) < other.radius + 1.23 && Math.abs(z) < other.radius + 2.8;
+    return Math.abs(x) < other.radius + 1.25 && Math.abs(z) < other.radius + halfDepth;
   });
 }
 
@@ -112,15 +113,20 @@ function stepCar(car: Car, dt: number, ground: TramGround, lead: number, focus?:
   } else {
     const remain = route.ahead(m.s, route.stops[m.next].distance);
     const pose = route.sample(m.s);
-    const local = focus && near(pose, focus, 180);
+    const local = focus && near(pose, focus, 260);
     const brakeDistance = m.speed ** 2 / (2 * plannedBrake) + 5;
     let clearance = Math.min(remain, Math.max(0, lead - spec.length - 9));
     if (local) {
-      const ahead = Math.min(85, brakeDistance + spec.length / 2);
-      for (let d = 6; d < ahead; d += 4) {
+      // Sweep continuously from inside the front bogie/bumper overhang (7.5..7.665 m) forward in overlapping 2 m windows
+      // so vehicles or pedestrians immediately ahead of the 7.66 m front bumper cannot hide in a blind spot.
+      const frontHalf = spec.length / 2;
+      const ahead = Math.min(90, brakeDistance + frontHalf + 4);
+      const startProbe = Math.max(3.5, frontHalf - 2.2);
+      for (let d = startProbe; d <= ahead; d += 2) {
         const target = route.sample(m.s + d);
-        if (!ground.covered(target.x, target.z) || closeConflict(target, obstacles)) {
-          clearance = Math.min(clearance, Math.max(0, d - spec.length / 2 - 2.6));
+        const uncovered = d >= frontHalf - .2 && !ground.covered(target.x, target.z);
+        if (uncovered || closeConflict(target, obstacles, 1.35)) {
+          clearance = Math.min(clearance, Math.max(0, d - frontHalf - 2.4));
           break;
         }
       }
