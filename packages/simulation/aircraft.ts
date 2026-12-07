@@ -108,8 +108,19 @@ export function helicopter(s: AircraftState, space: Airspace, type: HelicopterTy
   }
   function step(dt:number, input:FlightInput) {
     landingBlocked=false;
-    s.rpm=clamp(s.rpm+(s.running?.26:-.22)*dt,0,1);
     if(!s.occupied) input=neutralFlight;
+    const collective=axis(input.collective);
+    if (s.running) {
+      s.rpm=clamp(s.rpm+.26*dt,0,1);
+    } else if (!s.grounded && s.rpm>.25 && s.velocityY<-1) {
+      // Autorotative upward inflow sustains rotor RPM when collective is lowered; high collective flares and bleeds RPM.
+      const inflow=-s.velocityY;
+      const autoRpm=clamp(.58+.038*inflow-.28*Math.max(0,collective),0,.95);
+      const flareDrain=Math.max(0,collective-.15)*.34;
+      s.rpm=clamp(s.rpm+Math.max(-.24,(autoRpm-s.rpm)*1.4-flareDrain)*dt,0,1);
+    } else {
+      s.rpm=clamp(s.rpm-.22*dt,0,1);
+    }
     const power=clamp((s.rpm-.65)/.35,0,1)**2;
     const stickForward=axis(input.cyclicForward),stickRight=axis(input.cyclicRight);
     longitudinal=follow(longitudinal,stickForward,.22,dt);
@@ -142,11 +153,17 @@ export function helicopter(s: AircraftState, space: Airspace, type: HelicopterTy
     rollRate=cyclicRate(s.roll,rollRate,rollDemand,dt);
     s.pitch=clamp(s.pitch+pitchRate*dt,-1.08,1.08);
     s.roll=clamp(s.roll+rollRate*dt,-1.42,1.42);
-    // A single rotor vector supplies both lift and acceleration.
-    const up=Math.cos(s.pitch)*Math.cos(s.roll), collective=axis(input.collective);
+    // A single rotor vector supplies both lift and acceleration, including IGE cushion and translational lift.
+    const up=Math.cos(s.pitch)*Math.cos(s.roll);
     const loadedWheels=s.grounded || (s.velocityY<=.1 && altitude<=gearClearance(s.pitch,s.roll)+.12);
+    const rotorDiameter=type.rotorRadius*2;
+    const ige=(!loadedWheels || collective>.05) && altitude>=0 && altitude<rotorDiameter*1.5
+      ? .065*Math.exp(-2.4*altitude/rotorDiameter) : 0;
+    const etl=!loadedWheels && speed>6 && speed<34
+      ? .032*Math.sin(Math.PI*(speed-6)/28) : 0;
     const liftTrim=loadedWheels?8.15:gravity+Math.min(3.4,.78*gravity*(1-up)/Math.max(.57,up));
-    const liftDemand=clamp(liftTrim+(collective>0?6.9:4.9)*collective-s.velocityY*.83,0,23);
+    const baseLift=clamp(liftTrim+(collective>0?6.9:4.9)*collective-s.velocityY*.83,0,23);
+    const liftDemand=clamp(baseLift*(1+ige+etl),0,23);
     rotorLoad=follow(rotorLoad,liftDemand,.32,dt);
     const thrust=power*rotorLoad;
     const forward=thrust*Math.sin(s.pitch)*Math.cos(s.roll), right=thrust*Math.sin(s.roll);
@@ -177,16 +194,35 @@ export function helicopter(s: AircraftState, space: Airspace, type: HelicopterTy
     const roof=space.roof?.(s.x,s.z,1.7,s.y+.4);
     const support=roof??space.floor(s.x,s.z), contact=support+gearClearance(s.pitch,s.roll);
     const next=Math.min(4000,s.y+s.velocityY*dt);
-    const unsafe=next<support+1 && (!space.ready(s.x,s.z,clearanceRadius) ||
-      roof===undefined && !space.landable(s.x,s.z,1.7));
+    const unready=!space.ready(s.x,s.z,clearanceRadius);
+    const unlandable=roof===undefined && !space.landable(s.x,s.z,1.7);
+    const poweredHold=s.running && power>.25;
+    const unsafe=next<support+1 && poweredHold && (unready || unlandable);
     const y=Math.max(next,unsafe?support+1:contact);
     if(clearAircraft(space,s,s.x,y,s.z,s.yaw,type)) s.y=y;
-    else {landingBlocked=true;s.velocityY=0;}
+    else if(!poweredHold && next<s.y) {
+      s.y=Math.max(contact,next);
+      if(s.y<=contact+.002) s.velocityY=0;
+    } else {landingBlocked=true;s.velocityY=0;}
     if(unsafe) {landingBlocked=true;s.velocityY=Math.max(0,s.velocityY);}
     s.grounded=!landingBlocked && s.y<=contact+.002 && s.velocityY<=0;
     if(s.y>=4000) s.velocityY=Math.min(0,s.velocityY);
     if(s.grounded) {
       s.velocityY=0;
+      if(unlandable && !unready) {
+        const fx=(space.floor(s.x+.85,s.z)-space.floor(s.x-.85,s.z))/1.7;
+        const fz=(space.floor(s.x,s.z+.85)-space.floor(s.x,s.z-.85))/1.7;
+        const slope=Math.hypot(fx,fz);
+        if(slope>.20) {
+          s.velocityX-=gravity*fx/Math.hypot(1,slope)*.45*dt;
+          s.velocityZ-=gravity*fz/Math.hypot(1,slope)*.45*dt;
+        } else {
+          s.running=false;
+          s.rpm=Math.max(0,s.rpm-1.6*dt);
+          const waterDrag=Math.exp(-3.2*dt);
+          s.velocityX*=waterDrag;s.velocityZ*=waterDrag;
+        }
+      }
       const v=Math.hypot(s.velocityX,s.velocityZ);
       const friction=(s.running?.065:.38)*Math.max(0,gravity-thrust*up);
       const ratio=Math.max(0,1-friction*dt/Math.max(1e-8,v));
