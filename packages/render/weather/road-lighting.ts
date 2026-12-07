@@ -6,7 +6,7 @@ export interface RoadLightQueries {
   ground(x:number,z:number):number;
   ray(origin:Vector3,direction:Vector3,range:number,id?:string):number;
 }
-export interface LampPoint { x:number; y:number; z:number }
+export interface LampPoint { x:number; y:number; z:number; groundY?:number }
 const lensDimensions=[
   [.564,.633,1.754], [.464,.655,1.985], [.458,.674,1.948], [.85,.81,5.264],
 ] as const;
@@ -41,7 +41,7 @@ export function createRoadLighting(scene:T.Scene,queries?:RoadLightQueries){
   const patched=new WeakSet<T.Material>();
   let enabled=true,updates=0,pools=0,beams=0,focused=false,range=0;
   let left:number[]|null=null,right:number[]|null=null;
-  let cell='',lastRevision=-1;
+  let cell='',lastRevision=-1,lastLampScale=-1;
   let previousBeams=0;
   const heights=(y:number)=>Math.round(255*sat(.5+(y-fieldOrigin.y)/40));
   const start=(x:number,o:number)=>Math.max(0,Math.floor((x-o)/step));
@@ -119,8 +119,60 @@ export function createRoadLighting(scene:T.Scene,queries?:RoadLightQueries){
   // Fixed-only lamp rays do not change when the observer crosses a field
   // boundary. Weak keys release the cache as streamed fixtures are retired.
   const lampRays=new WeakMap<LampPoint,Float32Array>();
-  function addPool(p:LampPoint){
-    const h=queries?.ground(p.x,p.z)??p.y-8;
+  const lampGroundCache=new WeakMap<LampPoint,number|null>();
+
+  /**
+   * Resolves the road elevation directly beneath lamp `p`.
+   * Under Ob bridges and elevated ramps, `queries.ground(p.x, p.z)` (`map.elevation`) returns the UPPER
+   * bridge deck above the lamp (`p.y - h < 1`), which previously extinguished lower-street lamps.
+   * When an overhead deck is detected, we honour explicit `p.groundY`, probe straight down from below
+   * the luminaire, or fall back to nominal pole drop so under-bridge road pools stay properly lit.
+   */
+  function resolveLampGroundY(p:LampPoint):number|null{
+    if(typeof p.groundY==='number'&&Number.isFinite(p.groundY)){
+      const explicitDrop=p.y-p.groundY;
+      if(explicitDrop>=1&&explicitDrop<=23)return p.groundY;
+    }
+    if(lampGroundCache.has(p))return lampGroundCache.get(p)!;
+    const queried=queries?.ground(p.x,p.z);
+    if(queried===undefined){
+      const fallback=p.y-8;
+      lampGroundCache.set(p,fallback);
+      return fallback;
+    }
+    const drop=p.y-queried;
+    if(drop>=1&&drop<=23){
+      lampGroundCache.set(p,queried);
+      return queried;
+    }
+    if(drop>23){
+      lampGroundCache.set(p,null);
+      return null;
+    }
+    // `drop < 1`: `queries.ground` returned a surface above or within 1 m below the luminaire
+    // (an elevated bridge deck or overpass ramp overhead). Probe downward from beneath the lamp head.
+    const probeMax=22.8;
+    const downHit=queries?.ray({x:p.x,y:p.y-.18,z:p.z},{x:0,y:-1,z:0},probeMax);
+    if(downHit!==undefined&&downHit>=.82&&downHit<probeMax-.15){
+      const lowerGround=p.y-.18-downHit;
+      lampGroundCache.set(p,lowerGround);
+      return lowerGround;
+    }
+    // Elevated deck clearly overhead (`queried > p.y + 0.35`) when Rapier trimesh is absent in unit mocks:
+    // use nominal 8 m pole drop so under-bridge fixtures still illuminate their lower street level.
+    if(queried>p.y+.35){
+      const nominal=p.y-8;
+      lampGroundCache.set(p,nominal);
+      return nominal;
+    }
+    lampGroundCache.set(p,null);
+    return null;
+  }
+
+  function addPool(p:LampPoint,lampScale=1){
+    if(lampScale<=.001)return;
+    const h=resolveLampGroundY(p);
+    if(h===null)return;
     const drop=p.y-h;
     if(drop<1||drop>23)return;
     const r=Math.min(13,drop*1.16);
@@ -145,14 +197,15 @@ export function createRoadLighting(scene:T.Scene,queries?:RoadLightQueries){
         const reach=Math.min(rays[k],rays[k+1]);
         if(d>=reach)continue;
         const f=1-d*d/(r*r),n=(j*size+i)*4;
-        const contribution=Math.round(88*f*f*smooth((reach-d)/1.25));
+        const contribution=Math.round(88*lampScale*f*f*smooth((reach-d)/1.25));
         if(contribution>base[n+1])base[n+3]=level;
         base[n+1]=Math.min(140,base[n+1]+contribution);
       }
     }
     pools++;
   }
-  function beam(p:Vector3,pose:VehicleEffectPose,forward:Vector3,height:number,side:number,primary:boolean){
+  function beam(p:Vector3,pose:VehicleEffectPose,forward:Vector3,height:number,side:number,primary:boolean,beamScale=1){
+    if(beamScale<=.001)return;
     const norm=Math.hypot(forward.x,forward.z);
     if(norm<.45)return;
     const dx=forward.x/norm,dz=forward.z/norm, slope=forward.y/norm;
@@ -179,7 +232,7 @@ export function createRoadLighting(scene:T.Scene,queries?:RoadLightQueries){
       const f=1-u*u;
       const energy=f*f*smooth((d-.25)/3.8)*smooth((reach-d)/Math.min(9,reach*.25))/
         (1+d*d*.0028);
-      const n=(j*size+i)*4, value=Math.round((primary?154:89)*energy);
+      const n=(j*size+i)*4, value=Math.round((primary?154:89)*beamScale*energy);
       if(value>pixels[n])pixels[n+2]=heights(p.y-height+slope*d);
       pixels[n]=Math.min(244,pixels[n]+value);
     }
@@ -188,45 +241,63 @@ export function createRoadLighting(scene:T.Scene,queries?:RoadLightQueries){
     beams++;
   }
   function update(camera:T.Vector3,vehicles:readonly VehicleEffectPose[],street:readonly LampPoint[],
-    streamed:readonly LampPoint[],revision:number,strength:number,haze:number,rain:number,quality:string){
+    streamed:readonly LampPoint[],revision:number,strength:number,haze:number,rain:number,quality:string,
+    vehicleStrength=strength){
     primarySpread.value=0;left=right=null;range=beams=fogVertices=0;focused=false;fog.visible=false;
-    gain.value=enabled?strength:0;wet.value=rain;
-    if(gain.value<.001){pools=0;cell='';return;}
+    const anyForcedHeadlamp=vehicles.some(v=>v.running!==false&&v.headlights===true);
+    const maxVehicleGain=anyForcedHeadlamp?Math.max(vehicleStrength,.85):vehicleStrength;
+    const effectiveGain=enabled?Math.max(strength,maxVehicleGain):0;
+    gain.value=effectiveGain;wet.value=rain;
+    if(effectiveGain<.001){pools=0;cell='';return;}
+    const lampScale=Math.min(1,Math.max(0,strength/effectiveGain));
+    const lampBucket=Math.round(lampScale*64);
     const x=Math.round(camera.x/12)*12,z=Math.round(camera.z/12)*12;
-    const y=Math.round((queries?.ground(camera.x,camera.z)??camera.y)/8)*8;
+    // Under an elevated bridge deck, `queries.ground(camera.x, camera.z)` returns the upper deck
+    // above `camera.y`; anchor `fieldOrigin.y` to `camera.y` so the lower street stays within +/-20 m.
+    const camGround=queries?.ground(camera.x,camera.z);
+    const refY=camGround!==undefined&&camGround<=camera.y+2.5?camGround:camera.y;
+    const y=Math.round(refY/8)*8;
     const next=x+'/'+z+'/'+y+'/'+quality;
-    const rebuild=cell!==next||revision!==lastRevision;
+    const rebuild=cell!==next||revision!==lastRevision||lampBucket!==lastLampScale;
     if(rebuild){
-      cell=next;lastRevision=revision;fieldOrigin.set(x-radius,y,z-radius);base.fill(0);pools=0;
-      const cap=quality==='low'?12:quality==='medium'?24:36;
-      const nearest:LampPoint[]=[];
-      for(const list of [street,streamed])for(const p of list)
-        if(Math.abs(p.x-x)<80&&Math.abs(p.z-z)<80)nearest.push(p);
-      nearest.sort((a,b)=>(a.x-x)**2+(a.z-z)**2-(b.x-x)**2-(b.z-z)**2);
-      for(const p of nearest.slice(0,cap))addPool(p);
+      cell=next;lastRevision=revision;lastLampScale=lampBucket;
+      fieldOrigin.set(x-radius,y,z-radius);base.fill(0);pools=0;
+      if(lampScale>.001){
+        const cap=quality==='low'?12:quality==='medium'?24:36;
+        const nearest:LampPoint[]=[];
+        for(const list of [street,streamed])for(const p of list)
+          if(Math.abs(p.x-x)<80&&Math.abs(p.z-z)<80)nearest.push(p);
+        nearest.sort((a,b)=>(a.x-x)**2+(a.z-z)**2-(b.x-x)**2-(b.z-z)**2);
+        for(const p of nearest.slice(0,cap))addPool(p,lampScale);
+      }
       updates++;
     }
     if(previousBeams||rebuild)pixels.set(base);
     let first:VehicleEffectPose|undefined,second:VehicleEffectPose|undefined,a=Infinity,b=Infinity;
     for(const v of vehicles){
-      if(v.running===false)continue;
+      if(v.running===false||v.headlights===false)continue;
+      const vGain=v.headlights===true?Math.max(vehicleStrength,.85):vehicleStrength;
+      if(vGain<=.001)continue;
       const d=v.focus?-1:(v.x-camera.x)**2+(v.z-camera.z)**2;
       if(d>40*40)continue;
       if(d<a){second=first;b=a;first=v;a=d;}else if(d<b){second=v;b=d;}
     }
     if(first&&!previousBeams&&!rebuild)pixels.set(base);
-    mist.value=strength*(quality==='low'?0:.012*rain+.026*smooth((haze-.35)/.65));
+    mist.value=maxVehicleGain*(quality==='low'?0:.012*rain+.026*smooth((haze-.35)/.65));
     for(const pose of [first,quality==='low'?undefined:second]){
       if(!pose)continue;
       const f=lightFrame(pose);
       if(f.up.y<.4)continue;
+      const vGain=pose.headlights===true?Math.max(vehicleStrength,.85):vehicleStrength;
+      const beamScale=Math.min(1,Math.max(0,vGain/effectiveGain));
       const primary=pose===first;
       if(primary){
         left=vec(f.left);right=vec(f.right);focused=!!pose.focus;
         primaryAxis.set((f.left.x+f.right.x)/2,(f.left.z+f.right.z)/2,f.forward.x,f.forward.z);
         primarySpread.value=Math.hypot(f.left.x-f.right.x,f.left.z-f.right.z)/2;
       }
-      beam(f.left,pose,f.forward,f.height,1,primary);beam(f.right,pose,f.forward,f.height,-1,primary);
+      beam(f.left,pose,f.forward,f.height,1,primary,beamScale);
+      beam(f.right,pose,f.forward,f.height,-1,primary,beamScale);
     }
     if(beams||previousBeams||rebuild)field.needsUpdate=true;
     previousBeams=beams;

@@ -162,14 +162,18 @@ export function createWeatherSky(scene: T.Scene) {
     target.needsUpdate = true;
   }
 
-  function draw(camera: T.Camera, outdoor: boolean, clockSeconds: number) {
+  function draw(camera: T.Camera, outdoor: boolean, clockSeconds: number, windDrift?: { x: number; z: number }) {
     mesh.visible = outdoor;
     if (!outdoor) return;
     mesh.position.copy(camera.position);
     const radius = 'far' in camera && typeof camera.far === 'number' ? camera.far * .78 : 1000;
     mesh.scale.setScalar(radius);
     uniforms.observer.value.copy(camera.position);
-    cloudDrift.value.set((clockSeconds * 11.3) % 8192, (clockSeconds * 3.9) % 8192);
+    if (windDrift) {
+      cloudDrift.value.set(((windDrift.x % 8192) + 8192) % 8192, ((windDrift.z % 8192) + 8192) % 8192);
+    } else {
+      cloudDrift.value.set((clockSeconds * 11.3) % 8192, (clockSeconds * 3.9) % 8192);
+    }
   }
 
   return { uniforms, cloudStrength, cloudShadows, draw };

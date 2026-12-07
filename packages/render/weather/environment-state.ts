@@ -41,11 +41,11 @@ export function normalizeEnvironment(
   };
 }
 
-/** NOAA fractional-year series, using a representative 15 July at Lenin Square, UTC+7. */
-export function solarPosition(minuteOfDay: number) {
+/** NOAA fractional-year series at Lenin Square, UTC+7 (defaults to dayOfYear = 196, 15 July). */
+export function solarPosition(minuteOfDay: number, dayOfYear = 196) {
   const latitude = 55.0299 * rad, longitude = 82.9205;
-  const dayOfYear = 196;
-  const fractionalYear = 2 * Math.PI / 365 * (dayOfYear - 1 + (wrapMinute(minuteOfDay) / 60 - 12) / 24);
+  const safeDay = Number.isFinite(dayOfYear) ? Math.max(1, Math.min(366, dayOfYear)) : 196;
+  const fractionalYear = 2 * Math.PI / 365 * (safeDay - 1 + (wrapMinute(minuteOfDay) / 60 - 12) / 24);
   const c1 = Math.cos(fractionalYear), s1 = Math.sin(fractionalYear);
   const c2 = Math.cos(2 * fractionalYear), s2 = Math.sin(2 * fractionalYear);
   const c3 = Math.cos(3 * fractionalYear), s3 = Math.sin(3 * fractionalYear);
@@ -59,5 +59,74 @@ export function solarPosition(minuteOfDay: number) {
     east, up, south: -north,
     altitude: Math.asin(Math.max(-1, Math.min(1, up))) / rad,
     azimuth: (Math.atan2(east, north) / rad + 360) % 360,
+  };
+}
+
+export interface SnappedShadowFocus {
+  x: number;
+  y: number;
+  z: number;
+  texelSize: number;
+  right: { x: number; y: number; z: number };
+  up: { x: number; y: number; z: number };
+  forward: { x: number; y: number; z: number };
+}
+
+/**
+ * Projects `focus` into the directional sun light's exact Three.js `lookAt` orthographic basis (R, U, Z),
+ * snaps (u, v) to exact shadow-map texel increments `2 * frustumHalfSpan / shadowMapSize`, and reconstructs
+ * the world-space shadow target so static shadow edges never swim across sub-texel fractions as the camera moves.
+ */
+export function snapShadowFocusToLightTexels(
+  focus: { x: number; y: number; z: number },
+  sunDirection: { x: number; y: number; z: number },
+  frustumHalfSpan: number,
+  shadowMapSize: number,
+): SnappedShadowFocus {
+  const len = Math.hypot(sunDirection.x, sunDirection.y, sunDirection.z) || 1;
+  const zx = sunDirection.x / len;
+  const zy = sunDirection.y / len;
+  const zz = sunDirection.z / len;
+
+  // Match Three.js Matrix4.lookAt(eye, target, DEFAULT_UP=(0,1,0)), with fallback up=(0,0,1) near zenith.
+  let rx: number, ry: number, rz: number;
+  if (Math.abs(zy) > 0.9999) {
+    // up = (0, 0, 1) -> up x Z = (-zy, zx, 0)
+    const rLen = Math.hypot(zy, zx) || 1;
+    rx = -zy / rLen;
+    ry = zx / rLen;
+    rz = 0;
+  } else {
+    // up = (0, 1, 0) -> up x Z = (zz, 0, -zx)
+    const rLen = Math.hypot(zz, zx) || 1;
+    rx = zz / rLen;
+    ry = 0;
+    rz = -zx / rLen;
+  }
+
+  // U = Z x R (already unit length since Z and R are unit & orthogonal)
+  const ux = zy * rz - zz * ry;
+  const uy = zz * rx - zx * rz;
+  const uz = zx * ry - zy * rx;
+
+  const texelSize = (2 * Math.max(1, frustumHalfSpan)) / Math.max(1, shadowMapSize);
+  const depthStep = 4 * texelSize;
+
+  const u = focus.x * rx + focus.y * ry + focus.z * rz;
+  const v = focus.x * ux + focus.y * uy + focus.z * uz;
+  const w = focus.x * zx + focus.y * zy + focus.z * zz;
+
+  const uSnap = Math.round(u / texelSize) * texelSize;
+  const vSnap = Math.round(v / texelSize) * texelSize;
+  const wSnap = Math.round(w / depthStep) * depthStep;
+
+  return {
+    x: rx * uSnap + ux * vSnap + zx * wSnap,
+    y: ry * uSnap + uy * vSnap + zy * wSnap,
+    z: rz * uSnap + uz * vSnap + zz * wSnap,
+    texelSize,
+    right: { x: rx, y: ry, z: rz },
+    up: { x: ux, y: uy, z: uz },
+    forward: { x: zx, y: zy, z: zz },
   };
 }
