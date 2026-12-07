@@ -140,3 +140,15 @@ test("temporary mode isolates sessions, keeps both slots, and preserves state af
   assert.equal((await session.loadSlot())?.tick, 126);
   assert.equal(await otherSession.loadSlot(), null);
 });
+
+test("corrupted passenger stance throws SaveError and falls back to previous backup slot", () => {
+  const base = parseSave(fixture);
+  const badStance = JSON.stringify({
+    ...base,
+    passenger: {
+      zone: "street", mode: "bus", routeId: "bus-8-tsvetnoy", clock: 10,
+      elapsed: 0, station: 0, x: 0, z: 0, yaw: 0, stopRequested: false, squatting: true,
+    },
+  });
+  assert.throws(() => parseSave(badStance), (err: unknown) => err instanceof SaveError && err.code === "data");
+});

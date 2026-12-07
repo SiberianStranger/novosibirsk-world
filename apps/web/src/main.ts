@@ -725,6 +725,22 @@ function wheelFactor(e: WheelEvent) {
   const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
   return Math.exp(-Math.max(-240, Math.min(240, e.deltaY * scale)) * 0.002);
 }
+function recoverOutOfBoundsActor() {
+  if (!actor) return;
+  if (!Number.isFinite(actor.x) || !Number.isFinite(actor.z) || Math.abs(actor.x) > 950_000 || Math.abs(actor.z) > 950_000) {
+    const safe = spawnWalker(city.surface);
+    Object.assign(actor, { x: safe.x, z: safe.z, velocityX: 0, velocityZ: 0, rigidWalker: undefined, rigidFeet: undefined, jumpElapsed: 0 });
+    city.physics?.removePedestrian();
+    return;
+  }
+  if (actor.rigidWalker && (!Number.isFinite(actor.rigidWalker.y) || Math.abs(actor.rigidWalker.y) > 3800)) {
+    const groundY = city.surfaceAt(actor).elevation(actor.x, actor.z);
+    actor.rigidWalker = undefined;
+    actor.rigidFeet = Number.isFinite(groundY) ? groundY : 0;
+    actor.jumpElapsed = 0;
+    city.physics?.removePedestrian();
+  }
+}
 function snap() {
   const exit = seating.releasePose;
   const standing = exit ? { x: exit.x, z: exit.z, yaw: angle(exit.yaw), rigidWalker: undefined, velocityX: 0, velocityZ: 0 } : {};
@@ -738,7 +754,18 @@ function snap() {
 }
 function saveLocal() {
   if (!actor || temporary || importing || restarting || !['walk', 'pause'].includes(phase)) return;
-  const s = snap();
+  recoverOutOfBoundsActor();
+  let s: SaveSnapshot;
+  try {
+    s = snap();
+  } catch (error) {
+    sessionLog.event('save', { action: 'snapshot-failed', type: diagnosticError(error) });
+    if (!storageWarning) {
+      storageWarning = true;
+      feedback(t().localError);
+    }
+    return;
+  }
   cached = s;
   void queueSave(s).catch(() => {
     if (!storageWarning) {
