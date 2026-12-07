@@ -96,8 +96,8 @@ function contains(ring: readonly RailXZ[], x: number, z: number) {
   return inside;
 }
 
-function platformOutline(path: readonly RailXZ[], tangent: RailXZ): RailXZ[] {
-  if (path.length >= 4 && distance(path[0], path[path.length - 1]) < .01) return path.slice(0, -1);
+function platformOutline(path: readonly RailXZ[], tangent: RailXZ): { polygon: RailXZ[]; strip: boolean } {
+  if (path.length >= 4 && distance(path[0], path[path.length - 1]) < .01) return { polygon: path.slice(0, -1), strip: false };
   if (path.length === 1) {
     const p = path[0];
     path = [-14, 14].map(s => ({ x: p.x + tangent.x * s, z: p.z + tangent.z * s }));
@@ -107,7 +107,20 @@ function platformOutline(path: readonly RailXZ[], tangent: RailXZ): RailXZ[] {
     const len = distance(a, b) || 1;
     return { x: p.x - (b.z - a.z) / len * 1.35 * side, z: p.z + (b.x - a.x) / len * 1.35 * side };
   }));
-  return sides[0].concat(sides[1].reverse());
+  return { polygon: sides[0].concat(sides[1].reverse()), strip: true };
+}
+
+function triangulatePlatformStrip(polygon: readonly RailXZ[]): number[][] {
+  const n = polygon.length / 2;
+  const faces: number[][] = [];
+  for (let i = 0; i < n - 1; i++) {
+    const a = i, b = i + 1, c = 2 * n - 2 - i, d = 2 * n - 1 - i;
+    const pa = polygon[a], pb = polygon[b], pd = polygon[d];
+    const cross = (pb.x - pa.x) * (pd.z - pa.z) - (pb.z - pa.z) * (pd.x - pa.x);
+    if (cross >= 0) faces.push([a, b, c], [a, c, d]);
+    else faces.push([a, c, b], [a, d, c]);
+  }
+  return faces;
 }
 
 function platformRamp(polygon: readonly RailXZ[], tangent: RailXZ): RailRamp | undefined {
@@ -308,7 +321,7 @@ export class RailInfrastructure {
       const hit = this.project(way, center.x, center.z);
       if (hit && hit.distance < best) { best = hit.distance; tangent = { x: hit.dx, z: hit.dz }; }
     }
-    const polygon = platformOutline(path, tangent);
+    const { polygon, strip } = platformOutline(path, tangent);
     const berths: RailBerth[] = [];
     for (const way of ways) {
       if (way.structure === 'tunnel' || way.gauge < 1.4) continue;
@@ -336,7 +349,9 @@ export class RailInfrastructure {
       heightSource: mapped ? 'mapped' : 'estimated', geometrySource: sourceStation ? 'period-corroborated' : 'mapped',
       visualStyle, shelter: shelter === 'yes', access, ramp };
     this.platforms.set(id, platform);
-    this.platformFaces.set(id, ShapeUtils.triangulateShape(polygon.map(p => new Vector2(p.x, p.z)), []));
+    this.platformFaces.set(id, strip && polygon.length >= 4
+      ? triangulatePlatformStrip(polygon)
+      : ShapeUtils.triangulateShape(polygon.map(p => new Vector2(p.x, p.z)), []));
     for (const berth of berths) {
       const entries = this.berthWays.get(berth.wayId) ?? [];
       entries.push({ platform, berth });
